@@ -1,0 +1,127 @@
+"""Core data types. Everything the analyzers emit is a Finding with an explicit epistemic level."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, asdict
+from enum import Enum
+from typing import Optional
+
+
+class Level(str, Enum):
+    FACT = "fact"              # measured directly from the demo
+    CONCLUSION = "conclusion"  # statistical inference from measured facts
+    HYPOTHESIS = "hypothesis"  # plausible explanation that the demo alone cannot confirm
+
+
+class Role(str, Enum):
+    RIFLER = "rifler"
+    AWPER = "awper"
+    AUTO = "auto"
+
+
+@dataclass
+class Evidence:
+    round: int
+    tick: Optional[int]
+    time_in_round: Optional[float]
+    text: str
+
+
+@dataclass
+class Finding:
+    key: str
+    title: str
+    level: Level
+    confidence: Optional[float]  # FACT: 1.0 (measured); CONCLUSION: computed posterior probability; HYPOTHESIS: None
+    summary: str
+    category: str
+    evidence: list = field(default_factory=list)
+    alternatives: list = field(default_factory=list)
+    side: Optional[str] = None
+    metrics: dict = field(default_factory=dict)
+    severity: float = 0.0
+    is_issue: bool = False
+    method: str = "rule-based statistics (not a machine-learning model)"
+
+    @property
+    def confidence_label(self) -> str:
+        if self.level == Level.FACT:
+            return "измерено парсером"
+        if self.level == Level.HYPOTHESIS or self.confidence is None:
+            return "не оценивается (гипотеза — проверить по VOD)"
+        c = self.confidence
+        return "высокая" if c >= 0.9 else "средняя" if c >= 0.75 else "низкая"
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["level"] = self.level.value
+        d["confidence_label"] = self.confidence_label
+        return d
+
+
+# ---- normalized match model (independent of the parser) ----
+
+@dataclass
+class Round:
+    num: int
+    start_tick: int
+    freeze_end_tick: Optional[int]  # None when the parser did not provide it -> no in-round times
+    end_tick: int
+    winner_side: Optional[str]  # "T" / "CT"
+    official_end_tick: Optional[int] = None
+
+
+@dataclass
+class Kill:
+    tick: int
+    round: Optional[int]
+    attacker: Optional[str]
+    victim: Optional[str]
+    attacker_side: Optional[str]
+    victim_side: Optional[str]
+    weapon: str = ""
+    headshot: bool = False
+    thrusmoke: bool = False
+    attackerblind: bool = False
+    noscope: bool = False
+    penetrated: int = 0
+
+    @property
+    def is_duel(self) -> bool:
+        """A kill of one player by an enemy player (not suicide / world damage / team kill)."""
+        return bool(self.attacker and self.victim and self.attacker != self.victim
+                    and self.attacker_side and self.victim_side and self.attacker_side != self.victim_side)
+
+
+@dataclass
+class Econ:
+    round: int
+    side: str
+    equipment_value: int
+    buy_type: str  # pistol / eco / force / full
+    n_players: int
+
+
+@dataclass
+class Match:
+    match_id: str
+    map_name: str
+    tick_rate: float
+    rounds: list
+    kills: list
+    econ: dict  # (round, side) -> Econ
+    players: dict  # steamid -> {"name": str, "team": str|None}
+    awp_rounds_hint: dict = field(default_factory=dict)  # steamid -> set(round) from shots/items
+    awp_shots: dict = field(default_factory=dict)  # steamid -> {round: shots}
+    warnings: list = field(default_factory=list)
+    source_path: str = ""
+    post_round_kills: list = field(default_factory=list)   # kills in (end_tick, official_end_tick] of their round
+    unassigned_kills: list = field(default_factory=list)   # kills outside every round window (warmup, gaps, after last round)
+    capabilities: dict = field(default_factory=dict)       # which optional datasets/columns were really available
+    raw_kill_count: int = 0                                # kills received from the parser (= kills+post+unassigned)
+    perf: dict = field(default_factory=dict)               # measured parse timings / row counts (filled by the loader)
+
+    def round_by_num(self, n: int) -> Optional[Round]:
+        for r in self.rounds:
+            if r.num == n:
+                return r
+        return None

@@ -1,0 +1,164 @@
+{
+  "measured_at": "2026-12-19T20:03:45",
+  "machine": {
+    "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu_count": 1,
+    "processor": "x86_64",
+    "ram_total_gb": 3.9,
+    "ram_available_gb": 3.3,
+    "frozen": false
+  },
+  "demo_file": "real.dem",
+  "demo_size_mb": 57.8,
+  "runs": [
+    {
+      "run": "scan (cold, no cache)",
+      "total_s": 1.61,
+      "awpy_open_s": 0.0,
+      "awpy_read_s": 1.286,
+      "normalize_s": 0.006,
+      "decompress_s": 0.0,
+      "peak_rss_mb": 142.7,
+      "cache_hit": false
+    },
+    {
+      "run": "analyze cold #1",
+      "status": "done",
+      "total_s": 1.94,
+      "awpy_open_s": 0.001,
+      "awpy_read_s": 1.66,
+      "normalize_s": 0.01,
+      "analyze_s": 0.001,
+      "peak_rss_mb": 143.9,
+      "cache_hit": false,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze warm (cache hit) #1",
+      "status": "done",
+      "total_s": 0.09,
+      "awpy_open_s": null,
+      "awpy_read_s": null,
+      "normalize_s": null,
+      "analyze_s": 0.001,
+      "peak_rss_mb": 15.4,
+      "cache_hit": true,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze cold #2",
+      "status": "done",
+      "total_s": 1.68,
+      "awpy_open_s": 0.001,
+      "awpy_read_s": 1.402,
+      "normalize_s": 0.007,
+      "analyze_s": 0.002,
+      "peak_rss_mb": 142.8,
+      "cache_hit": false,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze warm (cache hit) #2",
+      "status": "done",
+      "total_s": 0.08,
+      "awpy_open_s": null,
+      "awpy_read_s": null,
+      "normalize_s": null,
+      "analyze_s": 0.001,
+      "peak_rss_mb": 16.7,
+      "cache_hit": true,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze cold #3",
+      "status": "done",
+      "total_s": 1.97,
+      "awpy_open_s": 0.001,
+      "awpy_read_s": 1.695,
+      "normalize_s": 0.01,
+      "analyze_s": 0.002,
+      "peak_rss_mb": 142.9,
+      "cache_hit": false,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze warm (cache hit) #3",
+      "status": "done",
+      "total_s": 0.11,
+      "awpy_open_s": null,
+      "awpy_read_s": null,
+      "normalize_s": null,
+      "analyze_s": 0.002,
+      "peak_rss_mb": 15.1,
+      "cache_hit": true,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze cold #4",
+      "status": "done",
+      "total_s": 2.93,
+      "awpy_open_s": 0.001,
+      "awpy_read_s": 2.423,
+      "normalize_s": 0.013,
+      "analyze_s": 0.003,
+      "peak_rss_mb": 142.8,
+      "cache_hit": false,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze warm (cache hit) #4",
+      "status": "done",
+      "total_s": 0.11,
+      "awpy_open_s": null,
+      "awpy_read_s": null,
+      "normalize_s": null,
+      "analyze_s": 0.002,
+      "peak_rss_mb": 14.9,
+      "cache_hit": true,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze cold #5",
+      "status": "done",
+      "total_s": 2.26,
+      "awpy_open_s": 0.001,
+      "awpy_read_s": 1.913,
+      "normalize_s": 0.01,
+      "analyze_s": 0.002,
+      "peak_rss_mb": 143.3,
+      "cache_hit": false,
+      "parent_rss_mb": 25
+    },
+    {
+      "run": "analyze warm (cache hit) #5",
+      "status": "done",
+      "total_s": 0.11,
+      "awpy_open_s": null,
+      "awpy_read_s": null,
+      "normalize_s": null,
+      "analyze_s": 0.002,
+      "peak_rss_mb": 15.0,
+      "cache_hit": true,
+      "parent_rss_mb": 25
+    }
+  ],
+  "map": "de_mirage",
+  "rounds": 10,
+  "players": 10,
+  "kills_raw": 73,
+  "rows": {
+    "rounds": 10,
+    "kills": 73,
+    "round_economy": 20,
+    "players": 11,
+    "shots": 1590,
+    "item_events": 452
+  },
+  "warnings": 3,
+  "leftover_child_processes": 1,
+  "leftover_temp_dirs": [],
+  "db_integrity": [
+    "ok"
+  ]
+}

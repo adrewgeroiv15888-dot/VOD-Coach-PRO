@@ -1,0 +1,263 @@
+import gzip
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+from conftest import CT_TEAM, T_TEAM, kill, make, tick
+
+from vodcoach import llm, parser
+from vodcoach.analyzers.context import player_side_by_round, round_timeline
+from vodcoach.engine import analyze
+from vodcoach.models import Level, Role
+from vodcoach.recurring import recurring_patterns
+from vodcoach.schema import SchemaError, norm_side, resolve
+from vodcoach.stats import prob_a_greater_b, prob_rate_below
+from vodcoach.store import Store
+from vodcoach.sync import export_bundle, import_bundle
+from vodcoach.training import build_plan
+
+
+# ---------- stats ----------
+def test_prob_rate_below_symmetry_and_extremes():
+    assert prob_rate_below(1, 2, 0.5) == pytest.approx(0.5)      # Beta(2,2) is symmetric
+    assert prob_rate_below(2, 10, 0.5) > 0.95                      # 2/10 is clearly below 50%
+    assert prob_rate_below(9, 10, 0.5) < 0.05
+    assert prob_rate_below(0, 0, 0.5) == 0.5
+
+
+def test_prob_a_greater_b_deterministic():
+    a = prob_a_greater_b(8, 10, 2, 10)
+    assert a > 0.95 and a == prob_a_greater_b(8, 10, 2, 10)
+
+
+# ---------- schema / parser ----------
+def test_schema_missing_columns_fails_loudly():
+    with pytest.raises(SchemaError) as e:
+        resolve("kills", ["tick", "foo"])
+    assert "attacker_steamid" in str(e.value) and "foo" in str(e.value)
+
+
+def test_side_normalisation():
+    assert norm_side(2) == "T" and norm_side("ct") == "CT" and norm_side("spec") is None and norm_side(None) is None
+
+
+def test_parser_rejects_garbage_with_real_awpy(tmp_path):
+    f = tmp_path / "bad.dem"
+    f.write_bytes(b"definitely not a demo" * 50)
+    with pytest.raises(parser.DemoParseError) as e:
+        parser.load_demo(f)
+    assert "демк" in str(e.value).lower()
+
+
+def test_parser_gz_roundtrip_and_errors(tmp_path):
+    raw = tmp_path / "x.dem.gz"
+    with gzip.open(raw, "wb") as g:
+        g.write(b"payload")
+    out = parser.prepare_demo_file(raw, tmp_path / "out") if (tmp_path / "out").mkdir() is None else None
+    assert out.read_bytes() == b"payload" and out.suffix == ".dem"
+    with pytest.raises(parser.DemoParseError):
+        parser.prepare_demo_file(tmp_path / "nope.dem")
+    other = tmp_path / "a.txt"; other.write_text("x")
+    with pytest.raises(parser.DemoParseError):
+        parser.prepare_demo_file(other)
+
+
+# ---------- scenario builders ----------
+def weak_opening_match():
+    """P1 (T) loses first duel in rounds 1-8 (untraded), wins in 9-10, others open in 11-12."""
+    kills, winners = [], {}
+    for r in range(1, 9):
+        kills.append(kill(r, 5, "6", "1", side_att="CT", weapon="m4a1"))
+        winners[r] = "CT"
+    for r in (9, 10):
+        kills.append(kill(r, 6, "1", "6")); winners[r] = "T"
+    for r in (11, 12):
+        kills.append(kill(r, 6, "2", "7")); winners[r] = "T"
+    return make(12, kills, winners)
+
+
+# ---------- context ----------
+def test_trade_detection_and_alive_counts():
+    kills = [kill(1, 10, "6", "1", side_att="CT"),     # P1 dies
+             kill(1, 12, "2", "6"),                     # teammate avenges within 5.25s
+             kill(1, 30, "7", "3", side_att="CT")]      # later untraded death
+    m = make(1, kills, {1: "T"})
+    tl = round_timeline(m, 1)
+    assert tl[0].traded and not tl[2].traded
+    assert (tl[0].t_before, tl[0].ct_before) == (5, 5)
+    assert (tl[2].t_before, tl[2].ct_before) == (4, 4)
+    assert tl[0].teammates_alive_before == 4
+
+
+def test_last_player_death_is_not_tradeable():
+    kills = [kill(1, 5 + i, "6", s, side_att="CT") for i, s in enumerate(T_TEAM)]
+    m = make(1, kills, {1: "CT"})
+    assert round_timeline(m, 1)[-1].tradeable is False
+
+
+def test_side_inference_uses_observations_not_halftime_assumption():
+    kills = [kill(1, 5, "1", "6"), kill(13, 5, "7", "1", side_att="T")]
+    m = make(24, kills, {r: "T" for r in range(1, 25)})
+    s = player_side_by_round(m, "1")
+    assert s == {1: "T", 13: "CT"}   # rounds without any kill stay unknown (no half-time guess)
+
+
+# ---------- duels ----------
+def test_weak_opening_duels_conclusion_with_evidence():
+    res = analyze(weak_opening_match(), "1", Role.RIFLER)
+    weak = [f for f in res.findings if f.key == "opening_duels_weak:T"]
+    assert len(weak) == 1
+    f = weak[0]
+    assert f.level == Level.CONCLUSION and f.confidence > 0.9 and f.alternatives
+    assert f.metrics == {"attempts": 10, "wins": 2}
+    assert {e.round for e in f.evidence} == set(range(1, 11))
+    stat = next(x for x in res.findings if x.key == "opening_duels_stat:T")
+    assert stat.level == Level.FACT and "10" in stat.summary
+
+
+def test_balanced_opening_duels_no_issue():
+    kills, winners = [], {}
+    for r in range(1, 13):
+        kills.append(kill(r, 6, "1", "6") if r % 2 else kill(r, 6, "6", "1", side_att="CT"))
+        winners[r] = "T"
+    res = analyze(make(12, kills, winners), "1", Role.RIFLER)
+    assert not any(f.key.startswith("opening_duels_weak") for f in res.findings)
+
+
+def test_untraded_deaths_conclusion_vs_teammates():
+    kills, winners = [], {}
+    for r in range(1, 11):  # P1 dies untraded; his teammate's deaths get traded
+        kills += [kill(r, 8, "6", "1", side_att="CT"),
+                  kill(r, 20, "6", "2", side_att="CT"), kill(r, 22, "3", "6")]
+        winners[r] = "T"
+    res = analyze(make(10, kills, winners), "1", Role.RIFLER)
+    f = next(x for x in res.findings if x.key == "untraded_deaths_high:T")
+    assert f.level == Level.CONCLUSION and f.metrics["untraded"] == 10
+
+
+# ---------- AWP ----------
+def awp_match():
+    kills, winners, shots = [], {}, []
+    for r in range(1, 4):
+        kills.append(kill(r, 10, "1", "6", weapon="weapon_awp")); winners[r] = "T"
+    for r in range(4, 13):
+        kills.append(kill(r, 7, "6", "1", side_att="CT", weapon="ak47")); winners[r] = "CT"
+    for r in range(1, 13):
+        shots.append({"tick": tick(r, 3), "steamid": 1, "weapon": "weapon_awp"})
+    buys = {(5, "T"): "eco", (4, "T"): "full"}
+    return make(12, kills, winners, buys=buys, shots=shots)
+
+
+def test_awp_auto_role_and_findings():
+    m = awp_match()
+    res = analyze(m, "1", Role.AUTO)
+    assert res.role_used == "awper"
+    summ = next(f for f in res.findings if f.key == "awp_summary")
+    assert summ.metrics["awp_kills"] == 3 and summ.metrics["opening_deaths"] == 9
+    assert any(f.key == "awp_opening_deaths" and f.level == Level.CONCLUSION for f in res.findings)
+    chain = next(f for f in res.findings if f.key == "awp_loss_economy")
+    assert chain.level == Level.HYPOTHESIS and chain.confidence is None
+    assert next(f for f in res.findings if f.key == "awp_shots_per_kill").metrics["shots"] == 12
+
+
+def test_role_switch_rifler_has_no_awp_findings():
+    res = analyze(awp_match(), "1", Role.RIFLER)
+    assert res.role_used == "rifler" and not any(f.category == "awp" for f in res.findings)
+
+
+def test_non_awper_detected_as_rifler():
+    assert analyze(weak_opening_match(), "1", Role.AUTO).role_used == "rifler"
+
+
+# ---------- team toggle ----------
+def team_match():
+    kills, winners = [], {}
+    # round 2: T up 5v3 (two kills fast) and still lose; round 3: T full vs CT eco, lost
+    kills += [kill(2, 10, "1", "6"), kill(2, 12, "2", "7"), kill(2, 40, "8", "3", side_att="CT"), kill(2, 41, "9", "4", side_att="CT"),
+              kill(2, 42, "10", "5", side_att="CT"), kill(2, 43, "8", "2", side_att="CT"), kill(2, 44, "9", "1", side_att="CT")]
+    winners = {1: "T", 2: "CT", 3: "CT"}
+    kills += [kill(3, 10, "6", "1", side_att="CT")]
+    return make(3, kills, winners, buys={(3, "T"): "full", (3, "CT"): "eco"})
+
+
+def test_team_analysis_toggle():
+    m = team_match()
+    off = analyze(m, "1", Role.RIFLER, team=False)
+    on = analyze(m, "1", Role.RIFLER, team=True)
+    assert not any(f.category == "team" for f in off.findings)
+    keys = {f.key for f in on.findings}
+    assert {"team_anti_eco", "team_man_advantage", "team_buy_winrate"} <= keys
+    adv = next(f for f in on.findings if f.key == "team_man_advantage")
+    assert adv.level == Level.HYPOTHESIS and adv.evidence[0].round == 2
+    assert next(f for f in on.findings if f.key == "team_anti_eco").evidence[0].round == 3
+
+
+def test_round_review_flags():
+    res = analyze(team_match(), "1", Role.RIFLER)
+    r2 = next(r for r in res.rounds if r["round"] == 2)
+    assert r2["won"] is False and r2["own_buy"] == "full" and len(r2["kills"]) == 7
+
+
+def test_unknown_player_rejected():
+    with pytest.raises(ValueError):
+        analyze(weak_opening_match(), "999")
+
+
+# ---------- store / recurring / plan / sync ----------
+def _save_n(store, n, steam="1"):
+    for i in range(n):
+        m = weak_opening_match(); m.match_id = f"match{i}"
+        store.save(analyze(m, steam, Role.RIFLER).to_dict(), f"m{i}.dem")
+
+
+def test_recurring_requires_multiple_matches(tmp_path):
+    s = Store(tmp_path / "a.sqlite"); _save_n(s, 1)
+    assert recurring_patterns(s, "1")["patterns"] == []
+    _save_n(s, 3)
+    rec = recurring_patterns(s, "1")
+    p = next(x for x in rec["patterns"] if x["key"] == "opening_duels_weak:T")
+    assert p["matches_with_issue"] == 3 and p["level"] == "conclusion"
+
+
+def test_two_matches_is_only_hypothesis(tmp_path):
+    s = Store(tmp_path / "b.sqlite"); _save_n(s, 2)
+    p = recurring_patterns(s, "1")["patterns"][0]
+    assert p["level"] == "hypothesis"
+
+
+def test_plan_from_recurring_and_empty(tmp_path):
+    s = Store(tmp_path / "c.sqlite")
+    assert build_plan(recurring_patterns(s, "1"))["empty_reason"]
+    _save_n(s, 3)
+    plan = build_plan(recurring_patterns(s, "1"))
+    assert plan["items"][0]["source_pattern"] == "opening_duels_weak:T" and plan["items"][0]["drills"]
+
+
+def test_sync_roundtrip(tmp_path):
+    a, b = Store(tmp_path / "a.sqlite"), Store(tmp_path / "b.sqlite"); _save_n(a, 2)
+    n = export_bundle(a, tmp_path / "bundle.json")
+    assert n == 2 and import_bundle(b, tmp_path / "bundle.json") == 2
+    assert len(b.list_analyses()) == 2 and b.issue_findings("1")[0] == 2
+    (tmp_path / "bad.json").write_text(json.dumps({"version": 99}))
+    with pytest.raises(ValueError):
+        import_bundle(b, tmp_path / "bad.json")
+
+
+# ---------- LLM (local mock of Ollama API) ----------
+def test_llm_explain_against_mock_server():
+    seen = {}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"response": " Пересказ. "}).encode())
+        def log_message(self, *a): pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    f = analyze(weak_opening_match(), "1", Role.RIFLER).to_dict()["findings"]
+    f = next(x for x in f if x["key"] == "opening_duels_weak:T")
+    out = llm.explain(f, f"http://127.0.0.1:{srv.server_port}", "m")
+    srv.shutdown()
+    assert out["text"] == "Пересказ." and out["disclaimer"]
+    assert "ТОЛЬКО" in seen["body"]["prompt"] and seen["body"]["stream"] is False

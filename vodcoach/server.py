@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+import logging
+import os
+import sys
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from pydantic import BaseModel
+
+from . import __version__, llm, parser
+from .jobs import JobBusy, JobManager
+from .perf import machine_info
+from .paths import ensure_dirs, is_portable
+from .report import save_report
+from .settings import Settings
+from .recurring import recurring_patterns
+from .store import Store
+from .sync import export_bundle, import_bundle
+from .training import build_plan
+
+
+def web_dir() -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+    p = base / "vodcoach" / "web"
+    return p if p.exists() else Path(__file__).parent / "web"
+
+
+class JobReq(BaseModel):
+    kind: str
+    path: str
+    steamid: str = ""
+    role: str = "auto"
+    team: bool = False
+
+
+class ScanReq(BaseModel):
+    path: str
+
+
+class AnalyzeReq(BaseModel):
+    path: str
+    steamid: str
+    role: str = "auto"
+    team: bool = False
+
+
+class ExplainReq(BaseModel):
+    finding: dict
+    url: str = "http://127.0.0.1:11434"
+    model: str = "qwen2.5:7b-instruct"
+
+
+class PathReq(BaseModel):
+    path: str
+
+
+class ReportReq(BaseModel):
+    match_id: str
+    steamid: str
+
+
+class FolderReq(BaseModel):
+    name: str
+
+
+log = logging.getLogger('vodcoach.server')
+DEMO_SUFFIXES = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
+
+
+def _drives() -> list:
+    if sys.platform != "win32":
+        return []
+    if hasattr(os, "listdrives"):
+        return list(os.listdrives())
+    import string
+    return [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
+
+
+def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
+               max_job_seconds: float | None = None) -> FastAPI:
+    app = FastAPI(title="VOD Coach PRO", version=__version__)
+    dirs = ensure_dirs()
+    settings = Settings(dirs["home"] / "settings.json")
+    store = store or Store()
+    kw = {"max_seconds": max_job_seconds} if max_job_seconds else {}
+    if loader is not None:      # injected loader (tests/dev): thread mode, cannot be interrupted mid-parse
+        manager = JobManager(store, dirs, mode="thread", loader=loader, **kw)
+    else:                       # production: separate worker process
+        manager = JobManager(store, dirs, mode="process", loader_spec=loader_spec or "vodcoach.parser:load_demo", **kw)
+    app.state.jobs = manager
+
+    @app.exception_handler(Exception)
+    async def unhandled(request, exc):
+        log.exception("Необработанная ошибка в %s", request.url.path)
+        return JSONResponse(status_code=500, content={"detail": f"Внутренняя ошибка: {type(exc).__name__}: {exc}. Журнал: {dirs['logs'] / 'vodcoach.log'}"})
+
+    @app.get("/api/browse")
+    def browse(path: str = ""):
+        """Server-side folder listing for the in-app file picker (used when the native pywebview dialog is unavailable).
+        Lists sub-folders and demo files only; the server listens on 127.0.0.1 only."""
+        if path:
+            p = Path(path)
+        else:
+            last = settings.get().get("last_demo", "")
+            p = Path(last).parent if last and Path(last).parent.exists() else Path.home()
+        if not p.exists():
+            raise HTTPException(404, f"Папка не найдена: {p}")
+        if p.is_file():
+            p = p.parent
+        entries = []
+        try:
+            with os.scandir(p) as it:
+                for e in it:
+                    try:
+                        if e.is_dir():
+                            entries.append({"name": e.name, "type": "dir"})
+                        elif e.name.lower().endswith(DEMO_SUFFIXES):
+                            entries.append({"name": e.name, "type": "file", "size": e.stat().st_size})
+                    except OSError:
+                        continue
+        except PermissionError:
+            raise HTTPException(403, f"Нет доступа к папке: {p}")
+        entries.sort(key=lambda e: (e["type"] != "dir", e["name"].lower()))
+        return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "entries": entries, "drives": _drives()}
+
+    @app.get("/api/settings")
+    def get_settings():
+        return settings.get()
+
+    @app.put("/api/settings")
+    def put_settings(patch: dict):
+        return settings.update(patch)
+
+    @app.post("/api/report")
+    def report(req: ReportReq):
+        res = store.get(req.match_id, req.steamid)
+        if not res:
+            raise HTTPException(404, "Анализ не найден")
+        p = save_report(res, dirs["reports"])
+        log.info("Отчёт сохранён: %s", p)
+        return {"path": str(p)}
+
+    @app.post("/api/open-folder")
+    def open_folder(req: FolderReq):
+        if req.name not in ("data", "reports", "logs"):
+            raise HTTPException(400, "unknown folder")
+        path = dirs[req.name]
+        if sys.platform == "win32":
+            os.startfile(path)  # noqa: S606 - fixed whitelist of app folders
+        return {"path": str(path)}
+
+    @app.get("/", response_class=HTMLResponse)
+    def index():
+        return FileResponse(web_dir() / "index.html")
+
+    @app.get("/api/system")
+    def system():
+        return {"version": __version__, "gpu": llm.gpu_info(), "ollama": llm.ollama_available(), "db": store.path,
+                "home": str(dirs["home"]), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
+
+    def submit(kind: str, spec: dict):
+        try:
+            return {"job_id": manager.submit(kind, spec).id}
+        except JobBusy as e:
+            return JSONResponse(status_code=409, content={"detail": str(e), "active_job_id": e.active_id})
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/jobs")
+    def create_job(req: JobReq):
+        return submit(req.kind, {"path": req.path, "steamid": req.steamid, "role": req.role, "team": req.team})
+
+    @app.post("/api/scan")            # kept for compatibility: same as POST /api/jobs {kind: scan}
+    def scan(req: ScanReq):
+        return submit("scan", {"path": req.path})
+
+    @app.post("/api/analyze")         # kept for compatibility: same as POST /api/jobs {kind: analyze}
+    def analyze_ep(req: AnalyzeReq):
+        return submit("analyze", {"path": req.path, "steamid": req.steamid, "role": req.role, "team": req.team})
+
+    @app.get("/api/jobs/active")
+    def active_job():
+        return manager.active_job()
+
+    @app.get("/api/jobs/{job_id}")
+    def job(job_id: str):
+        j = manager.get(job_id)
+        if j is None:
+            raise HTTPException(404, "job not found")
+        return j
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str):
+        if manager.get(job_id) is None:
+            raise HTTPException(404, "job not found")
+        return {"ok": manager.cancel(job_id)}
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def retry_job(job_id: str):
+        try:
+            return {"job_id": manager.retry(job_id).id}
+        except KeyError:
+            raise HTTPException(404, "job not found")
+        except JobBusy as e:
+            return JSONResponse(status_code=409, content={"detail": str(e), "active_job_id": e.active_id})
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
+    @app.get("/api/analyses")
+    def analyses():
+        return store.list_analyses()
+
+    @app.get("/api/analyses/{match_id}/{steamid}")
+    def get_analysis(match_id: str, steamid: str):
+        r = store.get(match_id, steamid)
+        if not r:
+            raise HTTPException(404, "not found")
+        return r
+
+    @app.delete("/api/analyses/{match_id}/{steamid}")
+    def del_analysis(match_id: str, steamid: str):
+        store.delete(match_id, steamid)
+        return {"ok": True}
+
+    @app.get("/api/recurring/{steamid}")
+    def recurring(steamid: str):
+        return recurring_patterns(store, steamid)
+
+    @app.get("/api/plan/{steamid}")
+    def plan(steamid: str, role: str = "rifler"):
+        return build_plan(recurring_patterns(store, steamid), role)
+
+    @app.post("/api/explain")
+    def explain(req: ExplainReq):
+        try:
+            return llm.explain(req.finding, req.url, req.model)
+        except Exception as e:
+            raise HTTPException(503, f"Локальная модель недоступна: {e}")
+
+    @app.post("/api/export")
+    def export(req: PathReq):
+        return {"exported": export_bundle(store, req.path)}
+
+    @app.post("/api/import")
+    def imp(req: PathReq):
+        try:
+            return {"imported": import_bundle(store, req.path)}
+        except (ValueError, OSError) as e:
+            raise HTTPException(400, str(e))
+
+    return app

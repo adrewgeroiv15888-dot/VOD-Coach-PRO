@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import argparse
+import json
+import socket
+import sys
+import threading
+import time
+
+
+def _free_port() -> int:
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def run_gui() -> int:
+    import logging
+    import uvicorn
+    from .logging_setup import setup_logging, show_fatal
+    from .paths import ensure_dirs
+    from .settings import Settings
+    from . import __version__
+    dirs = ensure_dirs()
+    log_path = setup_logging(dirs["logs"])
+    log = logging.getLogger("vodcoach")
+    try:
+        log.info("Запуск VOD Coach PRO %s; home=%s; frozen=%s", __version__, dirs["home"], getattr(sys, "frozen", False))
+        if dirs["fallback"]:
+            log.warning("Основная папка недоступна, используется запасная: %s", dirs["home"])
+        from .server import create_app
+        settings = Settings(dirs["home"] / "settings.json")
+        port = _free_port()
+        # log_config=None: uvicorn's default console logging crashes in a windowed EXE (sys.stdout is None)
+        app = create_app()
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None))
+        threading.Thread(target=server.run, daemon=True, name="uvicorn").start()
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.1)
+        if not server.started:
+            raise RuntimeError("Локальный сервер интерфейса не запустился")
+        url = f"http://127.0.0.1:{port}/"
+        log.info("Сервер запущен: %s", url)
+        try:
+            import webview
+
+            class Api:
+                def pick_file(self):
+                    r = webview.windows[0].create_file_dialog(
+                        webview.OPEN_DIALOG, file_types=("CS2 demo (*.dem;*.gz;*.bz2;*.zst)", "All files (*.*)"))
+                    return r[0] if r else None
+
+            s = settings.get()
+            webview.create_window("VOD Coach PRO", url, width=s["window_width"], height=s["window_height"],
+                                  js_api=Api(), background_color="#0f1115")
+            webview.start(private_mode=False, storage_path=str(dirs["home"] / "webview"))
+            log.info("Окно закрыто пользователем")
+            app.state.jobs.shutdown()   # stop a running analysis and remove its work dir
+        except Exception:
+            log.exception("Встроенное окно недоступно (нет WebView2?) — открываю в браузере")
+            import webbrowser
+            webbrowser.open(url)
+            while True:
+                time.sleep(1)  # keep serving until the process is closed/killed
+        return 0
+    except Exception as e:
+        log.critical("Фатальная ошибка запуска", exc_info=True)
+        show_fatal(f"Не удалось запустить программу: {e}", log_path)
+        return 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="vodcoach")
+    sub = ap.add_subparsers(dest="cmd")
+    sub.add_parser("gui")
+    a = sub.add_parser("players"); a.add_argument("demo")
+    a = sub.add_parser("analyze"); a.add_argument("demo"); a.add_argument("--steamid", required=True)
+    a.add_argument("--role", default="auto", choices=["auto", "rifler", "awper"]); a.add_argument("--team", action="store_true")
+    a.add_argument("--json", action="store_true")
+    a = sub.add_parser("plan"); a.add_argument("--steamid", required=True)
+    args = ap.parse_args(argv)
+    if args.cmd in (None, "gui"):
+        return run_gui()
+    from . import parser
+    from .engine import analyze
+    from .models import Role
+    from .store import Store
+    try:
+        if args.cmd == "players":
+            m = parser.load_demo(args.demo)
+            for sid, p in m.players.items():
+                print(sid, p["name"], p["team"] or "")
+        elif args.cmd == "analyze":
+            m = parser.load_demo(args.demo)
+            res = analyze(m, args.steamid, Role(args.role), args.team).to_dict()
+            Store().save(res, args.demo)
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                print(f"{res['map_name']} · {res['player_name']} · роль: {res['role_used']}")
+                for f in res["findings"]:
+                    print(f"[{f['level'].upper()} · {f['confidence_label']}] {f['title']}\n    {f['summary']}")
+        elif args.cmd == "plan":
+            from .recurring import recurring_patterns
+            from .training import build_plan
+            print(json.dumps(build_plan(recurring_patterns(Store(), args.steamid)), ensure_ascii=False, indent=2))
+    except parser.DemoParseError as e:
+        print(f"Ошибка: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

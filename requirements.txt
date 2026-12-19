@@ -1,0 +1,8 @@
+awpy>=3.7
+polars
+fastapi
+uvicorn
+pydantic
+pywebview
+zstandard
+psutil

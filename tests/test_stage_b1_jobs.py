@@ -1,0 +1,283 @@
+"""Stage B1: job manager (separate process), cancellation, single active job, crash/timeout handling, retry,
+memory measurement, cache, temp cleanup, SQLite integrity. Process-mode tests spawn REAL worker processes."""
+import gzip
+import os
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import psutil
+import pytest
+from fastapi.testclient import TestClient
+
+from vodcoach import cache, parser
+from vodcoach.jobs import JobBusy, JobManager
+from vodcoach.paths import ensure_dirs
+from vodcoach.perf import PeakMemory
+from vodcoach.server import create_app
+from vodcoach.store import Store
+
+
+@pytest.fixture
+def env(tmp_path):
+    demo = tmp_path / "x.dem"; demo.write_bytes(b"x")
+    dirs = ensure_dirs()
+    store = Store(tmp_path / "s.sqlite")
+    return demo, dirs, store
+
+
+def mgr(env, spec="fake_loaders:ok", **kw):
+    demo, dirs, store = env
+    return JobManager(store, dirs, mode="process", loader_spec=spec, **kw)
+
+
+def wait(m, job, limit=60, until=("done", "error", "cancelled")):
+    t = time.time()
+    while time.time() - t < limit:
+        j = m.get(job.id)
+        if j["status"] in until:
+            return j
+        time.sleep(0.05)
+    raise AssertionError(f"timeout, last state {m.get(job.id)}")
+
+
+def workers():
+    """Live children except Python's own multiprocessing resource_tracker helper."""
+    out = []
+    for c in psutil.Process().children(recursive=True):
+        try:
+            if "resource_tracker" not in " ".join(c.cmdline()):
+                out.append(c)
+        except psutil.Error:
+            pass
+    return out
+
+
+def test_process_job_scan_then_analyze_saves_to_db_and_reports_perf(env):
+    demo, dirs, store = env
+    m = mgr(env)
+    s = wait(m, m.submit("scan", {"path": str(demo)}))
+    assert s["status"] == "done" and len(s["result"]["players"]) == 10 and s["perf"]["peak_rss_mb"] > 0
+    a = wait(m, m.submit("analyze", {"path": str(demo), "steamid": "1", "role": "rifler", "team": True}))
+    assert a["status"] == "done" and a["perf"]["cache_hit"] is True      # scan already parsed it
+    assert a["perf"]["total_s"] > 0 and a["perf"]["analyze_s"] >= 0 and a["stage_index"] == 4
+    assert store.get(a["result"]["match_id"], "1")["perf"]["peak_rss_mb"] == a["perf"]["peak_rss_mb"]
+    assert workers() == []                                                # worker process is gone
+
+
+def test_cancel_terminates_worker_and_db_stays_intact(env):
+    demo, dirs, store = env
+    m = mgr(env, "fake_loaders:slow")
+    job = m.submit("analyze", {"path": str(demo), "steamid": "1"})
+    wait(m, job, until=("running",)); time.sleep(1.0)
+    assert len(workers()) == 1
+    t = time.time(); assert m.cancel(job.id)
+    j = wait(m, job, limit=15)
+    assert j["status"] == "cancelled" and time.time() - t < 10 and j["can_retry"]
+    assert workers() == []
+    assert store.integrity_check() == ["ok"] and store.list_analyses() == []     # nothing half-written
+    assert not list((Path(dirs["home"]) / "tmp").glob("job_*"))                   # job work dir removed
+
+
+def test_manager_accepts_new_job_after_cancel(env):
+    demo, _, _ = env
+    m = mgr(env, "fake_loaders:slow")
+    job = m.submit("scan", {"path": str(demo)}); wait(m, job, until=("running",)); time.sleep(0.5)
+    m.cancel(job.id); wait(m, job, limit=15)
+    m.loader_spec = "fake_loaders:ok"
+    assert wait(m, m.submit("scan", {"path": str(demo)}))["status"] == "done"
+
+
+def test_only_one_active_job_and_busy_error(env):
+    demo, _, _ = env
+    m = mgr(env, "fake_loaders:slow")
+    first = m.submit("scan", {"path": str(demo)})
+    with pytest.raises(JobBusy) as e:
+        m.submit("scan", {"path": str(demo)})
+    assert e.value.active_id == first.id
+    m.cancel(first.id); wait(m, first, limit=15)
+
+
+def test_worker_crash_is_reported_not_hung(env):
+    demo, _, store = env
+    m = mgr(env, "fake_loaders:crash")
+    t = time.time(); j = wait(m, m.submit("analyze", {"path": str(demo), "steamid": "1"}), limit=30)
+    assert j["status"] == "error" and "аварийно" in j["error"] and "3" in j["error"] and time.time() - t < 20
+    assert workers() == [] and store.list_analyses() == []
+
+
+def test_parse_error_message_and_retry(env):
+    demo, _, _ = env
+    m = mgr(env, "fake_loaders:boom")
+    j = m.submit("scan", {"path": str(demo)}); res = wait(m, j)
+    assert res["status"] == "error" and "искусственная ошибка разбора" in res["error"] and res["can_retry"]
+    again = m.retry(j.id)
+    assert again.id != j.id and wait(m, again)["status"] == "error"
+    ok_job = mgr(env)  # retry of a successful job is refused
+    done = ok_job.submit("scan", {"path": str(demo)}); wait(ok_job, done)
+    with pytest.raises(ValueError):
+        ok_job.retry(done.id)
+
+
+def test_watchdog_kills_job_over_time_limit(env):
+    demo, _, _ = env
+    m = mgr(env, "fake_loaders:slow", max_seconds=2)
+    t = time.time(); j = wait(m, m.submit("scan", {"path": str(demo)}), limit=20)
+    assert j["status"] == "error" and "превысила лимит" in j["error"] and time.time() - t < 15
+    assert workers() == []
+
+
+def test_peak_memory_is_really_measured(env):
+    demo, _, _ = env
+    m = mgr(env, "fake_loaders:memhog")
+    j = wait(m, m.submit("scan", {"path": str(demo)}), limit=90)
+    assert j["status"] == "done" and j["perf"]["peak_rss_mb"] >= 200      # worker really held ~220 MB
+    # parent process memory did not balloon (work happens in the child and is returned to the OS)
+    assert psutil.Process().memory_info().rss / 2**20 < 400
+
+
+def test_peak_memory_sampler_standalone():
+    s = PeakMemory(interval=0.01).start()
+    block = bytearray(120 * 2**20)
+    for i in range(0, len(block), 4096):
+        block[i] = 1
+    time.sleep(0.1)
+    peak = s.stop(); del block
+    assert peak >= 120
+
+
+def test_input_validation(env):
+    demo, _, _ = env
+    m = mgr(env)
+    for kind, spec in (("nope", {"path": "x"}), ("scan", {}), ("analyze", {"path": "x"})):
+        with pytest.raises(ValueError):
+            m.submit(kind, spec)
+
+
+# ---------------------------------------------------------------- cache
+def test_cache_roundtrip_corruption_and_pruning(tmp_path):
+    from fake_loaders import _match
+    demo = tmp_path / "a.dem"; demo.write_bytes(b"123")
+    cdir = tmp_path / "cache"
+    assert cache.load(cdir, str(demo)) is None
+    cache.save(cdir, str(demo), _match())
+    assert cache.load(cdir, str(demo)).map_name == "de_test"
+    entry = next(cdir.glob("*.json"))
+    entry.write_text("{broken", encoding="utf-8")                         # corrupt entry -> ignored and removed
+    assert cache.load(cdir, str(demo)) is None and not list(cdir.glob("*.json"))
+    cache.save(cdir, str(demo), _match())
+    old_stat = demo.stat()
+    demo.write_bytes(b"321")
+    os.utime(demo, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+    assert cache.load(cdir, str(demo)) is None                             # same size/mtime, different contents
+    cache.save(cdir, str(demo), _match())
+    for i in range(8):
+        f = tmp_path / f"d{i}.dem"; f.write_bytes(b"x" * (i + 1)); cache.save(cdir, str(f), _match())
+    assert len(list(cdir.glob("*.json"))) == cache.KEEP
+    assert not list(cdir.glob("*.pkl"))
+
+
+# ---------------------------------------------------------------- parser temp cleanup
+def test_gz_decompression_leaves_no_temp_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    bad = tmp_path / "bad.dem.gz"
+    with gzip.open(bad, "wb") as g:
+        g.write(b"not a demo" * 100)
+    with pytest.raises(parser.DemoParseError):
+        parser.load_demo(bad)
+    assert not list(tmp_path.glob("vodcoach_*"))                          # old code leaked a decompressed copy
+
+
+def test_progress_callback_reports_stages(tmp_path):
+    stages = []
+    bad = tmp_path / "bad.dem"; bad.write_bytes(b"nope" * 50)
+    with pytest.raises(parser.DemoParseError):
+        parser.load_demo(bad, progress=stages.append)
+    assert stages[:2] == ["Подготовка файла", "Парсинг демки (Awpy)"]
+
+
+# ---------------------------------------------------------------- SQLite
+def test_concurrent_saves_keep_database_consistent(tmp_path):
+    from conftest import kill, make
+    from vodcoach.engine import analyze
+    from vodcoach.models import Role
+    store = Store(tmp_path / "c.sqlite")
+    res = analyze(make(2, [kill(1, 10, "1", "6")], {1: "T", 2: "T"}), "1", Role.RIFLER).to_dict()
+    errors = []
+
+    def work(n):
+        try:
+            for i in range(10):
+                r = dict(res); r["match_id"] = f"m{n}-{i}"; store.save(r, "x")
+                store.list_analyses()
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    ts = [threading.Thread(target=work, args=(n,)) for n in range(6)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert not errors and len(store.list_analyses()) == 60 and store.integrity_check() == ["ok"]
+
+
+# ---------------------------------------------------------------- API
+def test_api_jobs_cancel_retry_busy_and_ui_stays_responsive(tmp_path):
+    demo = tmp_path / "x.dem"; demo.write_bytes(b"x")
+    c = TestClient(create_app(Store(tmp_path / "s.sqlite"), loader_spec="fake_loaders:slow"))
+    jid = c.post("/api/jobs", json={"kind": "scan", "path": str(demo)}).json()["job_id"]
+    busy = c.post("/api/jobs", json={"kind": "scan", "path": str(demo)})
+    assert busy.status_code == 409 and busy.json()["active_job_id"] == jid
+    t = time.time(); assert c.get("/api/system").status_code == 200 and time.time() - t < 3   # UI/API not blocked
+    assert c.get("/api/jobs/active").json()["job_id"] == jid
+    assert c.post(f"/api/jobs/{jid}/retry").status_code == 409                   # cannot retry a running job
+    assert c.post(f"/api/jobs/{jid}/cancel").json()["ok"] is True
+    for _ in range(300):
+        s = c.get(f"/api/jobs/{jid}").json()
+        if s["status"] not in ("running", "cancelling"):
+            break
+        time.sleep(0.05)
+    assert s["status"] == "cancelled" and c.get("/api/jobs/active").json() is None
+    assert c.post("/api/jobs", json={"kind": "bogus", "path": str(demo)}).status_code == 400
+    assert c.get("/api/jobs/unknown").status_code == 404 and c.post("/api/jobs/unknown/cancel").status_code == 404
+
+
+def test_stale_workdirs_of_dead_processes_are_purged_live_ones_kept(env):
+    demo, dirs, _ = env
+    root = Path(dirs["home"]) / "tmp"; root.mkdir(parents=True, exist_ok=True)
+    dead = root / "job_999999_abcd1234"; dead.mkdir(); (dead / "big.dem").write_bytes(b"x" * 1000)
+    live = root / f"job_{__import__('os').getpid()}_live0000"; live.mkdir()
+    m = mgr(env)
+    assert not dead.exists() and live.exists()
+    live.rmdir()
+
+
+def test_shutdown_stops_running_worker_and_cleans_up(env):
+    demo, dirs, store = env
+    m = mgr(env, "fake_loaders:slow")
+    job = m.submit("scan", {"path": str(demo)}); wait(m, job, until=("running",)); time.sleep(0.8)
+    assert len(workers()) == 1
+    t = time.time(); m.shutdown()
+    assert m.get(job.id)["status"] == "cancelled" and time.time() - t < 10
+    assert workers() == [] and not list((Path(dirs["home"]) / "tmp").glob("job_*"))
+
+
+def test_export_bundle_uses_store_snapshot_and_roundtrips(tmp_path, monkeypatch):
+    from vodcoach.sync import export_bundle, import_bundle
+    from conftest import kill, make
+    from vodcoach.engine import analyze
+    from vodcoach.models import Role
+
+    store = Store(tmp_path / "source.sqlite")
+    result = analyze(make(2, [kill(1, 10, "1", "6")], {1: "T", 2: "T"}), "1", Role.RIFLER).to_dict()
+    store.save(result, "demo.dem")
+    original = store.export_rows
+    calls = []
+    def tracked_snapshot():
+        calls.append(True)
+        return original()
+    monkeypatch.setattr(store, "export_rows", tracked_snapshot)
+    out = tmp_path / "bundle.json"
+    assert export_bundle(store, out) == 1
+    assert calls == [True]
+    target = Store(tmp_path / "target.sqlite")
+    assert import_bundle(target, out) == 1
+    assert target.get(result["match_id"], "1")["map_name"] == result["map_name"]

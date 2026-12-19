@@ -1,0 +1,51 @@
+"""Behavioural UI tests: the real page JavaScript is executed in jsdom against a live server and real worker processes.
+This is NOT a visual test (no layout/pixels/browser engine). Skipped if node or tools/uitest/node_modules is missing."""
+import json
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pytest
+import uvicorn
+
+from vodcoach.server import create_app
+from vodcoach.store import Store
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "tools" / "uitest" / "job_flow.js"
+pytestmark = pytest.mark.skipif(not shutil.which("node") or not (ROOT / "tools/uitest/node_modules/jsdom").exists(),
+                                reason="node/jsdom not installed (cd tools/uitest && npm install)")
+
+
+def run(tmp_path, loader_spec, scenario):
+    demo = tmp_path / "x.dem"; demo.write_bytes(b"x")
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    server = uvicorn.Server(uvicorn.Config(create_app(Store(tmp_path / "ui.sqlite"), loader_spec=loader_spec),
+                                           host="127.0.0.1", port=port, log_config=None))
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.1)
+    try:
+        p = subprocess.run(["node", str(SCRIPT), f"http://127.0.0.1:{port}/", scenario, str(demo)],
+                           capture_output=True, text=True, timeout=150)
+    finally:
+        server.should_exit = True
+    out = json.loads(p.stdout.strip().splitlines()[-1])
+    failed = [c for c in out["checks"] if not c["ok"]]
+    assert p.returncode == 0 and not failed and "fatal" not in out, out
+    return out
+
+
+def test_ui_job_bar_cancel_and_retry_against_real_worker(tmp_path):
+    out = run(tmp_path, "fake_loaders:slow", "slow")
+    assert len(out["checks"]) >= 8
+
+
+def test_ui_scan_analyze_and_tabs_against_real_worker(tmp_path):
+    out = run(tmp_path, "fake_loaders:ok", "ok")
+    assert len(out["checks"]) >= 8

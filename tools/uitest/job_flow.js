@@ -1,0 +1,65 @@
+// Executes the REAL page (HTML+JS) in jsdom against a live VOD Coach server. Not a visual/browser test:
+// it verifies behaviour (DOM state, buttons, job bar, tabs), not pixels. Usage: node job_flow.js <baseUrl> <slow|ok> <demoPath>
+const { JSDOM } = require("jsdom");
+const [base, scenario, demo] = process.argv.slice(2);
+const checks = [];
+const check = (name, ok, extra = "") => { checks.push({ name, ok: !!ok, extra }); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, ms = 20000, what = "condition") {
+  const t = Date.now();
+  while (Date.now() - t < ms) { try { if (fn()) return true; } catch (e) {} await sleep(100); }
+  throw new Error("timeout waiting for " + what);
+}
+(async () => {
+  const alerts = [];
+  const dom = await JSDOM.fromURL(base, {
+    runScripts: "dangerously", resources: "usable", pretendToBeVisual: true,
+    beforeParse(window) {
+      window.fetch = (u, o) => fetch(new URL(u, base), o);
+      window.alert = (m) => alerts.push(String(m));
+    },
+  });
+  const w = dom.window, d = w.document;
+  const bar = () => d.querySelector("#jobbar").textContent;
+  const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
+  await waitFor(() => d.querySelector("#path"), 15000, "page render");
+  check("page renders with input and nav tabs", d.querySelectorAll("#nav button").length >= 6);
+  d.querySelector("#path").value = demo;
+  if (scenario === "slow") {
+    w.doScan();
+    await waitFor(() => bar().includes("Загрузка демки") && btn(d.querySelector("#jobbar"), "Отменить"), 20000, "running job bar");
+    check("job bar shows stage text and elapsed time", /Этап \d из 4/.test(bar()) && /прошло [\d.]+ с/.test(bar()));
+    await waitFor(() => { const b = d.querySelector("button[onclick='doScan()']"); return b && b.disabled; }, 10000, "start disabled");
+    check("start button is disabled while a job runs", true);
+    btn(d.querySelector("#jobbar"), "Отменить").click();
+    await waitFor(() => bar().includes("Отменено"), 20000, "cancelled state");
+    check("cancel works and UI shows cancelled", true);
+    check("retry button offered after cancel", !!btn(d.querySelector("#jobbar"), "Повторить"));
+    btn(d.querySelector("#jobbar"), "Повторить").click();
+    await waitFor(() => btn(d.querySelector("#jobbar"), "Отменить"), 20000, "retry running");
+    check("retry starts a new job", true);
+    btn(d.querySelector("#jobbar"), "Отменить").click();
+    await waitFor(() => bar().includes("Отменено"), 20000, "second cancel");
+    check("second cancel works", true);
+  } else {
+    w.doScan();
+    await waitFor(() => bar().includes("Готово за"), 30000, "scan done");
+    await waitFor(() => d.querySelector("#pl"), 10000, "player select");
+    check("scan fills player list (10 players)", d.querySelectorAll("#pl option").length === 10);
+    check("job bar reports total time and peak memory", /пик памяти [\d.]+ МБ/.test(bar()));
+    d.querySelector("#pl").value = "1";
+    w.doAnalyze();
+    await waitFor(() => d.querySelectorAll("#main .f").length > 0, 30000, "findings rendered");
+    check("analysis renders finding cards", d.querySelectorAll("#main .f").length > 0);
+    check("fact/conclusion/hypothesis tags are present", /Факт|Вывод|Гипотеза/.test(d.querySelector("#main").textContent));
+    w.go("rounds"); await waitFor(() => d.querySelectorAll("#main table tr").length >= 3, 10000, "round table");
+    check("round review table lists rounds", d.querySelectorAll("#main table tr").length >= 3);
+    w.go("history"); await waitFor(() => d.querySelector("#main").textContent.includes("P1"), 10000, "history");
+    check("history lists the saved analysis", true);
+    w.go("settings"); await waitFor(() => d.querySelector("#main").textContent.includes("Система"), 10000, "settings");
+    check("settings tab shows system info", d.querySelector("#main").textContent.includes("Журнал"));
+  }
+  check("no unexpected alerts", alerts.length === 0, alerts.join(" | "));
+  console.log(JSON.stringify({ scenario, checks }));
+  process.exit(checks.every((c) => c.ok) ? 0 : 1);
+})().catch((e) => { console.log(JSON.stringify({ scenario, checks, fatal: String(e) })); process.exit(2); });

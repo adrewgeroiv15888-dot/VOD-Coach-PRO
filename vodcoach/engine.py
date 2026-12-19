@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .analyzers.awp import analyze_awp, detect_role
+from .analyzers.context import player_side_info
+from .analyzers.duels import analyze_duels
+from .analyzers.rounds import review_rounds
+from .analyzers.team import analyze_team
+from .models import Finding, Match, Role
+
+
+@dataclass
+class AnalysisResult:
+    match_id: str
+    map_name: str
+    steamid: str
+    player_name: str
+    role_requested: str
+    role_used: str
+    team_analysis: bool
+    findings: list = field(default_factory=list)
+    rounds: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    unknown_side_rounds: list = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {"match_id": self.match_id, "map_name": self.map_name, "steamid": self.steamid,
+                "player_name": self.player_name, "role_requested": self.role_requested, "role_used": self.role_used,
+                "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
+                "rounds": self.rounds, "warnings": self.warnings,
+                "unknown_side_rounds": self.unknown_side_rounds}
+
+
+def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = False) -> AnalysisResult:
+    if steamid not in match.players:
+        raise ValueError(f"Игрок {steamid} не найден в демке")
+    role_used = detect_role(match, steamid) if role == Role.AUTO else role.value
+    findings: list[Finding] = analyze_duels(match, steamid)
+    if role_used == Role.AWPER.value:
+        findings += analyze_awp(match, steamid)
+    if team:
+        findings += analyze_team(match, steamid)
+    findings.sort(key=lambda f: (not f.is_issue, -f.severity))
+    warnings = list(match.warnings)
+    info = player_side_info(match, steamid)
+    if info.unknown_rounds:
+        warnings.append(f"Сторона игрока неизвестна в раундах {info.unknown_rounds} (в них нет убийств/смертей, по которым её можно вывести): "
+                        "они не вошли в статистику по сторонам и командный анализ")
+    warnings += [f"Противоречие в данных о сторонах: {c}" for c in info.conflicts]
+    if role == Role.AUTO and not match.capabilities.get("weapon", True) and not match.awp_rounds_hint.get(steamid):
+        warnings.append("Роль определена как rifler по умолчанию: недостаточно данных об оружии (нет kills.weapon, shots, item_events)")
+    return AnalysisResult(match_id=match.match_id, map_name=match.map_name, steamid=steamid,
+                          player_name=match.players[steamid]["name"], role_requested=role.value, role_used=role_used,
+                          team_analysis=team, findings=findings, rounds=review_rounds(match, steamid),
+                          warnings=warnings, unknown_side_rounds=info.unknown_rounds)
