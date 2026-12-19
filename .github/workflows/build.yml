@@ -1,1 +1,145 @@
 
+name: VODCoachPRO Windows build
+on:
+  push: {branches: [main, master], tags: ["v*"]}
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", architecture: x64}
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: tools/uitest/package-lock.json
+      - name: Install UI test dependencies
+        working-directory: tools/uitest
+        run: npm ci
+      - name: Tests (must pass before building)
+        run: python -m pytest -q
+      - name: Read version
+        run: |
+          $v = python -c "from vodcoach import __version__; print(__version__)"
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Build EXE with PyInstaller
+        run: pyinstaller vodcoach.spec --noconfirm
+      - name: Verify the file is a Windows PE executable
+        run: |
+          $f = "dist\VODCoachPRO.exe"
+          $b = [System.IO.File]::ReadAllBytes($f)[0..1]
+          if ($b[0] -ne 77 -or $b[1] -ne 90) { throw "Not a Windows PE file (no MZ header)" }
+          "{0:N1} MB" -f ((Get-Item $f).Length / 1MB)
+      - name: Self-test EXE with Python removed from PATH
+        run: |
+          $clean = Join-Path $env:RUNNER_TEMP "clean"; New-Item -ItemType Directory $clean -Force | Out-Null
+          Copy-Item "dist\VODCoachPRO.exe" $clean
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:PYTHONHOME, Env:PYTHONPATH, Env:VIRTUAL_ENV, Env:pythonLocation -ErrorAction SilentlyContinue
+          if (Get-Command python -ErrorAction SilentlyContinue) { throw "python is still on PATH - test is invalid" }
+          $p = Start-Process -FilePath "$clean\VODCoachPRO.exe" -ArgumentList "--selftest","$clean\selftest.json","--expect-frozen" -Wait -PassThru
+          Get-Content "$clean\selftest.json"
+          if ($p.ExitCode -ne 0) { throw "EXE self-test failed" }
+      - name: GUI launch smoke test (no Python on PATH)
+        run: |
+          $home_ = Join-Path $env:RUNNER_TEMP "gui_home"; $env:VODCOACH_HOME = $home_
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $proc = Start-Process -FilePath "dist\VODCoachPRO.exe" -PassThru
+          $log = Join-Path $home_ "logs\vodcoach.log"; $url = $null
+          for ($i = 0; $i -lt 90 -and -not $url; $i++) {
+            Start-Sleep -Seconds 1
+            if (Test-Path $log) { $m = Select-String -Path $log -Pattern 'http://127\.0\.0\.1:\d+/' | Select-Object -First 1; if ($m) { $url = $m.Matches[0].Value } }
+          }
+          try {
+            if (-not $url) { if (Test-Path $log) { Get-Content $log }; throw "GUI did not start the local server within 90 s" }
+            $sys = Invoke-RestMethod ($url + "api/system"); $sys | ConvertTo-Json
+            foreach ($d in "data","reports","logs") { if (-not (Test-Path (Join-Path $home_ $d))) { throw "missing folder $d" } }
+            if ($proc.HasExited) { throw "GUI process exited early" }
+          } finally { taskkill /PID $proc.Id /T /F | Out-Null }
+      - name: Package ZIP (portable)
+        run: |
+          $stage = "stage\VODCoachPRO"; New-Item -ItemType Directory $stage -Force | Out-Null
+          Copy-Item "dist\VODCoachPRO.exe" $stage
+          Copy-Item "installer\README_RU.txt" $stage
+          New-Item "$stage\portable.txt" -ItemType File | Out-Null
+          Compress-Archive -Path "stage\VODCoachPRO" -DestinationPath "dist\VODCoachPRO-windows-x64.zip"
+      - name: Build installer (Inno Setup)
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=$env:VERSION installer\vodcoach.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - name: Test installer (silent install, run installed EXE, uninstall)
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "installed"
+          $setup = "dist\VODCoachPRO_Setup.exe"
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\VODCoachPRO.exe")) { throw "installed EXE missing" }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $t = Start-Process "$dir\VODCoachPRO.exe" -ArgumentList "--selftest","$env:RUNNER_TEMP\inst_selftest.json","--expect-frozen" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\inst_selftest.json"
+          if ($t.ExitCode -ne 0) { throw "installed EXE self-test failed" }
+          $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "uninstall failed" }
+      - name: Checksums
+        run: |
+          Get-ChildItem dist\*.exe, dist\*.zip | ForEach-Object { "{0} {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } | Out-File dist\SHA256SUMS.txt -Encoding ascii
+          Get-Content dist\SHA256SUMS.txt
+      - name: Verify that every deliverable exists before upload
+        run: |
+          foreach ($n in "VODCoachPRO.exe","VODCoachPRO_Setup.exe","VODCoachPRO-windows-x64.zip","SHA256SUMS.txt") {
+            $f = Join-Path "dist" $n
+            if (-not (Test-Path $f)) { throw "MISSING deliverable: $f" }
+            "{0,-32} {1,12:N0} bytes" -f $n, (Get-Item $f).Length
+          }
+          if ((Get-Item "dist\VODCoachPRO.exe").Length -lt 10MB) { throw "EXE suspiciously small" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VODCoachPRO-windows
+          path: |
+            dist/VODCoachPRO.exe
+            dist/VODCoachPRO-windows-x64.zip
+            dist/VODCoachPRO_Setup.exe
+            dist/SHA256SUMS.txt
+      - name: Publish GitHub Release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/VODCoachPRO.exe
+            dist/VODCoachPRO-windows-x64.zip
+            dist/VODCoachPRO_Setup.exe
+            dist/SHA256SUMS.txt
+  verify-artifact:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: VODCoachPRO-windows, path: dl}
+      - name: Check downloaded artifact contents and checksums
+        run: |
+          Get-ChildItem dl -Recurse -File | ForEach-Object { "{0,-32} {1,12:N0} bytes" -f $_.Name, $_.Length }
+          foreach ($n in "VODCoachPRO.exe","VODCoachPRO_Setup.exe","VODCoachPRO-windows-x64.zip","SHA256SUMS.txt") {
+            if (-not (Test-Path "dl\$n")) { throw "MISSING in artifact: $n" }
+          }
+          foreach ($line in Get-Content dl\SHA256SUMS.txt) {
+            $h, $name = $line -split "\s+", 2
+            $actual = (Get-FileHash "dl\$name" -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $h) { throw "checksum mismatch: $name" }
+          }
+          $b = [System.IO.File]::ReadAllBytes("dl\VODCoachPRO.exe")[0..1]
+          if ($b[0] -ne 77 -or $b[1] -ne 90) { throw "VODCoachPRO.exe is not a Windows PE file" }
+          Expand-Archive dl\VODCoachPRO-windows-x64.zip -DestinationPath zipcheck
+          foreach ($n in "VODCoachPRO.exe","portable.txt") { if (-not (Test-Path "zipcheck\VODCoachPRO\$n")) { throw "ZIP lacks $n" } }
+          "ARTIFACT OK"
