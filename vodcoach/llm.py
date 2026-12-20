@@ -13,46 +13,56 @@ import urllib.error
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 
 def _cloud_text(payload: dict, api_key: str, model: str, timeout: int) -> str:
-    """Call OpenAI's hosted chat API; the credential stays on the local app server."""
+    """Call Google Gemini Developer API; key remains on the local app server."""
     key = (api_key or "").strip()
     if not key:
-        raise RuntimeError("Для облачного AI добавьте API-ключ в Настройки.")
+        raise RuntimeError("Для облачного AI добавьте бесплатный API-ключ Google AI Studio в Настройки.")
+    model_id = (model or "gemini-3.8-flash").strip()
+    if not model_id.startswith("models/"):
+        model_id = "models/" + model_id
+    url = "https://generativelanguage.googleapis.com/v1beta/" + model_id + ":generateContent"
+    system = payload.get("system", "")
+    user_prompt = payload.get("prompt", "")
+    generation = dict(payload.get("generationConfig") or {})
+    if "temperature" not in generation:
+        generation["temperature"] = 0.2
     body = {
-        "model": (model or "gpt-6-luna").strip(),
-        "reasoning_effort": "none",
-        "store": False,
-        "messages": [
-            {"role": "system", "content": payload.get("system", "")},
-            {"role": "user", "content": payload.get("prompt", "")},
-        ],
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": generation,
     }
     req = urllib.request.Request(
-        "https://api.openai.com/v1/chat/completions",
-        method="POST",
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
+        url, method="POST",
+        headers={"Content-Type": "application/json", "x-goog-api-key": key},
         data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
             data = json.loads(response.read().decode("utf-8"))
-        answer = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
-        answer = answer.strip() if isinstance(answer, str) else ""
+        candidates = data.get("candidates") or []
+        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+        answer = "\n".join(p.get("text", "") for p in parts if isinstance(p.get("text"), str)).strip()
         if not answer:
-            raise RuntimeError("Облачный AI вернул пустой ответ.")
+            feedback = data.get("promptFeedback") or {}
+            reason = feedback.get("blockReason")
+            raise RuntimeError("Google Gemini не вернул текст" + (f" (блокировка: {reason})" if reason else "") + ".")
         return answer
     except urllib.error.HTTPError as error:
         try:
             detail = json.loads(error.read().decode("utf-8")).get("error", {}).get("message")
         except Exception:
             detail = None
+        if error.code == 400:
+            raise RuntimeError("Google Gemini отклонил запрос. Проверьте модель и формат данных." + (f" {detail}" if detail else "")) from error
         if error.code == 401:
-            raise RuntimeError("API-ключ не принят. Проверьте ключ в настройках.") from error
+            raise RuntimeError("Google AI API-ключ не принят. Проверьте ключ из Google AI Studio.") from error
+        if error.code == 403:
+            raise RuntimeError("Google не разрешил бесплатный API для этого проекта или ключа. Проверьте доступ Free Tier в AI Studio. " + (detail or "")) from error
         if error.code == 429:
-            raise RuntimeError("Лимит или баланс API исчерпан. Проверьте биллинг и лимиты провайдера.") from error
-        raise RuntimeError(f"Ошибка облачного AI (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
+            raise RuntimeError("Бесплатный лимит Google Gemini исчерпан. Подождите сброса квоты и повторите запрос.") from error
+        raise RuntimeError(f"Ошибка Google Gemini API (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
     except urllib.error.URLError as error:
-        raise RuntimeError(f"Нет соединения с облачным AI: {error.reason}") from error
-
+        raise RuntimeError(f"Нет соединения с Google Gemini: {error.reason}") from error
 
 
 
