@@ -173,7 +173,8 @@ async function startJob(kind,body,onDone){const r=await fetch("/api/jobs",{metho
 async function cancelJob(){if(!JOB)return;await api(`/api/jobs/${JOB.job_id}/cancel`,{});pollJob(JOB.job_id)}
 async function retryJob(){if(!JOB)return;const old=JOB;try{const d=await api(`/api/jobs/${old.job_id}/retry`,{});JOBDONE[d.job_id]=old.kind=="scan"?(r=>{state.scan=r}):(r=>{state.result=r});pollJob(d.job_id);render()}catch(e){alert(e.message)}}
 function nav(){$("#nav").innerHTML=Object.entries(tabs).map(([k,v])=>`<button class="${state.tab==k?"on":""}" onclick="go('${k}')">${v}</button>`).join("")}
-function go(t){stopMapPlayback();state.tab=t;nav();render()}\nfunction setSection(s){if(s!=="map")stopMapPlayback();state.section=s;render()}
+function go(t){stopMapPlayback();state.tab=t;nav();render()}
+function setSection(s){if(s!=="map")stopMapPlayback();state.section=s;render()}
 function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{fact:"Факт",conclusion:"Вывод",hypothesis:"Вероятная причина"}[f.level]}</span>
  <span class="mut"> · уверенность: ${f.confidence_label}${f.level=="conclusion"&&f.confidence!=null?" ("+Math.round(f.confidence*100)+"%)":""}${f.side?" · "+f.side:""}</span>
  <h3>${esc(f.title)}</h3><p>${esc(f.summary)}</p>
