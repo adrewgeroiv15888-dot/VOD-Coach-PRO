@@ -121,7 +121,7 @@ def _friendly_distance(value):
     return round(float(value) * 0.0254, 1)
 
 
-def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gpt-6-luna", api_key: str = "") -> dict:
+def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gemini-3.8-flash", api_key: str = "") -> dict:
     required = ("title", "level", "summary", "metrics", "alternatives")
     missing = [k for k in required if k not in finding]
     if missing:
@@ -208,7 +208,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gp
 
 
 def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
-                   model: str = "gpt-6-luna", api_key: str = "") -> dict:
+                   model: str = "gemini-3.8-flash", api_key: str = "") -> dict:
     """Explain a positive multi-kill sequence without treating outcome as proof of perfect decisions."""
     required = ("title", "level", "summary", "metrics", "alternatives", "evidence")
     missing = [k for k in required if k not in finding]
@@ -238,8 +238,8 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
-                 model: str = "gpt-6-luna", api_key: str = "") -> dict:
-    """Analyze the whole parsed match timeline; Ollama receives structured demo data, not the binary .dem."""
+                 model: str = "gemini-3.8-flash", api_key: str = "") -> dict:
+    """Analyze the whole parsed match timeline; Google Gemini receives structured demo data, not the binary .dem."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
     sid = str(analysis.get("steamid") or "")
