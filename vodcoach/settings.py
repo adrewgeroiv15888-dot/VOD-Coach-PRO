@@ -62,7 +62,10 @@ class Settings:
 
     def update(self, patch: dict) -> dict:
         with self._lock:
-            self.data.update(self._clean(patch))
+            cleaned = self._clean(patch)
+            if "ai_api_key" in cleaned and not cleaned["ai_api_key"].strip():
+                cleaned.pop("ai_api_key")
+            self.data.update(cleaned)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(tmp, self.path)
