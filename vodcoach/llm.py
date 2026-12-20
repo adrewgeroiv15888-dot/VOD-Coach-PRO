@@ -255,6 +255,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
 
     sid = str(analysis.get("steamid") or "")
+    roster = analysis.get("players") or {}
     snapshots = analysis.get("map_snapshots") or []
     by_round = {}
     for row in snapshots:
@@ -400,7 +401,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         # frames above are for readable context; this trace preserves the complete observed
         # positional dataset for the batch reviewer.
         position_samples = [
-            [int(row["tick"]), str(row.get("steamid") or ""), round(float(row["x"]), 1),
+            [int(row["tick"]), (roster.get(str(row.get("steamid") or ""), {}) or {}).get("name") or row.get("name") or "Игрок", round(float(row["x"]), 1),
              round(float(row["y"]), 1), row.get("yaw"), row.get("side"), row.get("health"),
              row.get("active_weapon"), row.get("armor")]
             for row in rows
