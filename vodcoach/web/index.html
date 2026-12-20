@@ -450,9 +450,11 @@ function teamMetric(match,player,key){
 function utilitySummary(p,sid,match){
  const c=(p?.team_contribution?.players||[]).find(x=>String(x.steamid)===String(sid))||{};
  const official=(match?.player_stats||{})[String(sid)]||{};
- const playerName=match?.players?.[String(sid)]?.name||match?.players?.[String(sid)]?.player_name;
+ const playerName=match?.players?.[String(sid)]?.name||match?.players?.[String(sid)]?.player_name||(String(match?.steamid||"")===String(sid)?match?.player_name:null);
  const trajectoryRows=Array.isArray(match?.grenade_trajectories)?match.grenade_trajectories:null;
- const derivedThrows=match?.capabilities?.grenades===true&&trajectoryRows&&playerName?trajectoryRows.filter(g=>String(g.player||g.thrower||"")===String(playerName)).length:null;
+ const derivedThrows=match?.capabilities?.grenades===true&&trajectoryRows?trajectoryRows.filter(g=>
+  (String(g.thrower_steamid||"")===String(sid))||(playerName&&String(g.player||g.thrower||"").trim().toLowerCase()===String(playerName).trim().toLowerCase())
+ ).length:null;
  const value=(known,primary,fallback)=>known?primary:(fallback!=null?fallback:"—");
  const throws=derivedThrows!=null?derivedThrows:value(c.utility_throws_known,c.utility_throws,null);
  const damage=value(c.utility_damage_known,c.utility_damage,official.utility_damage);
@@ -466,7 +468,10 @@ function utilitySummary(p,sid,match){
   ["🤝","Флеш-ассисты",assists],
   ["🏆","Выигранные клатчи",clutches]
  ];
- return '<section class="player-section"><h3>Utility и игровые ситуации</h3><div class="utility-grid">'+items.map(x=>'<div class="utility-stat"><b>'+x[0]+' '+x[2]+'</b><span>'+x[1]+'</span></div>').join("")+'</div><p class="mut">Показатели берутся из статистики демки и траекторий гранат; «—» остаётся только там, где источник не содержит достоверного значения.</p></section>';
+ const ownNades=trajectoryRows?(trajectoryRows.filter(g=>(String(g.thrower_steamid||"")===String(sid))||(playerName&&String(g.player||g.thrower||"").trim().toLowerCase()===String(playerName).trim().toLowerCase()))):[];
+ const nadeTypes={};ownNades.forEach(g=>{const label=grenadeLabel(g.type);nadeTypes[label]=(nadeTypes[label]||0)+1});
+ const typeLine=Object.keys(nadeTypes).length?'<div class="utility-type-list">'+Object.entries(nadeTypes).map(([k,v])=>'<span>'+esc(k)+': <b>'+v+'</b></span>').join("")+'</div>':(match?.capabilities?.grenades===true?'<p class="mut">Броски этого игрока не зарегистрированы.</p>':'<p class="mut">В этой демке парсер не подтвердил источник траекторий гранат. Проверьте раздел диагностики парсера.</p>');
+ return '<section class="player-section"><h3>Utility и игровые ситуации</h3><div class="utility-grid">'+items.map(x=>'<div class="utility-stat"><b>'+x[0]+' '+x[2]+'</b><span>'+x[1]+'</span></div>').join("")+'</div><h4>Броски по типам</h4>'+typeLine+'<p class="mut">«—» означает, что соответствующая метрика не записана в демке; подтверждённые броски и их траектории показываются отдельно.</p></section>';
 }
 
 const LOCAL_GEAR_ICONS={
@@ -862,3 +867,19 @@ async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").va
 async function render(){const v={analyze:viewAnalyze,recurring:viewRecurring,plan:viewPlan,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();const show3d=state.tab==="analyze"&&state.result&&state.section==="map"&&state.replay3dVisible,host=document.getElementById("persistent-replay-3d");if(host){host.style.display=show3d?"block":"none";if(show3d){const frame=document.getElementById("replay-3d-frame"),demo=String(state.path||"").trim(),target="/3d-viewer/?demo="+encodeURIComponent(demo);if(frame&&demo&&frame.dataset.demo!==demo){frame.dataset.demo=demo;frame.src=target}}}if(state.tab==="analyze"&&state.result&&state.section==="map"){const shell=document.getElementById("map-2d-shell");if(shell)shell.style.display=state.replay3dVisible?"none":"";await loadRadar();drawMap();if(!state.mapPlaying&&!state.pauseMapOnOpen)startMapPlayback();state.pauseMapOnOpen=false}}
 loadS().then(()=>{state.path=S.last_demo||"";state.steamid=S.last_steamid||"";nav();render();api("/api/jobs/active").then(a=>{if(a)pollJob(a.job_id)})});api("/api/system").then(s=>$("#sys").textContent=s.gpu.nvidia_gpu?"GPU: "+s.gpu.detail.split(",")[0]:"GPU: нет");
 </script></body></html>
+
+<style>
+.round-situations,.round-utility,.round-timeline{margin:14px 0;padding:13px 15px;background:#0e1722;border:1px solid #29394c;border-radius:9px}
+.round-situations h4,.round-utility h4,.round-timeline h4{margin:0 0 10px;color:#dce7f5;font-size:13px}
+.situation-chips,.utility-type-list{display:flex;flex-wrap:wrap;gap:7px}
+.situation-chip,.utility-type-list span{padding:6px 9px;border-radius:7px;background:#19283a;border:1px solid #344a63;color:#c9d9eb;font-size:11px}
+.round-utility .mut{margin:0}
+.utility-round-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px}
+.utility-round-item{display:flex;flex-direction:column;gap:3px;padding:9px 10px;background:#142332;border:1px solid #2b4355;border-radius:7px;font-size:11px}
+.utility-round-item small{color:#91a5bd}
+.round-timeline{display:flex;flex-direction:column;gap:5px}
+.round-timeline .round-kill-row{display:grid;grid-template-columns:55px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 8px;background:#121e2b;border:1px solid #24364a;border-radius:6px;font-size:11px}
+.round-timeline .utility-event{border-left:2px solid #55b8a4}
+.round-timeline .item-event{border-left:2px solid #7ca6d9}
+@media(max-width:600px){.round-timeline .round-kill-row{grid-template-columns:48px minmax(0,1fr)}.round-timeline .round-kill-side{grid-column:2}}
+</style>
