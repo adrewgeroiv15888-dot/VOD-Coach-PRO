@@ -95,6 +95,8 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     check("settings tab shows system info", d.querySelector("#main").textContent.includes("Журнал"));
   }
   check("no unexpected alerts", alerts.length === 0, alerts.join(" | "));
+  const failedChecks = checks.filter((c) => !c.ok);
+  if (failedChecks.length) console.log("FAILED_CHECKS " + JSON.stringify(failedChecks));
   console.log(JSON.stringify({ scenario, checks, jsdomErrors }));
-  process.exit(checks.every((c) => c.ok) ? 0 : 1);
+  process.exit(failedChecks.length === 0 ? 0 : 1);
 })().catch((e) => { console.log(JSON.stringify({ scenario, checks, jsdomErrors, fatal: String(e) })); process.exit(2); });
