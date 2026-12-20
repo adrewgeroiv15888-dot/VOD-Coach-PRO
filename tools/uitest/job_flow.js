@@ -11,6 +11,11 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  const w=dom.window,d=w.document;
  await waitFor(()=>d.querySelector("#demoPath")&&d.querySelector("#scanBtn"),15000,"new workspace");
  check("modern workspace and primary navigation render",d.querySelectorAll("#nav button").length>=5&&!!d.querySelector("#page-review"));
+ check("Training, AI Coach and Goals have separate routes",
+   d.querySelector('[data-page="training"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page&&
+   d.querySelector('[data-page="goals"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page);
+ check("Weapons & Utility has its own page",!!d.querySelector('[data-page="weapons"]')&&!!d.querySelector("#page-weapons"));
+ check("2D Replay exposes playback and round clock",!!d.querySelector("#play2d")&&!!d.querySelector("#tickLabel"));
  d.querySelector("#demoPath").value=demo;
  d.querySelector("#scanBtn").click();
  if(scenario==="slow"){
@@ -53,6 +58,14 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector('[data-page="replay"]').click();
   await waitFor(()=>d.querySelector("#replayTitle").textContent.length>0,15000,"replay");
   check("2D replay page opens with timeline and map viewport",!!d.querySelector("#mapInner")&&!!d.querySelector("#tickSlider"));
+  let opened3d="";w.open=(url)=>{opened3d=String(url);return null};d.querySelector("#open3d").click();
+  check("3D Replay receives the selected demo path",opened3d.includes("/3d-viewer/?demo=")&&opened3d.includes(encodeURIComponent(demo)));
+  d.querySelector('[data-page="training"]').click();
+  check("Training opens its own section",!d.querySelector("#page-training").classList.contains("hidden"));
+  d.querySelector('[data-page="goals"]').click();
+  check("Goals opens its own section",!d.querySelector("#page-goals").classList.contains("hidden"));
+  d.querySelector('[data-page="weapons"]').click();
+  check("Weapons & Utility opens its own section",!d.querySelector("#page-weapons").classList.contains("hidden"));
  }
  check("no unexpected JavaScript errors",errors.length===0,errors.join(" | "));
  const failed=checks.filter(x=>!x.ok);console.log(JSON.stringify({scenario,checks,jsdomErrors:errors}));process.exit(failed.length?1:0);
