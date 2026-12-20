@@ -214,12 +214,16 @@ class ProKnowledge:
                 self._job["finished_at"] = time.time()
                 self._job["current"] = ""
 
-    def learn_file(self, source_file: str) -> dict:
-        """Automatically learn factual episodes from a demo after a successful player analysis."""
+    def learn_file(self, source_file: str, match=None) -> dict:
+        """Automatically learn factual episodes from a demo after a successful player analysis.
+
+        Reuses the parsed match from the local demo cache when the caller provides it;
+        falls back to parsing the source file when no cached object is available.
+        """
         path = Path(source_file).expanduser()
         if not path.is_file() or not path.name.lower().endswith(DEMO_SUFFIXES):
             raise ValueError(f"Файл демки не найден или формат не поддерживается: {path}")
-        match = load_demo(path)
+        match = match or load_demo(path)
         episodes = extract_episodes(match, str(path))
         with self._connect() as db:
             exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
