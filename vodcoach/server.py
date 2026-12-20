@@ -8,6 +8,9 @@ import sys
 import json
 import subprocess
 import uuid
+import gzip
+import bz2
+import shutil
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -215,19 +218,38 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.post("/api/3d-viewer/parse")
     def parse_3d_demo(req: PathReq):
-        demo = Path(req.path).expanduser()
-        if not demo.is_file() or demo.suffix.lower() != ".dem":
-            raise HTTPException(400, "Для 3D Replay выбери распакованный файл .dem")
+        source_demo = Path(req.path).expanduser().resolve()
+        name = source_demo.name.lower()
+        supported = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
+        if not source_demo.is_file() or not name.endswith(supported):
+            raise HTTPException(400, "Для 3D Replay выбери файл .dem, .dem.gz, .dem.bz2 или .dem.zst")
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
         parser_exe = base / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
         if not parser_exe.is_file():
             raise HTTPException(503, "Компонент 3D-парсера не установлен в этой сборке")
         out_dir = dirs["data"] / "3d_replay"
         out_dir.mkdir(parents=True, exist_ok=True)
-        output = out_dir / f"replay-{uuid.uuid4().hex}.pb"
+        token = uuid.uuid4().hex
+        output = out_dir / f"replay-{token}.pb"
+        unpacked = out_dir / f"demo-{token}.dem"
+        demo_to_parse = source_demo
         try:
+            if name.endswith(".dem.gz"):
+                with gzip.open(source_demo, "rb") as src, unpacked.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_parse = unpacked
+            elif name.endswith(".dem.bz2"):
+                with bz2.open(source_demo, "rb") as src, unpacked.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_parse = unpacked
+            elif name.endswith((".dem.zst", ".dem.zstd")):
+                import zstandard
+                with source_demo.open("rb") as compressed, unpacked.open("wb") as dst:
+                    with zstandard.ZstdDecompressor().stream_reader(compressed) as src:
+                        shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_parse = unpacked
             completed = subprocess.run(
-                [str(parser_exe), str(demo.resolve()), "--output", str(output)],
+                [str(parser_exe), str(demo_to_parse), "--output", str(output)],
                 cwd=str(parser_exe.parent), capture_output=True, text=True, timeout=900,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
@@ -240,16 +262,15 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 raise HTTPException(422, f"Не удалось разобрать демку для 3D: {detail[:1200]}")
             if not output.is_file():
                 raise HTTPException(500, "3D-парсер не создал replay-файл")
-            payload = output.read_bytes()
-            return Response(payload, media_type="application/octet-stream",
+            return Response(output.read_bytes(), media_type="application/octet-stream",
                             headers={"Cache-Control": "no-store"})
         except subprocess.TimeoutExpired as e:
             raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
+        except (OSError, EOFError) as e:
+            raise HTTPException(422, f"Не удалось распаковать демку: {e}") from e
         finally:
-            try:
-                output.unlink(missing_ok=True)
-            except OSError:
-                pass
+            output.unlink(missing_ok=True)
+            unpacked.unlink(missing_ok=True)
 
     def _steam_cs2_candidates() -> list[Path]:
         roots: list[Path] = []
