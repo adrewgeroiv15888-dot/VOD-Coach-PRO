@@ -26,17 +26,16 @@ def test_round_timeline_has_killer_sides_and_countdown_clock():
 
 def test_map_hud_and_round_buy_ui_are_present():
     html = (ROOT / "vodcoach" / "web" / "index.html").read_text(encoding="utf-8")
-    assert 'id="map-tournament-top"' in html or 'class="map-tournament-top"' in html
-    assert 'id="map-killfeed"' in html
-    assert 'data-player-id="' in html
-    assert "function roundBroadcast(selected,r)" in html
-    assert "round-buy-team" in html
-    assert "roundClockAt" in html
-    assert "function renderLoadoutVisual(p)" in html
-    assert "grenades:\"Гранаты\"" not in html
-    assert "Compact, evidence-first replay layout" in html
-    assert "function explainImpact" in html and 'level:"hypothesis"' in html
-    assert "Replay · HUD" not in html
+    assert 'id="page-review"' in html
+    assert 'id="page-replay"' in html
+    assert 'id="page-coach"' in html
+    assert 'id="mapInner"' in html
+    assert "preserveAspectRatio" in html
+    assert "frameTicks" in html
+    assert "function currentFrame()" in html
+    assert "function drawMap()" in html
+    assert "rounds.map((r,i)" in html
+    assert "AI Coach" in html
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
