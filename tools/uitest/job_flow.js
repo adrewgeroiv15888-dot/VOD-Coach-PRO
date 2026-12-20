@@ -59,7 +59,7 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     await waitFor(() => /Лучшие моменты|Мульти-киллы не найдены/.test(d.querySelector("#main").textContent), 10000, "best moments tab");
     check("best moments tab opens and explains its multi-kill criteria", !!d.querySelector(".moment-card") || d.querySelector("#main").textContent.includes("Мульти-киллы не найдены"));
     [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Гранаты").click();
-    await waitFor(() => !!d.querySelector(".lineup-item") || d.querySelector("#main").textContent.includes("Библиотека раскидок"), 15000, "grenade lineup library");
+    await waitFor(() => !!d.querySelector(".lineup-item"), 15000, "grenade lineup library");
     check("grenade tab loads the bundled lineup library", !!d.querySelector(".lineup-item") && /Библиотека раскидок/.test(d.querySelector("#main").textContent));
     [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Статистика").click();
     await waitFor(() => !!d.querySelector(".match-outcome"), 10000, "match statistics");
