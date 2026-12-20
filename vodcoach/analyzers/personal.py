@@ -124,10 +124,12 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
             else:
                 trade_status = "no_teammates_alive"
                 outcome_note = "К моменту твоей смерти живых союзников уже не осталось."
+            mine_before = ctx.t_before if k.victim_side == "T" else ctx.ct_before
+            enemy_before = ctx.ct_before if k.victim_side == "T" else ctx.t_before
+            clock_before = f"{int(max(0.0, 115.0 - ctx.time_in_round)) // 60:02d}:{int(max(0.0, 115.0 - ctx.time_in_round)) % 60:02d}" if ctx.time_in_round is not None else "время неизвестно"
             advice = (
-                outcome_note + " Это описание результата, а не оценка качества твоего решения. "
-                "Самостоятельный пик может быть правильным, если он решает задачу по контролю карты, "
-                "информации или таймингу. Нужен разбор цели и контекста до контакта."
+                f"{clock_before}: до контакта было {mine_before} игроков своей стороны против {enemy_before} соперников. "
+                + outcome_note
             )
             awp_context = rd.num in awp_rounds
             if awp_context:
@@ -135,8 +137,6 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
                            "но оружие именно в момент смерти демка не подтверждает.")
             round_won = bool(rd.winner_side and rd.winner_side == k.victim_side)
             earlier_kill = any(x.is_duel and x.attacker == sid and x.tick < k.tick for x in match.kills if x.round == rd.num)
-            mine_before = ctx.t_before if k.victim_side == "T" else ctx.ct_before
-            enemy_before = ctx.ct_before if k.victim_side == "T" else ctx.t_before
             # A clean label needs several positive facts. An error label needs several independent
             # warning signals; no-trade or no-teammates alone never decides the category.
             if ctx.traded and round_won and earlier_kill:
