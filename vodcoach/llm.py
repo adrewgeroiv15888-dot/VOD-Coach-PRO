@@ -67,7 +67,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
     prompt = ("Ты тренер по CS2. Перескажи вывод простым языком в 3-5 предложениях. "
               "Используй ТОЛЬКО данные ниже, не добавляй новых фактов, цифр и причин. "
-              "Не называй гипотезу фактом. Если данных мало, прямо скажи об этом.\\n\\n" +
+              "Не называй гипотезу фактом. Если данных мало, прямо скажи об этом.\n\n" +
               json.dumps(facts, ensure_ascii=False))
     payload = {"model": model.strip(), "prompt": prompt, "stream": False}
     req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
