@@ -36,7 +36,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 .win{color:var(--ok)}.loss{color:var(--bad)}
 .ind{height:5px;border-radius:4px;background:var(--panel2);overflow:hidden;position:relative;margin:9px 0}.ind i{position:absolute;inset:0 auto 0 -35%;width:35%;background:var(--acc);animation:slide 1.2s ease-in-out infinite}@keyframes slide{to{left:100%}}
 .steps{display:flex;gap:6px;margin:6px 0}.steps b{flex:1;height:4px;border-radius:2px;background:var(--line)}.steps b.on{background:var(--acc)}
-.sw{display:flex;gap:8px;align-items:center}.sw input{width:auto;min-height:0}.map-frame{background:#101720;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px}.map-frame svg{display:block;width:100%;height:auto;max-height:70vh}.map-legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--mut);font-size:12px}
+.sw{display:flex;gap:8px;align-items:center}.sw input{width:auto;min-height:0}.map-frame{background:#101720;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px;position:relative;max-width:980px;margin-left:auto;margin-right:auto}.radar-stage{position:relative;width:100%;line-height:0}.radar-stage img{display:block;width:100%;height:auto}.radar-stage svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.map-legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--mut);font-size:12px;margin-top:10px}
 .kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}.kpi{background:#151d28;border:1px solid #283343;border-radius:10px;padding:13px 15px}.kpi-label{font-size:11px;color:var(--mut);font-weight:650}.kpi-value{font-size:24px;font-weight:800;letter-spacing:-.6px;margin-top:2px}.kpi-sub{font-size:11px;color:var(--mut)}
 .section-fold{background:#111821;border:1px solid var(--line);border-radius:10px;padding:0 15px;margin:12px 0}.section-fold>summary{padding:14px 0;font-size:13px;color:#e0e7f0}.section-fold[open]{padding-bottom:14px}.section-fold .grid{margin-top:10px}
 @media(max-width:850px){.app-shell{grid-template-columns:1fr}.sidebar{position:sticky;top:62px;height:auto;padding:8px 12px;border-right:0;border-bottom:1px solid var(--line);z-index:8}.sidebar-label,.side-note{display:none}nav{flex-direction:row;overflow-x:auto;gap:5px}nav button{width:auto;white-space:nowrap;padding:9px 12px}nav button:before{display:none!important}.workspace main{padding:20px 16px 40px}#jobbar{padding:0 16px}}
@@ -47,7 +47,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 <script>
 const $=s=>document.querySelector(s);const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const tabs={analyze:"Анализ",map:"Карта",rounds:"Раунды",recurring:"Повторы",plan:"План",history:"История",settings:"Настройки"};
-let state={tab:"analyze",scan:null,result:null,path:"",steamid:"",mapRound:null,mapTick:0};let S={};
+let state={tab:"analyze",scan:null,result:null,path:"",steamid:"",mapRound:null,mapTick:0,radar:null,radarMap:null};let S={};
 async function loadS(){S=await api("/api/settings")}
 async function saveS(p){S=await api("/api/settings",{method:"PUT",body:p})}
 async function checkOllama(){const el=$("#ollama-status");el.textContent="Проверяю подключение…";try{const url=$("#u").value.trim();const r=await api("/api/ollama/models?url="+encodeURIComponent(url),{method:"GET"});if(!r.available){el.textContent="Ollama недоступен: "+r.error;return}const names=r.models||[];el.textContent=names.length?"Подключение работает. Установленные модели: "+names.join(", "):"Ollama запущен, но моделей нет. Установите модель командой ollama pull qwen2.5:7b-instruct.";const chosen=$("#m").value.trim();if(chosen&&!names.includes(chosen))el.textContent+=" Выбранная модель «"+chosen+"» не найдена в списке. Укажите точное имя или установите её через ollama pull."}catch(e){el.textContent="Ошибка проверки: "+e.message}}
@@ -77,22 +77,22 @@ async function cancelJob(){if(!JOB)return;await api(`/api/jobs/${JOB.job_id}/can
 async function retryJob(){if(!JOB)return;const old=JOB;try{const d=await api(`/api/jobs/${old.job_id}/retry`,{});JOBDONE[d.job_id]=old.kind=="scan"?(r=>{state.scan=r}):(r=>{state.result=r});pollJob(d.job_id);render()}catch(e){alert(e.message)}}
 function nav(){$("#nav").innerHTML=Object.entries(tabs).map(([k,v])=>`<button class="${state.tab==k?"on":""}" onclick="go('${k}')">${v}</button>`).join("")}
 function go(t){state.tab=t;nav();render()}
-function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{fact:"Факт",conclusion:"Вывод",hypothesis:"Гипотеза"}[f.level]}</span>
+function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{fact:"Факт",conclusion:"Вывод",hypothesis:"Вероятная причина"}[f.level]}</span>
  <span class="mut"> · уверенность: ${f.confidence_label}${f.level=="conclusion"&&f.confidence!=null?" ("+Math.round(f.confidence*100)+"%)":""}${f.side?" · "+f.side:""}</span>
  <h3>${esc(f.title)}</h3><p>${esc(f.summary)}</p>
  ${f.level=="conclusion"&&f.confidence!=null?`<div class="bar"><i style="width:${f.confidence*100}%"></i></div>`:""}
- ${f.evidence.length?`<details><summary>Доказательства (${f.evidence.length})</summary><ul>${f.evidence.map(e=>`<li>${esc(e.text)} <span class="mut">[р.${e.round}${e.tick?", тик "+e.tick:""}]</span></li>`).join("")}</ul></details>`:""}
+ ${f.evidence.length?`<details><summary>Доказательства (${f.evidence.length})</summary><ul>${f.evidence.map(e=>`<li>${esc(e.text)} <span class="mut">[раунд ${e.round}]</span></li>`).join("")}</ul></details>`:""}
  ${f.alternatives.length?`<details><summary>Альтернативные решения</summary><ul>${f.alternatives.map(a=>`<li>${esc(a)}</li>`).join("")}</ul></details>`:""}
  <details><summary>Метод</summary><p class="mut">${esc(f.method)}</p></details>
  ${f.level!="fact"?`<button class="s" style="margin-top:8px" onclick='explain(${JSON.stringify(f).replace(/'/g,"&#39;")},this)'>Пересказать локальной моделью</button><div class="mut"></div>`:""}</div>`}
 async function explain(f,btn){const out=btn.nextElementSibling;btn.disabled=true;out.textContent="Генерация…";
  try{const r=await api("/api/explain",{body:{finding:f,url:S.ollama_url,model:S.ollama_model}});out.innerHTML=esc(r.text)+`<br><i>${esc(r.disclaimer)}</i>`}catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`}btn.disabled=false}
-async function explainDeath(d,btn){
+async function formatDistance(hu){if(hu==null)return "нет данных";return "примерно "+(hu*0.0254).toFixed(1).replace(".",",")+" м"}\nfunction explainDeath(d,btn){
  const pc=d.position_context;
- const evidence=["Смерть в раунде "+d.round+" на тике "+d.tick,
+ const evidence=["Смерть в раунде "+d.round,
    "Статус размена: "+d.trade_status+"; живых тиммейтов: "+d.teammates_alive,
-   pc?"Позиция игрока: X="+pc.x+", Y="+pc.y+", HP="+pc.health+", активное оружие="+(pc.active_weapon||"неизвестно"):"Позиционный снапшот отсутствует",
-   pc?"Ближайший тиммейт: "+(pc.nearest_teammate_distance??"нет данных")+" HU; ближайший враг: "+(pc.nearest_enemy_distance??"нет данных")+" HU; убийца в кадре: "+pc.killer_position_sampled:""
+   pc?"Перед смертью у игрока было "+(pc.health==null?"неизвестное количество здоровья":pc.health+" HP")+", оружие: "+(pc.active_weapon||"неизвестно"):"Данных о позиции рядом со смертью нет",
+   pc?"Ближайший союзник: "+formatDistance(pc.nearest_teammate_distance)+"; ближайший соперник: "+formatDistance(pc.nearest_enemy_distance):""
  ].filter(Boolean);
  const finding={title:"Позиционный разбор смерти — раунд "+d.round,level:"hypothesis",summary:d.advice,
    metrics:{teammates_alive:d.teammates_alive,trade_status:d.trade_status},alternatives:[],
@@ -110,7 +110,7 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
   return '<div class="card"><b>Раунд '+d.round+' · '+t+' · '+esc(d.side||"сторона неизвестна")+'</b>'+
   '<p>'+esc(status)+' · живых тиммейтов в момент смерти: '+d.teammates_alive+'</p>'+
   '<p>'+esc(d.advice)+'</p><span class="mut">'+(d.opening_death?"Первая смерть раунда · ":"")+'Убийца: '+esc(d.killer||"неизвестен")+' · оружие убийцы: '+esc(d.killer_weapon||"неизвестно")+(d.awp_round?" · AWP-раунд (оружие смерти не подтверждено)":"")+'</span>'+
-  (d.position_context?'<details><summary>Позиция и окружение по демке</summary><p>Координаты: '+d.position_context.x+', '+d.position_context.y+' · снапшот за '+d.position_context.snapshot_age_seconds+' с до события · HP: '+(d.position_context.health??"—")+' · оружие в снапшоте: '+esc(d.position_context.active_weapon||"неизвестно")+'</p><p>Ближайший тиммейт: '+(d.position_context.nearest_teammate_distance==null?"нет данных":d.position_context.nearest_teammate_distance+" HU")+' · ближайший враг: '+(d.position_context.nearest_enemy_distance==null?"нет данных":d.position_context.nearest_enemy_distance+" HU")+' · врагов в кадре: '+d.position_context.enemies_nearby+'</p><p>Убийца в том же снапшоте: '+(d.position_context.killer_position_sampled?"да, расстояние "+d.position_context.killer_distance+" HU":"нет")+'</p><span class="mut">Расстояния не доказывают видимость или возможность размена.</span></details>':'<p class="mut">Позиционный снапшот около этой смерти отсутствует.</p>')+'<button class="s" onclick=\'explainDeath('+JSON.stringify(d).replace(/\'/g,"&#39;")+ ',this)\'>Разобрать эту смерть локальной моделью</button><div class="mut"></div></div>';
+  (d.position_context?'<details><summary>Позиция и окружение по демке</summary><p>Снимок сделан за '+d.position_context.snapshot_age_seconds+' с до смерти · здоровье: '+(d.position_context.health??"—")+' HP · оружие: '+esc(d.position_context.active_weapon||"неизвестно")+'</p><p>Ближайший союзник: '+formatDistance(d.position_context.nearest_teammate_distance)+' · ближайший соперник: '+formatDistance(d.position_context.nearest_enemy_distance)+'</p><p>Убийца попал в тот же снимок: '+(d.position_context.killer_position_sampled?"да":"нет")+'</p><span class="mut">Расстояния не доказывают видимость или возможность размена.</span></details>':'<p class="mut">Позиционный снапшот около этой смерти отсутствует.</p>')+'<button class="s" onclick=\'explainDeath('+JSON.stringify(d).replace(/\'/g,"&#39;")+ ',this)\'>Разобрать эту смерть локальной моделью</button><div class="mut"></div></div>';
  }).join("");
  return `<div class="page-intro"><h2>Личная статистика</h2><p>Ключевые показатели выбранного игрока. Детальные разборы раскрываются ниже по мере необходимости.</p></div>
  <div class="kpi-grid">
@@ -122,7 +122,7 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
  <details class="section-fold"><summary>Статистика по конкретному оружию</summary><div class="card"><table><tr><th>Оружие</th><th>Убийства</th><th>HS</th><th>HS%</th></tr>${weapons||'<tr><td colspan="4">Нет данных</td></tr>'}</table></div></details>
  <details class="section-fold"><summary>Советы по оружию</summary><div class="grid">${advice||'<div class="card mut">Пока недостаточно событий с известным оружием для подсказок.</div>'}</div></details>
  <details class="section-fold" open><summary>Смерти и разбор ошибок (${p.death_reviews.length})</summary><div class="grid">${deaths||'<div class="card mut">В kill-событиях нет смертей выбранного игрока.</div>'}</div></details>
- <details class="section-fold"><summary>Ограничения статистики</summary><ul>${p.limitations.map(x=>'<li>'+esc(x)+'</li>').join("")}</ul></details>`;
+ `;
 }
 async function saveReport(){try{const r=await api("/api/report",{body:{match_id:state.result.match_id,steamid:state.result.steamid}});$("#rp").textContent="Сохранено: "+r.path}catch(e){$("#rp").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
 async function folder(n){try{const r=await api("/api/open-folder",{body:{name:n}});if(!window.pywebview)alert(r.path)}catch(e){alert(e.message)}}
@@ -162,38 +162,46 @@ function viewAnalyze(){const sc=state.scan,r=state.result;
 function viewMap(){
  const r=state.result, snaps=r?.map_snapshots||[];
  if(!r)return '<div class="card mut">Сначала выполните анализ.</div>';
- if(!snaps.length)return '<div class="card"><h3>Позиции не извлечены</h3><p class="mut">В этой демке нет доступных снапшотов игроков. Повторно загрузите демку после обновления парсера. Карта не будет подменяться выдуманными координатами.</p></div>';
+ if(!snaps.length)return '<div class="card"><h3>Нет данных о позициях</h3><p class="mut">В этой демке не удалось получить перемещения игроков.</p></div>';
  const rounds=[...new Set(snaps.map(x=>x.round))].sort((a,b)=>a-b);
  if(!rounds.includes(Number(state.mapRound)))state.mapRound=rounds[0];
  const rows=snaps.filter(x=>x.round===Number(state.mapRound));
  const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
  state.mapTick=Math.max(0,Math.min(Number(state.mapTick)||0,ticks.length-1));
- return '<div class="card"><div class="row"><div><label>Раунд</label><select id="map-round" onchange="changeMapRound(this.value)">'+rounds.map(n=>'<option value="'+n+'" '+(n===Number(state.mapRound)?'selected':'')+'>Раунд '+n+'</option>').join('')+'</select></div><div><label>Текущий кадр</label><div id="map-time" class="mut">Загрузка…</div></div></div><label style="margin-top:14px">Перемотка по снапшотам</label><input id="map-tick" type="range" min="0" max="'+Math.max(0,ticks.length-1)+'" step="1" value="'+state.mapTick+'" oninput="state.mapTick=Number(this.value);drawMap()"><div id="map-frame" class="map-frame"></div><p class="mut">Координаты и направления взгляда взяты из демки. Сетка — система координат, а не изображение радара; стены и линии видимости пока не оцениваются.</p><div class="map-legend"><span>🔵 CT</span><span>🟡 T</span><span>Белая обводка — выбранный игрок</span><span>Стрелка — yaw</span></div></div>';
+ return '<div class="page-intro"><h1>Карта раунда</h1><p>Положение игроков на настоящей карте CS2. Выберите раунд и перемещайтесь по ходу игры.</p></div><div class="card"><div class="row"><div><label>Раунд</label><select id="map-round" onchange="changeMapRound(this.value)">'+rounds.map(n=>'<option value="'+n+'" '+(n===Number(state.mapRound)?'selected':'')+'>Раунд '+n+'</option>').join('')+'</select></div><div><label>Сейчас на карте</label><div id="map-time" class="mut">Загрузка…</div></div></div><div class="map-frame" id="map-frame"><div class="radar-stage"><img id="radar-bg" alt="Радар карты CS2"><svg id="radar-overlay" viewBox="0 0 1024 1024" preserveAspectRatio="none"></svg></div></div><label style="margin-top:16px">Перемотка раунда</label><input id="map-tick" type="range" min="0" max="'+Math.max(0,ticks.length-1)+'" step="1" value="'+state.mapTick+'" oninput="state.mapTick=Number(this.value);drawMap()"><div class="map-legend"><span>🔵 Защита (CT)</span><span>🟡 Атака (T)</span><span>Белая обводка — выбранный игрок</span><span>Стрелка — куда смотрит игрок</span></div></div>';
+}
+async function loadRadar(){
+ const map=state.result?.map_name;if(!map)return;
+ if(state.radarMap===map&&state.radar)return;
+ const host=document.getElementById("radar-bg");if(host)host.alt="Загружаем радар "+map+"…";
+ try{state.radar=await api("/api/maps/"+encodeURIComponent(map));state.radarMap=map;if(host){host.src=state.radar.image;host.onload=drawMap;}}
+ catch(e){const frame=document.getElementById("map-frame");if(frame)frame.innerHTML='<div class="card"><b>Не удалось загрузить радар карты</b><p class="mut">'+esc(e.message)+'</p></div>';}
 }
 function changeMapRound(value){state.mapRound=Number(value);state.mapTick=0;render()}
 function drawMap(){
- const host=document.getElementById("map-frame"), r=state.result;
+ const host=document.getElementById("radar-overlay"),r=state.result;
  if(!host||!r)return;
+ if(!state.radar){loadRadar();return}
  const rows=(r.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound));
  const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
- if(!ticks.length){host.textContent="Нет снапшотов в этом раунде.";return}
- const idx=Math.max(0,Math.min(Number(state.mapTick)||0,ticks.length-1)), tick=ticks[idx];
+ if(!ticks.length){host.innerHTML="";return}
+ const idx=Math.max(0,Math.min(Number(state.mapTick)||0,ticks.length-1)),tick=ticks[idx];
  const frame=rows.filter(x=>x.tick===tick&&Number.isFinite(x.x)&&Number.isFinite(x.y));
- if(!frame.length){host.textContent="Нет координат на выбранном тике.";return}
- const minX=Math.min(...frame.map(x=>x.x))-250,maxX=Math.max(...frame.map(x=>x.x))+250;
- const minY=Math.min(...frame.map(x=>x.y))-250,maxY=Math.max(...frame.map(x=>x.y))+250;
- const W=1000,H=620,pad=48, sx=x=>pad+(x-minX)/(maxX-minX||1)*(W-pad*2), sy=y=>H-pad-(y-minY)/(maxY-minY||1)*(H-pad*2);
- let svg='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Расположение игроков на координатной схеме">';
- for(let i=0;i<=10;i++){const x=pad+i*(W-2*pad)/10,y=pad+i*(H-2*pad)/10;svg+='<line x1="'+x+'" y1="'+pad+'" x2="'+x+'" y2="'+(H-pad)+'" stroke="#303744" stroke-width="1"/><line x1="'+pad+'" y1="'+y+'" x2="'+(W-pad)+'" y2="'+y+'" stroke="#303744" stroke-width="1"/>'}
+ const tr=state.radar.transform||{},posX=Number(tr.pos_x),posY=Number(tr.pos_y),scale=Number(tr.scale);
+ if(!Number.isFinite(posX)||!Number.isFinite(posY)||!Number.isFinite(scale)||!scale){host.innerHTML="";return}
+ const point=p=>({x:(p.x-posX)/scale,y:(posY-p.y)/scale});
+ let svg="";
  for(const p of frame){
-  const x=sx(p.x),y=sy(p.y),side=String(p.side||"").toLowerCase(),ct=side==="ct"||side==="counterterrorist"||side==="counter-terrorist"||side==="3",color=ct?"#4c8dff":"#f5c542",selected=p.steamid===r.steamid;
-  const yaw=Number(p.yaw),hasYaw=p.yaw!=null&&Number.isFinite(yaw),dx=hasYaw?Math.cos(yaw*Math.PI/180)*25:0,dy=hasYaw?-Math.sin(yaw*Math.PI/180)*25:0;
-  svg+='<g><title>'+esc(p.name)+' · '+esc(side)+' · HP '+(p.health??"?")+'</title><circle cx="'+x+'" cy="'+y+'" r="'+(selected?13:10)+'" fill="'+color+'" stroke="'+(selected?"#fff":"#101318")+'" stroke-width="'+(selected?4:2)+'"/>';
-  if(hasYaw)svg+='<line x1="'+x+'" y1="'+y+'" x2="'+(x+dx)+'" y2="'+(y+dy)+'" stroke="#fff" stroke-width="3" stroke-linecap="round"/>';
-  svg+='<text x="'+(x+14)+'" y="'+(y-12)+'" fill="#f3f4f6" font-size="15">'+esc((p.name||p.steamid).slice(0,15))+(p.health!=null?" · "+p.health+"hp":"")+'</text></g>';
+  const q=point(p),x=q.x,y=q.y;
+  if(x<0||x>1024||y<0||y>1024)continue;
+  const side=String(p.side||"").toLowerCase(),ct=side==="ct"||side==="counterterrorist"||side==="counter-terrorist"||side==="3",color=ct?"#62a5ff":"#f5c542",selected=p.steamid===r.steamid;
+  const yaw=Number(p.yaw),hasYaw=p.yaw!=null&&Number.isFinite(yaw),dx=hasYaw?Math.cos(yaw*Math.PI/180)*18:0,dy=hasYaw?-Math.sin(yaw*Math.PI/180)*18:0;
+  svg+='<g><title>'+esc(p.name)+' · '+(ct?"Защита":"Атака")+' · '+(p.health??"?")+' HP</title><circle cx="'+x+'" cy="'+y+'" r="'+(selected?15:11)+'" fill="'+color+'" stroke="'+(selected?"#fff":"#101318")+'" stroke-width="'+(selected?4:2)+'"/>';
+  if(hasYaw)svg+='<line x1="'+x+'" y1="'+y+'" x2="'+(x+dx)+'" y2="'+(y+dy)+'" stroke="#fff" stroke-width="4" stroke-linecap="round"/>';
+  svg+='<text x="'+(x+17)+'" y="'+(y-14)+'" fill="#fff" stroke="#111820" stroke-width="3" paint-order="stroke" font-size="17" font-weight="700">'+esc((p.name||"Игрок").slice(0,13))+'</text></g>';
  }
- svg+='</svg>';host.innerHTML=svg;
- const timeEl=document.getElementById("map-time");if(timeEl)timeEl.textContent="Тик "+tick+" · "+frame.length+" игроков · "+ticks.length+" кадров";
+ host.innerHTML=svg;
+ const timeEl=document.getElementById("map-time");if(timeEl)timeEl.textContent=frame.length+" игроков на карте";
 }
 function viewRounds(){const r=state.result;if(!r)return`<div class="card mut">Сначала выполните анализ.</div>`;
  return `<div class="card"><table><tr><th>Раунд</th><th>Сторона</th><th>Итог</th><th>Закуп (мы / враг)</th><th>Флаги</th></tr>${r.rounds.map(x=>`<tr><td>${x.round}</td><td>${x.player_side||"?"}</td><td class="${x.won==null?"":x.won?"win":"loss"}">${x.won==null?"?":x.won?"победа":"поражение"}</td>
@@ -218,6 +226,6 @@ async function viewSettings(){const sys=await api("/api/system");
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Облачный бэкенд не реализован. Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
  <button class="s" style="flex:0" onclick="bundle('export')">Экспорт</button><button class="s" style="flex:0" onclick="bundle('import')">Импорт</button></div><p id="bm" class="mut"></p></div>`}
 async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").value}});$("#bm").textContent="Готово: "+(r.exported??r.imported)+" анализ(ов)"}catch(e){$("#bm").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
-async function render(){const v={analyze:viewAnalyze,map:viewMap,rounds:viewRounds,recurring:viewRecurring,plan:viewPlan,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="map")drawMap()}
+async function render(){const v={analyze:viewAnalyze,map:viewMap,rounds:viewRounds,recurring:viewRecurring,plan:viewPlan,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="map"){drawMap();loadRadar()}}
 loadS().then(()=>{state.path=S.last_demo||"";state.steamid=S.last_steamid||"";nav();render();api("/api/jobs/active").then(a=>{if(a)pollJob(a.job_id)})});api("/api/system").then(s=>$("#sys").textContent=s.gpu.nvidia_gpu?"GPU: "+s.gpu.detail.split(",")[0]:"GPU: нет");
 </script></body></html>
