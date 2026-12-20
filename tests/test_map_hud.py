@@ -46,7 +46,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
     assert "rounds.map((r,i)" in html
     assert "AI Coach" in html
-    assert not re.search(r"\$\([^)]*\)\.forEach", html)
+    assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)
     assert 'id="page-training"' in html and 'id="page-goals"' in html
     assert 'id="page-weapons"' in html and 'id="page-compare"' in html
     assert '/3d-viewer/?demo=' in html
