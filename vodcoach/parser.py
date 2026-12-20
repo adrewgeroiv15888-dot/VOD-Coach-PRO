@@ -150,6 +150,40 @@ def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0)
             })
     return sorted(out, key=lambda x: (x["round"], x["start_tick"]))
 
+def _event_frame_rows(frame, event_name: str, rounds: list[Round]) -> list[dict]:
+    """Convert an Awpy event dataset into JSON-safe, round-aware event rows."""
+    if frame is None:
+        return []
+    try:
+        rows = frame.to_dicts() if hasattr(frame, "to_dicts") else frame
+    except Exception:
+        return []
+    result = []
+    for raw in rows:
+        try:
+            tick = int(raw.get("tick") or raw.get("game_tick"))
+        except (TypeError, ValueError):
+            continue
+        rd = next((r for r in rounds
+                   if r.start_tick <= tick <= max(r.end_tick, r.official_end_tick or r.end_tick)), None)
+        fields = {}
+        for key, value in raw.items():
+            if key in ("tick", "game_tick"):
+                continue
+            if value is None or isinstance(value, (str, int, float, bool)):
+                fields[str(key)] = value
+            elif hasattr(value, "item"):
+                try:
+                    fields[str(key)] = value.item()
+                except Exception:
+                    fields[str(key)] = str(value)
+            else:
+                fields[str(key)] = str(value)
+        result.append({"event": event_name, "tick": tick,
+                       "round": rd.num if rd else None, "fields": fields})
+    return sorted(result, key=lambda x: (x["round"] or 0, x["tick"]))
+
+
 def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
     """Parse a demo into a Match. `progress(stage_text)` is called between stages (parsing itself is one native call,
     so there is no percentage inside it). Temporary decompressed files are always removed."""
@@ -180,19 +214,17 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         except Exception as e:  # native parser errors
             raise DemoParseError(f"Ошибка парсера: {e}") from e
 
-        shots = items = stats = None
+        shots = items = stats = damages = bomb = blinds = chat = None
         extra_warnings = []
-        for name in ("shots", "item_events", "stats"):
+        datasets = {}
+        for name in ("shots", "item_events", "stats", "damages", "bomb", "blinds", "chat"):
             try:
-                val = getattr(demo, name)
-                if name == "shots":
-                    shots = val
-                elif name == "item_events":
-                    items = val
-                else:
-                    stats = val
+                datasets[name] = getattr(demo, name)
             except Exception as e:
                 extra_warnings.append(f"{name} не прочитан: {e}")
+        shots, items, stats = datasets.get("shots"), datasets.get("item_events"), datasets.get("stats")
+        damages, bomb, blinds, chat = (datasets.get("damages"), datasets.get("bomb"),
+                                       datasets.get("blinds"), datasets.get("chat"))
         # Player snapshots are sampled once per second plus exact death/fire event ticks.
         # This keeps the cache small while preserving useful context around engagements.
         snapshot_frames = []
@@ -212,11 +244,38 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                         "players": players.height, "shots": shots.height if shots is not None else None,
                         "item_events": items.height if items is not None else None,
                         "stats": stats.height if stats is not None else None,
+                        "damages": damages.height if damages is not None else None,
+                        "bomb": bomb.height if bomb is not None else None,
+                        "blinds": blinds.height if blinds is not None else None,
+                        "chat": chat.height if chat is not None else None,
                         "snapshot_frames": len(snapshot_frames)}
         say("Нормализация данных")
         match = build_match(match_id=match_id, map_name=str(header.get("map_name", "unknown")),
                             tick_rate=demo.tick_rate, rounds_df=rounds, kills_df=kills, econ_df=econ,
                             players_df=players, shots_df=shots, items_df=items, source_path=str(original))
+        match.damage_events = _event_frame_rows(damages, "player_hurt", match.rounds)
+        match.bomb_events = _event_frame_rows(bomb, "bomb", match.rounds)
+        match.blind_events = _event_frame_rows(blinds, "player_blind", match.rounds)
+        match.chat_events = _event_frame_rows(chat, "chat", match.rounds)
+        try:
+            match.event_counts = {str(name): int(count) for name, count in demo.events.counts.items()}
+            important_events = (
+                "weapon_fire", "weapon_reload", "weapon_zoom", "flashbang_detonate",
+                "hegrenade_detonate", "smokegrenade_detonate", "smokegrenade_expired",
+                "inferno_startburn", "inferno_expire", "decoy_started", "decoy_detonate",
+                "player_ping",
+            )
+            for event_name in important_events:
+                if event_name in demo.events.names:
+                    match.raw_events.extend(_event_frame_rows(demo.events[event_name], event_name, match.rounds))
+            match.raw_events.sort(key=lambda x: (x["round"] or 0, x["tick"], x["event"]))
+        except Exception as e:
+            extra_warnings.append(f"Дополнительные игровые события не прочитаны: {e}")
+        match.capabilities["damage_events"] = bool(match.damage_events)
+        match.capabilities["bomb_events"] = bool(match.bomb_events)
+        match.capabilities["blind_events"] = bool(match.blind_events)
+        match.capabilities["chat_events"] = bool(match.chat_events)
+        match.capabilities["raw_events"] = bool(match.raw_events)
         if stats is not None:
             try:
                 stat_rows = stats.to_dicts() if hasattr(stats, "to_dicts") else stats.to_dict("records")
