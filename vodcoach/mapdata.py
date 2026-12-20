@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 
-_FIELDS = ("x", "y", "z", "yaw", "pitch", "health", "velocity", "active_weapon")
+_FIELDS = ("x", "y", "z", "yaw", "pitch", "health", "velocity", "active_weapon", "armor", "has_helmet", "has_defuser", "weapons")
 
 
 def _rows(frame):
@@ -48,8 +48,10 @@ def normalize_snapshots(frames, rounds, tick_rate):
                        "x": x, "y": y}
                 for field in _FIELDS[2:]:
                     value = raw.get(field)
-                    if field == "active_weapon":
-                        row[field] = str(value) if value not in (None, "") else None
+                    if field in ("active_weapon", "weapons"):
+                        row[field] = (", ".join(map(str, value)) if isinstance(value, (list, tuple, set)) else str(value)) if value not in (None, "") else None
+                    elif field in ("has_helmet", "has_defuser"):
+                        row[field] = bool(value) if value is not None else None
                     else:
                         row[field] = _number(value)
                 by_key[(tick, sid)] = row
