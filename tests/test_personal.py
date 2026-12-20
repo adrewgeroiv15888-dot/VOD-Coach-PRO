@@ -58,3 +58,23 @@ def test_each_death_gets_its_own_round_context_and_advice():
     assert reviews[1]["teammates_alive"] > 0
     assert reviews[1]["victim_weapon_known"] is False
     assert "размена" in reviews[1]["advice"]
+
+
+def test_death_review_includes_measured_nearby_position_context():
+    match = make(1, [kill(1, 5, "7", "1", side_att="CT", weapon="awp")], {1: "T"})
+    death_tick = match.kills[0].tick
+    match.map_snapshots = [
+        {"round": 1, "tick": death_tick - 16, "steamid": "1", "name": "P1", "side": "terrorist",
+         "x": 0.0, "y": 0.0, "yaw": 0.0, "health": 55, "active_weapon": "ak47"},
+        {"round": 1, "tick": death_tick - 16, "steamid": "2", "name": "P2", "side": "terrorist",
+         "x": 100.0, "y": 0.0, "health": 100},
+        {"round": 1, "tick": death_tick - 16, "steamid": "7", "name": "P7", "side": "ct",
+         "x": 300.0, "y": 0.0, "health": 100},
+    ]
+    review = build_personal_stats(match, "1")["death_reviews"][0]
+    pos = review["position_context"]
+
+    assert pos["nearest_teammate_distance"] == 100
+    assert pos["nearest_enemy_distance"] == 300
+    assert pos["killer_distance"] == 300
+    assert pos["active_weapon"] == "ak47"
