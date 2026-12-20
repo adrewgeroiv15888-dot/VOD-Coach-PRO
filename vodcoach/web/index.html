@@ -222,7 +222,8 @@ async function explainDeath(d,btn){
      enemies_alive:d.enemies_alive,time_in_round:d.time_in_round,map_name:d.map_name}};
  return explain(finding,btn);
 }
-function weaponName(w){const names={elite:"Dual Berettas",hkp2000:"P2000",usp_silencer:"USP-S",m4a1_silencer:"M4A1-S",ssg08:"SSG 08",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",mac10:"MAC-10",ump45:"UMP-45",mp5sd:"MP5-SD"};return names[String(w||"").toLowerCase().replace(/^weapon_/,"")]||w}
+function weaponIcon(w){const v=String(w||"").toLowerCase();return v.includes("awp")||v.includes("ssg08")?"🎯":v.includes("knife")?"🔪":v.includes("grenade")||v.includes("molotov")||v.includes("flash")||v.includes("smoke")?"💣":"🔫"}
+function weaponName(w){const names={ak47:"AK-47",m4a1:"M4A4",m4a1_silencer:"M4A1-S",awp:"AWP",ssg08:"SSG 08",aug:"AUG",sg556:"SG 553",famas:"FAMAS",galilar:"Galil AR",glock:"Glock-18",usp_silencer:"USP-S",hkp2000:"P2000",deagle:"Desert Eagle",p250:"P250",tec9:"Tec-9",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",elite:"Dual Berettas",mac10:"MAC-10",mp9:"MP9",ump45:"UMP-45",mp5sd:"MP5-SD",p90:"P90",nova:"Nova",xm1014:"XM1014",mag7:"MAG-7",negev:"Negev",m249:"M249"};const k=String(w||"").toLowerCase().replace(/^weapon_/,"");return names[k]||w}
 function deathKillerName(d,r){const ev=(r?.rounds||[]).find(x=>x.round===d.round)?.kills?.find(x=>Number(x.tick)===Number(d.tick));return ev?.attacker||d.killer||"Неизвестен"}
 function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const pct=v=>v==null?"—":v+"%";
@@ -336,7 +337,7 @@ function drawMap(){
   const yaw=Number(p.yaw),hasYaw=p.yaw!=null&&Number.isFinite(yaw),dx=hasYaw?Math.cos(yaw*Math.PI/180)*22:0,dy=hasYaw?-Math.sin(yaw*Math.PI/180)*22:0;
   svg+='<g><title>'+esc(p.name)+' · '+(ct?"Защита":"Атака")+' · '+(p.health??"?")+' HP</title><circle cx="'+x+'" cy="'+y+'" r="'+(selected?17:12)+'" fill="'+color+'" fill-opacity=".95" stroke="'+(selected?"#fff":"#101318")+'" stroke-width="'+(selected?4:2)+'"/>';
   if(hasYaw)svg+='<path d="M '+x+' '+y+' L '+(x+dx)+' '+(y+dy)+'" stroke="#fff" stroke-width="4" stroke-linecap="round"/>';
-  svg+='<text x="'+(x+19)+'" y="'+(y-14)+'" fill="#fff" stroke="#111820" stroke-width="3" paint-order="stroke" font-size="17" font-weight="700">'+esc((p.name||"Игрок").slice(0,13))+'</text><text x="'+(x+19)+'" y="'+(y+7)+'" fill="#dbe7f6" stroke="#111820" stroke-width="2.5" paint-order="stroke" font-size="12">'+esc(p.active_weapon?weaponName(p.active_weapon):"оружие —")+' · '+(p.health==null?"?":p.health+" HP")+'</text></g>';
+  svg+='<text x="'+(x+19)+'" y="'+(y-14)+'" fill="#fff" stroke="#111820" stroke-width="3" paint-order="stroke" font-size="17" font-weight="700">'+esc((p.name||"Игрок").slice(0,13))+'</text><text x="'+(x+19)+'" y="'+(y+7)+'" fill="#dbe7f6" stroke="#111820" stroke-width="2.5" paint-order="stroke" font-size="12">'+weaponIcon(p.active_weapon)+' '+esc(p.active_weapon?weaponName(p.active_weapon):"оружие —")+' · '+(p.health==null?"?":p.health+" HP")+'</text></g>';
  }
  host.innerHTML=svg;
  const world=document.getElementById("radar-world");if(world){const z=Math.max(1,Math.min(3,state.mapZoom));world.style.transform=state.mapFollow&&focus?'translate('+(50-focus.x/10.24)+'%,'+(50-focus.y/10.24)+'%) scale('+z+')':'scale('+z+')'}
