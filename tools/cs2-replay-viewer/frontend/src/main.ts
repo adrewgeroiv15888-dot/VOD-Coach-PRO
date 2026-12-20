@@ -282,6 +282,30 @@ async function loadReplay(demoPath: string) {
     await scene.loadMap(map.url);
     loading.hidden = true;
     canvas.focus();
+
+    // Player-agent models are exported from the user's own CS2 pak01 VPK.
+    // If the local build lacks suitable idle/walk/run clips, keep the animated
+    // tactical fallback rather than showing frozen or incorrectly rigged meshes.
+    try {
+      status.textContent = 'Проверяю локальные модели агентов CS2…';
+      const agents = await postJson<{
+        available: boolean;
+        models: { ct?: string; t?: string };
+        warnings: string[];
+      }>('/api/3d-viewer/agents', { map_name: replay.header.mapName });
+      if (agents.available && agents.models.ct && agents.models.t) {
+        const loaded = await scene.loadPlayerModels(agents.models.ct, agents.models.t);
+        status.textContent = loaded
+          ? 'CS2 agent models loaded · map, animation and replay ready'
+          : 'Для этих агентов не найдены подходящие idle/walk/run клипы; используется тактическая модель.';
+      } else {
+        status.textContent = 'Оригинальные агенты недоступны: ' +
+          (agents.warnings || []).join(' · ') + ' · используется тактическая модель.';
+      }
+    } catch (modelError) {
+      status.textContent = 'Модели агентов не загружены; используется тактическая модель. ' +
+        (modelError instanceof Error ? modelError.message : String(modelError));
+    }
   } catch (error) {
     showError(error instanceof Error ? error.message : String(error));
   }
