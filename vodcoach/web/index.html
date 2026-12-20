@@ -370,7 +370,7 @@ input,select{border-radius:10px}
 .round-situations,.round-utility,.round-timeline{margin:14px 0;padding:13px 15px;background:#0e1722;border:1px solid #29394c;border-radius:9px}
 .round-situations h4,.round-utility h4,.round-timeline h4{margin:0 0 10px;color:#dce7f5;font-size:13px}
 .situation-chips,.utility-type-list{display:flex;flex-wrap:wrap;gap:7px}
-.situation-chip,.utility-type-list span{padding:6px 9px;border-radius:7px;background:#19283a;border:1px solid #344a63;color:#c9d9eb;font-size:11px}
+ .situation-chip,.utility-type-list span{padding:6px 9px;border-radius:7px;background:#19283a;border:1px solid #344a63;color:#c9d9eb;font-size:11px}
 .round-utility .mut{margin:0}
 .utility-round-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px}
 .utility-round-item{display:flex;flex-direction:column;gap:3px;padding:9px 10px;background:#142332;border:1px solid #2b4355;border-radius:7px;font-size:11px}
@@ -469,11 +469,11 @@ function utilitySummary(p,sid,match){
   (String(g.thrower_steamid||"")===String(sid))||(playerName&&String(g.player||g.thrower||"").trim().toLowerCase()===String(playerName).trim().toLowerCase())
  ).length:null;
  const value=(known,primary,fallback)=>known?primary:(fallback!=null?fallback:"—");
- const throws=derivedThrows!=null?derivedThrows:value(c.utility_throws_known,c.utility_throws,null);
+ const throws=p?.utility?.available===true?Number(p.utility.throws||0):(derivedThrows!=null?derivedThrows:value(c.utility_throws_known,c.utility_throws,null));
  const damage=value(c.utility_damage_known,c.utility_damage,official.utility_damage);
  const flashed=value(c.enemies_flashed_known,c.enemies_flashed,official.enemies_flashed);
  const assists=value(c.flash_assists_known,c.flash_assists,official.flash_assists);
- const clutches=value(c.clutches_won_known,c.clutches_won,official.clutches_won);
+ const clutches=p?.situations?.clutch_wins!=null?p.situations.clutch_wins:value(c.clutches_won_known,c.clutches_won,official.clutches_won);
  const items=[
   ["💥","Урон гранатами",damage],
   ["🎒","Броски гранат",throws],
@@ -483,8 +483,10 @@ function utilitySummary(p,sid,match){
  ];
  const ownNades=trajectoryRows?(trajectoryRows.filter(g=>(String(g.thrower_steamid||"")===String(sid))||(playerName&&String(g.player||g.thrower||"").trim().toLowerCase()===String(playerName).trim().toLowerCase()))):[];
  const nadeTypes={};ownNades.forEach(g=>{const label=grenadeLabel(g.type);nadeTypes[label]=(nadeTypes[label]||0)+1});
- const typeLine=Object.keys(nadeTypes).length?'<div class="utility-type-list">'+Object.entries(nadeTypes).map(([k,v])=>'<span>'+esc(k)+': <b>'+v+'</b></span>').join("")+'</div>':(match?.capabilities?.grenades===true?'<p class="mut">Броски этого игрока не зарегистрированы.</p>':'<p class="mut">В этой демке парсер не подтвердил источник траекторий гранат. Проверьте раздел диагностики парсера.</p>');
- return '<section class="player-section"><h3>Utility и игровые ситуации</h3><div class="utility-grid">'+items.map(x=>'<div class="utility-stat"><b>'+x[0]+' '+x[2]+'</b><span>'+x[1]+'</span></div>').join("")+'</div><h4>Броски по типам</h4>'+typeLine+'<p class="mut">«—» означает, что соответствующая метрика не записана в демке; подтверждённые броски и их траектории показываются отдельно.</p></section>';
+ const typeLine=Object.keys(nadeTypes).length?'<div class="utility-type-list">'+Object.entries(nadeTypes).map(([k,v])=>'<span>'+esc(k)+': <b>'+v+'</b></span>').join("")+'</div>':(p?.utility?.available===true?'<p class="mut">Броски этого игрока не зарегистрированы.</p>':'<p class="mut">В этой демке парсер не подтвердил источник траекторий гранат. Проверьте раздел диагностики парсера.</p>');
+ const s=p?.situations||{},situationCards=[["⚔️","Первые дуэли",s.opening_wins??0+"/"+(s.opening_duels??0)],["🤝","Фраги-размены",s.trade_kills??0],["🛡️","Смерти с разменом",s.traded_deaths??0],["⚠️","Смерти без размена",s.untraded_deaths??0],["🔥","Мультикилл-раунды",s.multikill_rounds??0],[" clutch","Клатч-ситуации",s.clutch_rounds??0]];
+ const situationHtml='<div class="utility-grid situation-grid">'+situationCards.map(x=>'<div class="utility-stat"><b>'+x[0]+' '+x[2]+'</b><span>'+x[1]+'</span></div>').join("")+'</div>';
+ return '<section class="player-section"><h3>Utility и игровые ситуации</h3><div class="utility-grid">'+items.map(x=>'<div class="utility-stat"><b>'+x[0]+' '+x[2]+'</b><span>'+x[1]+'</span></div>').join("")+'</div><h4>Броски по типам</h4>'+typeLine+'<h4>Ситуации из killfeed</h4>'+situationHtml+'<p class="mut">Ситуации рассчитаны по зарегистрированным убийствам и смертям. Видимость, коммуникация и причины решения не выводятся из одного killfeed.</p><p class="mut">«—» означает, что соответствующая метрика не записана в демке; подтверждённые броски и их траектории показываются отдельно.</p></section>';
 }
 
 const LOCAL_GEAR_ICONS={
