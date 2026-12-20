@@ -103,12 +103,15 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     settings = Settings(dirs["home"] / "settings.json")
     store = store or Store()
     kw = {"max_seconds": max_job_seconds} if max_job_seconds else {}
-    if loader is not None:      # injected loader (tests/dev): thread mode, cannot be interrupted mid-parse
-        manager = JobManager(store, dirs, mode="thread", loader=loader, **kw)
-    else:                       # production: separate worker process
-        manager = JobManager(store, dirs, mode="process", loader_spec=loader_spec or "vodcoach.parser:load_demo", **kw)
-    app.state.jobs = manager
     pro_knowledge = ProKnowledge(dirs["data"] / "pro_knowledge.sqlite3", dirs["data"] / "pro_demos")
+    if loader is not None:      # injected loader (tests/dev): thread mode, cannot be interrupted mid-parse
+        manager = JobManager(store, dirs, mode="thread", loader=loader,
+                             on_analysis_saved=pro_knowledge.learn_file, **kw)
+    else:                       # production: separate worker process
+        manager = JobManager(store, dirs, mode="process",
+                             loader_spec=loader_spec or "vodcoach.parser:load_demo",
+                             on_analysis_saved=pro_knowledge.learn_file, **kw)
+    app.state.jobs = manager
     app.state.pro_knowledge = pro_knowledge
 
     @app.exception_handler(Exception)
