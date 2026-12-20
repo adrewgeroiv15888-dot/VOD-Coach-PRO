@@ -35,9 +35,11 @@ def run(tmp_path, loader_spec, scenario):
                            capture_output=True, text=True, timeout=150)
     finally:
         server.should_exit = True
+    if not p.stdout.strip():
+        pytest.fail(f"UI runner exited {p.returncode} without JSON output. stderr:\\n{p.stderr[-8000:]}")
     out = json.loads(p.stdout.strip().splitlines()[-1])
     if p.returncode:
-        out["stderr"] = p.stderr[-5000:]
+        out["stderr"] = p.stderr[-8000:]
     failed = [c for c in out["checks"] if not c["ok"]]
     assert p.returncode == 0 and not failed and "fatal" not in out, out
     return out
