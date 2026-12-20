@@ -41,6 +41,103 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 .section-fold{background:#111821;border:1px solid var(--line);border-radius:10px;padding:0 15px;margin:12px 0}.section-fold>summary{padding:14px 0;font-size:13px;color:#e0e7f0}.section-fold[open]{padding-bottom:14px}.section-fold .grid{margin-top:10px}
 @media(max-width:850px){.app-shell{grid-template-columns:1fr}.sidebar{position:sticky;top:62px;height:auto;padding:8px 12px;border-right:0;border-bottom:1px solid var(--line);z-index:8}.sidebar-label,.side-note{display:none}nav{flex-direction:row;overflow-x:auto;gap:5px}nav button{width:auto;white-space:nowrap;padding:9px 12px}nav button:before{display:none!important}.workspace main{padding:20px 16px 40px}#jobbar{padding:0 16px}}
 @media(max-width:560px){header{padding:0 16px}.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.row>*{min-width:100%}.workspace main{padding:16px 12px 32px}.card{padding:14px}}
+
+/* Modern match-analysis workspace */
+:root{--bg:#080c12;--panel:#101722;--panel2:#151f2c;--line:#202c3b;--tx:#edf3fb;--mut:#8492a6;--acc:#ff6b35;--ok:#4bd2a0;--bad:#fa777f;--blue:#6ca9ff}
+body{background:radial-gradient(ellipse at 70% -20%,#17263a 0,transparent 45%),var(--bg);color:var(--tx)}
+header{background:rgba(9,14,22,.94);backdrop-filter:blur(16px);border-color:#1b2736}
+.app-shell{grid-template-columns:190px minmax(0,1fr)}
+.sidebar{background:rgba(10,15,23,.94);border-color:#1c2938;padding:22px 12px}
+.workspace main{max-width:1540px;padding:30px clamp(18px,3vw,48px) 64px}
+nav button{border-radius:7px;padding:11px 12px;color:#8f9db0}
+nav button.on{background:#192637;border-color:#26394f}
+.card{background:#101722;border:1px solid #202d3d;border-radius:10px;box-shadow:0 10px 30px #00000012}
+.page-intro{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin-bottom:20px}
+.page-intro h1{font-size:28px;letter-spacing:-.8px}
+.eyebrow{font-size:10px;letter-spacing:1.7px;font-weight:800;color:#71849d;margin-bottom:7px}
+.upload-card{padding:20px 22px;background:linear-gradient(135deg,#121d2a,#101722)}
+.match-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:22px 0 10px;padding:12px 0;border-top:1px solid var(--line)}
+.match-map{font-size:14px;font-weight:800;letter-spacing:.4px}
+.match-tabs{display:flex;flex-direction:row;gap:5px;border-bottom:1px solid #263344;margin:0 0 22px;overflow-x:auto}
+.match-tabs button{background:transparent;border:0;border-bottom:2px solid transparent;color:#8291a5;padding:13px 19px;margin-bottom:-1px;font:700 13px "Segoe UI",sans-serif;cursor:pointer;white-space:nowrap}
+.match-tabs button.active{color:#fff;border-bottom-color:var(--acc)}
+.match-panel{min-width:0}
+.player-overview{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:24px}
+.player-overview h2,.stats-head h2,.map-toolbar h2{margin:0 0 5px}
+.player-kpis{display:flex;gap:9px;min-width:min(570px,60%)}
+.player-kpis .kpi{flex:1}
+.kpi{background:#121c29;border:1px solid #263548;border-radius:9px;padding:12px 14px}
+.kpi-value{font-size:23px}
+.player-section,.death-section,.stats-block{margin:24px 0}
+.player-section>h3,.stats-block>h3{font-size:14px;margin:0 0 12px;color:#dce5f1}
+.lesson-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
+.lesson-row{background:#101823;border:1px solid #202e3e;border-radius:8px;padding:13px 15px}
+.lesson-row p{color:#aab8ca;margin:7px 0 0}
+.lesson-row summary{color:#e2eaf5;font-weight:700}
+.weapon-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.weapon-stat{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:12px 14px;background:#111b27;border:1px solid #202e3e;border-radius:8px}
+.weapon-stat strong{font-size:19px;grid-row:span 2;align-self:center}
+.weapon-stat span{font-size:11px}
+.sub-fold{border-top:1px solid var(--line);padding:11px 0;margin-top:8px}
+.death-section{border-top:1px solid #263344;padding-top:20px}
+.section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.section-heading h2{font-size:20px;margin:0 0 4px}
+.section-heading p{margin:0}
+.count-pill{background:#1b2939;color:#b9c9dc;padding:5px 10px;border-radius:20px;font-size:12px}
+.death-list{display:flex;flex-direction:column;gap:7px}
+.death-item{background:#0f1721;border:1px solid #202d3b;border-radius:9px;padding:0 14px;margin:0}
+.death-item>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;color:#e5edf7;list-style:none}
+.death-item>summary::-webkit-details-marker{display:none}
+.death-title{font-weight:700}
+.death-status{font-size:11px;color:#f0bb72;background:#34291d;padding:4px 8px;border-radius:20px;white-space:nowrap}
+.death-status.good{color:#75dcb7;background:#17362f}
+.death-body{padding:0 0 14px;color:#b8c5d5}
+.death-body>p{margin:4px 0 12px}
+.alternative{border-left:2px solid var(--acc);background:#151e2a;padding:12px 14px;border-radius:0 7px 7px 0;margin:12px 0}
+.alternative p{color:#e1e9f4}
+.death-meta{font-size:11px;color:#8190a4;margin:12px 0}
+.death-actions{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:12px}
+.ai-button{border-color:#35475e;background:#172333;color:#dce8f8}
+.ai-answer{display:none;width:100%;background:#101f2a;border:1px solid #294454;border-radius:8px;padding:14px 16px;color:#d4e5f1;line-height:1.65}
+.ai-answer.visible{display:block}
+.ai-answer-title{font-size:10px;letter-spacing:1.4px;font-weight:800;color:#7dc9e7;margin-bottom:8px}
+.ai-disclaimer{font-size:11px;color:#8294a8;margin-top:10px}
+.stats-head{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.match-outcome{font-size:30px;font-weight:850;padding:10px 17px;border-radius:9px;background:#172333}
+.match-outcome small{display:block;font-size:10px;color:#91a1b6;font-weight:600}
+.match-outcome.positive{color:#67d8ad}.match-outcome.negative{color:#fa858b}
+.round-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:5px}
+.round-result{display:flex;flex-direction:column;align-items:center;padding:7px 3px;border-radius:6px;font-size:11px}
+.round-result.won{background:#15372e;color:#73d9b2}.round-result.lost{background:#3a2029;color:#ff9aa1}.round-result.unknown{background:#1c2734;color:#8493a8}
+.map-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:15px}
+.map-toolbar h2{font-size:22px}
+.map-pick{min-width:150px}
+.map-shell{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:12px}
+.map-frame{background:#0a1018;border:1px solid #273547;border-radius:10px;overflow:hidden;min-width:0;margin:0}
+.radar-stage{position:relative;width:100%;height:min(70vh,760px);min-height:320px;display:flex;align-items:center;justify-content:center;overflow:hidden;line-height:0}
+.radar-world{position:relative;width:min(100%,min(70vh,760px));height:100%;aspect-ratio:1;flex:none;transform-origin:0 0;will-change:transform}
+.radar-world img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;max-width:none;max-height:none}
+.radar-world svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}
+.map-side{background:#101823;border:1px solid #202e3d;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.map-side-head{display:flex;align-items:center;gap:7px;margin-bottom:8px}
+.live-dot{width:7px;height:7px;border-radius:50%;background:#4bd2a0;box-shadow:0 0 12px #4bd2a088}
+.map-side label{margin:6px 0 0}
+.map-side input[type=range]{padding:0;min-height:0}
+.follow-toggle{display:flex!important;align-items:center;gap:7px;color:#aab8ca!important;font-size:11px!important}
+.follow-toggle input{width:auto;min-height:0}
+.map-legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:#98a8bb;margin-top:auto;padding-top:15px}
+.legend-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.legend-dot.ct{background:#62a5ff}.legend-dot.tt{background:#f5c542}
+.replay-controls{display:grid;grid-template-columns:1fr;gap:9px;padding:13px 2px}
+.replay-buttons{display:flex;align-items:center;gap:9px}
+.timeline{width:100%;padding:0;min-height:0}
+.speed-control{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.speed-control label{margin:0}
+.speed-control select{width:105px;min-height:34px;padding:6px 8px}
+.speed-control input{width:78px;min-height:34px;padding:6px 8px}
+.map-error{padding:40px;color:#f5a3a8}
+.scan-summary{display:flex;gap:20px;padding:12px 0;color:#aab9ca;font-size:12px}
+@media(max-width:980px){.map-shell{grid-template-columns:1fr}.map-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.map-side-head,.map-legend{grid-column:1/-1}.player-overview{display:block}.player-kpis{min-width:0;margin-top:14px}}
+@media(max-width:650px){.app-shell{grid-template-columns:1fr}.sidebar{position:sticky;top:62px;height:auto;padding:7px 10px}.sidebar-label,.side-note{display:none}nav{flex-direction:row;overflow-x:auto}.workspace main{padding:18px 12px 40px}.page-intro,.map-toolbar{align-items:flex-start;flex-direction:column}.match-tabs button{padding:12px}.map-side{grid-template-columns:1fr}.radar-stage{height:60vh;min-height:280px}.radar-world{width:min(100%,60vh)}.player-kpis{flex-wrap:wrap}.player-kpis .kpi{min-width:calc(50% - 6px)}.death-item>summary{align-items:flex-start;flex-direction:column}.stats-head{align-items:flex-start}}
 </style></head><body>
 <header><div class="logo">VOD<b>COACH</b> PRO</div><div class="mut" id="sys"></div></header>
 <div class="app-shell"><aside class="sidebar"><div class="sidebar-label">РАБОЧЕЕ МЕСТО</div><nav id="nav"></nav><div class="side-note">Локальный анализ демок<br>Данные остаются на этом компьютере</div></aside><section class="workspace"><div id="jobbar"></div><main id="main"></main></section></div>
@@ -227,6 +324,6 @@ async function viewSettings(){const sys=await api("/api/system");
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Облачный бэкенд не реализован. Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
  <button class="s" style="flex:0" onclick="bundle('export')">Экспорт</button><button class="s" style="flex:0" onclick="bundle('import')">Импорт</button></div><p id="bm" class="mut"></p></div>`}
 async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").value}});$("#bm").textContent="Готово: "+(r.exported??r.imported)+" анализ(ов)"}catch(e){$("#bm").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
-async function render(){const v={analyze:viewAnalyze,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="analyze"&&state.result&&state.section==="map"){drawMap();await loadRadar();drawMap();if(!state.mapPlaying)startMapPlayback()}}
+async function render(){const v={analyze:viewAnalyze,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="analyze"&&state.result&&state.section==="map"){await loadRadar();drawMap();if(!state.mapPlaying)startMapPlayback()}}
 loadS().then(()=>{state.path=S.last_demo||"";state.steamid=S.last_steamid||"";nav();render();api("/api/jobs/active").then(a=>{if(a)pollJob(a.job_id)})});api("/api/system").then(s=>$("#sys").textContent=s.gpu.nvidia_gpu?"GPU: "+s.gpu.detail.split(",")[0]:"GPU: нет");
 </script></body></html>
