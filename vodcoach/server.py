@@ -11,6 +11,7 @@ import uuid
 import gzip
 import bz2
 import shutil
+import hashlib
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -242,6 +243,13 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(503, "Компонент 3D-парсера не установлен в этой сборке")
         out_dir = dirs["data"] / "3d_replay"
         out_dir.mkdir(parents=True, exist_ok=True)
+        stat = source_demo.stat()
+        cache_identity = f"{source_demo}|{stat.st_size}|{stat.st_mtime_ns}"
+        cache_key = hashlib.sha256(cache_identity.encode("utf-8")).hexdigest()
+        cached = out_dir / f"replay-{cache_key}.pb"
+        if cached.is_file() and cached.stat().st_size > 0:
+            return FileResponse(cached, media_type="application/octet-stream",
+                                headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT"})
         token = uuid.uuid4().hex
         output = out_dir / f"replay-{token}.pb"
         unpacked = out_dir / f"demo-{token}.dem"
@@ -273,10 +281,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 except (ValueError, AttributeError):
                     pass
                 raise HTTPException(422, f"Не удалось разобрать демку для 3D: {detail[:1200]}")
-            if not output.is_file():
+            if not output.is_file() or output.stat().st_size == 0:
                 raise HTTPException(500, "3D-парсер не создал replay-файл")
-            return Response(output.read_bytes(), media_type="application/octet-stream",
-                            headers={"Cache-Control": "no-store"})
+            output.replace(cached)
+            return FileResponse(cached, media_type="application/octet-stream",
+                                headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS"})
         except subprocess.TimeoutExpired as e:
             raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
         except (OSError, EOFError) as e:
@@ -387,7 +396,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         target = (root / asset_path).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, "3D Replay asset not found")
-        return FileResponse(target)
+        return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @app.get("/api/settings")
     def get_settings():
