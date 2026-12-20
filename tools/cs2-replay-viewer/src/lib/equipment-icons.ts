@@ -1,4 +1,4 @@
-const EQUIPMENT_ICON_DIRECTORY = '/equipment-icons';
+const EQUIPMENT_ICON_DIRECTORY = '/3d-viewer/equipment-icons';
 
 const WEAPON_ICON_FILES: Readonly<Record<string, string>> = {
     'ak-47': 'ak47.svg',
