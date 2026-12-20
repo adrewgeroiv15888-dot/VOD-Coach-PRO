@@ -616,9 +616,15 @@ async function viewSettings(){const sys=await api("/api/system");
  <p class="mut">Рабочая папка: ${esc(sys.home)}<br>Журнал: ${esc(sys.log)}</p>
  <div class="row"><button class="s" onclick="folder('data')">Папка data</button><button class="s" onclick="folder('reports')">Папка reports</button><button class="s" onclick="folder('logs')">Папка logs</button></div>
  <p class="mut">Разбор демок и статистика работают локально. Google Gemini вызывается только по запросу; Ollama и локальная модель не нужны.</p></div>
- <div class="card"><h3>Google Gemini (бесплатный API)</h3><div class="row"><div><label>API-ключ</label><input id="ai-key" type="password" autocomplete="off" placeholder="${S.ai_key_configured?"Ключ уже сохранён — введите новый для замены":"Вставьте ключ Google AI Studio"}"></div><div><label>Модель Gemini</label><input id="ai-model" value="${esc(S.ai_model||"gemini-3.8-flash")}"></div>
- <button class="p" style="flex:0" onclick="saveS({ai_api_key:$('#ai-key').value,ai_model:$('#ai-model').value}).then(()=>{$('#ai-key').value='';alert('Настройки AI сохранены')})">Сохранить</button></div>
- <p class="mut">Ключ хранится локально в settings.json (файл не шифруется приложением) и не возвращается интерфейсу. Используется бесплатный тариф Gemini API с ограничениями Google. Не подключайте платный биллинг, если хотите остаться на бесплатном тарифе. Лимиты зависят от проекта и модели. Демка разбирается локально, в облако отправляются только структурированные данные для выбранного AI-разбора.</p></div>
+ <div class="card"><h3>Облачный AI</h3><div class="row">
+ <div><label>Провайдер</label><select id="ai-provider" onchange="document.getElementById('ai-model').value=this.value==='google'?'gemini-3.8-flash':'openai/gpt-oss-120b'">
+ <option value="groq" ${(S.ai_provider||"groq")==="groq"?"selected":""}>GroqCloud — бесплатный тариф</option>
+ <option value="google" ${S.ai_provider==="google"?"selected":""}>Google Gemini</option></select></div>
+ <div><label>API-ключ</label><input id="ai-key" type="password" autocomplete="off" placeholder="${S.ai_key_configured?"Ключ уже сохранён — введите новый для замены":((S.ai_provider||"groq")==="google"?"Ключ Google AI Studio":"Ключ GroqCloud")}"></div>
+ <div><label>Модель</label><input id="ai-model" value="${esc(S.ai_model||((S.ai_provider||"groq")==="google"?"gemini-3.8-flash":"openai/gpt-oss-120b"))}"></div>
+ <button class="p" style="flex:0" onclick="saveS({ai_provider:$('#ai-provider').value,ai_api_key:$('#ai-key').value,ai_model:$('#ai-model').value}).then(()=>{$('#ai-key').value='';alert('Настройки AI сохранены')})">Сохранить</button></div>
+ <p class="mut">Рекомендуется GroqCloud: есть бесплатный тариф без обязательной банковской карты, но действуют лимиты запросов и токенов. Ключ хранится локально в settings.json и не возвращается интерфейсу. Демка разбирается локально; в облако отправляются только структурированные данные выбранного AI-разбора.</p>
+ <p class="mut">Создать бесплатный ключ: <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>. Модель по умолчанию: openai/gpt-oss-120b.</p></div>
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
  <button class="s" style="flex:0" onclick="bundle('export')">Экспорт</button><button class="s" style="flex:0" onclick="bundle('import')">Импорт</button></div><p id="bm" class="mut"></p></div>`}
 async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").value}});$("#bm").textContent="Готово: "+(r.exported??r.imported)+" анализ(ов)"}catch(e){$("#bm").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
