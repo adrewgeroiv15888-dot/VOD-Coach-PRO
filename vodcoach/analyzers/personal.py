@@ -170,6 +170,12 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
     for kill in kills:
         if sides.get(kill.round) != "T" or kill.attacker != sid:
             continue
+        rd = match.round_by_num(kill.round) if kill.round is not None else None
+        if not rd or rd.freeze_end_tick is None:
+            continue
+        elapsed = (kill.tick - rd.freeze_end_tick) / (match.tick_rate or 64)
+        if elapsed < 35:
+            continue
         t_kills += 1
         ctx = _position_context(match, sid, kill.tick, kill.round, None)
         if ctx and (ctx.get("nearest_teammate_distance") or 0) >= 650:
