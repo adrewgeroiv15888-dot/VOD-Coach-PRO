@@ -64,19 +64,20 @@ def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
         try:
             tick = int(row.get("tick"))
             start_tick = int(row.get("start_tick", tick))
-            end_tick = int(row.get("end_tick", tick))
             key = (row.get("entity_id"), row.get("entity_serial"), start_tick)
-            grouped.setdefault(key, []).append({
+            group = grouped.setdefault(key, {"meta": row, "points": []})
+            group["points"].append({
                 "tick": tick, "x": round(float(row["x"]), 2),
                 "y": round(float(row["y"]), 2), "z": round(float(row.get("z") or 0), 2)
             })
         except (TypeError, ValueError, KeyError):
             continue
     out = []
-    for key, points in grouped.items():
-        points.sort(key=lambda p: p["tick"])
+    for key, group in grouped.items():
+        points = sorted(group["points"], key=lambda p: p["tick"])
+        if not points:
+            continue
         start_tick = int(key[2])
-        end_tick = max(p["tick"] for p in points)
         rd = next((r for r in rounds if r.start_tick <= start_tick <= r.end_tick), None)
         if rd is None:
             continue
@@ -84,15 +85,17 @@ def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
         sampled = points[::stride]
         if sampled[-1]["tick"] != points[-1]["tick"]:
             sampled.append(points[-1])
-        first_row = next((r for r in rows if
-                          r.get("entity_id") == key[0] and r.get("entity_serial") == key[1]
-                          and int(r.get("start_tick", -1)) == start_tick), {})
+        meta = group["meta"]
+        try:
+            end_tick = int(meta.get("end_tick") or points[-1]["tick"])
+        except (TypeError, ValueError):
+            end_tick = points[-1]["tick"]
         out.append({
             "round": rd.num, "entity_id": key[0], "entity_serial": key[1],
-            "type": str(first_row.get("type") or "grenade"),
-            "player": str(first_row.get("thrower_name") or "Неизвестный игрок"),
-            "side": str(first_row.get("thrower_side") or ""),
-            "start_tick": start_tick, "end_tick": max(end_tick, int(first_row.get("end_tick") or end_tick)),
+            "type": str(meta.get("type") or "grenade"),
+            "player": str(meta.get("thrower_name") or "Неизвестный игрок"),
+            "side": str(meta.get("thrower_side") or ""),
+            "start_tick": start_tick, "end_tick": max(points[-1]["tick"], end_tick),
             "points": sampled,
         })
     return sorted(out, key=lambda x: (x["round"], x["start_tick"]))
