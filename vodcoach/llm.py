@@ -278,6 +278,12 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     blinds_by_round = group_round_events("blind_events")
     chat_by_round = group_round_events("chat_events")
     raw_events_by_round = group_round_events("raw_events")
+    unassigned_event_rows = [
+        {"dataset": dataset, **event}
+        for dataset in ("damage_events", "bomb_events", "blind_events", "chat_events", "raw_events")
+        for event in (analysis.get(dataset) or [])
+        if event.get("round") is None
+    ]
 
     personal = analysis.get("personal_stats") or {}
     def clean_death_review(value):
@@ -453,6 +459,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "warnings": analysis.get("warnings") or [],
         "unassigned_kill_events": [event for event in (analysis.get("kill_events") or [])
                                    if event.get("phase") == "unassigned"],
+        "unassigned_event_rows": unassigned_event_rows,
         "shared_reference_cases": analysis.get("shared_reference_cases") or [],
         "limitations": [
             "Это реконструкция по событиям и позиционным снимкам, не просмотр видео или аудио.",
@@ -509,6 +516,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "selected_player_situations": facts["selected_player_situations"],
             "shared_reference_cases": facts["shared_reference_cases"],
             "unassigned_kill_events": facts["unassigned_kill_events"] if index == 1 else [],
+            "unassigned_event_rows": facts["unassigned_event_rows"] if index == 1 else [],
             "rounds": batch,
             "warnings": facts["warnings"],
             "event_counts": facts["event_counts"],
@@ -548,6 +556,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "utility_telemetry": facts["utility_telemetry"],
         "shared_reference_cases": facts["shared_reference_cases"],
         "unassigned_kill_events": facts["unassigned_kill_events"],
+        "unassigned_event_rows": facts["unassigned_event_rows"],
         "warnings": facts["warnings"], "limitations": facts["limitations"],
         "round_coverage": [item.get("round") for item in rounds],
         "round_batch_reviews": batch_reviews,
