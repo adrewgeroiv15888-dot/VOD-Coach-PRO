@@ -124,7 +124,8 @@ class Match:
     grenade_trajectories: list = field(default_factory=list) # observed per-tick projectile paths from the demo
     item_events: list = field(default_factory=list) # per-player purchases, pickups and drops for round HUD
     player_stats: dict = field(default_factory=dict) # Awpy scoreboard: K/D/A, ADR, KAST and utility stats
-    shot_events: list = field(default_factory=list)  # all parsed shots with tick and player state\n    damage_events: list = field(default_factory=list)  # all parsed player_hurt events
+    shot_events: list = field(default_factory=list)  # all parsed shots with tick and player state
+    damage_events: list = field(default_factory=list)  # all parsed player_hurt events
     bomb_events: list = field(default_factory=list)  # pickup/drop/plant/defuse/explosion events
     blind_events: list = field(default_factory=list)  # flash blind events where available
     chat_events: list = field(default_factory=list)  # recorded text chat only; not voice
