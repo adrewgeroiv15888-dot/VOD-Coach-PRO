@@ -11,9 +11,11 @@ async function waitFor(fn, ms = 20000, what = "condition") {
   throw new Error("timeout waiting for " + what);
 }
 (async () => {
-  const alerts = [];
+  const alerts = [], jsdomErrors = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on("jsdomError", e => jsdomErrors.push(e.stack || e.message));
   const dom = await JSDOM.fromURL(base, {
-    runScripts: "dangerously", resources: "usable", pretendToBeVisual: true,
+    runScripts: "dangerously", resources: "usable", pretendToBeVisual: true, virtualConsole,
     beforeParse(window) {
       window.fetch = (u, o) => fetch(new URL(u, base), o);
       window.alert = (m) => alerts.push(String(m));
