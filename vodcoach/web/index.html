@@ -430,7 +430,7 @@ function cs2ItemIcon(item){const key=String(item||"").trim().toLowerCase().repla
 function gearImage(item,label){const src=cs2ItemIcon(item);return src?'<img class="gear-icon" src="'+src+'" alt="'+esc(label||weaponName(item))+'" title="'+esc(label||weaponName(item))+'" loading="lazy" onerror="this.style.display=\'none\'">':'<span class="gear-name">'+esc(label||weaponName(item))+'</span>'}
 function renderLoadoutVisual(p){
  const raw=String(p?.inventory||"").split(",").map(x=>x.trim()).filter(Boolean);
- const isNade=x=>/grenade|molotov|incendiary|flashbang|smoke|decoy|hegrenade/i.test(String(x));
+ const isNade=x=>/grenade|molotov|incendiary|flashbang|smoke|decoy|hegrenade|kevlar|armor|helmet|defuse|c4/i.test(String(x));
  const guns=raw.filter(x=>!isNade(x));
  const primary=p?.primary_weapon||p?.active_weapon||guns[0]||null,secondary=p?.secondary_weapon||guns[1]||null;
  const chips=[];
