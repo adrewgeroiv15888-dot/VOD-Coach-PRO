@@ -31,6 +31,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="page-coach"' in html
     assert 'id="mapInner"' in html
     assert "preserveAspectRatio" in html
+    assert 'id="floorSelect"' in html
     assert "frameTicks" in html
     assert "function currentFrame()" in html
     assert "function drawMap()" in html
