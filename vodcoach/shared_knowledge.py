@@ -1,0 +1,128 @@
+"""Shared CS2 knowledge foundation with explicit privacy boundaries."""
+from __future__ import annotations
+import json, sqlite3, time, uuid
+from pathlib import Path
+
+
+def _dump(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def _public_episode(raw):
+    episode = dict(raw)
+    for key in ("source_file", "team", "attacker", "victim", "assister", "steamid",
+                "player_name", "name", "player_steamid"):
+        episode.pop(key, None)
+    snap = episode.get("victim_last_snapshot")
+    if isinstance(snap, dict):
+        episode["victim_last_snapshot"] = {k:v for k,v in snap.items()
+            if k not in {"steamid", "player_steamid", "name", "player_name"}}
+    facts = episode.get("facts")
+    if isinstance(facts, dict):
+        facts = dict(facts)
+        for key in ("kill_events", "purchase_events"):
+            clean = []
+            for event in facts.get(key, []):
+                if isinstance(event, dict):
+                    excluded = {"attacker","victim","assister","steamid","player_name","name","player"}
+                    clean.append({k:v for k,v in event.items() if k not in excluded})
+            facts[key] = clean
+        episode["facts"] = facts
+    return episode
+
+
+class SharedKnowledge:
+    """Local cache of curated shared knowledge plus opt-in, export-only contributions."""
+    def __init__(self, database):
+        self.database = Path(database)
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS shared_matches (
+                source_id TEXT PRIMARY KEY, source TEXT NOT NULL, map_name TEXT,
+                payload TEXT NOT NULL, imported_at REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS contributions (
+                contribution_id TEXT PRIMARY KEY, payload TEXT NOT NULL,
+                created_at REAL NOT NULL, exported INTEGER NOT NULL DEFAULT 0)""")
+            db.execute("CREATE INDEX IF NOT EXISTS ix_shared_map ON shared_matches(map_name)")
+
+    def _connect(self):
+        db = sqlite3.connect(self.database, timeout=30)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def import_corpus(self, corpus):
+        if not isinstance(corpus, dict) or corpus.get("schema_version") != 1:
+            raise ValueError("Неподдерживаемая версия общей базы (ожидается schema_version=1)")
+        matches = corpus.get("matches")
+        if not isinstance(matches, list) or len(matches) > 5000:
+            raise ValueError("Поле matches должно содержать не более 5000 матчей")
+        imported = 0
+        with self._connect() as db:
+            for item in matches:
+                if not isinstance(item, dict):
+                    continue
+                source_id = str(item.get("source_match_id") or item.get("match_id") or "").strip()
+                source = str(item.get("source") or "").strip().lower()
+                map_name = str(item.get("map") or item.get("map_name") or "").strip()
+                rounds = item.get("rounds")
+                if not source_id or source not in {"hltv", "approved_user"} or not isinstance(rounds, list):
+                    continue
+                safe_rounds = [_public_episode(ep) for ep in rounds[:40]
+                               if isinstance(ep, dict) and ep.get("kind") == "round_context"]
+                if not safe_rounds:
+                    continue
+                safe = {"source": source, "source_match_id": source_id, "map": map_name,
+                        "rounds": safe_rounds, "evidence_note": str(item.get("evidence_note") or
+                        "Факты демо; экспертная оценка решений не подразумевается.")}
+                db.execute("INSERT OR REPLACE INTO shared_matches VALUES (?,?,?,?,?)",
+                           (source_id, source, map_name, _dump(safe), time.time()))
+                imported += 1
+        return {"imported": imported, "rejected_or_empty": len(matches) - imported}
+
+    def status(self):
+        with self._connect() as db:
+            rows = db.execute("SELECT source,COUNT(*) n FROM shared_matches GROUP BY source").fetchall()
+            pending = db.execute("SELECT COUNT(*) FROM contributions WHERE exported=0").fetchone()[0]
+            total = db.execute("SELECT COUNT(*) FROM shared_matches").fetchone()[0]
+            maps = [r[0] for r in db.execute("SELECT DISTINCT map_name FROM shared_matches WHERE map_name<>'' ORDER BY map_name")]
+        return {"matches": total, "by_source": {r["source"]:r["n"] for r in rows},
+                "maps": maps, "pending_contributions": pending, "sync_mode":"manual_curated_json",
+                "privacy":"Локальные демки не отправляются автоматически."}
+
+    def contribute(self, match_id, episodes, consent):
+        if consent is not True:
+            raise ValueError("Нужно явное согласие на экспорт обезличенных игровых фактов")
+        if not match_id or len(match_id)>160 or not isinstance(episodes,list) or not episodes:
+            raise ValueError("Нужны match_id и непустой список эпизодов")
+        safe = [_public_episode(e) for e in episodes[:500]
+                if isinstance(e,dict) and e.get("kind")=="round_context"]
+        if not safe:
+            raise ValueError("Нет подходящих эпизодов round_context")
+        cid = uuid.uuid4().hex
+        bundle = {"schema_version":1,"contribution_id":cid,"source":"user_submission",
+                  "source_match_id":match_id,"rounds":safe,"requires_review":True,
+                  "notice":"Обезличенные факты; перед публикацией нужна проверка и разрешение на распространение."}
+        with self._connect() as db:
+            db.execute("INSERT INTO contributions VALUES (?,?,?,0)",(cid,_dump(bundle),time.time()))
+        return bundle
+
+    def search(self, context, limit=5):
+        limit=max(1,min(int(limit),10))
+        with self._connect() as db:
+            rows=db.execute("SELECT payload FROM shared_matches ORDER BY imported_at DESC LIMIT 2000").fetchall()
+        ranked=[]
+        for row in rows:
+            match=json.loads(row["payload"])
+            for ep in match["rounds"]:
+                target=context.get("map")
+                score=1.0 if target and str(ep.get("map",match.get("map",""))).lower()==str(target).lower() else 0.0
+                alive=ep.get("alive") or {}
+                diff=context.get("alive_diff")
+                if diff is not None:
+                    actual=int(alive.get("ct_alive_estimate",0))-int(alive.get("t_alive_estimate",0))
+                    score=(score+(.5 if abs(actual-int(diff))<=1 else 0.0))/1.5
+                ranked.append({"episode":ep,"source":match["source"],
+                    "source_match_id":match["source_match_id"],"similarity":round(score,3)})
+        ranked.sort(key=lambda x:x["similarity"],reverse=True)
+        return {"matches":ranked[:limit],"scope":"curated_shared_corpus",
+                "method":"Сопоставление карты и доступного численного контекста; не оценка правильности решения."}
