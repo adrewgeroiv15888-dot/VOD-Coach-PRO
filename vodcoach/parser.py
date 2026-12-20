@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from .models import Match
+from .mapdata import normalize_snapshots
 from .perf import Timer
 from .schema import build_match
 
