@@ -42,7 +42,7 @@ def extract_demo(archive: Path, folder: Path) -> Path:
     unar = shutil.which("unar")
     seven = shutil.which("7z")
     if unar:
-        subprocess.run([unar, "-quiet", "-output-directory", str(folder), str(archive)], check=True, timeout=180)
+        subprocess.run([unar, "-quiet", "-o", str(folder), str(archive)], check=True, timeout=180)
     elif seven:
         subprocess.run([seven, "x", "-y", f"-o{folder}", str(archive)], check=True, timeout=180)
     else:
