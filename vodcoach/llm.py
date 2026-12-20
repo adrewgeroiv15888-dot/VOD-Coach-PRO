@@ -1,5 +1,6 @@
-"""Optional local LLM explainer (Ollama, runs on NVIDIA GPU when Ollama is installed with CUDA).
-It ONLY rephrases an already computed finding; it never produces findings and is off by default."""
+"""Optional local Ollama coach.
+It can explain an existing finding or synthesize a whole-match review from structured parsed demo data.
+The parser and deterministic analysis remain usable without Ollama."""
 from __future__ import annotations
 
 from .analyzers.coaching import tactical_principles_for_context, tactical_scenarios_for_death
