@@ -58,7 +58,9 @@ def test_each_death_gets_its_own_round_context_and_advice():
     assert reviews[1]["trade_status"] == "untraded"
     assert reviews[1]["teammates_alive"] > 0
     assert reviews[1]["victim_weapon_known"] is False
-    assert "быстро ответить на убийство" in reviews[1]["advice"]
+    assert "описание результата" in reviews[1]["advice"]
+    assert "Самостоятельный пик может быть правильным" in reviews[1]["advice"]
+    assert "быстро ответить на убийство" not in reviews[1]["advice"]
 
 
 def test_death_review_includes_measured_nearby_position_context():
