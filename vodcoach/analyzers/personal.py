@@ -396,6 +396,53 @@ def build_personal_stats(match, sid: str) -> dict:
     for review in death_reviews:
         review["improvement"] = death_improvement(review)
 
+    # Derive round situations from the actual kill timeline; do not infer them from generic rules.
+    trade_kills = traded_deaths = untraded_deaths = 0
+    clutch_rounds = set()
+    multikill_rounds = 0
+    for rd in match.rounds:
+        timeline = round_timeline(match, rd.num)
+        my_kills = 0
+        for ctx in timeline:
+            kill = ctx.kill
+            if kill.attacker == sid and kill.is_duel:
+                my_kills += 1
+                if ctx.traded:
+                    trade_kills += 1
+                own_alive = ctx.t_before if kill.attacker_side == "T" else ctx.ct_before
+                enemy_alive = ctx.ct_before if kill.attacker_side == "T" else ctx.t_before
+                if own_alive == 1 and enemy_alive >= 1:
+                    clutch_rounds.add(rd.num)
+            if kill.victim == sid and kill.is_duel:
+                if ctx.traded:
+                    traded_deaths += 1
+                else:
+                    untraded_deaths += 1
+        if my_kills >= 2:
+            multikill_rounds += 1
+
+    utility_rows = [
+        g for g in match.grenade_trajectories
+        if str(g.get("thrower_steamid") or "") == str(sid)
+        or str(g.get("player") or "").strip().casefold()
+           == str((match.players.get(sid, {}).get("name") or "")).strip().casefold()
+    ]
+    utility_by_type = Counter(str(g.get("type") or "grenade").lower() for g in utility_rows)
+    utility_rounds = len({g.get("round") for g in utility_rows if g.get("round") is not None})
+    situations = {
+        "opening_duels": opening["attempts"], "opening_wins": opening["wins"],
+        "trade_kills": trade_kills, "traded_deaths": traded_deaths,
+        "untraded_deaths": untraded_deaths, "multikill_rounds": multikill_rounds,
+        "clutch_rounds": len(clutch_rounds), "clutch_wins": _derived_clutch_wins(match, sid),
+        "clutch_round_numbers": sorted(clutch_rounds),
+    }
+    utility = {
+        "available": bool(match.capabilities.get("grenades")),
+        "throws": len(utility_rows), "rounds_with_throws": utility_rounds,
+        "by_type": dict(utility_by_type),
+        "rounds": sorted({g.get("round") for g in utility_rows if g.get("round") is not None}),
+    }
+
     # A team shares one 100-point pool; the selected player's points are their share.
     team_contribution = _team_contribution(match, sid)
     impact_score = team_contribution.get("player_points")
@@ -404,6 +451,8 @@ def build_personal_stats(match, sid: str) -> dict:
         "impact_score": impact_score,
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,
+        "utility": utility,
+        "situations": situations,
         "weapon_advice": advice,
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),
