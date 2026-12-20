@@ -34,6 +34,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "frameTicks" in html
     assert "function currentFrame()" in html
     assert "function drawMap()" in html
+    assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
     assert "rounds.map((r,i)" in html
     assert "AI Coach" in html
 
