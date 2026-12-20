@@ -274,7 +274,8 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         for event in analysis.get(name) or []:
             grouped.setdefault(int(event.get("round") or 0), []).append(event)
         return grouped
-    shots_by_round = group_round_events("shot_events")\n    damages_by_round = group_round_events("damage_events")
+    shots_by_round = group_round_events("shot_events")
+    damages_by_round = group_round_events("damage_events")
     bombs_by_round = group_round_events("bomb_events")
     blinds_by_round = group_round_events("blind_events")
     chat_by_round = group_round_events("chat_events")
@@ -416,7 +417,8 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "kill_timeline": kills,
             "utility_timeline": nades,
             "item_events": items_by_round.get(rn, []),
-            "shot_timeline": shots_by_round.get(rn, []),\n            "damage_timeline": damages_by_round.get(rn, []),
+            "shot_timeline": shots_by_round.get(rn, []),
+            "damage_timeline": damages_by_round.get(rn, []),
             "bomb_timeline": bombs_by_round.get(rn, []),
             "blind_timeline": blinds_by_round.get(rn, []),
             "chat_timeline": chat_by_round.get(rn, []),
@@ -584,7 +586,8 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                      "unassigned_kill_events": len(facts["unassigned_kill_events"]),
                      "utility_trajectories": len(trajectories),
                      "item_events": len(analysis.get("item_events") or []),
-                     "shot_events": len(analysis.get("shot_events") or []),\n                     "damage_events": len(analysis.get("damage_events") or []),
+                     "shot_events": len(analysis.get("shot_events") or []),
+                     "damage_events": len(analysis.get("damage_events") or []),
                      "bomb_events": len(analysis.get("bomb_events") or []),
                      "blind_events": len(analysis.get("blind_events") or []),
                      "chat_events": len(analysis.get("chat_events") or []),
