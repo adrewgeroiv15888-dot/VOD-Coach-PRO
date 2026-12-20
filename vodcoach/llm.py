@@ -2,6 +2,8 @@
 It ONLY rephrases an already computed finding; it never produces findings and is off by default."""
 from __future__ import annotations
 
+from .analyzers.coaching import tactical_principles_for_context
+
 import json
 import shutil
 import subprocess
@@ -75,6 +77,15 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
     if finding.get("round") is not None:
         facts["round"] = finding["round"]
+    tactical_context = tactical_principles_for_context(
+        map_name=finding.get("map_name"),
+        side=finding.get("side"),
+        time_in_round=finding.get("time_in_round"),
+        teammates_alive=finding.get("teammates_alive"),
+        enemies_alive=finding.get("enemies_alive"),
+    )
+    if tactical_context:
+        facts["conditional_cs2_tactical_principles"] = tactical_context
 
     pc = finding.get("position_context")
     if isinstance(pc, dict):
@@ -121,6 +132,13 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
         "намерения, гранаты, бомбу, экономику или коммуникацию, если этих данных нет. "
         "Расстояния по прямой не доказывают линию видимости или возможность размена. Статус размена — только "
         "результат после смерти, не оценка решения до неё. Отличай факты от гипотез и не называй гипотезу ошибкой. "
+        "Используй условные тактические принципы из контекста как идеи для проверки, а не как доказательство, "
+        "что ситуация точно произошла. Для CT учитывай перераспределение контроля после пустой проверки зоны, "
+        "ценность блокирующих дымов/молотовых при малом времени и сохранение маршрутов ротации. Для T в равных "
+        "ситуациях оцени синхронный контакт на одной стороне и не трать utility автоматически до выхода: "
+        "сначала проверь, нужна ли граната для безопасного входа. Учитывай исключения, позиции, C4, экономику, "
+        "количество игроков и оставшиеся гранаты. На Anubis не путай Water, B Main, Mid и подходы к сайтам; "
+        "если координаты/названия зон не определены парсером, не утверждай, что игрок контролировал конкретную зону. "
         "Не используй технические поля, HU, тики, SteamID и сырые названия оружия."
     )
     prompt = (
