@@ -137,7 +137,7 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
                 "map_name": match.map_name,
                 "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
-                "side": sides.get(rd.num), "killer": k.attacker, "killer_weapon": weapon_label(k.weapon),
+                "side": sides.get(rd.num), "killer": match.players.get(k.attacker, {}).get("name", "Неизвестный игрок"), "killer_weapon": weapon_label(k.weapon),
                 "opening_death": is_opening, "teammates_alive": ctx.teammates_alive_before,
                 "trade_status": trade_status, "awp_round": awp_context,
                 "victim_weapon_known": False,
@@ -212,7 +212,16 @@ def build_personal_stats(match, sid: str) -> dict:
     death_reviews = _round_death_reviews(match, sid)
     for review in death_reviews:
         review["improvement"] = death_improvement(review)
+
+    # A deliberately limited impact estimate: only kill-feed and round-outcome data.
+    # It is not ADR/KAST and must never be presented as a complete player rating.
+    kd_component = min(1.0, (len(kills) / max(1, len(deaths))) / 1.5)
+    opening_component = opening["wins"] / opening["attempts"] if opening["attempts"] else 0.5
+    involvement_component = len({k.round for k in kills + deaths if k.round is not None}) / max(1, total_rounds)
+    impact_score = round(100 * (0.50 * kd_component + 0.30 * opening_component + 0.20 * involvement_component))
     return {
+        "impact_score": impact_score,
+        "impact_basis": "Оценка только по K/D, первым дуэлям и участию в раундах; урон, ассисты, флеш-ассисты и полезность гранат не входят.",
         "weapon_advice": advice,
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),
