@@ -26,6 +26,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector("#cancelJob").click();
   await waitFor(()=>d.querySelector("#retryJob"),20000,"second cancellation");
   check("second cancellation returns to retryable state",!!d.querySelector("#retryJob"));
+  check("retry action remains enabled after cancellation",!d.querySelector("#retryJob").disabled);
  }else{
   await waitFor(()=>d.querySelector("#jobStatus").textContent.includes("Демка прочитана"),35000,"scan completion");
   check("scan starts and returns demo roster",d.querySelectorAll("#players .player").length===10);
