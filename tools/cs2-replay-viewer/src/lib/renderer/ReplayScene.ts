@@ -117,7 +117,8 @@ const SOLID_PHYSICS_NAMES = new Set([
 ]);
 
 interface PlayerVisual {
-  body: Mesh<CapsuleGeometry, MeshBasicMaterial>;
+  body: Group;
+  bodyMaterial: MeshBasicMaterial;
   healthBar: Group;
   healthFill: Mesh<PlaneGeometry, MeshBasicMaterial>;
   nameLabel: Sprite;
@@ -339,12 +340,29 @@ export class ReplayScene {
 
     for (const player of replay.players) {
       const material = new MeshBasicMaterial({ color: player.team === 3 ? CT_COLOR : T_COLOR });
-      const body = new Mesh(
-        new CapsuleGeometry(16 * SOURCE_UNIT_METERS, 40 * SOURCE_UNIT_METERS, 4, 8),
-        material
-      );
+      const body = new Group();
       body.name = player.name;
       body.userData.steamId = player.steamId;
+      const torso = new Mesh(
+        new CapsuleGeometry(9 * SOURCE_UNIT_METERS, 30 * SOURCE_UNIT_METERS, 3, 6),
+        material
+      );
+      torso.position.y = 0.02;
+      const head = new Mesh(new SphereGeometry(7 * SOURCE_UNIT_METERS, 8, 6), material);
+      head.position.y = 21 * SOURCE_UNIT_METERS;
+      const armGeometry = new CylinderGeometry(3.2 * SOURCE_UNIT_METERS, 3.2 * SOURCE_UNIT_METERS, 25 * SOURCE_UNIT_METERS, 6);
+      const leftArm = new Mesh(armGeometry, material);
+      leftArm.position.set(-11 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS, 0);
+      leftArm.rotation.z = -0.12;
+      const rightArm = new Mesh(armGeometry, material);
+      rightArm.position.set(11 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS, 0);
+      rightArm.rotation.z = 0.12;
+      const legGeometry = new CylinderGeometry(3.8 * SOURCE_UNIT_METERS, 4.4 * SOURCE_UNIT_METERS, 27 * SOURCE_UNIT_METERS, 6);
+      const leftLeg = new Mesh(legGeometry, material);
+      leftLeg.position.set(-4.5 * SOURCE_UNIT_METERS, -17 * SOURCE_UNIT_METERS, 0);
+      const rightLeg = new Mesh(legGeometry, material);
+      rightLeg.position.set(4.5 * SOURCE_UNIT_METERS, -17 * SOURCE_UNIT_METERS, 0);
+      body.add(torso, head, leftArm, rightArm, leftLeg, rightLeg);
       body.visible = false;
 
       const healthBar = new Group();
@@ -402,6 +420,7 @@ export class ReplayScene {
       this.players.add(body, healthBar, nameLabel, weaponLabel, inventory, flashSheet, sightLine);
       this.playerVisuals.set(player.steamId, {
         body,
+        bodyMaterial: material,
         healthBar,
         healthFill,
         nameLabel,
@@ -647,10 +666,10 @@ export class ReplayScene {
       const player = this.replay.players.find((candidate) => candidate.steamId === steamId);
       const team = a.team || (player?.team ?? 2);
       const teamColor = team === 3 ? CT_COLOR : T_COLOR;
-      visual.body.material.color.setHex(alive ? teamColor : DEAD_COLOR);
-      visual.body.material.transparent = !alive;
-      visual.body.material.opacity = alive ? 1 : 0.5;
-      visual.body.material.depthWrite = alive;
+      visual.bodyMaterial.color.setHex(alive ? teamColor : DEAD_COLOR);
+      visual.bodyMaterial.transparent = !alive;
+      visual.bodyMaterial.opacity = alive ? 1 : 0.5;
+      visual.bodyMaterial.depthWrite = alive;
 
       visual.alive = alive;
       visual.healthBar.visible = alive;
