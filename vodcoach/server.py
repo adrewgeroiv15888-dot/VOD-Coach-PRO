@@ -380,7 +380,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         target = (root / asset_path).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, "Ресурс карты не найден")
-        return FileResponse(target)
+        return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @app.get("/3d-viewer", include_in_schema=False)
     @app.get("/3d-viewer/", include_in_schema=False)
