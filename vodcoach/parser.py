@@ -248,6 +248,20 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         say("Парсинг демки (Awpy)")
         try:
             demo = Demo(str(dem))
+            preload_warnings = []
+            requested_datasets = ("shots", "item_events", "stats", "damages", "bomb", "blinds", "chat", "events")
+            try:
+                available_datasets = set(Demo.available_datasets())
+            except Exception:
+                available_datasets = set()
+            for dataset_name in requested_datasets:
+                if available_datasets and dataset_name not in available_datasets:
+                    preload_warnings.append(f"Awpy dataset {dataset_name} недоступен в этой версии")
+                    continue
+                try:
+                    demo.load(dataset_name)
+                except Exception as dataset_error:
+                    preload_warnings.append(f"Awpy dataset {dataset_name} не загружен: {dataset_error}")
             header = demo.header
             perf["awpy_open_s"] = timer.lap()
             rounds, kills = demo.rounds, demo.kills
@@ -258,7 +272,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             raise DemoParseError(f"Ошибка парсера: {e}") from e
 
         shots = items = stats = damages = bomb = blinds = chat = None
-        extra_warnings = []
+        extra_warnings = list(preload_warnings)
         datasets = {}
         for name in ("shots", "item_events", "stats", "damages", "bomb", "blinds", "chat"):
             try:
