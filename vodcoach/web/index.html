@@ -87,7 +87,8 @@ function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{
  ${f.level!="fact"?`<button class="s" style="margin-top:8px" onclick='explain(${JSON.stringify(f).replace(/'/g,"&#39;")},this)'>Объяснить проще</button><div class="mut"></div>`:""}</div>`}
 async function explain(f,btn){const out=btn.nextElementSibling;btn.disabled=true;out.textContent="Генерация…";
  try{const r=await api("/api/explain",{body:{finding:f,url:S.ollama_url,model:S.ollama_model}});out.innerHTML=esc(r.text)+`<br><i>${esc(r.disclaimer)}</i>`}catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`}btn.disabled=false}
-async function formatDistance(hu){if(hu==null)return "нет данных";return "примерно "+(hu*0.0254).toFixed(1).replace(".",",")+" м"}\nfunction explainDeath(d,btn){
+function formatDistance(hu){if(hu==null)return "нет данных";return "примерно "+(hu*0.0254).toFixed(1).replace(".",",")+" м"}
+async function explainDeath(d,btn){
  const pc=d.position_context;
  const evidence=["Смерть в раунде "+d.round,
    "Статус размена: "+d.trade_status+"; живых тиммейтов: "+d.teammates_alive,
