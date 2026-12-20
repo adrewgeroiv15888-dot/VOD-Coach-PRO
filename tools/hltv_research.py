@@ -21,7 +21,7 @@ def fetch(url: str, limit: int = 5_000_000) -> bytes:
 def discover_matches(limit: int) -> list[str]:
     html = fetch(BASE + "/matches/").decode("utf-8", "replace")
     ids = list(dict.fromkeys(re.findall(r'href=["\']/matches/(\d+)/', html)))
-    return ids[:max(1, min(int(limit), MAX_MATCHES))]
+    return ids[:max(10, min(int(limit) * 10, 20))]
 
 def demo_urls(match_id: str) -> list[str]:
     html = fetch(f"{BASE}/matches/{match_id}/").decode("utf-8", "replace")
@@ -54,7 +54,10 @@ def extract_demo(archive: Path, folder: Path) -> Path:
 
 def run(limit: int, output: Path) -> dict:
     processed, failures = [], []
-    for match_id in discover_matches(limit):
+    target = max(1, min(int(limit), MAX_MATCHES))
+    for match_id in discover_matches(target):
+        if len(processed) >= target:
+            break
         try:
             urls = demo_urls(match_id)
             if urls:
