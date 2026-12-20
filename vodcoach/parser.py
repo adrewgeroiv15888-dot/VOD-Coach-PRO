@@ -150,6 +150,25 @@ def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0)
             })
     return sorted(out, key=lambda x: (x["round"], x["start_tick"]))
 
+def _json_event_value(value):
+    """Convert Awpy/Polars scalars to strict JSON-compatible Python values."""
+    import math
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if hasattr(value, "item"):
+        try:
+            return _json_event_value(value.item())
+        except Exception:
+            return str(value)
+    if isinstance(value, dict):
+        return {str(k): _json_event_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_event_value(v) for v in value]
+    return str(value)
+
+
 def _event_frame_rows(frame, event_name: str, rounds: list[Round]) -> list[dict]:
     """Convert an Awpy event dataset into JSON-safe, round-aware event rows."""
     if frame is None:
@@ -166,19 +185,8 @@ def _event_frame_rows(frame, event_name: str, rounds: list[Round]) -> list[dict]
             continue
         rd = next((r for r in rounds
                    if r.start_tick <= tick <= max(r.end_tick, r.official_end_tick or r.end_tick)), None)
-        fields = {}
-        for key, value in raw.items():
-            if key in ("tick", "game_tick"):
-                continue
-            if value is None or isinstance(value, (str, int, float, bool)):
-                fields[str(key)] = value
-            elif hasattr(value, "item"):
-                try:
-                    fields[str(key)] = value.item()
-                except Exception:
-                    fields[str(key)] = str(value)
-            else:
-                fields[str(key)] = str(value)
+        fields = {str(key): _json_event_value(value) for key, value in raw.items()
+                  if key not in ("tick", "game_tick")}
         result.append({"event": event_name, "tick": tick,
                        "round": rd.num if rd else None, "fields": fields})
     return sorted(result, key=lambda x: (x["round"] or 0, x["tick"]))
