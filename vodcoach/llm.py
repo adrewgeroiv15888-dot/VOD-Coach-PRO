@@ -166,3 +166,92 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
     except Exception as e:
         raise RuntimeError(_ollama_error(e)) from e
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
+
+def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
+                 model: str = "qwen2.5:7b-instruct") -> dict:
+    """Analyze the whole parsed match timeline; Ollama receives structured demo data, not the binary .dem."""
+    if not isinstance(analysis, dict) or not analysis.get("rounds"):
+        raise ValueError("Нет полной временной шкалы раундов для анализа.")
+    sid = str(analysis.get("steamid") or "")
+    snapshots = analysis.get("map_snapshots") or []
+    by_round = {}
+    for row in snapshots:
+        if row.get("round") is not None:
+            by_round.setdefault(int(row["round"]), []).append(row)
+    paths = {}
+    for rn, rows in by_round.items():
+        ticks = sorted({int(x["tick"]) for x in rows if x.get("tick") is not None})
+        if not ticks:
+            continue
+        stride = max(1, len(ticks) // 10)
+        chosen = set(ticks[::stride][:12])
+        if ticks[-1] not in chosen:
+            chosen.add(ticks[-1])
+        paths[str(rn)] = [
+            {"tick": int(x["tick"]), "player": x.get("name") or "Игрок",
+             "side": x.get("side"), "x": round(float(x["x"]), 1), "y": round(float(x["y"]), 1),
+             "yaw": x.get("yaw"), "hp": x.get("health"), "weapon": x.get("active_weapon")}
+            for x in rows if int(x.get("tick", -1)) in chosen
+        ]
+    rounds = []
+    for rd in analysis.get("rounds", []):
+        rounds.append({
+            "round": rd.get("round"), "side": rd.get("player_side"), "result": rd.get("won"),
+            "team_buy": rd.get("own_buy"), "team_equipment_value": rd.get("own_equipment"),
+            "opponent_buy": rd.get("enemy_buy"), "opponent_equipment_value": rd.get("enemy_equipment"),
+            "events": rd.get("kills", []),
+            "player_relevant_flags": [x for x in rd.get("flags", []) if "игрока" in x.lower() or "смерть" in x.lower()],
+            "player_path_samples": paths.get(str(rd.get("round")), []),
+        })
+    personal = analysis.get("personal_stats") or {}
+    facts = {
+        "map": analysis.get("map_name"), "player": analysis.get("player_name"),
+        "role_detected_by_current_analyzer": analysis.get("role_used"),
+        "match_rounds": rounds,
+        "player_stats": {k: personal.get(k) for k in (
+            "kills", "deaths", "kd", "headshots", "hs_pct", "opening", "by_class", "impact_score"
+        )},
+        "death_episodes": [
+            {k: d.get(k) for k in ("round", "time_in_round", "side", "killer", "killer_weapon",
+                "opening_death", "teammates_alive", "enemies_alive", "trade_status",
+                "position_context", "improvement")}
+            for d in personal.get("death_reviews", [])
+        ],
+        "limitations": [
+            "Это структурированная реконструкция демки, не просмотр видео/аудио.",
+            "Позиции — редкие снимки, а не каждый тик; видимость, коммуникация и точные линии огня не подтверждены.",
+            "Покупки представлены стоимостью экипировки команды, не индивидуальным балансом игроков.",
+            "Если гранаты, урон или ассисты не присутствуют в данных, не делай выводов о них."
+        ],
+    }
+    system = (
+        "Ты профессиональный аналитик Counter-Strike 2. Проанализируй ВЕСЬ матч, а не один эпизод. "
+        "Сопоставляй раунды между собой: стартовые решения, контроль карты, тайминги, перемещения, "
+        "первые дуэли, размены, закупы, повторяющиеся смерти и вклад игрока. "
+        "Не пересказывай каждый фраг и не пиши общие советы. Найди максимум 3 наиболее значимых "
+        "повторяющихся паттерна и дай конкретные действия для следующих матчей. "
+        "Отдельно оцени решения игрока с учётом информации, доступной ему в тот момент. "
+        "Не называй смерть ошибкой автоматически. Не выдумывай гранаты, урон, ассисты, бомбу, "
+        "коммуникацию, видимость или индивидуальный баланс, если этих данных нет. "
+        "Снимки позиций редкие: не утверждай точный маршрут между снимками. "
+        "Роль может быть определена приблизительно; если доказательств мало, скажи об этом. "
+        "Пиши по-русски кратко и предметно в формате: 1) Общая оценка; 2) 2-3 повторяющихся паттерна "
+        "с номерами раундов; 3) лучшие решения игрока; 4) конкретные исправления; 5) чего не хватает данным."
+    )
+    prompt = "Полная структурированная реконструкция матча ниже. Используй только её, не додумывай факты.\n\n" + json.dumps(facts, ensure_ascii=False)
+    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+               "stream": False, "options": {"temperature": 0.15, "num_ctx": 16384}}
+    req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
+        headers={"Content-Type": "application/json"},
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=600) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        answer = (data.get("response") or "").strip()
+        if not answer:
+            raise RuntimeError("Ollama вернул пустой ответ.")
+    except Exception as e:
+        raise RuntimeError(_ollama_error(e)) from e
+    return {"text": answer, "model": model,
+            "disclaimer": "ИИ изучил полную структурированную временную шкалу и доступные снимки демки. Это не просмотр видео/голоса; выводы ограничены данными парсера."}
+
