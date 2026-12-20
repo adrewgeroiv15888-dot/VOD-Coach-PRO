@@ -316,7 +316,8 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         except Exception as e:
             match.capabilities["radar_projection"] = False
             extra_warnings.append(f"Координаты радара: используется fallback transform ({e})")
-        match.shot_events = _event_frame_rows(shots, "shot", match.rounds)\n        match.damage_events = _event_frame_rows(damages, "player_hurt", match.rounds)
+        match.shot_events = _event_frame_rows(shots, "shot", match.rounds)
+        match.damage_events = _event_frame_rows(damages, "player_hurt", match.rounds)
         match.bomb_events = _event_frame_rows(bomb, "bomb", match.rounds)
         match.blind_events = _event_frame_rows(blinds, "player_blind", match.rounds)
         match.chat_events = _event_frame_rows(chat, "chat", match.rounds)
@@ -334,7 +335,8 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             match.raw_events.sort(key=lambda x: (x["round"] or 0, x["tick"], x["event"]))
         except Exception as e:
             extra_warnings.append(f"Дополнительные игровые события не прочитаны: {e}")
-        match.capabilities["shot_events"] = shots is not None\n        match.capabilities["damage_events"] = damages is not None
+        match.capabilities["shot_events"] = shots is not None
+        match.capabilities["damage_events"] = damages is not None
         match.capabilities["bomb_events"] = bomb is not None
         match.capabilities["blind_events"] = blinds is not None
         match.capabilities["chat_events"] = chat is not None
