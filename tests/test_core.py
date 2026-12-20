@@ -9,6 +9,7 @@ from conftest import CT_TEAM, T_TEAM, kill, make, tick
 from vodcoach import llm, parser
 from vodcoach.analyzers.context import player_side_by_round, round_timeline
 from vodcoach.engine import analyze
+from vodcoach.analyzers.personal import _derived_clutch_wins
 from vodcoach.models import Level, Role
 from vodcoach.recurring import recurring_patterns
 from vodcoach.schema import SchemaError, norm_side, resolve
@@ -197,6 +198,23 @@ def team_match():
     return make(3, kills, winners, buys={(3, "T"): "full", (3, "CT"): "eco"})
 
 
+def test_derived_clutch_win_requires_last_survivor_and_round_win():
+    kills = [
+        kill(1, 5, "6", "2", side_att="CT"),
+        kill(1, 6, "7", "3", side_att="CT"),
+        kill(1, 7, "8", "4", side_att="CT"),
+        kill(1, 8, "9", "5", side_att="CT"),
+        kill(1, 10, "1", "6", side_att="T"),
+        kill(1, 12, "1", "7", side_att="T"),
+        kill(1, 14, "1", "8", side_att="T"),
+        kill(1, 16, "1", "9", side_att="T"),
+        kill(1, 18, "1", "10", side_att="T"),
+    ]
+    match = make(1, kills, {1: "T"})
+    assert _derived_clutch_wins(match, "1") == 1
+    assert _derived_clutch_wins(match, "2") == 0
+
+
 def test_team_analysis_toggle():
     m = team_match()
     off = analyze(m, "1", Role.RIFLER, team=False)
@@ -248,6 +266,8 @@ def test_plan_from_recurring_and_empty(tmp_path):
     _save_n(s, 3)
     plan = build_plan(recurring_patterns(s, "1"))
     assert plan["items"][0]["source_pattern"] == "opening_duels_weak:T" and plan["items"][0]["drills"]
+    assert all(not x["source_pattern"].startswith("team_") for x in plan["items"])
+    assert any(x["source_pattern"] == "individual_baseline" for x in plan["items"])
 
 
 def test_sync_roundtrip(tmp_path):

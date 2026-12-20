@@ -226,6 +226,25 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
 
 
 
+
+def _derived_clutch_wins(match, pid: str) -> int:
+    """Count only round wins where this player is the sole recorded survivor during a live 1vX duel."""
+    wins = 0
+    for rd in match.rounds:
+        if not rd.winner_side:
+            continue
+        for ctx in round_timeline(match, rd.num):
+            kill = ctx.kill
+            if kill.attacker != pid or kill.attacker_side != rd.winner_side:
+                continue
+            own_alive = ctx.t_before if kill.attacker_side == "T" else ctx.ct_before
+            enemy_alive = ctx.ct_before if kill.attacker_side == "T" else ctx.t_before
+            if own_alive == 1 and enemy_alive >= 1:
+                wins += 1
+                break
+    return wins
+
+
 def _team_contribution(match, sid: str) -> dict:
     """Split one 100-point team pool across the selected player's demo team.
     Weights use only facts currently present in the demo; ADR/assists/utility value are not fabricated."""
@@ -260,11 +279,17 @@ def _team_contribution(match, sid: str) -> dict:
         opening_wins = int(official.get("opening_kills") if official.get("opening_kills") is not None else opening_wins)
         opening_deaths = int(official.get("opening_deaths") or 0)
         opening_attempts = max(opening_attempts, opening_wins + opening_deaths)
+        utility_damage_known = official.get("utility_damage") is not None
         utility_damage = float(official.get("utility_damage") or 0)
         player_name = match.players.get(pid, {}).get("name") or pid
         utility_throws = sum(1 for g in match.grenade_trajectories if str(g.get("player") or "") == str(player_name))
+        utility_throws_known = bool(match.capabilities.get("grenades"))
+        enemies_flashed_known = official.get("enemies_flashed") is not None
         enemies_flashed = int(official.get("enemies_flashed") or 0)
-        clutches_won = int(official.get("clutches_won") or 0)
+        flash_assists_known = official.get("flash_assists") is not None
+        flash_assists = int(official.get("flash_assists") or 0)
+        clutches_won_known = official.get("clutches_won") is not None or bool(match.kills and any(rd.winner_side for rd in match.rounds))
+        clutches_won = int(official.get("clutches_won")) if official.get("clutches_won") is not None else _derived_clutch_wins(match, pid)
         traded_deaths = int(official.get("traded_deaths") or 0)
         # One shared team pool. Include combat, openings, utility, clutch and traded-death value;
         # ordinary deaths have a small cost, never an automatic tactical verdict.
@@ -276,7 +301,10 @@ def _team_contribution(match, sid: str) -> dict:
                       "kills": kills, "deaths": deaths, "assists": assists,
                       "opening_wins": opening_wins, "opening_attempts": opening_attempts,
                       "utility_damage": round(utility_damage, 1), "enemies_flashed": enemies_flashed,
-                      "clutches_won": clutches_won, "weight": weight}
+                      "flash_assists": flash_assists, "clutches_won": clutches_won, "weight": weight,
+                      "utility_damage_known": utility_damage_known, "utility_throws_known": utility_throws_known,
+                      "enemies_flashed_known": enemies_flashed_known, "flash_assists_known": flash_assists_known,
+                      "clutches_won_known": clutches_won_known}
     total = sum(x["weight"] for x in stats.values()) or 1.0
     ordered = sorted(stats.items(), key=lambda item: (-item[1]["weight"], item[1]["name"].lower()))
     distribution = []
@@ -288,7 +316,10 @@ def _team_contribution(match, sid: str) -> dict:
                              "kills": item["kills"], "deaths": item["deaths"],
                              "opening_wins": item["opening_wins"],
                              "opening_attempts": item["opening_attempts"], "assists": item["assists"],
-                             "utility_damage": item["utility_damage"], "utility_throws": item["utility_throws"], "enemies_flashed": item["enemies_flashed"],
+                             "utility_damage": item["utility_damage"], "utility_throws": item["utility_throws"], "enemies_flashed": item["enemies_flashed"], "flash_assists": item["flash_assists"],
+                             "utility_damage_known": item["utility_damage_known"], "utility_throws_known": item["utility_throws_known"],
+                             "enemies_flashed_known": item["enemies_flashed_known"], "flash_assists_known": item["flash_assists_known"],
+                             "clutches_won_known": item["clutches_won_known"],
                              "clutches_won": item["clutches_won"]})
     own = next((x for x in distribution if x["steamid"] == sid), None)
     return {"team_name": team_name, "team_pool": 100, "players": distribution,
