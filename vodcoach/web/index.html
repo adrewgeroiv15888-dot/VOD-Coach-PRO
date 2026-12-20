@@ -143,7 +143,7 @@ nav button.on{background:#192637;border-color:#26394f}
 <div class="app-shell"><aside class="sidebar"><div class="sidebar-label">РАБОЧЕЕ МЕСТО</div><nav id="nav"></nav><div class="side-note">Локальный анализ демок<br>Данные остаются на этом компьютере</div></aside><section class="workspace"><div id="jobbar"></div><main id="main"></main></section></div>
 <script>
 const $=s=>document.querySelector(s);const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const tabs={analyze:"Анализ",history:"История",settings:"Настройки"};
+const tabs={analyze:"Анализ",recurring:"Повторы",plan:"План тренировок",history:"История",settings:"Настройки"};
 let state={tab:"analyze",section:"player",scan:null,result:null,path:"",steamid:"",mapRound:null,mapTick:0,mapCursor:0,mapSpeed:1,mapCustomSpeed:3,radar:null,radarMap:null,mapPlaying:false,mapTimer:null,mapZoom:1,mapFollow:true,mapPlayer:""};let S={};
 async function loadS(){S=await api("/api/settings")}
 async function saveS(p){S=await api("/api/settings",{method:"PUT",body:p})}
@@ -327,6 +327,6 @@ async function viewSettings(){const sys=await api("/api/system");
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Облачный бэкенд не реализован. Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
  <button class="s" style="flex:0" onclick="bundle('export')">Экспорт</button><button class="s" style="flex:0" onclick="bundle('import')">Импорт</button></div><p id="bm" class="mut"></p></div>`}
 async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").value}});$("#bm").textContent="Готово: "+(r.exported??r.imported)+" анализ(ов)"}catch(e){$("#bm").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
-async function render(){const v={analyze:viewAnalyze,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="analyze"&&state.result&&state.section==="map"){await loadRadar();drawMap();if(!state.mapPlaying)startMapPlayback()}}
+async function render(){const v={analyze:viewAnalyze,recurring:viewRecurring,plan:viewPlan,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="analyze"&&state.result&&state.section==="map"){await loadRadar();drawMap();if(!state.mapPlaying)startMapPlayback()}}
 loadS().then(()=>{state.path=S.last_demo||"";state.steamid=S.last_steamid||"";nav();render();api("/api/jobs/active").then(a=>{if(a)pollJob(a.job_id)})});api("/api/system").then(s=>$("#sys").textContent=s.gpu.nvidia_gpu?"GPU: "+s.gpu.detail.split(",")[0]:"GPU: нет");
 </script></body></html>
