@@ -166,6 +166,30 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                             players_df=players, shots_df=shots, items_df=items, source_path=str(original))
         match.map_snapshots = normalize_snapshots(snapshot_frames, match.rounds, match.tick_rate)
         match.capabilities["positions"] = bool(match.map_snapshots)
+        if items is not None:
+            try:
+                item_rows = items.to_dicts() if hasattr(items, "to_dicts") else items.to_dict("records")
+                for raw in item_rows:
+                    try:
+                        tick = int(raw.get("tick"))
+                        sid = str(raw.get("steamid") or raw.get("player_steamid") or "").strip()
+                        item = str(raw.get("item") or raw.get("weapon") or raw.get("name") or "").strip()
+                        if not sid or sid in ("0", "None") or not item:
+                            continue
+                        rd = next((r for r in match.rounds if r.start_tick <= tick <= r.end_tick), None)
+                        if rd is None:
+                            continue
+                        match.item_events.append({
+                            "round": rd.num, "tick": tick, "steamid": sid,
+                            "name": match.players.get(sid, {}).get("name", sid),
+                            "item": item, "action": str(raw.get("action") or raw.get("type") or "").lower()
+                        })
+                    except (TypeError, ValueError):
+                        continue
+                match.item_events.sort(key=lambda x: (x["round"], x["tick"], x["steamid"]))
+            except Exception as e:
+                extra_warnings.append(f"События покупки/подбора предметов не нормализованы: {e}")
+        match.capabilities["item_timeline"] = bool(match.item_events)
         grenade_frame = None
         try:
             grenade_frame = demo.grenades
