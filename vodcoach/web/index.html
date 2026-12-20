@@ -352,10 +352,11 @@ function drawGrenadeRadar(){
  svg.innerHTML='<defs><marker id="nade-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#ffb45c"/></marker></defs><path d="M '+a.x+' '+a.y+' L '+c.x+' '+c.y+'" stroke="#ffb45c" stroke-width="5" stroke-dasharray="10 7" marker-end="url(#nade-arrow)" fill="none"/><circle cx="'+a.x+'" cy="'+a.y+'" r="13" fill="#5b9cff" stroke="#fff" stroke-width="3"/><text x="'+(a.x+16)+'" y="'+(a.y-12)+'" fill="#fff" stroke="#111" stroke-width="4" paint-order="stroke" font-size="18">СТАРТ</text><circle cx="'+b.x+'" cy="'+b.y+'" r="10" fill="#bd8cff" stroke="#fff" stroke-width="3"/><text x="'+(b.x+13)+'" y="'+(b.y-10)+'" fill="#fff" stroke="#111" stroke-width="4" paint-order="stroke" font-size="16">ПРИЦЕЛ</text><circle cx="'+c.x+'" cy="'+c.y+'" r="13" fill="#ffb45c" stroke="#fff" stroke-width="3"/><text x="'+(c.x+16)+'" y="'+(c.y-12)+'" fill="#fff" stroke="#111" stroke-width="4" paint-order="stroke" font-size="18">ПРИЗЕМЛЕНИЕ</text>';
 }
 function bestMomentGroups(r){
- const player=r.player_name,rate=Number(r.tick_rate)||64,groups=[];
- for(const rd of r.rounds||[]){const kills=(rd.kills||[]).filter(k=>k.is_duel&&k.attacker===player).sort((a,b)=>a.tick-b.tick);let group=[];
-  for(const k of kills){if(group.length&&(k.tick-group[group.length-1].tick)/rate>18){if(group.length>=2)groups.push({round:rd.round,kills:group});group=[]}group.push(k)}
-  if(group.length>=2)groups.push({round:rd.round,kills:group})}
+ const player=r.player_name,groups=[];
+ for(const rd of r.rounds||[]){
+  const kills=(rd.kills||[]).filter(k=>k.is_duel&&k.attacker===player).sort((a,b)=>a.tick-b.tick);
+  if(kills.length>=2)groups.push({round:rd.round,kills});
+ }
  return groups.sort((a,b)=>b.kills.length-a.kills.length||a.round-b.round);
 }
 function momentPosition(r,round,tick){const rows=(r.map_snapshots||[]).filter(x=>x.round===round&&x.steamid===r.steamid).sort((a,b)=>a.tick-b.tick);if(!rows.length)return null;const before=rows.filter(x=>x.tick<=tick);return before.length?before[before.length-1]:rows[0]}
@@ -374,8 +375,8 @@ async function explainMoment(f,btn){
 }
 function viewBestMoments(){
  const r=state.result;if(!r)return '<div class="card mut">Сначала загрузите демку.</div>';const groups=bestMomentGroups(r);
- if(!groups.length)return '<div class="card"><h3>Мульти-киллы не найдены</h3><p class="mut">Ищу серии из двух и более убийств одного игрока в пределах 18 секунд. Не называю обычный фраг «лучшим решением» без достаточных данных.</p></div>';
- return '<div class="page-intro"><div><div class="eyebrow">POSITIVE DECISION REVIEW</div><h2>Лучшие моменты матча</h2><p class="mut">Серии из 2+ фрагов. Нажми на этап — радар откроет позиции в нужный момент.</p></div></div>'+
+ if(!groups.length)return '<div class="card"><h3>Мульти-киллы не найдены</h3><p class="mut">Ищу раунды с двумя и более убийствами выбранного игрока. Не называю обычный фраг «лучшим решением» без достаточных данных.</p></div>';
+ return '<div class="page-intro"><div><div class="eyebrow">POSITIVE DECISION REVIEW</div><h2>Лучшие моменты матча</h2><p class="mut">Раунды, в которых игрок сделал 2+ фрага. Нажми на любой контакт — радар откроет позиции в этот момент.</p></div></div>'+
  groups.map(m=>{const f=momentFinding(r,m),p1=momentPosition(r,m.round,m.kills[0].tick),p2=momentPosition(r,m.round,m.kills[m.kills.length-1].tick),movement=p1&&p2?Math.hypot(p2.x-p1.x,p2.y-p1.y):null;
  return '<article class="moment-card"><div class="moment-head"><div><span class="tag fact">УДАЧНАЯ СЕРИЯ</span><h3>Раунд '+m.round+' · '+m.kills.length+' фрага</h3><p class="mut">'+esc(m.kills[0].time)+' → '+esc(m.kills[m.kills.length-1].time)+'</p></div><button class="s" onclick="seekRadar('+m.round+','+m.kills[0].tick+')">Показать на радаре ↗</button></div><div class="moment-kills">'+m.kills.map((k,j)=>'<button class="moment-kill" onclick="seekRadar('+m.round+','+k.tick+')"><b>'+(j+1)+'. '+esc(k.victim)+'</b><span>'+esc(k.time||"—")+' · '+esc(weaponName(k.weapon))+(k.headshot?" · HS":"")+'</span></button>').join("")+'</div><p>'+(movement==null?"Позиционных данных недостаточно, чтобы восстановить перемещение.":movement>180?"Снимки подтверждают смену позиции между контактами.":"Снимки показывают удержание близкого участка между контактами.")+'</p><p class="mut">Нажми на отдельный фраг, чтобы увидеть расстановку игроков на радаре.</p><button class="s" onclick=\'explainMoment('+JSON.stringify(f).replaceAll("'","&#39;")+',this)\'>Разобрать логику решения с ИИ</button><div class="ai-answer"></div></article>'}).join("");
 }
