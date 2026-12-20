@@ -390,15 +390,8 @@ export class ReplayScene {
       leftBoot.position.set(-4.5 * SOURCE_UNIT_METERS, -30 * SOURCE_UNIT_METERS, 3 * SOURCE_UNIT_METERS);
       const rightBoot = new Mesh(new BoxGeometry(9 * SOURCE_UNIT_METERS, 6 * SOURCE_UNIT_METERS, 13 * SOURCE_UNIT_METERS), trimMaterial);
       rightBoot.position.set(4.5 * SOURCE_UNIT_METERS, -30 * SOURCE_UNIT_METERS, 3 * SOURCE_UNIT_METERS);
-      const rifleMaterial = new MeshBasicMaterial({ color: 0x111820 });
-      const rifle = new Mesh(new BoxGeometry(3.2 * SOURCE_UNIT_METERS, 3.2 * SOURCE_UNIT_METERS, 27 * SOURCE_UNIT_METERS), rifleMaterial);
-      rifle.position.set(0, 1 * SOURCE_UNIT_METERS, 12 * SOURCE_UNIT_METERS);
-      const rifleBarrel = new Mesh(new CylinderGeometry(0.8 * SOURCE_UNIT_METERS, 0.8 * SOURCE_UNIT_METERS, 13 * SOURCE_UNIT_METERS, 6), rifleMaterial);
-      rifleBarrel.rotation.x = Math.PI / 2;
-      rifleBarrel.position.set(0, 1 * SOURCE_UNIT_METERS, 31 * SOURCE_UNIT_METERS);
-
       const bodyParts = [torso, head, leftArm, rightArm, leftLeg, rightLeg, vest, helmet,
-        leftShoulder, rightShoulder, leftKnee, rightKnee, leftBoot, rightBoot, rifle, rifleBarrel];
+        leftShoulder, rightShoulder, leftKnee, rightKnee, leftBoot, rightBoot];
       body.add(...bodyParts);
       for (const part of bodyParts) part.userData.steamId = player.steamId;
       body.visible = false;
