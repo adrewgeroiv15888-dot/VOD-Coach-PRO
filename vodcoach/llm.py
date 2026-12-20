@@ -2,7 +2,7 @@
 It ONLY rephrases an already computed finding; it never produces findings and is off by default."""
 from __future__ import annotations
 
-from .analyzers.coaching import tactical_principles_for_context
+from .analyzers.coaching import tactical_principles_for_context, tactical_scenarios_for_death
 
 import json
 import shutil
@@ -86,6 +86,9 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
     )
     if tactical_context:
         facts["conditional_cs2_tactical_principles"] = tactical_context
+    tactical_scenarios = tactical_scenarios_for_death(finding)
+    if tactical_scenarios:
+        facts["situation_specific_tactical_scenarios"] = tactical_scenarios
 
     pc = finding.get("position_context")
     if isinstance(pc, dict):
