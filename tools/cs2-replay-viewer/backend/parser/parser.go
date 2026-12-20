@@ -1260,7 +1260,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		if wep := player.ActiveWeapon(); wep != nil {
 			frame.Weapon = wep.String()
 		}
-		hasHelmet := false
+		hasHelmet := player.HasHelmet()
 		for _, equipment := range player.Weapons() {
 			if equipment == nil {
 				continue
