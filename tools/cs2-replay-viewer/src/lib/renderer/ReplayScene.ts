@@ -51,7 +51,7 @@ import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
 import { SOURCE_UNIT_METERS, sourceToThree, sourceViewDirection } from './coordinates';
 import { skipLightingTextures } from './map-materials';
 
-export type CameraMode = 'free' | 'player';
+export type CameraMode = 'free' | 'follow' | 'player';
 
 const CT_COLOR = 0x62aef7;
 const T_COLOR = 0xe7a451;
@@ -703,9 +703,12 @@ export class ReplayScene {
       this.updateSightLineGeometry(visual);
     }
 
-    if (this.cameraMode === 'player' && this.selectedPlayer !== null) {
+    if (this.selectedPlayer !== null && this.cameraMode === 'player') {
       const match = frameAt(this.frames.get(this.selectedPlayer) ?? [], this.tick);
       if (match) this.updatePlayerCamera(...match);
+    } else if (this.selectedPlayer !== null && this.cameraMode === 'follow') {
+      const visual = this.playerVisuals.get(this.selectedPlayer);
+      if (visual?.alive) this.updateFollowCamera(visual);
     }
     this.updateFlashVisuals();
     this.updateNoises();
@@ -1156,6 +1159,13 @@ export class ReplayScene {
     this.bombPrimaryLabel.position.y += BOMB_PRIMARY_LABEL_OFFSET;
     this.bombSecondaryLabel.position.copy(this.bombMarker.position);
     this.bombSecondaryLabel.position.y += BOMB_SECONDARY_LABEL_OFFSET;
+  }
+
+  private updateFollowCamera(visual: PlayerVisual): void {
+    const behind = visual.direction.clone().multiplyScalar(-4.2);
+    const raised = new Vector3(0, 1.65, 0);
+    this.camera.position.copy(visual.eye).add(behind).add(raised);
+    this.camera.lookAt(visual.eye.clone().add(new Vector3(0, 0.2, 0)));
   }
 
   private updatePlayerCamera(a: PlayerFrame, b: PlayerFrame, alpha: number): void {
