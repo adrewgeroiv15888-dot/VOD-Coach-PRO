@@ -28,7 +28,6 @@ import {
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
-  Texture,
   TextureLoader,
   Vector2,
   Vector3,
@@ -174,7 +173,7 @@ export class ReplayScene {
   private maxNoiseLookbackTicks = 1;
   private droppedEquipmentCarryovers = new WeakSet<DroppedEquipment>();
   private readonly equipmentTextureLoader = new TextureLoader();
-  private readonly equipmentTextures = new Map<string, Texture>();
+  private readonly equipmentTextures = new Map<string, ReturnType<TextureLoader['load']>>();
   private bombMarker: Mesh<SphereGeometry, MeshBasicMaterial> | null = null;
   private bombPrimaryLabel: Sprite | null = null;
   private bombSecondaryLabel: Sprite | null = null;
