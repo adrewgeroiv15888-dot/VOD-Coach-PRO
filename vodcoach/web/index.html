@@ -46,8 +46,8 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 <div class="app-shell"><aside class="sidebar"><div class="sidebar-label">РАБОЧЕЕ МЕСТО</div><nav id="nav"></nav><div class="side-note">Локальный анализ демок<br>Данные остаются на этом компьютере</div></aside><section class="workspace"><div id="jobbar"></div><main id="main"></main></section></div>
 <script>
 const $=s=>document.querySelector(s);const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const tabs={analyze:"Анализ",player:"Игрок",map:"Карта",rounds:"Раунды",recurring:"Повторы",plan:"План",history:"История",settings:"Настройки"};
-let state={tab:"analyze",scan:null,result:null,path:"",steamid:"",mapRound:null,mapTick:0,radar:null,radarMap:null,mapPlaying:false,mapTimer:null};let S={};
+const tabs={analyze:"Анализ",history:"История",settings:"Настройки"};
+let state={tab:"analyze",section:"player",scan:null,result:null,path:"",steamid:"",mapRound:null,mapTick:0,mapCursor:0,mapSpeed:1,mapCustomSpeed:3,radar:null,radarMap:null,mapPlaying:false,mapTimer:null,mapZoom:1,mapFollow:true,mapPlayer:""};let S={};
 async function loadS(){S=await api("/api/settings")}
 async function saveS(p){S=await api("/api/settings",{method:"PUT",body:p})}
 async function checkOllama(){const el=$("#ollama-status");el.textContent="Проверяю подключение…";try{const url=$("#u").value.trim();const r=await api("/api/ollama/models?url="+encodeURIComponent(url),{method:"GET"});if(!r.available){el.textContent="Ollama недоступен: "+r.error;return}const names=r.models||[];el.textContent=names.length?"Подключение работает. Установленные модели: "+names.join(", "):"Ollama запущен, но моделей нет. Установите модель командой ollama pull qwen2.5:7b-instruct.";const chosen=$("#m").value.trim();if(chosen&&!names.includes(chosen))el.textContent+=" Выбранная модель «"+chosen+"» не найдена в списке. Укажите точное имя или установите её через ollama pull."}catch(e){el.textContent="Ошибка проверки: "+e.message}}
@@ -76,7 +76,7 @@ async function startJob(kind,body,onDone){const r=await fetch("/api/jobs",{metho
 async function cancelJob(){if(!JOB)return;await api(`/api/jobs/${JOB.job_id}/cancel`,{});pollJob(JOB.job_id)}
 async function retryJob(){if(!JOB)return;const old=JOB;try{const d=await api(`/api/jobs/${old.job_id}/retry`,{});JOBDONE[d.job_id]=old.kind=="scan"?(r=>{state.scan=r}):(r=>{state.result=r});pollJob(d.job_id);render()}catch(e){alert(e.message)}}
 function nav(){$("#nav").innerHTML=Object.entries(tabs).map(([k,v])=>`<button class="${state.tab==k?"on":""}" onclick="go('${k}')">${v}</button>`).join("")}
-function go(t){if(t!=="map")stopMapPlayback();state.tab=t;nav();render()}
+function go(t){stopMapPlayback();state.tab=t;nav();render()}\nfunction setSection(s){if(s!=="map")stopMapPlayback();state.section=s;render()}
 function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{fact:"Факт",conclusion:"Вывод",hypothesis:"Вероятная причина"}[f.level]}</span>
  <span class="mut"> · уверенность: ${f.confidence_label}${f.level=="conclusion"&&f.confidence!=null?" ("+Math.round(f.confidence*100)+"%)":""}${f.side?" · "+f.side:""}</span>
  <h3>${esc(f.title)}</h3><p>${esc(f.summary)}</p>
