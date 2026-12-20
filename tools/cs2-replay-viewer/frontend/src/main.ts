@@ -27,9 +27,10 @@ const framesByPlayer = new Map<bigint, PlayerFrame[]>();
 const playerNames = new Map<bigint, string>();
 
 function escapeHtml(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+  const entities: Record<string, string> = {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[ch] || ch));
+  };
+  return String(value ?? '').replace(/[&<>"']/g, ch => entities[ch] ?? ch);
 }
 
 function showError(message: string) {
