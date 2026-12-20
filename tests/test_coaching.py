@@ -26,6 +26,15 @@ def test_untraded_death_does_not_automatically_recommend_closing_distance():
     assert "сократи разрыв" not in result["action"].lower()
 
 
+def test_death_review_does_not_show_teammate_distance_in_meters():
+    result = death_improvement({
+        "trade_status": "untraded", "opening_death": False, "teammates_alive": 1,
+        "position_context": {"nearest_teammate_distance": 250, "active_weapon": "ak47"},
+    })
+    assert not any("м по прямой" in fact for fact in result["facts"])
+    assert any("линия поддержки" in question for question in result["questions"])
+
+
 def test_opening_death_is_not_treated_as_automatic_mistake():
     result = death_improvement({
         "trade_status": "untraded", "opening_death": True, "teammates_alive": 3,
