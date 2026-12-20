@@ -32,6 +32,10 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "function roundBroadcast(selected,r)" in html
     assert "round-buy-team" in html
     assert "roundClockAt" in html
+    assert "function renderLoadoutVisual(p)" in html
+    assert "grenades:\"Гранаты\"" not in html
+    assert "Compact, evidence-first replay layout" in html
+    assert "function explainImpact" in html and 'level:"hypothesis"' in html
     assert "Replay · HUD" not in html
 
 
