@@ -1,4 +1,4 @@
-from vodcoach.analyzers.coaching import death_improvement, build_coaching_summary
+from vodcoach.analyzers.coaching import death_improvement, build_coaching_summary, meta_lessons
 
 
 def test_awp_death_suggests_repositioning_only_when_snapshot_confirms_awp():
@@ -30,3 +30,11 @@ def test_learning_summary_only_reports_patterns_present_in_demo():
     assert "Подготовка размена" in titles
     assert "Первые контакты" in titles
     assert "Сохранение оружия" not in titles
+
+
+
+def test_meta_lessons_are_cs2_specific_and_have_public_sources():
+    lessons = meta_lessons()
+    assert len(lessons) >= 5
+    assert all(item["source"]["url"].startswith("https://") for item in lessons)
+    assert any("гранаты" in item["title"].lower() for item in lessons)
