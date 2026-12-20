@@ -106,3 +106,24 @@ def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
     assert captured["body"]["messages"][0]["role"] == "system"
     assert captured["timeout"] == 120
 
+
+
+def test_explain_includes_shared_cases_as_reference_only(monkeypatch):
+    captured = {}
+
+    def fake_cloud(payload, api_key, model, timeout, provider="groq", ollama_url="http://127.0.0.1:11434"):
+        captured["prompt"] = payload["prompt"]
+        return "Разбор с историческим контекстом."
+
+    monkeypatch.setattr(llm, "_cloud_text", fake_cloud)
+    finding = {
+        "title": "Смерть на раннем контакте", "level": "warning",
+        "summary": "Проверка тайминга", "metrics": {}, "alternatives": [],
+        "map_name": "de_mirage",
+        "shared_reference_cases": [{"source": "hltv", "map": "de_mirage",
+            "evidence_note": "Исторический пример; не доказательство для текущего эпизода."}]
+    }
+    result = llm.explain(finding)
+    assert result["text"] == "Разбор с историческим контекстом."
+    assert "shared_reference_cases" in captured["prompt"]
+    assert "не доказательство для текущего эпизода" in captured["prompt"]
