@@ -295,10 +295,28 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
 
     rounds = []
     for rd in analysis.get("rounds", []):
+        round_no = rd.get("round")
+        round_rows = by_round.get(int(round_no), []) if round_no is not None else []
+        buy_tick = rd.get("freeze_end_tick")
+        buy_frame = []
+        if round_rows:
+            available_ticks = sorted({int(x["tick"]) for x in round_rows if x.get("tick") is not None})
+            if available_ticks:
+                target = int(buy_tick) if buy_tick is not None else available_ticks[0]
+                chosen_tick = min(available_ticks, key=lambda value: abs(value - target))
+                buy_frame = [x for x in round_rows if int(x.get("tick", -1)) == chosen_tick]
+        loadouts = [{
+            "player": x.get("name"), "side": x.get("side"), "weapon": x.get("primary_weapon") or x.get("active_weapon"),
+            "secondary_weapon": x.get("secondary_weapon"), "inventory": x.get("inventory"),
+            "armor": x.get("armor"), "helmet": x.get("has_helmet"),
+            "he": x.get("he_grenades"), "flash": x.get("flashbangs"), "smoke": x.get("smoke_grenades"),
+            "fire": x.get("fire_grenades"), "decoy": x.get("decoy_grenades"),
+        } for x in buy_frame]
         rounds.append({
-            "round": rd.get("round"), "side": rd.get("player_side"), "result": rd.get("won"), "winner_side": rd.get("winner_side"),
+            "round": round_no, "side": rd.get("player_side"), "result": rd.get("won"), "winner_side": rd.get("winner_side"),
             "team_buy": rd.get("own_buy"), "team_equipment_value": rd.get("own_equipment"),
             "opponent_buy": rd.get("enemy_buy"), "opponent_equipment_value": rd.get("enemy_equipment"),
+            "buy_tick_used": buy_tick, "observed_player_loadouts_near_buy": loadouts, 
             "events": rd.get("kills", []),
             "grenade_events": [
                 {"type": g.get("type"), "thrower": g.get("player"),
