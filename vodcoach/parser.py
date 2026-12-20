@@ -93,14 +93,34 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                     items = val
             except Exception as e:
                 extra_warnings.append(f"{name} не прочитан: {e}")
+        # Player snapshots are sampled once per second plus exact death/fire event ticks.
+        # This keeps the cache small while preserving useful context around engagements.
+        snapshot_frames = []
+        try:
+            snapshot_frames.append(demo.snapshots(seconds=1.0))
+        except Exception as e:
+            extra_warnings.append(f"Позиционные снапшоты недоступны: {e}")
+        try:
+            event_names = set(demo.events.names)
+            wanted = [name for name in ("player_death", "weapon_fire") if name in event_names]
+            if wanted:
+                snapshot_frames.append(demo.snapshots(events=wanted))
+        except Exception as e:
+            extra_warnings.append(f"Снапшоты игровых событий недоступны: {e}")
         perf["awpy_read_s"] = timer.lap()
         perf["rows"] = {"rounds": rounds.height, "kills": kills.height, "round_economy": econ.height,
                         "players": players.height, "shots": shots.height if shots is not None else None,
-                        "item_events": items.height if items is not None else None}
+                        "item_events": items.height if items is not None else None,
+                        "snapshot_frames": len(snapshot_frames)}
         say("Нормализация данных")
         match = build_match(match_id=match_id, map_name=str(header.get("map_name", "unknown")),
                             tick_rate=demo.tick_rate, rounds_df=rounds, kills_df=kills, econ_df=econ,
                             players_df=players, shots_df=shots, items_df=items, source_path=str(original))
+        match.map_snapshots = normalize_snapshots(snapshot_frames, match.rounds, match.tick_rate)
+        match.capabilities["positions"] = bool(match.map_snapshots)
+        if not match.map_snapshots:
+            match.warnings.append("Позиции игроков не извлечены: карта и позиционный разбор для этой демки недоступны")
+        perf["rows"]["map_snapshots"] = len(match.map_snapshots)
         perf["normalize_s"] = timer.lap()
         match.warnings.extend(extra_warnings)
         match.perf = perf
