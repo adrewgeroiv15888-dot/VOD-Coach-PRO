@@ -410,6 +410,77 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             marker.write_text(map_name, encoding="utf-8")
         return {"map_name": map_name, "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
 
+    @app.post("/api/3d-viewer/agents")
+    def prepare_3d_agents(req: Map3DReq):
+        """Export default CT/T agent models from the user's local CS2 VPK; never redistribute game assets."""
+        map_name = req.map_name.strip().lower()
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
+            raise HTTPException(400, "Неподдерживаемое имя карты CS2")
+        game_root = _resolve_cs2_root(req.game_path, map_name)
+        pak = game_root / "game" / "csgo" / "pak01_dir.vpk"
+        if not pak.is_file():
+            raise HTTPException(404, "Не найден локальный pak01_dir.vpk CS2")
+        stat = pak.stat()
+        cache_key = f"{stat.st_size}-{int(stat.st_mtime)}"
+        cache = dirs["data"] / "3d_agents" / cache_key
+        cache.mkdir(parents=True, exist_ok=True)
+        extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+        if not extractor.is_file():
+            raise HTTPException(503, "Не установлен Source 2 model extractor")
+        model_paths = {
+            "ct": ("agents/models/ctm_sas/ctm_sas_variantf.vmdl_c",
+                   "agents/models/ctm_sas/ctm_sas.vmdl_c"),
+            "t": ("agents/models/tm_leet/tm_leet_varianta.vmdl_c",
+                  "agents/models/tm_phoenix/tm_phoenix.vmdl_c"),
+        }
+        available = {}
+        warnings = []
+        for side, candidates in model_paths.items():
+            output = cache / f"{side}.glb"
+            if not output.is_file() or output.stat().st_size == 0:
+                output.unlink(missing_ok=True)
+                last_error = "Модель не найдена в VPK"
+                for model_path in candidates:
+                    args = [
+                        str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
+                        "--gltf_export_format", "glb", "--gltf_export_materials",
+                        "--gltf_textures_adapt", "--gltf_animation_list", "idle,walk,run",
+                    ]
+                    try:
+                        completed = subprocess.run(
+                            args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                    except subprocess.TimeoutExpired:
+                        last_error = "Экспорт модели превысил лимит времени"
+                        continue
+                    if completed.returncode == 0 and output.is_file() and 0 < output.stat().st_size <= 100 * 1024 * 1024:
+                        last_error = ""
+                        break
+                    output.unlink(missing_ok=True)
+                    last_error = (completed.stderr or completed.stdout or "Source 2 model export failed").strip()[-500:]
+                if last_error:
+                    warnings.append(f"{side.upper()}: {last_error}")
+                    continue
+            if output.stat().st_size > 100 * 1024 * 1024:
+                output.unlink(missing_ok=True)
+                warnings.append(f"{side.upper()}: экспорт превышает лимит 100 MiB")
+                continue
+            available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
+        return {"available": len(available) == 2, "models": available, "warnings": warnings,
+                "source": "local_cs2_install"}
+
+    @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
+    def serve_3d_agent_asset(cache_key: str, asset_name: str):
+        if not re.fullmatch(r"[0-9]+-[0-9]+", cache_key) or asset_name not in ("ct.glb", "t.glb"):
+            raise HTTPException(400, "Некорректный путь к модели агента")
+        root = (dirs["data"] / "3d_agents" / cache_key).resolve()
+        target = (root / asset_name).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise HTTPException(404, "Модель агента не найдена")
+        return FileResponse(target, media_type="model/gltf-binary",
+                            headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
     @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")
     def serve_3d_map_asset(map_name: str, cache_key: str, asset_path: str):
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"[0-9]+-[0-9]+", cache_key):
