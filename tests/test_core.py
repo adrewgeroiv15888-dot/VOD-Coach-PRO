@@ -282,9 +282,9 @@ def test_sync_roundtrip(tmp_path):
 
 # ---------- Cloud AI (mocked transport; no real API key or network) ----------
 def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypatch):
-    seen = {}
+    seen = {"payloads": []}
     def fake_cloud(payload, api_key, model, timeout, provider="groq", ollama_url="http://127.0.0.1:11434"):
-        seen["payload"] = payload
+        seen["payloads"].append(payload)
         seen["api_key"] = api_key
         seen["model"] = model
         return "Полный разбор."
@@ -311,12 +311,13 @@ def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypat
                 "improvement": {"facts": ["Ближайший союзник находился примерно в 2,5 м"], "action": "Проверь тайминг."}}]},
     }
     out = llm.explain_demo(analysis, model="m", api_key="test-key")
-    prompt = seen["payload"]["prompt"]
+    prompts = "\\n".join(item["prompt"] for item in seen["payloads"])
     assert out["text"] == "Полный разбор."
+    assert out["coverage"]["rounds_reviewed"] == 1
     assert seen["api_key"] == "test-key" and seen["model"] == "m"
-    assert "P1" in prompt and "Enemy" in prompt and "full" in prompt and "Star" in prompt
-    assert "Ближайший союзник находился примерно" not in prompt
-    assert "76561198000000001" not in prompt
+    assert "P1" in prompts and "Enemy" in prompts and "full" in prompts and "Star" in prompts
+    assert "Ближайший союзник находился примерно" not in prompts
+    assert "76561198000000001" not in prompts
 
 
 def test_llm_explain_moment_uses_positive_decision_system_prompt(monkeypatch):
