@@ -613,11 +613,11 @@ async function viewHistory(){const a=await api("/api/analyses");return`<div clas
  <td><button class="s" onclick="openA('${x.match_id}','${x.steamid}')">Открыть</button></td></tr>`).join("")||"<tr><td class='mut'>Пусто</td></tr>"}</table></div>`}
 async function openA(m,s){state.result=await api(`/api/analyses/${m}/${s}`);state.steamid=s;state.section="player";state.mapCursor=0;go("analyze")}
 async function viewSettings(){const sys=await api("/api/system");
- return `<div class="card"><h3>Система</h3><p>Версия \${sys.version}\${sys.portable?" · портативный режим":""}. Облачный AI: \${sys.ai_configured?"ключ настроен":"ключ не настроен"}.</p>
- <p class="mut">Рабочая папка: \${esc(sys.home)}<br>Журнал: \${esc(sys.log)}</p>
+ return `<div class="card"><h3>Система</h3><p>Версия ${sys.version}${sys.portable?" · портативный режим":""}. Облачный AI: ${sys.ai_configured?"ключ настроен":"ключ не настроен"}.</p>
+ <p class="mut">Рабочая папка: ${esc(sys.home)}<br>Журнал: ${esc(sys.log)}</p>
  <div class="row"><button class="s" onclick="folder('data')">Папка data</button><button class="s" onclick="folder('reports')">Папка reports</button><button class="s" onclick="folder('logs')">Папка logs</button></div>
  <p class="mut">Разбор демок и статистика работают локально. Облачный AI вызывается только по запросу; Ollama и локальная модель не нужны.</p></div>
- <div class="card"><h3>Облачный AI</h3><div class="row"><div><label>API-ключ</label><input id="ai-key" type="password" autocomplete="off" placeholder="\${S.ai_key_configured?"Ключ уже сохранён — введите новый для замены":"Вставьте API-ключ"}"></div><div><label>Модель</label><input id="ai-model" value="\${esc(S.ai_model||"gpt-5-mini")}"></div>
+ <div class="card"><h3>Облачный AI</h3><div class="row"><div><label>API-ключ</label><input id="ai-key" type="password" autocomplete="off" placeholder="${S.ai_key_configured?"Ключ уже сохранён — введите новый для замены":"Вставьте API-ключ"}"></div><div><label>Модель</label><input id="ai-model" value="${esc(S.ai_model||"gpt-5-mini")}"></div>
  <button class="p" style="flex:0" onclick="saveS({ai_api_key:$('#ai-key').value,ai_model:$('#ai-model').value}).then(()=>{$('#ai-key').value='';alert('Настройки AI сохранены')})">Сохранить</button></div>
  <p class="mut">Ключ хранится в локальном settings.json и не возвращается интерфейсу. Запросы к облаку оплачиваются отдельно по тарифам API; подписка ChatGPT не включает API-кредиты. Демка разбирается локально, в облако отправляются только структурированные данные для выбранного AI-разбора.</p></div>
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
