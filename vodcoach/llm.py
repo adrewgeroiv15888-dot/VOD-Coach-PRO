@@ -19,6 +19,8 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int) -> str:
         raise RuntimeError("Для облачного AI добавьте API-ключ в Настройки.")
     body = {
         "model": (model or "gpt-6-luna").strip(),
+        "reasoning_effort": "none",
+        "store": False,
         "messages": [
             {"role": "system", "content": payload.get("system", "")},
             {"role": "user", "content": payload.get("prompt", "")},
