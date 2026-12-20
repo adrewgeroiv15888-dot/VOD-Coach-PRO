@@ -36,7 +36,9 @@ def test_personal_stats_are_player_specific_and_weapon_scoped():
 
 def test_engine_includes_personal_stats_in_serialized_result():
     match = make(1, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T"})
+    match.map_snapshots = [{"round": 1, "tick": 100, "steamid": "1", "x": 1.0, "y": 2.0}]
     result = analyze(match, "1", Role.RIFLER).to_dict()
+    assert result["map_snapshots"] == match.map_snapshots
     assert result["personal_stats"]["kills"] == 1
     assert result["personal_stats"]["by_weapon"]["ak47"]["kills"] == 1
 
