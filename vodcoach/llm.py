@@ -82,10 +82,15 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
             "nearby_teammate_distance_m": _friendly_distance(pc.get("nearest_teammate_distance")),
             "nearby_opponent_distance_m": _friendly_distance(pc.get("nearest_enemy_distance")),
             "killer_distance_m": _friendly_distance(pc.get("killer_distance")),
+            "nearby_teammates": [
+                {"name": p.get("name"), "distance_m": _friendly_distance(p.get("distance"))}
+                for p in pc.get("teammates_nearby", [])[:3]
+            ],
             "health": pc.get("health"),
             "active_weapon": pc.get("active_weapon"),
             "snapshot_age_seconds": pc.get("snapshot_age_seconds"),
             "opponents_in_sample": pc.get("enemies_nearby"),
+            "killer_position_sampled": pc.get("killer_position_sampled"),
         }
         facts["position_note"] = (
             "Расстояния примерные, по прямой между записанными позициями. "
