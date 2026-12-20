@@ -54,6 +54,12 @@ class ExplainReq(BaseModel):
     model: str = "qwen2.5:7b-instruct"
 
 
+class DemoExplainReq(BaseModel):
+    analysis: dict
+    url: str = "http://127.0.0.1:11434"
+    model: str = "qwen2.5:7b-instruct"
+
+
 class PathReq(BaseModel):
     path: str
 
@@ -264,6 +270,13 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             return llm.explain(req.finding, req.url, req.model)
         except Exception as e:
             raise HTTPException(503, f"Локальная модель недоступна: {e}")
+
+    @app.post("/api/explain-demo")
+    def explain_demo(req: DemoExplainReq):
+        try:
+            return llm.explain_demo(req.analysis, req.url, req.model)
+        except Exception as e:
+            raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
     @app.post("/api/export")
     def export(req: PathReq):
