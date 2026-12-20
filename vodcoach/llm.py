@@ -398,7 +398,9 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "impact_score", "role_profile"
         )},
         "death_reviews": death_reviews,
-        "selected_player_utility": selected_utility,
+        "selected_player_utility": personal.get("utility") or selected_utility,
+        "selected_player_situations": personal.get("situations") or {},
+        "team_contribution_context": selected_utility,
         "utility_telemetry": {
             "available": (analysis.get("capabilities") or {}).get("grenades"),
             "trajectory_count": len(trajectories),
