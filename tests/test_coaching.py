@@ -37,4 +37,6 @@ def test_meta_lessons_are_cs2_specific_and_have_public_sources():
     lessons = meta_lessons()
     assert len(lessons) >= 5
     assert all(item["source"]["url"].startswith("https://") for item in lessons)
+    assert all(item.get("review") and item.get("try") and item.get("principle") for item in lessons)
     assert any("гранаты" in item["title"].lower() for item in lessons)
+    assert any("размен" in item["title"].lower() for item in lessons)
