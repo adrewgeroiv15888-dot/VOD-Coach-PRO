@@ -121,6 +121,7 @@ class Match:
     perf: dict = field(default_factory=dict)               # measured parse timings / row counts (filled by the loader)
     map_snapshots: list = field(default_factory=list)        # sampled player positions/yaw/health for round playback
     grenade_trajectories: list = field(default_factory=list) # observed per-tick projectile paths from the demo
+    item_events: list = field(default_factory=list) # per-player purchases, pickups and drops for round HUD
 
     def round_by_num(self, n: int) -> Optional[Round]:
         for r in self.rounds:
