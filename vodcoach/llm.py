@@ -325,6 +325,11 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             event_ticks.update(available_ticks[i] for i in indexes)
         else:
             event_ticks.update(available_ticks)
+        if available_ticks and event_ticks:
+            # Demo events often fall between periodic position samples. Attach the nearest
+            # observed frame so every event gets its closest available spatial context.
+            event_ticks.update(min(available_ticks, key=lambda tick: abs(tick - event_tick))
+                               for event_tick in tuple(event_ticks))
         chosen_ticks = sorted(event_ticks)
         frames = []
         for tick in chosen_ticks:
