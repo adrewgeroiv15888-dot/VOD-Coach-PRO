@@ -92,7 +92,7 @@ class SharedKnowledge:
             total = db.execute("SELECT COUNT(*) FROM shared_matches").fetchone()[0]
             maps = [r[0] for r in db.execute("SELECT DISTINCT map_name FROM shared_matches WHERE map_name<>'' ORDER BY map_name")]
         return {"matches": total, "by_source": {r["source"]:r["n"] for r in rows},
-                "maps": maps, "pending_contributions": pending, "sync_mode":"manual_curated_json",
+                "maps": maps, "pending_contributions": pending, "sync_mode":"automatic_public_corpus_refresh",
                 "privacy":"Локальные демки не отправляются автоматически.", "remote_sync":dict(self._sync_state)}
 
     def sync_from_url(self, url=DEFAULT_CORPUS_URL, timeout=25):
