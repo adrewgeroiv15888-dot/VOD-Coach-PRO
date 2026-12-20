@@ -42,6 +42,6 @@ def test_inline_app_javascript_parses():
     inline = "\n".join(script for script in scripts if script.strip())
     result = subprocess.run(
         ["node", "--check", "--input-type=commonjs", "-"],
-        input=inline, capture_output=True, text=True, timeout=20,
+        input=inline, capture_output=True, text=True, encoding="utf-8", timeout=20,
     )
     assert result.returncode == 0, result.stderr
