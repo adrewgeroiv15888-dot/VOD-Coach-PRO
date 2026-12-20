@@ -8,6 +8,7 @@ from .analyzers.duels import analyze_duels
 from .analyzers.rounds import review_rounds
 from .analyzers.team import analyze_team
 from .models import Finding, Match, Role
+from .analyzers.personal import build_personal_stats
 
 
 @dataclass
