@@ -462,7 +462,7 @@ function mapPlayerInventory(p,r,tick){
  for(const name of deadNames){const last=[...rows].filter(x=>x.name===name&&x.tick<=ticks[lo]).sort((a,b)=>b.tick-a.tick)[0];if(!last)continue;const q=point(last);if(q.x<0||q.x>1024||q.y<0||q.y>1024)continue;svg+='<g><title>'+esc(name)+' · погиб</title><circle cx="'+q.x+'" cy="'+q.y+'" r="14" fill="#222b37" stroke="#aab5c4" stroke-width="2"/><text x="'+q.x+'" y="'+(q.y+6)+'" text-anchor="middle" font-size="18">☠</text></g>'}
  host.innerHTML=svg;
  const killfeed=document.getElementById("map-killfeed");if(killfeed)killfeed.innerHTML=events.slice(-5).reverse().map(k=>'<div>'+esc(k.attacker||"?")+' <span style="color:#ffb36b">✕</span> '+esc(k.victim||"?")+' <small>'+esc(weaponName(k.weapon)||"")+'</small></div>').join("");
- const liveById=new Map(frame.map(p=>[String(p.steamid),p])),roster=[...new Map(rows.map(p=>[String(p.steamid),p])).values()];
+ const liveById=new Map(frame.map(p=>[String(p.steamid),p])),roster=[...new Map(rows.filter(p=>p.tick<=ticks[lo]).sort((a,b)=>a.tick-b.tick).map(p=>[String(p.steamid),p])).values()];
  const teamHtml=(side)=>roster.filter(p=>String(p.side||"").toUpperCase().startsWith(side)).map(p=>{const now=liveById.get(String(p.steamid))||p,dead=deadNames.has(p.name),armor=now.armor==null?"—":now.armor,helmet=now.has_helmet?"🪖":"",hp=dead?"☠":(now.health==null?"—":now.health+"♥"),weapon=now.primary_weapon||now.active_weapon||"—",nades=Number(now.fire_grenades||0)+Number(now.smoke_grenades||0)+Number(now.he_grenades||0)+Number(now.flashbangs||0)+Number(now.decoy_grenades||0);return '<div class="map-roster-player '+(dead?"dead":"")+'" onclick="selectMapPlayer(\''+esc(p.steamid)+'\')"><span>'+(dead?"☠":(side==="CT"?"🔵":"🟡"))+'</span><b>'+esc(p.name||"Игрок")+'</b><span>'+esc(weapon)+'</span><span>'+helmet+' '+armor+'</span><span>💣'+nades+'</span><span class="hp">'+hp+'</span></div>'}).join("");
  const own=document.getElementById("map-own-edge"),enemy=document.getElementById("map-enemy-edge");if(own)own.innerHTML='<small>CT · ИГРОКИ / ТЕКУЩЕЕ СНАРЯЖЕНИЕ</small>'+teamHtml("CT");if(enemy)enemy.innerHTML='<small>T · ИГРОКИ / ТЕКУЩЕЕ СНАРЯЖЕНИЕ</small>'+teamHtml("T");
  const selected=frame.find(p=>String(p.steamid)===String(state.mapPlayer))||roster.find(p=>String(p.steamid)===String(state.mapPlayer)),card=document.getElementById("map-player-card");
@@ -470,7 +470,7 @@ function mapPlayerInventory(p,r,tick){
  const world=document.getElementById("radar-world");if(world){const z=Math.max(1,Math.min(3,state.mapZoom));world.style.transform=state.mapFollow&&focus?'translate('+(50-focus.x/10.24)+'%,'+(50-focus.y/10.24)+'%) scale('+z+')':'scale('+z+')'}
  const zoom=document.getElementById("zoom-value");if(zoom)zoom.textContent=state.mapZoom.toFixed(1)+"×";
  const timeEl=document.getElementById("map-time");if(timeEl)timeEl.textContent="Игроков: "+frame.length;
- const elapsed=Math.max(0,(ticks[lo]-ticks[0])/(Number(r.tick_rate)||64)),clock=Math.max(0,115-Math.floor(elapsed));
+ const clockStart=roundInfo.freeze_end_tick??ticks[0],elapsed=Math.max(0,(ticks[lo]-clockStart)/(Number(r.tick_rate)||64)),clock=Math.max(0,115-Math.floor(elapsed));
  const clockEl=document.getElementById("map-clock");if(clockEl)clockEl.textContent=String(Math.floor(clock/60)).padStart(2,"0")+":"+String(clock%60).padStart(2,"0");
   const progress=document.getElementById("map-progress");if(progress)progress.textContent="Момент "+(lo+1)+" / "+ticks.length;
  const slider=document.getElementById("map-tick");if(slider&&Math.abs(Number(slider.value)-cursor)>.02)slider.value=cursor;
