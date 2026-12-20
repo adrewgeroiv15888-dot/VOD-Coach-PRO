@@ -145,7 +145,7 @@ def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0)
                 "thrower_steamid": str(pick(meta, "thrower_steamid", "steamid", "player_steamid", "thrower_id") or ""),
                 "type": str(kind), "player": str(player),
                 "side": str(pick(meta, "thrower_side", "side") or ""),
-                "start_tick": segment[0]["tick"],
+                "start_tick": start_tick if pick(meta, "start_tick", "throw_tick", "grenade_start_tick") is not None else segment[0]["tick"],
                 "end_tick": max(segment[-1]["tick"], end_tick), "points": sampled,
             })
     return sorted(out, key=lambda x: (x["round"], x["start_tick"]))
