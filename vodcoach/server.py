@@ -21,6 +21,7 @@ from .recurring import recurring_patterns
 from .store import Store
 from .sync import export_bundle, import_bundle
 from .training import build_plan
+from .pro_knowledge import ProKnowledge
 
 
 def web_dir() -> Path:
@@ -73,6 +74,15 @@ class FolderReq(BaseModel):
     name: str
 
 
+class ProImportReq(BaseModel):
+    folder: str | None = None
+
+
+class ProSearchReq(BaseModel):
+    context: dict
+    limit: int = 5
+
+
 log = logging.getLogger('vodcoach.server')
 DEMO_SUFFIXES = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
 
@@ -98,6 +108,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     else:                       # production: separate worker process
         manager = JobManager(store, dirs, mode="process", loader_spec=loader_spec or "vodcoach.parser:load_demo", **kw)
     app.state.jobs = manager
+    pro_knowledge = ProKnowledge(dirs["data"] / "pro_knowledge.sqlite3", dirs["data"] / "pro_demos")
+    app.state.pro_knowledge = pro_knowledge
 
     @app.exception_handler(Exception)
     async def unhandled(request, exc):
@@ -187,9 +199,42 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             os.startfile(path)  # noqa: S606 - fixed whitelist of app folders
         return {"path": str(path)}
 
+    @app.get("/pro-knowledge.js")
+    def pro_knowledge_script():
+        path = web_dir() / "pro_knowledge.js"
+        if not path.exists():
+            raise HTTPException(404, "Pro Knowledge UI не найдена")
+        return FileResponse(path, media_type="application/javascript")
+
     @app.get("/", response_class=HTMLResponse)
     def index():
-        return FileResponse(web_dir() / "index.html")
+        html = (web_dir() / "index.html").read_text(encoding="utf-8")
+        marker = "</body>"
+        script = '<script src="/pro-knowledge.js" defer></script>'
+        if marker in html and script not in html:
+            html = html.replace(marker, script + marker)
+        return HTMLResponse(html)
+
+    @app.get("/api/pro-knowledge")
+    def pro_knowledge_status():
+        return pro_knowledge.status()
+
+    @app.post("/api/pro-knowledge/import")
+    def pro_knowledge_import(req: ProImportReq):
+        try:
+            return pro_knowledge.start_import(req.folder)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/pro-knowledge/episodes")
+    def pro_knowledge_episodes(map_name: str = "", kind: str = "", limit: int = 100):
+        return pro_knowledge.list_episodes(map_name, kind, limit)
+
+    @app.post("/api/pro-knowledge/similar")
+    def pro_knowledge_similar(req: ProSearchReq):
+        return pro_knowledge.find_similar(req.context, req.limit)
 
     @app.get("/api/system")
     def system():
