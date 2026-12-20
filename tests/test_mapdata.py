@@ -32,3 +32,25 @@ def test_normalize_snapshots_merges_periodic_and_event_rows_and_drops_invalid_ro
 def test_normalize_snapshots_empty_when_round_has_no_player_coordinates():
     rounds = [SimpleNamespace(num=1, start_tick=100, end_tick=500)]
     assert normalize_snapshots([[{"tick": 128, "steamid": "1", "x": None, "y": 4}]], rounds, 64) == []
+
+
+def test_normalize_snapshots_preserves_armor_helmet_and_inventory_aliases():
+    rounds = [SimpleNamespace(num=1, start_tick=100, end_tick=500)]
+    rows = normalize_snapshots([[
+        {"tick": 128, "steamid": "765", "x": 1, "y": 2, "armor_value": 75,
+         "helmet": "false", "inventory": ["ak47", "smokegrenade"], "has_defuser": 0},
+        {"tick": 192, "steamid": "766", "x": 3, "y": 4, "armor": 0,
+         "has_helmet": True, "primary_weapon": "m4a1"},
+        {"tick": 256, "steamid": "767", "x": 5, "y": 6},
+    ]], rounds, 64)
+    by_id = {row["steamid"]: row for row in rows}
+    assert by_id["765"]["armor"] == 75
+    assert by_id["765"]["has_helmet"] is False
+    assert by_id["765"]["has_defuser"] is False
+    assert by_id["765"]["inventory"] == "ak47, smokegrenade"
+    assert by_id["765"]["armor_known"] is True
+    assert by_id["766"]["armor"] == 0
+    assert by_id["766"]["has_helmet"] is True
+    assert by_id["767"]["armor"] is None
+    assert by_id["767"]["has_helmet"] is None
+    assert by_id["767"]["armor_known"] is False
