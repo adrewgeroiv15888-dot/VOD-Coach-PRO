@@ -1,7 +1,7 @@
 from vodcoach import llm
 from tools import hltv_research
 from vodcoach.models import Round
-from vodcoach.parser import _event_frame_rows
+from vodcoach.parser import _event_frame_rows, project_match_to_radar
 
 
 def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
@@ -103,3 +103,20 @@ def test_awpy_event_rows_keep_tick_round_and_original_fields():
         "event": "player_hurt", "tick": 150, "round": 1,
         "fields": {"attacker_name": "P1", "victim_name": "P2", "dmg_health": 42},
     }]
+
+
+def test_canonical_awpy_projection_is_applied_to_players_and_utility():
+    from types import SimpleNamespace
+    match = SimpleNamespace(
+        map_name="de_mirage",
+        map_snapshots=[{"x": 10.0, "y": 20.0}],
+        grenade_trajectories=[{"points": [{"x": 30.0, "y": 40.0}]}],
+    )
+    def projector(map_name, value, axis):
+        assert map_name == "de_mirage"
+        return value + (100 if axis == "x" else 200)
+    project_match_to_radar(match, projector=projector)
+    assert match.map_snapshots[0]["radar_x"] == 110.0
+    assert match.map_snapshots[0]["radar_y"] == 220.0
+    assert match.grenade_trajectories[0]["points"][0]["radar_x"] == 130.0
+    assert match.grenade_trajectories[0]["points"][0]["radar_y"] == 240.0
