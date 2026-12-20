@@ -133,7 +133,13 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
             if awp_context:
                 advice += (" Раунд отмечен как AWP-раунд по выстрелам/покупке/убийствам, "
                            "но оружие именно в момент смерти демка не подтверждает.")
+            round_won = bool(rd.winner_side and rd.winner_side == k.victim_side)
+            earlier_kill = any(x.is_duel and x.attacker == sid and x.tick < k.tick for x in match.kills if x.round == rd.num)
+            # A positive episode is marked clean only when a trade is confirmed and the team converts the round.
+            # Otherwise keep it disputed: a missing trade or a death alone cannot establish an error.
+            review_category = "Без ошибок" if ctx.traded and round_won and earlier_kill else "Спорный момент"
             reviews.append({
+                "review_category": review_category,
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
                 "map_name": match.map_name,
                 "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
