@@ -35,10 +35,19 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "onFloor" in html and "radar_level" in html
     assert "frameTicks" in html
     assert "function currentFrame()" in html
+    assert "const idx=Math.max(0,Math.min(frameTick" in html
+    assert 'id="play2d"' in html
+    assert 'data-trend="kd"' in html and 'data-trend="adr"' in html
+    assert 'data-trend="win"' in html and 'data-trend="impact"' in html
+    assert 'textContent=(snap<freeze?"BUY · ":"")+String(Math.floor(remaining/60))' in html
     assert "function drawMap()" in html
     assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
     assert "rounds.map((r,i)" in html
     assert "AI Coach" in html
+    assert 'id="page-training"' in html and 'id="page-goals"' in html
+    assert 'id="page-weapons"' in html and 'id="page-compare"' in html
+    assert '/3d-viewer/?demo=' in html
+    assert 'team_contribution?.players' in html
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
