@@ -225,7 +225,8 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     facts = {k: finding[k] for k in required}
     if finding.get("shared_reference_cases"):
         facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
-    for key in ("round", "time_in_round", "side", "map_name", "position_context", "position_samples"):
+    for key in ("round", "time_in_round", "side", "map_name", "position_context", "position_samples",
+                "grenade_events", "round_kills"):
         if finding.get(key) is not None:
             facts[key] = finding[key]
     system = (
@@ -299,6 +300,13 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "team_buy": rd.get("own_buy"), "team_equipment_value": rd.get("own_equipment"),
             "opponent_buy": rd.get("enemy_buy"), "opponent_equipment_value": rd.get("enemy_equipment"),
             "events": rd.get("kills", []),
+            "grenade_events": [
+                {"type": g.get("type"), "thrower": g.get("player"),
+                 "start_tick": g.get("start_tick"), "end_tick": g.get("end_tick"),
+                 "points": (g.get("points") or [])[:12]}
+                for g in (analysis.get("grenade_trajectories") or [])
+                if g.get("round") == rd.get("round")
+            ],
             "player_relevant_flags": [x for x in rd.get("flags", []) if "игрока" in x.lower() or "смерть" in x.lower()],
             "player_path_samples": paths.get(str(rd.get("round")), []),
         })
@@ -330,7 +338,10 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     system = (
         "Ты профессиональный аналитик Counter-Strike 2. Проанализируй ВЕСЬ матч, а не один эпизод. "
         "Сопоставляй раунды между собой: стартовые решения, контроль карты, тайминги, перемещения, "
-        "первые дуэли, размены, закупы, повторяющиеся смерти и вклад игрока. "
+        "первые дуэли, размены, закупы, гранаты и их тайминг, позиции союзников/соперников в доступных снимках, "
+        "повторяющиеся смерти и вклад игрока. Для каждого раунда сформулируй вероятную задумку только как гипотезу, "
+        "если она не подтверждена последовательностью событий. Сопоставляй, как utility меняет варианты контроля карты, "
+        "но не утверждай, что граната была видна или слышна игроку. "
         "Не пересказывай каждый фраг и не пиши общие советы. Найди максимум 3 наиболее значимых "
         "повторяющихся паттерна и дай конкретные действия для следующих матчей. "
         "Отдельно оцени решения игрока с учётом информации, доступной ему в тот момент. "
