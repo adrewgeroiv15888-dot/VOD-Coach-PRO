@@ -58,23 +58,61 @@ def ollama_available(url: str = "http://127.0.0.1:11434") -> bool:
     return list_models(url)["available"]
 
 
+def _friendly_distance(value):
+    if value is None:
+        return None
+    # CS world coordinates are Hammer units; one unit is approximately one inch.
+    return round(float(value) * 0.0254, 1)
+
+
 def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qwen2.5:7b-instruct") -> dict:
     required = ("title", "level", "summary", "metrics", "alternatives")
     missing = [k for k in required if k not in finding]
     if missing:
         raise ValueError("В карточке анализа отсутствуют поля: " + ", ".join(missing))
+
     facts = {k: finding[k] for k in required}
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
-    for key in ("round", "tick", "position_context"):
-        if key in finding:
-            facts[key] = finding[key]
-    prompt = ("Ты тренер по CS2. Перескажи вывод простым языком в 3-5 предложениях. "
-              "Используй ТОЛЬКО данные ниже, не добавляй новых фактов, цифр и причин. "
-              "Не называй гипотезу фактом. Позиции и расстояния описывают только геометрию снапшота, "
-              "они не доказывают видимость, прострел или возможность размена. "
-              "Если снапшот отсутствует или данных мало, прямо скажи, что причину смерти установить нельзя.\n\n" +
-              json.dumps(facts, ensure_ascii=False))
-    payload = {"model": model.strip(), "prompt": prompt, "stream": False}
+    if finding.get("round") is not None:
+        facts["round"] = finding["round"]
+
+    pc = finding.get("position_context")
+    if isinstance(pc, dict):
+        facts["position"] = {
+            "nearby_teammate_distance_m": _friendly_distance(pc.get("nearest_teammate_distance")),
+            "nearby_opponent_distance_m": _friendly_distance(pc.get("nearest_enemy_distance")),
+            "killer_distance_m": _friendly_distance(pc.get("killer_distance")),
+            "health": pc.get("health"),
+            "active_weapon": pc.get("active_weapon"),
+            "snapshot_age_seconds": pc.get("snapshot_age_seconds"),
+            "opponents_in_sample": pc.get("enemies_nearby"),
+        }
+        facts["position_note"] = (
+            "Distances are approximate straight-line distances between recorded player positions. "
+            "They do not prove that players could see or shoot each other."
+        )
+
+    system = (
+        "Ты спокойный персональный тренер по Counter-Strike 2. Объясняй так, чтобы понял новичок, "
+        "который не знает профессиональный сленг и технические термины. Пиши по-русски, короткими "
+        "абзацами и простыми словами. Не используй HU, тики, SteamID, сырые названия полей и кодовые "
+        "названия оружия. Вместо этого говори «примерно 8 метров», «в этом раунде», «две Beretta» и т.п. "
+        "Структура ответа: 1) Что произошло. 2) Что это значит для игрока. 3) Что конкретно попробовать "
+        "в следующем раунде. Не повторяй одно и то же и не превращай каждый ответ в общую рекомендацию "
+        "посмотреть VOD. Не используй фразы «проверь VOD» или «надо проверить видео» как универсальную "
+        "отписку. Если данных действительно недостаточно, точно назови недостающий факт и объясни, "
+        "какой вывод из-за этого нельзя сделать. Не придумывай причины, видимость, прострелы, намерения "
+        "игроков или события, которых нет во входных данных. Расстояние — это только примерная дистанция "
+        "между точками, а не доказательство видимости или возможности размена. Отличай измеренный факт "
+        "от предположения. Не называй гипотезу доказанной ошибкой."
+    )
+    prompt = (
+        "Объясни этот игровой эпизод простым языком. Дай один конкретный и выполнимый совет, "
+        "если данные позволяют. Не перечисляй технические детали, которые не помогают игроку.\n\n"
+        + json.dumps(facts, ensure_ascii=False)
+    )
+    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+               "stream": False, "options": {"temperature": 0.2}}
     req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
                                  headers={"Content-Type": "application/json"},
                                  data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
@@ -86,4 +124,4 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
             raise RuntimeError("Ollama ответил пустым текстом. Проверьте модель и повторите запрос.")
     except Exception as e:
         raise RuntimeError(_ollama_error(e)) from e
-    return {"text": text, "model": model, "disclaimer": DISCLAIMER}
+    return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
