@@ -54,6 +54,13 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     w.doAnalyze();
     await waitFor(() => d.querySelectorAll(".match-tabs button").length === 4, 30000, "match workspace tabs");
     check("analysis opens a dedicated match workspace", d.querySelectorAll(".match-tabs button").length === 4 && !!d.querySelector(".player-overview"));
+    const loadoutHtml = w.renderLoadoutVisual({ inventory: "ak47, kevlar, flashbang" });
+    check("2D loadout separates armor from weapons and keeps grenade icons in a compact row",
+      loadoutHtml.includes("loadout-weapons") && loadoutHtml.includes("loadout-nades") && !loadoutHtml.includes("Kevlar"));
+    check("2D armor badge renders beside player vitals", w.renderArmorBadge({ armor: 75 }).includes("armor-vitals"));
+    check("utility throw fallback counts the player's recorded grenade trajectories",
+      w.teamMetric({ players: { "1": { name: "P1" } }, grenade_trajectories: [{ player: "P1" }, { player: "P1" }] },
+        { steamid: "1" }, "utility_throws") === 2);
     const tabText = d.querySelector(".match-tabs").textContent;
     check("match workspace has player, map, best moments and statistics tabs; standalone grenades tab is removed",
       /Игрок/.test(tabText) && /Карта/.test(tabText) && /Лучшие моменты/.test(tabText) &&
