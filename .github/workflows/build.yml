@@ -29,7 +29,7 @@ jobs:
       - name: Build Source 2 replay parser
         run: |
           Push-Location tools/cs2-replay-viewer/backend
-          go mod download
+          go mod tidy
           go build -trimpath -ldflags "-s -w" -o ../cs2-parser.exe .
           Pop-Location
       - name: Provision Valve Source 2 map extractor
