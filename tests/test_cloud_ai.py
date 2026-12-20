@@ -1,4 +1,3 @@
-import io
 import json
 
 import pytest
@@ -26,7 +25,7 @@ def test_cloud_text_uses_server_side_bearer_key_and_selected_model(monkeypatch):
 
     def fake_urlopen(request, timeout):
         captured["url"] = request.full_url
-        captured["authorization"] = request.get_header("Authorization")
+        captured["authorization"] = {k.lower(): v for k, v in request.header_items()}.get("authorization")
         captured["body"] = json.loads(request.data.decode("utf-8"))
         captured["timeout"] = timeout
         return Response({"choices": [{"message": {"content": "Разбор готов."}}]})
