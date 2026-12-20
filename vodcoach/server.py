@@ -176,13 +176,19 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             log.warning("Не удалось загрузить радар карты %s: %s", map_name, e)
             raise HTTPException(503, "Не удалось получить радар карты. Проверьте подключение к интернету; после загрузки он будет доступен из кэша.") from e
 
+    def public_settings():
+        data = settings.get()
+        data["ai_key_configured"] = bool(data.pop("ai_api_key", ""))
+        return data
+
     @app.get("/api/settings")
     def get_settings():
-        return settings.get()
+        return public_settings()
 
     @app.put("/api/settings")
     def put_settings(patch: dict):
-        return settings.update(patch)
+        settings.update(patch)
+        return public_settings()
 
     @app.post("/api/report")
     def report(req: ReportReq):
@@ -241,7 +247,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/system")
     def system():
-        return {"version": __version__, "gpu": llm.gpu_info(), "ollama": llm.ollama_available(), "db": store.path,
+        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(settings.get().get("ai_api_key")), "db": store.path,
                 "home": str(dirs["home"]), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
 
     def submit(kind: str, spec: dict):
@@ -323,21 +329,24 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     @app.post("/api/explain")
     def explain(req: ExplainReq):
         try:
-            return llm.explain(req.finding, req.url, req.model)
+            cfg = settings.get()
+            return llm.explain(req.finding, cfg.get("ai_model", "gpt-5-mini"), cfg.get("ai_api_key", ""))
         except Exception as e:
-            raise HTTPException(503, f"Локальная модель недоступна: {e}")
+            raise HTTPException(503, f"Облачный AI недоступен: {e}")
 
     @app.post("/api/explain-moment")
     def explain_moment(req: ExplainReq):
         try:
-            return llm.explain_moment(req.finding, req.url, req.model)
+            cfg = settings.get()
+            return llm.explain_moment(req.finding, cfg.get("ai_model", "gpt-5-mini"), cfg.get("ai_api_key", ""))
         except Exception as e:
             raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
 
     @app.post("/api/explain-demo")
     def explain_demo(req: DemoExplainReq):
         try:
-            return llm.explain_demo(req.analysis, req.url, req.model)
+            cfg = settings.get()
+            return llm.explain_demo(req.analysis, cfg.get("ai_model", "gpt-5-mini"), cfg.get("ai_api_key", ""))
         except Exception as e:
             raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
