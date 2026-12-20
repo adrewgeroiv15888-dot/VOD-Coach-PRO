@@ -54,36 +54,58 @@ def prepare_demo_file(path: str | Path, workdir: Path | None = None) -> Path:
 
 
 
-def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
-    """Normalize Awpy projectile rows; some Awpy versions omit start_tick on every row."""
+def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0) -> list[dict]:
+    """Normalize grenade projectile rows across Awpy schema variants.
+
+    entity_serial is optional in some Awpy releases. Prefer the projectile handle;
+    when it is absent, use stable throw metadata and a bounded tick window.
+    """
     if frame is None:
         return []
     rows = frame.to_dicts() if hasattr(frame, "to_dicts") else frame
+    def pick(row, *keys):
+        lowered = {str(k).lower(): v for k, v in row.items()}
+        for key in keys:
+            value = lowered.get(key.lower())
+            if value is not None and str(value).strip() not in ("", "None", "nan"):
+                return value
+        return None
+
     grouped = {}
+    fallback_gap = max(8, int(float(tick_rate or 64) * 0.20))
     for row in rows:
         try:
-            tick = int(row.get("tick"))
-            entity = row.get("entity_id", row.get("entityid"))
-            serial = row.get("entity_serial", row.get("serial"))
-            # Group by projectile identity, not by tick: start_tick is absent in several Awpy schemas.
-            if entity is None or serial is None:
-                # Without the Source 2 entity handle we cannot safely join points
-                # from separate projectiles; do not merge unrelated throws.
-                continue
-            raw_start = row.get("start_tick")
+            tick = int(pick(row, "tick", "game_tick", "simulation_tick"))
+            entity = pick(row, "entity_id", "entityid", "projectile_id", "grenade_id")
+            serial = pick(row, "entity_serial", "serial", "entityserial")
+            raw_start = pick(row, "start_tick", "throw_tick", "grenade_start_tick")
             try:
                 trajectory_start = int(raw_start) if raw_start is not None else None
             except (TypeError, ValueError):
                 trajectory_start = None
-            key = (entity, serial, trajectory_start,
-                   str(row.get("thrower_steamid") or row.get("thrower_name") or ""))
+            kind = str(pick(row, "type", "grenade_type", "weapon", "projectile_type") or "grenade").lower()
+            thrower = str(pick(row, "thrower_name", "player_name", "player", "thrower") or "")
+            thrower_id = str(pick(row, "thrower_steamid", "steamid", "player_steamid", "thrower_id") or "")
+            if entity is not None:
+                identity = ("entity", str(entity), str(serial or ""), kind, thrower_id or thrower)
+            elif trajectory_start is not None and (thrower_id or thrower):
+                identity = ("throw", str(trajectory_start), kind, thrower_id or thrower)
+            else:
+                # A row without projectile identity cannot safely be joined to another row.
+                identity = ("point", str(tick), kind, thrower_id or thrower)
+            key = (*identity, trajectory_start)
             group = grouped.setdefault(key, {"meta": row, "points": []})
+            x, y = pick(row, "x", "pos_x", "grenade_x"), pick(row, "y", "pos_y", "grenade_y")
+            z = pick(row, "z", "pos_z", "grenade_z")
+            if x is None or y is None:
+                continue
             group["points"].append({
-                "tick": tick, "x": round(float(row["x"]), 2),
-                "y": round(float(row["y"]), 2), "z": round(float(row.get("z") or 0), 2)
+                "tick": tick, "x": round(float(x), 2),
+                "y": round(float(y), 2), "z": round(float(z or 0), 2)
             })
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError):
             continue
+
     out = []
     for key, group in grouped.items():
         points = sorted(group["points"], key=lambda p: p["tick"])
@@ -91,27 +113,41 @@ def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
             continue
         meta = group["meta"]
         try:
-            start_tick = int(meta.get("start_tick") or points[0]["tick"])
+            start_tick = int(pick(meta, "start_tick", "throw_tick", "grenade_start_tick") or points[0]["tick"])
         except (TypeError, ValueError):
             start_tick = points[0]["tick"]
         rd = next((r for r in rounds if r.start_tick <= start_tick <= r.end_tick), None)
         if rd is None:
             continue
-        stride = max(1, (len(points) - 1) // 48)
-        sampled = points[::stride]
-        if sampled[-1]["tick"] != points[-1]["tick"]:
-            sampled.append(points[-1])
-        try:
-            end_tick = int(meta.get("end_tick") or points[-1]["tick"])
-        except (TypeError, ValueError):
-            end_tick = points[-1]["tick"]
-        kind = meta.get("type") or meta.get("grenade_type") or meta.get("weapon") or "grenade"
-        out.append({
-            "round": rd.num, "entity_id": key[0], "entity_serial": key[1],
-            "type": str(kind), "player": str(meta.get("thrower_name") or meta.get("player_name") or "Неизвестный игрок"),
-            "side": str(meta.get("thrower_side") or ""), "start_tick": start_tick,
-            "end_tick": max(points[-1]["tick"], end_tick), "points": sampled,
-        })
+        # Split recycled entity handles if the parser omitted serial/start_tick.
+        segments, current = [], []
+        for point in points:
+            if current and point["tick"] - current[-1]["tick"] > fallback_gap:
+                segments.append(current)
+                current = []
+            current.append(point)
+        if current:
+            segments.append(current)
+        for segment in segments:
+            stride = max(1, (len(segment) - 1) // 48)
+            sampled = segment[::stride]
+            if sampled[-1]["tick"] != segment[-1]["tick"]:
+                sampled.append(segment[-1])
+            try:
+                end_tick = int(pick(meta, "end_tick", "detonate_tick", "last_tick") or segment[-1]["tick"])
+            except (TypeError, ValueError):
+                end_tick = segment[-1]["tick"]
+            kind = pick(meta, "type", "grenade_type", "weapon", "projectile_type") or "grenade"
+            player = pick(meta, "thrower_name", "player_name", "player", "thrower") or "Неизвестный игрок"
+            out.append({
+                "round": rd.num, "entity_id": pick(meta, "entity_id", "entityid", "projectile_id", "grenade_id"),
+                "entity_serial": pick(meta, "entity_serial", "serial", "entityserial"),
+                "thrower_steamid": str(pick(meta, "thrower_steamid", "steamid", "player_steamid", "thrower_id") or ""),
+                "type": str(kind), "player": str(player),
+                "side": str(pick(meta, "thrower_side", "side") or ""),
+                "start_tick": segment[0]["tick"],
+                "end_tick": max(segment[-1]["tick"], end_tick), "points": sampled,
+            })
     return sorted(out, key=lambda x: (x["round"], x["start_tick"]))
 
 def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
@@ -237,18 +273,21 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         grenade_frame = None
         try:
             grenade_frame = demo.grenades
-            match.grenade_trajectories = normalize_grenade_trajectories(grenade_frame, match.rounds)
+            match.grenade_trajectories = normalize_grenade_trajectories(grenade_frame, match.rounds, match.tick_rate)
             # An empty but schema-valid event table means zero throws,
             # not missing telemetry. A present but incompatible table is unknown.
-            grenade_columns = set(getattr(grenade_frame, "columns", []) or [])
+            grenade_columns = {str(c).lower() for c in (getattr(grenade_frame, "columns", []) or [])}
             if not grenade_columns and isinstance(grenade_frame, list) and grenade_frame:
-                grenade_columns = set(grenade_frame[0])
-            has_entity_id = ("entity_id" in grenade_columns or "entityid" in grenade_columns)
-            has_entity_serial = ("entity_serial" in grenade_columns or "serial" in grenade_columns)
-            match.capabilities["grenades"] = (
-                grenade_frame is not None and {"tick", "x", "y"}.issubset(grenade_columns)
-                and has_entity_id and has_entity_serial
-            )
+                grenade_columns = {str(c).lower() for c in grenade_frame[0]}
+            has_tick = bool(grenade_columns & {"tick", "game_tick", "simulation_tick"})
+            has_x = bool(grenade_columns & {"x", "pos_x", "grenade_x"})
+            has_y = bool(grenade_columns & {"y", "pos_y", "grenade_y"})
+            has_identity = bool(grenade_columns & {
+                "entity_id", "entityid", "projectile_id", "grenade_id",
+                "entity_serial", "serial", "entityserial", "start_tick", "throw_tick",
+                "grenade_start_tick"
+            })
+            match.capabilities["grenades"] = grenade_frame is not None and has_tick and has_x and has_y and has_identity
         except Exception as e:
             match.capabilities["grenades"] = False
             extra_warnings.append(f"Траектории гранат не прочитаны: {e}")
