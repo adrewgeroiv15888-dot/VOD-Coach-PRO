@@ -485,7 +485,10 @@ def build_personal_stats(match, sid: str) -> dict:
     impact_score = team_contribution.get("player_points")
     return {
         "role_profile": _infer_role_profile(match, sid, sides, kills),
-        "impact_score": impact_score,\n        "adr": adr,\n        "damage_total": round(damage_total, 1) if damage_rows else None,\n        "damage_events_used": damage_rows,
+        "impact_score": impact_score,
+        "adr": adr,
+        "damage_total": round(damage_total, 1) if damage_rows else None,
+        "damage_events_used": damage_rows,
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,
         "utility": utility,
