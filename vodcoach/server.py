@@ -192,9 +192,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.post("/api/open-folder")
     def open_folder(req: FolderReq):
-        if req.name not in ("data", "reports", "logs"):
+        if req.name not in ("data", "reports", "logs", "pro_demos"):
             raise HTTPException(400, "unknown folder")
-        path = dirs[req.name]
+        path = (dirs["data"] / "pro_demos") if req.name == "pro_demos" else dirs[req.name]
         if sys.platform == "win32":
             os.startfile(path)  # noqa: S606 - fixed whitelist of app folders
         return {"path": str(path)}
