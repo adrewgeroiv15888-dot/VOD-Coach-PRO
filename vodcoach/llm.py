@@ -270,7 +270,21 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         items_by_round.setdefault(int(item.get("round") or 0), []).append(item)
 
     personal = analysis.get("personal_stats") or {}
-    death_reviews = personal.get("death_reviews") or []
+    def clean_death_review(value):
+        if not isinstance(value, dict):
+            return value
+        cleaned = dict(value)
+        improvement = cleaned.get("improvement")
+        if isinstance(improvement, dict):
+            improvement = dict(improvement)
+            improvement["facts"] = [
+                fact for fact in improvement.get("facts", [])
+                if "Ближайший союзник находился примерно" not in str(fact)
+            ]
+            cleaned["improvement"] = improvement
+        return cleaned
+
+    death_reviews = [clean_death_review(d) for d in (personal.get("death_reviews") or [])]
     findings_by_round = {}
     for finding in analysis.get("findings") or []:
         for evidence in finding.get("evidence") or []:
@@ -381,8 +395,9 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "match_rounds": rounds,
         "selected_player_stats": {k: personal.get(k) for k in (
             "kills", "deaths", "kd", "headshots", "hs_pct", "opening", "by_class",
-            "impact_score", "role_profile", "death_reviews"
+            "impact_score", "role_profile"
         )},
+        "death_reviews": death_reviews,
         "selected_player_utility": selected_utility,
         "utility_telemetry": {
             "available": (analysis.get("capabilities") or {}).get("grenades"),
