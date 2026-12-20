@@ -189,7 +189,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                     try:
                         tick = int(raw.get("tick"))
                         sid = str(raw.get("steamid") or raw.get("player_steamid") or "").strip()
-                        item = str(raw.get("item") or raw.get("weapon") or raw.get("name") or "").strip()
+                        item = str(raw.get("item") or raw.get("weapon") or raw.get("item_name") or raw.get("name") or "").strip()
                         if not sid or sid in ("0", "None") or not item:
                             continue
                         rd = next((r for r in match.rounds if r.start_tick <= tick <= r.end_tick), None)
@@ -198,7 +198,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                         match.item_events.append({
                             "round": rd.num, "tick": tick, "steamid": sid,
                             "name": match.players.get(sid, {}).get("name", sid),
-                            "item": item, "action": str(raw.get("action") or raw.get("type") or "").lower()
+                            "item": item, "action": str(raw.get("action") or raw.get("type") or raw.get("event_name") or "").lower()
                         })
                     except (TypeError, ValueError):
                         continue
