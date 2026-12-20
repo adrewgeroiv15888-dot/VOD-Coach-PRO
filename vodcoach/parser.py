@@ -271,11 +271,11 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             match.raw_events.sort(key=lambda x: (x["round"] or 0, x["tick"], x["event"]))
         except Exception as e:
             extra_warnings.append(f"Дополнительные игровые события не прочитаны: {e}")
-        match.capabilities["damage_events"] = bool(match.damage_events)
-        match.capabilities["bomb_events"] = bool(match.bomb_events)
-        match.capabilities["blind_events"] = bool(match.blind_events)
-        match.capabilities["chat_events"] = bool(match.chat_events)
-        match.capabilities["raw_events"] = bool(match.raw_events)
+        match.capabilities["damage_events"] = damages is not None
+        match.capabilities["bomb_events"] = bomb is not None
+        match.capabilities["blind_events"] = blinds is not None
+        match.capabilities["chat_events"] = chat is not None
+        match.capabilities["raw_events"] = bool(getattr(demo, "events", None))
         if stats is not None:
             try:
                 stat_rows = stats.to_dicts() if hasattr(stats, "to_dicts") else stats.to_dict("records")
@@ -328,7 +328,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                 match.item_events.sort(key=lambda x: (x["round"], x["tick"], x["steamid"]))
             except Exception as e:
                 extra_warnings.append(f"События покупки/подбора предметов не нормализованы: {e}")
-        match.capabilities["item_timeline"] = bool(match.item_events)
+        match.capabilities["item_timeline"] = items is not None
         grenade_frame = None
         try:
             grenade_frame = demo.grenades
