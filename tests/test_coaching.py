@@ -1,4 +1,4 @@
-from vodcoach.analyzers.coaching import death_improvement, build_coaching_summary, meta_lessons
+from vodcoach.analyzers.coaching import death_improvement, build_coaching_summary, meta_lessons, tactical_principles_for_context
 
 
 def test_awp_context_is_conditional_not_a_default_reposition_order():
@@ -51,3 +51,38 @@ def test_meta_lessons_are_cs2_specific_and_have_public_sources():
     assert all(item.get("review") and item.get("try") and item.get("principle") for item in lessons)
     assert any("гранаты" in item["title"].lower() for item in lessons)
     assert any("размен" in item["title"].lower() for item in lessons)
+
+
+def test_ct_late_round_can_use_smoke_or_molotov_as_time_block():
+    rules = tactical_principles_for_context(
+        map_name="de_anubis", side="CT", time_in_round=65,
+        teammates_alive=1, enemies_alive=2,
+    )
+    assert any("задержать выход" in item["tactical_idea"] for item in rules)
+    assert any("не наносить урон" in item["limitations"] for item in rules)
+
+
+def test_ct_three_v_three_with_thirty_seconds_gets_space_control_principle():
+    rules = tactical_principles_for_context(
+        map_name="de_anubis", side="CT", time_in_round=85,
+        teammates_alive=3, enemies_alive=3,
+    )
+    assert any("перекрыть наиболее вероятные маршруты" in item["tactical_idea"] for item in rules)
+
+
+def test_t_three_v_three_contact_grouping_is_conditional_not_mandatory():
+    rules = tactical_principles_for_context(
+        map_name="de_anubis", side="T", time_in_round=50,
+        teammates_alive=3, enemies_alive=3,
+    )
+    assert any("синхронизировать игроков" in item["tactical_idea"] for item in rules)
+    assert any("флешка" in item["limitations"] for item in rules)
+
+
+def test_tactical_context_does_not_claim_unseen_utility_or_map_control():
+    rules = tactical_principles_for_context(
+        map_name="de_anubis", side="CT", time_in_round=90,
+        teammates_alive=3, enemies_alive=5,
+    )
+    assert any("не нужно ли перераспределить внимание" in item["tactical_idea"] for item in rules)
+    assert any("гипотеза" in item["limitations"] for item in rules)
