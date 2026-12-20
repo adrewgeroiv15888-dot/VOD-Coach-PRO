@@ -5,10 +5,14 @@ import base64
 import re
 import os
 import sys
+import json
+import subprocess
+import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__, llm, parser
@@ -65,6 +69,11 @@ class DemoExplainReq(BaseModel):
 
 class PathReq(BaseModel):
     path: str
+
+
+class Map3DReq(BaseModel):
+    map_name: str
+    game_path: str = ""
 
 
 class ReportReq(BaseModel):
@@ -204,6 +213,148 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         data = settings.get()
         data["ai_key_configured"] = bool(data.pop("ai_api_key", ""))
         return data
+
+    @app.post("/api/3d-viewer/parse")
+    def parse_3d_demo(req: PathReq):
+        demo = Path(req.path).expanduser()
+        if not demo.is_file() or demo.suffix.lower() != ".dem":
+            raise HTTPException(400, "Для 3D Replay выбери распакованный файл .dem")
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+        parser_exe = base / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+        if not parser_exe.is_file():
+            raise HTTPException(503, "Компонент 3D-парсера не установлен в этой сборке")
+        out_dir = dirs["data"] / "3d_replay"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        output = out_dir / f"replay-{uuid.uuid4().hex}.pb"
+        try:
+            completed = subprocess.run(
+                [str(parser_exe), str(demo.resolve()), "--output", str(output)],
+                cwd=str(parser_exe.parent), capture_output=True, text=True, timeout=900,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if completed.returncode != 0:
+                detail = completed.stderr.strip() or completed.stdout.strip() or "3D parser failed"
+                try:
+                    detail = json.loads(completed.stdout).get("error") or detail
+                except (ValueError, AttributeError):
+                    pass
+                raise HTTPException(422, f"Не удалось разобрать демку для 3D: {detail[:1200]}")
+            if not output.is_file():
+                raise HTTPException(500, "3D-парсер не создал replay-файл")
+            payload = output.read_bytes()
+            return Response(payload, media_type="application/octet-stream",
+                            headers={"Cache-Control": "no-store"})
+        except subprocess.TimeoutExpired as e:
+            raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
+        finally:
+            try:
+                output.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _steam_cs2_candidates() -> list[Path]:
+        roots: list[Path] = []
+        if sys.platform == "win32":
+            for env_name in ("PROGRAMFILES(X86)", "PROGRAMFILES"):
+                value = os.environ.get(env_name)
+                if value:
+                    roots.append(Path(value) / "Steam")
+            local = os.environ.get("LOCALAPPDATA")
+            if local:
+                roots.append(Path(local) / "Steam")
+        roots.append(Path.home() / ".steam" / "steam")
+        roots.append(Path.home() / ".local" / "share" / "Steam")
+        libraries: list[Path] = []
+        for root in roots:
+            if root not in libraries:
+                libraries.append(root)
+            vdf = root / "steamapps" / "libraryfolders.vdf"
+            try:
+                raw = vdf.read_text(encoding="utf-8", errors="ignore")
+                for value in re.findall(r'"path"\\s+"([^"]+)"', raw):
+                    candidate = Path(value.replace("\\\\", "\\"))
+                    if candidate not in libraries:
+                        libraries.append(candidate)
+            except OSError:
+                continue
+        return [lib / "steamapps" / "common" / "Counter-Strike Global Offensive" for lib in libraries]
+
+    def _resolve_cs2_root(game_path: str, map_name: str) -> Path:
+        candidates = [Path(game_path).expanduser()] if game_path.strip() else []
+        saved = settings.get().get("cs2_game_path", "")
+        if saved:
+            candidates.append(Path(saved))
+        candidates.extend(_steam_cs2_candidates())
+        for candidate in candidates:
+            root = candidate.resolve()
+            vpk = root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
+            if root.name.lower() == "counter-strike global offensive" and vpk.is_file():
+                settings.update({"cs2_game_path": str(root)})
+                return root
+        raise HTTPException(404, "Не найдена установленная карта CS2. Укажи папку steamapps\\common\\Counter-Strike Global Offensive.")
+
+    @app.post("/api/3d-viewer/map")
+    def prepare_3d_map(req: Map3DReq):
+        map_name = req.map_name.strip().lower()
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
+            raise HTTPException(400, "Неподдерживаемое имя карты CS2")
+        game_root = _resolve_cs2_root(req.game_path, map_name)
+        vpk = game_root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
+        stat = vpk.stat()
+        cache_key = f"{stat.st_size}-{int(stat.st_mtime)}"
+        cache = dirs["data"] / "3d_maps" / map_name / cache_key
+        scene = cache / "maps" / f"{map_name}.gltf"
+        marker = cache / ".extraction-complete"
+        if not (scene.is_file() and marker.is_file()):
+            extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+            if not extractor.is_file():
+                raise HTTPException(503, "Не установлен Source 2 map extractor")
+            cache.mkdir(parents=True, exist_ok=True)
+            marker.unlink(missing_ok=True)
+            args = [
+                str(extractor), "-i", str(vpk), "-o", str(cache), "-d",
+                "--vpk_filepath", f"maps/{map_name}.vmap_c",
+                "--gltf_export_format", "gltf", "--gltf_export_materials",
+                "--gltf_textures_adapt", "--threads", "8",
+            ]
+            try:
+                completed = subprocess.run(
+                    args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=1800,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except subprocess.TimeoutExpired as e:
+                raise HTTPException(504, "Извлечение геометрии карты превысило лимит времени") from e
+            if completed.returncode != 0 or not scene.is_file():
+                detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
+                raise HTTPException(422, f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
+            marker.write_text(map_name, encoding="utf-8")
+        return {"map_name": map_name, "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
+
+    @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")
+    def serve_3d_map_asset(map_name: str, cache_key: str, asset_path: str):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"[0-9]+-[0-9]+", cache_key):
+            raise HTTPException(400, "Некорректный путь к ресурсу карты")
+        root = (dirs["data"] / "3d_maps" / map_name / cache_key).resolve()
+        target = (root / asset_path).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise HTTPException(404, "Ресурс карты не найден")
+        return FileResponse(target)
+
+    @app.get("/3d-viewer", include_in_schema=False)
+    @app.get("/3d-viewer/", include_in_schema=False)
+    def three_d_viewer_index():
+        path = web_dir() / "3d-viewer" / "index.html"
+        if not path.is_file():
+            raise HTTPException(503, "3D Replay frontend ещё не собран")
+        return FileResponse(path, media_type="text/html")
+
+    @app.get("/3d-viewer/{asset_path:path}", include_in_schema=False)
+    def three_d_viewer_asset(asset_path: str):
+        root = (web_dir() / "3d-viewer").resolve()
+        target = (root / asset_path).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise HTTPException(404, "3D Replay asset not found")
+        return FileResponse(target)
 
     @app.get("/api/settings")
     def get_settings():
