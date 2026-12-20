@@ -22,6 +22,24 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: tools/uitest/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/cs2-replay-viewer/backend/go.mod
+          cache-dependency-path: tools/cs2-replay-viewer/backend/go.mod
+      - name: Build Source 2 replay parser
+        run: |
+          Push-Location tools/cs2-replay-viewer/backend
+          go mod download
+          go build -trimpath -ldflags "-s -w" -o ../cs2-parser.exe .
+          Pop-Location
+      - name: Provision Valve Source 2 map extractor
+        run: ./tools/install_source2viewer.ps1
+      - name: Build embedded 3D replay frontend
+        run: |
+          Push-Location tools/cs2-replay-viewer/frontend
+          npm install --no-audit --no-fund
+          npm run build
+          Pop-Location
       - name: Install UI test dependencies
         working-directory: tools/uitest
         run: npm ci

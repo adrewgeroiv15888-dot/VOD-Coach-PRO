@@ -2,12 +2,32 @@
 # Build on Windows: pyinstaller vodcoach.spec --noconfirm
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 import sys
+from pathlib import Path
 
 datas, binaries, hidden = [("vodcoach/web", "vodcoach/web")], [], []
 for pkg in ("awpy", "webview", "polars"):
     d, b, h = collect_all(pkg); datas += d; binaries += b; hidden += h
 hidden += collect_submodules("uvicorn") + ["zstandard", "pydantic"]
 win = sys.platform == "win32"
+root = Path.cwd()
+viewer_dist = root / "vodcoach" / "web" / "3d-viewer"
+parser_exe = root / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+extractor_dir = root / "tools" / "source2viewer"
+if not viewer_dist.is_dir() or not (viewer_dist / "index.html").is_file():
+    raise RuntimeError("The embedded CS2 3D viewer frontend has not been built")
+if not parser_exe.is_file():
+    raise RuntimeError("The CS2 3D replay parser has not been built")
+if not (extractor_dir / "Source2Viewer-CLI.exe").is_file():
+    raise RuntimeError("The Source 2 map extractor has not been provisioned")
+datas.append((str(viewer_dist), "vodcoach/web/3d-viewer"))
+binaries.append((str(parser_exe), "tools/cs2-replay-viewer"))
+for runtime_file in extractor_dir.iterdir():
+    if runtime_file.is_file() and runtime_file.suffix.lower() in (".exe", ".dll"):
+        binaries.append((str(runtime_file), "tools/source2viewer"))
+for notice in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
+    file_path = extractor_dir / notice
+    if file_path.is_file():
+        datas.append((str(file_path), "tools/source2viewer"))
 a = Analysis(["run_app.py"], datas=datas, binaries=binaries, hiddenimports=hidden, excludes=["tkinter", "matplotlib"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, name="VODCoachPRO", console=not win, upx=False,
