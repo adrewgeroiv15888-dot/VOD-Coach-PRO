@@ -173,7 +173,7 @@ function drawMap(){
  for(let i=0;i<=10;i++){const x=pad+i*(W-2*pad)/10,y=pad+i*(H-2*pad)/10;svg+='<line x1="'+x+'" y1="'+pad+'" x2="'+x+'" y2="'+(H-pad)+'" stroke="#303744" stroke-width="1"/><line x1="'+pad+'" y1="'+y+'" x2="'+(W-pad)+'" y2="'+y+'" stroke="#303744" stroke-width="1"/>'}
  for(const p of frame){
   const x=sx(p.x),y=sy(p.y),side=String(p.side||"").toLowerCase(),ct=side==="ct"||side==="counterterrorist"||side==="counter-terrorist"||side==="3",color=ct?"#4c8dff":"#f5c542",selected=p.steamid===r.steamid;
-  const yaw=Number(p.yaw),hasYaw=Number.isFinite(yaw),dx=hasYaw?Math.cos(yaw*Math.PI/180)*25:0,dy=hasYaw?-Math.sin(yaw*Math.PI/180)*25:0;
+  const yaw=Number(p.yaw),hasYaw=p.yaw!=null&&Number.isFinite(yaw),dx=hasYaw?Math.cos(yaw*Math.PI/180)*25:0,dy=hasYaw?-Math.sin(yaw*Math.PI/180)*25:0;
   svg+='<g><title>'+esc(p.name)+' · '+esc(side)+' · HP '+(p.health??"?")+'</title><circle cx="'+x+'" cy="'+y+'" r="'+(selected?13:10)+'" fill="'+color+'" stroke="'+(selected?"#fff":"#101318")+'" stroke-width="'+(selected?4:2)+'"/>';
   if(hasYaw)svg+='<line x1="'+x+'" y1="'+y+'" x2="'+(x+dx)+'" y2="'+(y+dy)+'" stroke="#fff" stroke-width="3" stroke-linecap="round"/>';
   svg+='<text x="'+(x+14)+'" y="'+(y-12)+'" fill="#f3f4f6" font-size="15">'+esc((p.name||p.steamid).slice(0,15))+(p.health!=null?" · "+p.health+"hp":"")+'</text></g>';
