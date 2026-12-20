@@ -125,6 +125,26 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         entries.sort(key=lambda e: (e["type"] != "dir", e["name"].lower()))
         return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "entries": entries, "drives": _drives()}
 
+    @app.get("/api/maps/{map_name}")
+    def map_radar(map_name: str):
+        """Return the official Awpy radar and its world-coordinate transform for the selected CS2 map."""
+        if not re.fullmatch(r"[a-z0-9_]{2,48}", map_name):
+            raise HTTPException(400, "Некорректное имя карты")
+        try:
+            from awpy import data as awpy_data
+            radar = awpy_data.radar_path(map_name)
+            meta = awpy_data.map_data().get(map_name)
+            if not radar or not radar.exists() or not meta:
+                raise HTTPException(404, f"Радар для карты {map_name} не найден")
+            encoded = base64.b64encode(radar.read_bytes()).decode("ascii")
+            return {"map": map_name, "image": "data:image/png;base64," + encoded,
+                    "transform": {k: meta.get(k) for k in ("pos_x", "pos_y", "scale", "rotate", "zoom")}}
+        except HTTPException:
+            raise
+        except Exception as e:
+            log.warning("Не удалось загрузить радар карты %s: %s", map_name, e)
+            raise HTTPException(503, "Не удалось получить радар карты. Проверьте подключение к интернету; после загрузки он будет доступен из кэша.") from e
+
     @app.get("/api/settings")
     def get_settings():
         return settings.get()
