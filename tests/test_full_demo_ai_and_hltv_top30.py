@@ -63,3 +63,20 @@ def test_hltv_team_id_extraction_is_unique_and_top30_filter_is_explicit(monkeypa
     assert [m["match_id"] for m in matches] == ["100"]
     assert matches[0]["team_ids"] == ["1", "2"]
     assert matches[0]["demo_urls"] == ["https://www.hltv.org/download/demo/555"]
+
+
+def test_hltv_ranking_failure_is_written_as_explicit_status(tmp_path, monkeypatch):
+    output = tmp_path / "knowledge.json"
+    output.write_text(
+        '{"schema_version":1,"matches":[{"source":"HLTV","source_match_id":"old","rounds":[{"kind":"round_context"}]}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        hltv_research, "discover_top30_teams",
+        lambda: (_ for _ in ()).throw(RuntimeError("HLTV HTTP 403")),
+    )
+    result = hltv_research.run(10, output)
+    assert result["last_run"]["processed"] == 0
+    assert result["last_run"]["failed"][0]["stage"] == "ranking_snapshot"
+    assert result["last_run"]["failed"][0]["error"] == "HLTV HTTP 403"
+    assert result["matches"][0]["source_match_id"] == "old"
