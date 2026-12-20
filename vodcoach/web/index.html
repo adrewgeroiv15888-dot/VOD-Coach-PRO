@@ -311,7 +311,7 @@ async function viewPlan(){if(!state.steamid)return`<div class="card mut">Выб�
  return d.items.map((i,n)=>`<div class="card f"><h3>${n+1}. ${esc(i.focus)}</h3><p>${esc(i.why)}</p><ul>${i.drills.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><p class="mut">Метрика прогресса: ${esc(i.track_metric)}</p></div>`).join("")+`<p class="mut">${esc(d.disclaimer)}</p>`}
 async function viewHistory(){const a=await api("/api/analyses");return`<div class="card"><table><tr><th>Игрок</th><th>Карта</th><th>Роль</th><th>Когда</th><th></th></tr>${a.map(x=>`<tr><td>${esc(x.player_name)}</td><td>${esc(x.map_name)}</td><td>${x.role_used}</td><td>${new Date(x.analyzed_at*1000).toLocaleString()}</td>
  <td><button class="s" onclick="openA('${x.match_id}','${x.steamid}')">Открыть</button></td></tr>`).join("")||"<tr><td class='mut'>Пусто</td></tr>"}</table></div>`}
-async function openA(m,s){state.result=await api(`/api/analyses/${m}/${s}`);state.steamid=s;go("analyze")}
+async function openA(m,s){state.result=await api(`/api/analyses/${m}/${s}`);state.steamid=s;state.section="player";state.mapCursor=0;go("analyze")}
 async function viewSettings(){const sys=await api("/api/system");
  return `<div class="card"><h3>Система</h3><p>Версия ${sys.version}${sys.portable?" · портативный режим":""}. NVIDIA GPU: ${sys.gpu.nvidia_gpu?"найден — "+esc(sys.gpu.detail):"не найден ("+esc(sys.gpu.detail)+")"}. Ollama: ${sys.ollama?"доступен":"не запущен"}.</p>
  <p class="mut">Рабочая папка: ${esc(sys.home)}<br>Журнал: ${esc(sys.log)}</p>
