@@ -330,7 +330,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain(req.finding, model=cfg.get("ai_model", "gpt-5-mini"), api_key=cfg.get("ai_api_key", ""))
+            return llm.explain(req.finding, model=cfg.get("ai_model", "gpt-6-luna"), api_key=cfg.get("ai_api_key", ""))
         except Exception as e:
             raise HTTPException(503, f"Облачный AI недоступен: {e}")
 
@@ -338,7 +338,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_moment(req.finding, model=cfg.get("ai_model", "gpt-5-mini"), api_key=cfg.get("ai_api_key", ""))
+            return llm.explain_moment(req.finding, model=cfg.get("ai_model", "gpt-6-luna"), api_key=cfg.get("ai_api_key", ""))
         except Exception as e:
             raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
 
@@ -346,7 +346,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_demo(req.analysis, model=cfg.get("ai_model", "gpt-5-mini"), api_key=cfg.get("ai_api_key", ""))
+            return llm.explain_demo(req.analysis, model=cfg.get("ai_model", "gpt-6-luna"), api_key=cfg.get("ai_api_key", ""))
         except Exception as e:
             raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
