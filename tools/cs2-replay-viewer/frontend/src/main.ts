@@ -22,6 +22,7 @@ let lastFrame = 0;
 let selectedPlayer: bigint | null = null;
 let activeRound = 1;
 let sightVisible = false;
+let activeDemoPath = '';
 let lastHudUpdate = 0;
 const framesByPlayer = new Map<bigint, PlayerFrame[]>();
 const playerNames = new Map<bigint, string>();
@@ -164,6 +165,7 @@ function setRound(roundNumber: number) {
 }
 
 async function loadReplay(demoPath: string) {
+  activeDemoPath = demoPath;
   try {
     status.textContent = 'Подготовка демки…';
     loading.hidden = false;
@@ -259,6 +261,30 @@ function animationFrame(now: number) {
   }
   requestAnimationFrame(animationFrame);
 }
+
+$('crosscheck').addEventListener('click', async () => {
+  if (!activeDemoPath) return;
+  const button = $('crosscheck') as HTMLButtonElement;
+  button.disabled = true;
+  const previous = status.textContent;
+  status.textContent = 'Сверяю координаты вторым Rust-парсером…';
+  try {
+    const report = await postJson<{
+      engine: string; version: string; frames: number; players: number;
+      moving_players: number; tick_min: number | null; tick_max: number | null;
+      median_tick_gap: number | null; warning: string | null;
+    }>('/api/3d-viewer/diagnostics', { path: activeDemoPath });
+    status.textContent = report.warning ||
+      'Rust ' + report.version + ' · ' + report.frames.toLocaleString('ru-RU') +
+      ' кадров · ' + report.players + ' игроков · движутся: ' +
+      report.moving_players + ' · шаг тиков: ' + (report.median_tick_gap ?? '—');
+  } catch (error) {
+    status.textContent = 'Проверка второго парсера: ' +
+      (error instanceof Error ? error.message : String(error));
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $('play').addEventListener('click', () => {
   if (!replay) return;
