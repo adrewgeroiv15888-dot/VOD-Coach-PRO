@@ -490,8 +490,8 @@ function gearImage(item,label){const src=cs2ItemIcon(item);return src?'<img clas
 function renderArmorBadge(p){
  const raw=String(p?.inventory||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
  const value=p?.armor??p?.armor_value??p?.armorValue;
- const purchased=raw.some(x=>/kevlar|armor|vest/.test(x));
- const helmet=p?.has_helmet===true||raw.some(x=>/helmet/.test(x));
+ const purchased=raw.some(x=>/kevlar|armor|vest|assaultsuit/.test(x));
+ const helmet=p?.has_helmet===true||raw.some(x=>/helmet|assaultsuit/.test(x));
  if(value==null&&!purchased&&!helmet)return '<span class="armor-vitals unknown" title="Броня не записана"><span class="armor-mark">◇</span> —</span>';
  const label=value==null?(helmet?"броня куплена":"броня куплена"):Math.round(Number(value));
  return '<span class="armor-vitals" title="'+(helmet?"Броня и шлем":"Броня")+'"><img src="/3d-viewer/equipment-icons/'+(helmet?"armor_helmet.svg":"armor.svg")+'" alt="">'+label+'</span>';
