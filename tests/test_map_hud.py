@@ -36,6 +36,8 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "frameTicks" in html
     assert "function currentFrame()" in html
     assert "const idx=Math.max(0,Math.min(frameTick" in html
+    assert '"radar_x","radar_y"' in html
+    assert 'style.aspectRatio=width+"/"+height' in html
     assert 'id="play2d"' in html
     assert 'data-trend="kd"' in html and 'data-trend="adr"' in html
     assert 'data-trend="win"' in html and 'data-trend="impact"' in html
