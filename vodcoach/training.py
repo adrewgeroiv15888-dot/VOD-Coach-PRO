@@ -48,6 +48,9 @@ def build_plan(recurring: dict, role: str = "rifler") -> dict:
     items = []
     for p in recurring["patterns"]:
         base = p["key"].split(":")[0]
+        # Personal plans must not turn team-level patterns into five-stack instructions.
+        if base.startswith("team_"):
+            continue
         d = DRILLS.get(base)
         if not d:
             continue
@@ -58,7 +61,24 @@ def build_plan(recurring: dict, role: str = "rifler") -> dict:
                     f"({p['level']}). Это основание для тренировки, а не доказанная причина."),
             "drills": d["drills"], "track_metric": d["track"], "source_pattern": p["key"],
         })
+    if recurring["matches_total"] >= 2:
+        role_drills = (
+            ["15 мин AWP: 10 повторов «пик → выстрел → отход» с фиксацией времени до укрытия.",
+             "10 мин: смена угла после каждого выстрела; не повторять один и тот же пик.",
+             "10 мин VOD: отметить 5 моментов, где AWP можно было сохранить."]
+            if role == "awper" else
+            ["12 мин aim: короткие серии по 2–3 цели, контроль первой пули и остановки перед выстрелом.",
+             "10 мин movement: counter-strafe перед каждым контактом, без стрельбы в движении.",
+             "10 мин VOD: пересмотреть 5 первых контактов и записать позицию прицела до появления соперника."]
+        )
+        items.append({
+            "priority_score": 0.0, "focus": "Индивидуальная механика и разбор демки",
+            "why": "Личный блок для самостоятельной работы. Приоритетные упражнения выше выбраны по повторяющимся данным твоих матчей.",
+            "drills": role_drills,
+            "track_metric": "точность первой пули, доля выигранных первых дуэлей и качество позиции прицела",
+            "source_pattern": "individual_baseline",
+        })
     items.sort(key=lambda i: -i["priority_score"])
-    return {"role": role, "matches_considered": recurring["matches_total"], "items": items,
-            "disclaimer": "Упражнения — шаблонная библиотека общих рекомендаций; персонализация состоит только в выборе и порядке по повторяющимся паттернам.",
-            "empty_reason": None if items else "Нет повторяющихся паттернов: проанализируйте ≥2 матча одного игрока."}
+    return {"role": role, "mode": "individual", "matches_considered": recurring["matches_total"], "items": items,
+            "disclaimer": "Индивидуальная программа: упражнения выполняются самостоятельно. Приоритеты строятся по личным паттернам; базовый блок — общая механическая практика.",
+            "empty_reason": None if items else "Для персонального плана проанализируйте минимум 2 матча одного игрока."}
