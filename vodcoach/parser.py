@@ -159,8 +159,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         perf["rows"] = {"rounds": rounds.height, "kills": kills.height, "round_economy": econ.height,
                         "players": players.height, "shots": shots.height if shots is not None else None,
                         "item_events": items.height if items is not None else None,
-                        "snapshot_frames": len(snapshot_frames),
-                        "grenade_trajectories": len(match.grenade_trajectories)}
+                        "snapshot_frames": len(snapshot_frames)}
         say("Нормализация данных")
         match = build_match(match_id=match_id, map_name=str(header.get("map_name", "unknown")),
                             tick_rate=demo.tick_rate, rounds_df=rounds, kills_df=kills, econ_df=econ,
@@ -174,6 +173,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         except Exception as e:
             extra_warnings.append(f"Траектории гранат не прочитаны: {e}")
         match.capabilities["grenades"] = bool(match.grenade_trajectories)
+        perf["rows"]["grenade_trajectories"] = len(match.grenade_trajectories)
         if not match.map_snapshots:
             match.warnings.append("Позиции игроков не извлечены: карта и позиционный разбор для этой демки недоступны")
         perf["rows"]["map_snapshots"] = len(match.map_snapshots)
