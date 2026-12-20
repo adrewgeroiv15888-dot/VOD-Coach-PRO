@@ -311,12 +311,21 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     for rd in analysis.get("rounds", []):
         rn = int(rd.get("round") or 0)
         rows = by_round.get(rn, [])
-        ticks = sorted({int(x["tick"]) for x in rows if x.get("tick") is not None})
-        if len(ticks) > 6:
-            indexes = sorted({round(i * (len(ticks) - 1) / 5) for i in range(6)})
-            chosen_ticks = [ticks[i] for i in indexes]
+        # Preserve every observed event tick (kills, grenade launches and item events),
+        # then add evenly spaced positional samples to describe the rest of the round.
+        event_ticks = {int(x["tick"]) for x in (rd.get("kills") or [])
+                       if x.get("tick") is not None}
+        event_ticks.update(int(g["start_tick"]) for g in grenades_by_round.get(rn, [])
+                           if g.get("start_tick") is not None)
+        event_ticks.update(int(x["tick"]) for x in items_by_round.get(rn, [])
+                           if x.get("tick") is not None)
+        available_ticks = sorted({int(x["tick"]) for x in rows if x.get("tick") is not None})
+        if len(available_ticks) > 10:
+            indexes = sorted({round(i * (len(available_ticks) - 1) / 9) for i in range(10)})
+            event_ticks.update(available_ticks[i] for i in indexes)
         else:
-            chosen_ticks = ticks
+            event_ticks.update(available_ticks)
+        chosen_ticks = sorted(event_ticks)
         frames = []
         for tick in chosen_ticks:
             frame = [x for x in rows if int(x.get("tick", -1)) == tick]
@@ -344,7 +353,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                 "thrower_steamid": grenade.get("thrower_steamid"),
                 "side": grenade.get("side"), "start_tick": grenade.get("start_tick"),
                 "end_tick": grenade.get("end_tick"),
-                "path_samples": points[::max(1, len(points) // 8)][:8],
+                "path_samples": points[:64],
             })
 
         kills = rd.get("kills") or []
@@ -373,7 +382,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                         "enemy_buy": rd.get("enemy_buy"), "enemy_equipment": rd.get("enemy_equipment")},
             "kill_timeline": kills,
             "utility_timeline": nades,
-            "item_events": items_by_round.get(rn, [])[:60],
+            "item_events": items_by_round.get(rn, []),
             "observed_player_frames": frames,
             "situations": situations,
             "selected_player_death_review": [
@@ -407,6 +416,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "trajectory_throwers": sorted({str(g.get("player") or "") for g in trajectories}),
         },
         "warnings": analysis.get("warnings") or [],
+        "shared_reference_cases": analysis.get("shared_reference_cases") or [],
         "limitations": [
             "Это реконструкция по событиям и позиционным снимкам, не просмотр видео или аудио.",
             "Позиционные кадры дискретные; между ними точный маршрут, видимость и коммуникация не подтверждены.",
@@ -435,14 +445,86 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "3) Повторяющиеся паттерны; 4) Что игрок делает хорошо; 5) Три приоритетные корректировки и упражнения; "
         "6) Что нельзя достоверно установить по этой демке."
     )
-    prompt = (
-        "Проведи индивидуальный VOD review. Не пиши шаблонный отчёт и не выдумывай отсутствующие факты. "
-        "Если раунд не содержит значимых решений, не растягивай его описание. "
-        "Важнее глубина нескольких ключевых эпизодов, чем одинаковый абзац для каждого раунда.\n\n"
-        + json.dumps(facts, ensure_ascii=False)
+    # Hierarchical review: every round is sent to a model exactly once in a bounded batch,
+    # then all batch reviews are synthesized. This avoids silently dropping late rounds
+    # when a full demo exceeds one model context window.
+    round_batches, current, current_size = [], [], 0
+    for round_data in rounds:
+        encoded_size = len(json.dumps(round_data, ensure_ascii=False))
+        if current and current_size + encoded_size > 36000:
+            round_batches.append(current)
+            current, current_size = [], 0
+        current.append(round_data)
+        current_size += encoded_size
+    if current:
+        round_batches.append(current)
+
+    batch_reviews = []
+    for index, batch in enumerate(round_batches, 1):
+        batch_facts = {
+            "map": facts["map"], "selected_player": facts["selected_player"],
+            "role_estimate": facts["role_estimate"],
+            "selected_player_stats": facts["selected_player_stats"],
+            "selected_player_utility": facts["selected_player_utility"],
+            "selected_player_situations": facts["selected_player_situations"],
+            "shared_reference_cases": facts["shared_reference_cases"],
+            "rounds": batch,
+            "warnings": facts["warnings"],
+            "limitations": facts["limitations"],
+        }
+        batch_prompt = (
+            f"Пакет {index}/{len(round_batches)}. Проанализируй КАЖДЫЙ переданный раунд, "
+            "не пропускай события kill_timeline, utility_timeline и item_events. "
+            "Для каждого раунда верни компактную карточку: фактическая последовательность, "
+            "решения/последствия, сильные действия, возможные ошибки только при достаточных доказательствах, "
+            "неизвестные данные. Сопоставляй pro reference cases только как исторические примеры, "
+            "не переноси их выводы на текущую демку без проверки. Не повторяй одинаковые советы.\n\n"
+            + json.dumps(batch_facts, ensure_ascii=False)
+        )
+        batch_payload = {"model": model.strip(), "system": system, "prompt": batch_prompt,
+                         "stream": False, "options": {"temperature": 0.2, "num_ctx": 32768}}
+        try:
+            review_text = _cloud_text(batch_payload, api_key, model, 600, provider, url)
+        except Exception as exc:
+            raise RuntimeError(
+                f"AI не смог обработать пакет раундов {index}/{len(round_batches)} "
+                f"({batch[0].get('round')}–{batch[-1].get('round')}): {exc}"
+            ) from exc
+        batch_reviews.append({
+            "rounds": [item.get("round") for item in batch],
+            "review": review_text,
+        })
+
+    synthesis_facts = {
+        "map": facts["map"], "selected_player": facts["selected_player"],
+        "role_estimate": facts["role_estimate"],
+        "selected_player_stats": facts["selected_player_stats"],
+        "selected_player_utility": facts["selected_player_utility"],
+        "selected_player_situations": facts["selected_player_situations"],
+        "team_contribution_context": facts["team_contribution_context"],
+        "utility_telemetry": facts["utility_telemetry"],
+        "shared_reference_cases": facts["shared_reference_cases"],
+        "warnings": facts["warnings"], "limitations": facts["limitations"],
+        "round_coverage": [item.get("round") for item in rounds],
+        "round_batch_reviews": batch_reviews,
+    }
+    final_system = system + (
+        " Ты уже получил отдельные разборы всех раундов. Синтезируй их без потери покрытия: "
+        "сверь причинно-следственные связи между раундами, не придумывай события, не объявляй "
+        "паттерн повторяющимся без нескольких подтверждённых эпизодов. В итоговом отчёте явно "
+        "укажи список/диапазон охваченных раундов и отдели факты от интерпретаций."
     )
-    payload = {"model": model.strip(), "system": system, "prompt": prompt,
-               "stream": False, "options": {"temperature": 0.25, "num_ctx": 32768}}
+    final_prompt = (
+        "Собери единый персональный VOD review по всем пакетам. Каждый раунд из round_coverage "
+        "должен быть учтён; не добавляй выводы, которых нет в данных или промежуточных разборах.\n\n"
+        + json.dumps(synthesis_facts, ensure_ascii=False)
+    )
+    payload = {"model": model.strip(), "system": final_system, "prompt": final_prompt,
+               "stream": False, "options": {"temperature": 0.2, "num_ctx": 32768}}
     answer = _cloud_text(payload, api_key, model, 600, provider, url)
-    return {"text": answer, "model": model,
-            "disclaimer": "Разбор основан на событиях, utility-траекториях и доступных позиционных кадрах демки; видео, звук и коммуникация не реконструируются."}
+    return {
+        "text": answer, "model": model,
+        "coverage": {"rounds_total": len(rounds), "rounds_reviewed": sum(len(x["rounds"]) for x in batch_reviews),
+                     "batches": len(batch_reviews), "rounds": [item.get("round") for item in rounds]},
+        "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
+    }
