@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VOD Coach PRO · 3D Replay</title>
+  <style>
+    :root{color-scheme:dark;font:14px/1.45 "Segoe UI",system-ui,sans-serif;background:#080d14;color:#eaf1fa}
+    *{box-sizing:border-box}body{margin:0;background:#080d14}
+    .app{height:100vh;min-height:560px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+    .top{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#101925;border-bottom:1px solid #253346;flex-wrap:wrap}
+    .brand{font-weight:850;letter-spacing:.5px;margin-right:auto}.brand span{color:#ff713d}
+    button,select,input{font:inherit;color:inherit;background:#182536;border:1px solid #34465d;border-radius:7px;padding:7px 10px}
+    button{cursor:pointer;font-weight:650}button:hover{background:#24364b}button.active{border-color:#ff713d;color:#ff9b72}
+    select{min-width:130px}label{display:flex;align-items:center;gap:7px;color:#aab8ca;font-size:12px}
+    .stage{position:relative;min-height:0;background:#070b10}
+    canvas{display:block;width:100%;height:100%;outline:none}
+    .loading{position:absolute;inset:0;display:grid;place-items:center;background:#080d14e8;color:#b8c7d9;text-align:center;padding:24px;z-index:2}
+    .loading[hidden]{display:none}.error{color:#ff9298;max-width:760px}
+    .bottom{display:grid;grid-template-columns:auto minmax(120px,1fr) auto;gap:12px;align-items:center;padding:10px 14px;background:#101925;border-top:1px solid #253346}
+    .transport{display:flex;gap:6px;align-items:center}.transport button{min-width:40px}
+    input[type=range]{width:100%;padding:0;accent-color:#ff713d}
+    .muted{color:#8292a8;font-size:11px}.round-label{font-variant-numeric:tabular-nums;white-space:nowrap}
+    @media(max-width:720px){.bottom{grid-template-columns:1fr}.brand{width:100%}.top{gap:7px}select{min-width:100px}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top">
+      <div class="brand">VOD COACH <span>PRO</span> · 3D REPLAY</div>
+      <select id="round" aria-label="Раунд"></select>
+      <select id="player" aria-label="Игрок"></select>
+      <button id="free" class="active">Свободная камера</button>
+      <button id="follow">Следить</button>
+      <button id="pov">POV</button>
+      <label><input id="sight" type="checkbox"> Линия взгляда</label>
+      <span class="muted" id="map-name">CS2 map</span>
+    </div>
+    <div class="stage">
+      <canvas id="scene" tabindex="0"></canvas>
+      <div class="loading" id="loading">Загружаю демку и 3D-карту…</div>
+    </div>
+    <div class="bottom">
+      <div class="transport">
+        <button id="play">▶</button>
+        <button id="back">−1с</button>
+        <button id="forward">+1с</button>
+        <select id="speed" aria-label="Скорость"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <span class="round-label" id="clock">—</span>
+      </div>
+      <input id="tick" type="range" min="0" max="1" value="0" step="1" aria-label="Таймлайн">
+      <span class="muted" id="status">Ожидание демки</span>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
