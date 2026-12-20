@@ -244,7 +244,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         out_dir = dirs["data"] / "3d_replay"
         out_dir.mkdir(parents=True, exist_ok=True)
         stat = source_demo.stat()
-        cache_identity = f"{source_demo}|{stat.st_size}|{stat.st_mtime_ns}"
+        cache_identity = f"cs2-replay-parser-v2-tick-sampling|{source_demo}|{stat.st_size}|{stat.st_mtime_ns}"
         cache_key = hashlib.sha256(cache_identity.encode("utf-8")).hexdigest()
         cached = out_dir / f"replay-{cache_key}.pb"
         if cached.is_file() and cached.stat().st_size > 0:
