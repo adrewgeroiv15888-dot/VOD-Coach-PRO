@@ -169,19 +169,30 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             by_round.setdefault(int(row["round"]), []).append(row)
     paths = {}
     for rn, rows in by_round.items():
-        ticks = sorted({int(x["tick"]) for x in rows if x.get("tick") is not None})
+        player_rows = [x for x in rows if str(x.get("steamid") or "") == sid]
+        ticks = sorted({int(x["tick"]) for x in player_rows if x.get("tick") is not None})
         if not ticks:
             continue
-        stride = max(1, len(ticks) // 10)
-        chosen = set(ticks[::stride][:12])
+        stride = max(1, len(ticks) // 4)
+        chosen = list(ticks[::stride][:4])
         if ticks[-1] not in chosen:
-            chosen.add(ticks[-1])
-        paths[str(rn)] = [
-            {"tick": int(x["tick"]), "player": x.get("name") or "Игрок",
-             "side": x.get("side"), "x": round(float(x["x"]), 1), "y": round(float(x["y"]), 1),
-             "yaw": x.get("yaw"), "hp": x.get("health"), "weapon": x.get("active_weapon")}
-            for x in rows if int(x.get("tick", -1)) in chosen
-        ]
+            chosen.append(ticks[-1])
+        samples = []
+        for tick in chosen:
+            frame = [x for x in rows if int(x.get("tick", -1)) == tick]
+            me = next((x for x in frame if str(x.get("steamid") or "") == sid), None)
+            if not me:
+                continue
+            def dist(row):
+                return ((float(row["x"])-float(me["x"]))**2 + (float(row["y"])-float(me["y"]))**2)**0.5
+            side = str(me.get("side") or "").lower()
+            allies = sorted((x for x in frame if x is not me and str(x.get("side") or "").lower() == side), key=dist)[:2]
+            enemies = sorted((x for x in frame if x is not me and str(x.get("side") or "").lower() != side), key=dist)[:2]
+            for x in [me, *allies, *enemies]:
+                samples.append({"tick": tick, "player": x.get("name") or "Игрок",
+                    "side": x.get("side"), "x": round(float(x["x"]), 1), "y": round(float(x["y"]), 1),
+                    "yaw": x.get("yaw"), "hp": x.get("health"), "weapon": x.get("active_weapon")})
+        paths[str(rn)] = samples
     rounds = []
     for rd in analysis.get("rounds", []):
         rounds.append({
