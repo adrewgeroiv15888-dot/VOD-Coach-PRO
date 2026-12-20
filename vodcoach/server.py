@@ -133,6 +133,14 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         entries.sort(key=lambda e: (e["type"] != "dir", e["name"].lower()))
         return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "entries": entries, "drives": _drives()}
 
+    @app.get("/api/grenade-lineups")
+    def grenade_lineups():
+        """MIT-licensed community grenade lineups bundled with the desktop app."""
+        path = web_dir() / "grenade_lineups.json"
+        if not path.exists():
+            raise HTTPException(404, "Библиотека раскидок не найдена")
+        return FileResponse(path, media_type="application/json")
+
     @app.get("/api/maps/{map_name}")
     def map_radar(map_name: str):
         """Return the official Awpy radar and its world-coordinate transform for the selected CS2 map."""
