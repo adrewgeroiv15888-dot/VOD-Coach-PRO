@@ -66,7 +66,17 @@ def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
             entity = row.get("entity_id", row.get("entityid"))
             serial = row.get("entity_serial", row.get("serial"))
             # Group by projectile identity, not by tick: start_tick is absent in several Awpy schemas.
-            key = (entity, serial, str(row.get("thrower_steamid") or row.get("thrower_name") or ""))
+            if entity is None or serial is None:
+                # Without the Source 2 entity handle we cannot safely join points
+                # from separate projectiles; do not merge unrelated throws.
+                continue
+            raw_start = row.get("start_tick")
+            try:
+                trajectory_start = int(raw_start) if raw_start is not None else None
+            except (TypeError, ValueError):
+                trajectory_start = None
+            key = (entity, serial, trajectory_start,
+                   str(row.get("thrower_steamid") or row.get("thrower_name") or ""))
             group = grouped.setdefault(key, {"meta": row, "points": []})
             group["points"].append({
                 "tick": tick, "x": round(float(row["x"]), 2),
