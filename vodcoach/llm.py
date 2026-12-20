@@ -452,7 +452,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "team_contribution_context": selected_utility,
         "event_counts": analysis.get("event_counts") or {},
         "event_coverage": {key: len(analysis.get(key) or []) for key in (
-            "damage_events", "bomb_events", "blind_events", "chat_events", "raw_events",
+            "shot_events", "damage_events", "bomb_events", "blind_events", "chat_events", "raw_events",
             "item_events", "grenade_trajectories")},
         "utility_telemetry": {
             "available": (analysis.get("capabilities") or {}).get("grenades"),
