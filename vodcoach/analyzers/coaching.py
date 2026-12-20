@@ -68,6 +68,7 @@ def death_improvement(review: dict) -> dict:
         "questions": questions,
         "confidence": "нейтральная оценка; требуется разбор контекста",
         "sources": [],
+        "tactical_scenarios": tactical_scenarios_for_death(review),
     }
 
 def build_coaching_summary(death_reviews: list[dict]) -> list[dict]:
@@ -158,6 +159,58 @@ def tactical_principles_for_context(map_name=None, side=None, time_in_round=None
             "limitations": rule["caution"],
         })
     return selected
+
+
+def tactical_scenarios_for_death(review: dict) -> list[dict]:
+    """Context-first tactical coach. Only emit a scenario when its inputs are observed;
+    map-lane/control hypotheses require explicit enriched context and are never guessed."""
+    side = str(review.get("side") or "").upper()
+    pc = review.get("position_context") or {}
+    elapsed = review.get("time_in_round")
+    mates = review.get("teammates_alive")
+    enemies = review.get("enemies_alive")
+    map_name = str(review.get("map_name") or "").lower()
+    try:
+        remaining = max(0.0, 115.0 - float(elapsed)) if elapsed is not None else None
+    except (TypeError, ValueError):
+        remaining = None
+
+    out = []
+    def add(title, assessment, idea, evidence, caveat):
+        out.append({"title": title, "assessment": assessment, "idea": idea,
+                    "evidence_needed": evidence, "caveat": caveat})
+
+    # CT: use late utility to deny routes and spend the attacker's clock, not merely to deal damage.
+    if side == "CT" and remaining is not None and remaining <= 60:
+        if mates == 0:
+            add("CT: задержка соло-позиции", "ситуационный план",
+                "Если у тебя оставалась дымовая или зажигательная граната, её можно было отдать на choke/маршрут, чтобы вынудить атаку ждать, обходить или входить через огонь. Соло-задача — выиграть время и сохранить шанс на безопасный отход, а не обязательно найти дуэль.",
+                ["таймер", "позиция игрока", "наличие гранаты в инвентаре", "маршрут атаки"],
+                "Демка должна подтвердить, что граната была у тебя и что маршрут действительно проходил через эту зону.")
+        elif mates is not None and enemies is not None and mates == enemies and remaining <= 30:
+            add("CT: закрыть маршруты в 3v3", "ситуационный план",
+                "При малом времени не форсируй одиночный поиск контакта: удерживай вероятные выходы, сохраняй перекрёстные линии и заставляй атаку тратить секунды на обход. Дым/молотов могут быть правильным способом закрыть проход даже без урона.",
+                ["число живых", "таймер", "позиции союзников", "доступная utility"],
+                "Если C4 уже установлена, логика меняется на ретейк/дефьюз; без события plant этот вывод остаётся условным.")
+
+    # T: coordinated contact can be stronger than isolated duels, but utility is situational.
+    if side == "T" and mates is not None and enemies is not None and mates == enemies and mates <= 3:
+        add("T: сгруппированный контакт", "часто предпочтительный вариант",
+            "Рассмотри сбор игроков на одной стороне и последовательный контакт, чтобы не отдавать защитникам изолированные дуэли. Гранаты после первого контакта допустимы, если вход безопасен и не требуется заранее убрать критическую линию; флеш/смок до контакта обязательны, когда они создают само окно входа.",
+            ["позиции всех живых", "доступная utility", "контроль опасных углов", "оставшееся время"],
+            "Это не приказ всегда идти вместе: ранний смок/флеш/молотов может быть необходим против конкретной позиции или для безопасного прохода.")
+
+    # Anubis water/B-main reads require explicit zone-control evidence; kill-feed alone cannot establish them.
+    zone = str(review.get("last_probed_zone") or review.get("observed_zone") or "").lower()
+    no_contact = review.get("probe_no_contact") is True
+    if side == "CT" and "anubis" in map_name and no_contact and zone in {"water", "b_main", "b main"}:
+        add("Anubis CT: перераспределить внимание после пустого пробива",
+            "сильная гипотеза по контролю карты",
+            "Если CT сплитом проверили Water или под флеш-таймингом пробили B Main и не встретили соперника, это информация: соперник мог уступить участок и сместиться. Проверь противоположную сторону/переходы и оставь страховку от быстрого возврата; не набивай всех игроков на уже спокойный сайт.",
+            ["подтверждённый маршрут/зона пробива", "отсутствие контакта", "позиции CT после пробива", "тайминг и вероятные маршруты T"],
+            "Пустая зона не доказывает, что соперник точно ушёл на другую сторону. Не оставляй сайт полностью без якоря, если ротация не успевает.")
+    return out
+
 
 def meta_lessons() -> list[dict]:
     """Short in-app CS2 learning notes, paraphrased from current CS2-focused material."""
