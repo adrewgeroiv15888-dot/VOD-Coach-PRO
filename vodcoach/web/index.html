@@ -409,8 +409,8 @@ function renderLoadoutVisual(p){
  const armor=p?.armor;
  chips.push('<span class="gear-chip armor" title="Броня">🛡️ '+(armor==null?"—":Math.round(Number(armor)))+'</span>');
  if(p?.has_helmet===true||p?.helmet===true)chips.push('<span class="gear-chip armor" title="Шлем">🪖</span>');
- const nades=[["he_grenades","💥"],["flashbangs","⚡"],["smoke_grenades","☁️"],["fire_grenades","🔥"],["decoy_grenades","📡"]];
- for(const [key,icon] of nades){const n=Math.max(0,Number(p?.[key])||0);if(n)chips.push('<span class="gear-chip nade" title="'+key+'">'+icon+' <b class="gear-count">×'+n+'</b></span>')}
+ const nades=[["he_grenades","💥",/hegrenade|frag/i],["flashbangs","⚡",/flashbang/i],["smoke_grenades","☁️",/smokegrenade/i],["fire_grenades","🔥",/molotov|incgrenade|firebomb/i],["decoy_grenades","📡",/decoy/i]];
+ for(const [key,icon,pattern] of nades){const fallback=raw.filter(x=>pattern.test(String(x).toLowerCase())).length,n=Math.max(0,Number(p?.[key])||fallback);if(n)chips.push('<span class="gear-chip nade" title="'+key+'">'+icon+' <b class="gear-count">×'+n+'</b></span>')}
  if(p?.has_defuser)chips.push('<span class="gear-chip" title="Defuse kit">🧰</span>');
  if(p?.has_bomb)chips.push('<span class="gear-chip" title="C4">💣</span>');
  return chips.length?'<div class="loadout-visual">'+chips.join("")+'</div>':'<div class="loadout-visual"><span class="gear-chip missing">Снаряжение не записано</span></div>';
