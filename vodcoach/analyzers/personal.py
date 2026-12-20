@@ -414,6 +414,10 @@ def build_personal_stats(match, sid: str) -> dict:
                 if own_alive == 1 and enemy_alive >= 1:
                     clutch_rounds.add(rd.num)
             if kill.victim == sid and kill.is_duel:
+                own_alive = ctx.t_before if kill.victim_side == "T" else ctx.ct_before
+                enemy_alive = ctx.ct_before if kill.victim_side == "T" else ctx.t_before
+                if own_alive == 1 and enemy_alive >= 1:
+                    clutch_rounds.add(rd.num)
                 if ctx.traded:
                     traded_deaths += 1
                 else:
