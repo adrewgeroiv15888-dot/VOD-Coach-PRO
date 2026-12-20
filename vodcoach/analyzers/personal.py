@@ -219,12 +219,19 @@ def _team_contribution(match, sid: str) -> dict:
     team_name = match.players.get(sid, {}).get("team")
     roster = [pid for pid, info in match.players.items()
               if team_name and info.get("team") == team_name]
+    if not roster:
+        sid_sides = player_side_by_round(match, sid)
+        anchor_round = next((rd.num for rd in match.rounds if sid_sides.get(rd.num)), None)
+        anchor_side = sid_sides.get(anchor_round) if anchor_round is not None else None
+        if anchor_side:
+            roster = [pid for pid in match.players if player_side_by_round(match, pid).get(anchor_round) == anchor_side]
     if sid not in roster:
-        roster = [sid]
+        roster.append(sid)
     stats = {}
     for pid in roster:
         pk = [k for k in match.kills if k.is_duel and k.attacker == pid]
         pd = [k for k in match.kills if k.is_duel and k.victim == pid]
+        assists = sum(1 for k in match.kills if k.is_duel and k.assister == pid)
         opening_wins = opening_attempts = 0
         for rd in match.rounds:
             fd = first_duel(round_timeline(match, rd.num))
@@ -233,9 +240,9 @@ def _team_contribution(match, sid: str) -> dict:
                 opening_wins += int(fd.kill.attacker == pid)
         # Reward direct round impact and first-contact wins; deaths are a modest cost,
         # not a verdict about the decision that caused them.
-        weight = max(0.25, len(pk) * 3.0 + opening_wins * 1.5 + opening_attempts * 0.35 - len(pd) * 0.35)
+        weight = max(0.25, len(pk) * 3.0 + assists * 1.25 + opening_wins * 1.5 + opening_attempts * 0.35 - len(pd) * 0.35)
         stats[pid] = {"name": match.players.get(pid, {}).get("name") or pid,
-                      "kills": len(pk), "deaths": len(pd), "opening_wins": opening_wins,
+                      "kills": len(pk), "deaths": len(pd), "assists": assists, "opening_wins": opening_wins,
                       "opening_attempts": opening_attempts, "weight": weight}
     total = sum(x["weight"] for x in stats.values()) or 1.0
     ordered = sorted(stats.items(), key=lambda item: (-item[1]["weight"], item[1]["name"].lower()))
@@ -247,11 +254,11 @@ def _team_contribution(match, sid: str) -> dict:
         distribution.append({"steamid": pid, "name": item["name"], "points": points,
                              "kills": item["kills"], "deaths": item["deaths"],
                              "opening_wins": item["opening_wins"],
-                             "opening_attempts": item["opening_attempts"]})
+                             "opening_attempts": item["opening_attempts"], "assists": item["assists"]})
     own = next((x for x in distribution if x["steamid"] == sid), None)
     return {"team_name": team_name, "team_pool": 100, "players": distribution,
             "player_points": own["points"] if own else None,
-            "basis": "100 командных баллов распределены пропорционально фрагам, победам в первых дуэлях и попыткам первых дуэлей; смерти учитываются с небольшим весом. ADR, ассисты, урон и ценность utility пока не входят."}
+            "basis": "100 командных баллов распределены пропорционально фрагам, ассистам, победам и попыткам первых дуэлей; смерти учитываются с небольшим весом. ADR, точный урон и ценность utility пока не входят."}
 
 
 def build_personal_stats(match, sid: str) -> dict:
