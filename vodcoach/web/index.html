@@ -355,13 +355,14 @@ function bestMomentGroups(r){
   if(group.length>=2)groups.push({round:rd.round,kills:group})}
  return groups.sort((a,b)=>b.kills.length-a.kills.length||a.round-b.round);
 }
-function momentPosition(r,round,tick){const rows=(r.map_snapshots||[]).filter(x=>x.round===round&&x.steamid===r.steamid);if(!rows.length)return null;return rows.reduce((best,x)=>Math.abs(x.tick-tick)<Math.abs(best.tick-tick)?x:best,rows[0])}
+function momentPosition(r,round,tick){const rows=(r.map_snapshots||[]).filter(x=>x.round===round&&x.steamid===r.steamid).sort((a,b)=>a.tick-b.tick);if(!rows.length)return null;const before=rows.filter(x=>x.tick<=tick);return before.length?before[before.length-1]:rows[0]}
 function momentFinding(r,m){
  const rate=Number(r.tick_rate)||64,first=m.kills[0],last=m.kills[m.kills.length-1],p1=momentPosition(r,m.round,first.tick),p2=momentPosition(r,m.round,last.tick),elapsed=((last.tick-first.tick)/rate).toFixed(1);
  const evidence=m.kills.map((k,i)=>'Фраг '+(i+1)+': '+k.attacker+' → '+k.victim+' · '+(k.time||"время неизвестно")+' · '+weaponName(k.weapon)+(k.headshot?", в голову":"")+'.');
  if(p1&&p2){const delta=Math.hypot(p2.x-p1.x,p2.y-p1.y);evidence.push(delta>180?"Позиционные снимки до первого и последнего фрага показывают заметное смещение между контактами.":"Позиционные снимки показывают удержание близкого участка между контактами.")}
  evidence.push("Серия из "+m.kills.length+" убийств за "+elapsed+" сек. Результат серии подтверждён kill-feed, но он сам по себе не доказывает оптимальность каждого решения.");
- return {title:"Разбор удачной серии · раунд "+m.round,level:"hypothesis",confidence_label:"гипотеза — оценить по контексту",summary:"Объясни, какие решения и перемещения могли создать условия для мульти-килла. Не выдумывай видимость, коммуникацию или точные маршруты.",metrics:{kills:m.kills.length,elapsed_seconds:Number(elapsed)},alternatives:[],evidence:evidence.map(text=>({text,round:m.round})),round:m.round,time_in_round:last.time,side:(r.rounds||[]).find(x=>x.round===m.round)?.player_side,map_name:r.map_name,position_context:p1?{x:p1.x,y:p1.y,yaw:p1.yaw,health:p1.health,active_weapon:p1.active_weapon}:null};
+ return {title:"Разбор удачной серии · раунд "+m.round,level:"hypothesis",confidence_label:"гипотеза — оценить по контексту",summary:"Объясни, какие решения и перемещения могли создать условия для мульти-килла. Не выдумывай видимость, коммуникацию или точные маршруты.",metrics:{kills:m.kills.length,elapsed_seconds:Number(elapsed)},alternatives:[],evidence:evidence.map(text=>({text,round:m.round})),round:m.round,time_in_round:last.time,side:(r.rounds||[]).find(x=>x.round===m.round)?.player_side,map_name:r.map_name,position_context:p1?{x:p1.x,y:p1.y,yaw:p1.yaw,health:p1.health,active_weapon:p1.active_weapon}:null,
+ position_samples:[p1,p2].filter(Boolean).map(p=>({tick:p.tick,x:p.x,y:p.y,yaw:p.yaw,health:p.health,weapon:p.active_weapon}))};
 }
 async function explainMoment(f,btn){
  const out=btn.parentElement.querySelector(".ai-answer")||btn.nextElementSibling;btn.disabled=true;out.classList.add("visible");out.innerHTML='<span class="mut">ИИ изучает серию, тайминги и доступные снимки позиций…</span>';
