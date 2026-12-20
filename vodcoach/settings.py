@@ -13,6 +13,7 @@ log = logging.getLogger("vodcoach.settings")
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
+    "ai_provider": "openai", "ai_api_key": "", "ai_model": "gpt-5-mini",
     "window_width": 1280, "window_height": 820,
 }
 CHOICES = {"role": {"auto", "rifler", "awper"}}
