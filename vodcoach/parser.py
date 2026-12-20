@@ -72,7 +72,7 @@ def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0)
         return None
 
     grouped = {}
-    fallback_gap = max(8, int(float(tick_rate or 64) * 0.20))
+    fallback_gap = max(128, int(float(tick_rate or 64) * 2.0))
     for row in rows:
         try:
             tick = int(pick(row, "tick", "game_tick", "simulation_tick"))
