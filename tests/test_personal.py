@@ -1,6 +1,6 @@
 from conftest import kill, make
 
-from vodcoach.analyzers.personal import build_personal_stats, weapon_class
+from vodcoach.analyzers.personal import build_personal_stats, weapon_class, weapon_label
 from vodcoach.engine import analyze
 from vodcoach.models import Role
 
@@ -80,3 +80,9 @@ def test_death_review_includes_measured_nearby_position_context():
     assert pos["nearest_enemy_distance"] == 300
     assert pos["killer_distance"] == 300
     assert pos["active_weapon"] == "ak47"
+
+
+def test_weapon_labels_are_readable_for_new_players():
+    assert weapon_label("Elite") == "Dual Berettas"
+    assert weapon_label("weapon_elite") == "Dual Berettas"
+    assert weapon_label("weapon_awp") == "AWP"
