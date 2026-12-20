@@ -103,7 +103,12 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
 
     coaching = finding.get("coaching_context")
     if isinstance(coaching, dict):
-        facts["death_review"] = coaching
+        clean_coaching = dict(coaching)
+        clean_coaching["facts"] = [
+            x for x in coaching.get("facts", [])
+            if "Ближайший союзник находился примерно" not in str(x)
+        ]
+        facts["death_review"] = clean_coaching
     system = (
         "Ты аналитик и тренер по Counter-Strike 2. Твоя задача — разобрать КАЧЕСТВО РЕШЕНИЯ до смерти, "
         "а не объяснить смерть задним числом. Пиши по-русски, коротко, понятно и предметно. "
@@ -194,6 +199,14 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                     "side": x.get("side"), "x": round(float(x["x"]), 1), "y": round(float(x["y"]), 1),
                     "yaw": x.get("yaw"), "hp": x.get("health"), "weapon": x.get("active_weapon")})
         paths[str(rn)] = samples
+    def clean_improvement(value):
+        if not isinstance(value, dict):
+            return value
+        cleaned = dict(value)
+        cleaned["facts"] = [x for x in value.get("facts", [])
+                            if "Ближайший союзник находился примерно" not in str(x)]
+        return cleaned
+
     rounds = []
     for rd in analysis.get("rounds", []):
         rounds.append({
@@ -214,7 +227,8 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         )},
         "death_episodes": [
             {**{k: d.get(k) for k in ("round", "time_in_round", "side", "killer", "killer_weapon",
-                "opening_death", "teammates_alive", "enemies_alive", "trade_status", "improvement")},
+                "opening_death", "teammates_alive", "enemies_alive", "trade_status")},
+             "improvement": clean_improvement(d.get("improvement"))},
              "position_before_death": ({k: d.get("position_context", {}).get(k) for k in
                 ("x", "y", "yaw", "health", "active_weapon", "snapshot_age_seconds")}
                 if isinstance(d.get("position_context"), dict) else None)}
