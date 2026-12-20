@@ -1,6 +1,5 @@
-"""Optional local Ollama coach.
-It can explain an existing finding or synthesize a whole-match review from structured parsed demo data.
-The parser and deterministic analysis remain usable without Ollama."""
+"""Optional cloud AI coach.
+It explains structured parsed demo data on demand; deterministic analysis works without network access."""
 from __future__ import annotations
 
 from .analyzers.coaching import tactical_principles_for_context, tactical_scenarios_for_death
