@@ -200,9 +200,12 @@ async function explainDeath(d,btn){
    summary:"Оцени качество решения до смерти. Не считай сам факт смерти или отсутствие размена доказательством ошибки.",
    metrics:{teammates_alive:d.teammates_alive,trade_status:d.trade_status,opening_death:d.opening_death},
    alternatives:[],evidence:evidence.map(text=>({text})),round:d.round,tick:d.tick,position_context:pc,
+   map_name:d.map_name,time_in_round:d.time_in_round,side:d.side,
+   teammates_alive:d.teammates_alive,enemies_alive:d.enemies_alive,
    coaching_context:{assessment:review.assessment,facts:review.facts||[],questions:review.questions||[],
      outcome_note:d.outcome_note,opening_death:d.opening_death,side:d.side,
-     killer_weapon:d.killer_weapon,teammates_alive:d.teammates_alive}};
+     killer_weapon:d.killer_weapon,teammates_alive:d.teammates_alive,
+     enemies_alive:d.enemies_alive,time_in_round:d.time_in_round,map_name:d.map_name}};
  return explain(finding,btn);
 }
 function weaponName(w){const names={elite:"Dual Berettas",hkp2000:"P2000",usp_silencer:"USP-S",m4a1_silencer:"M4A1-S",ssg08:"SSG 08",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",mac10:"MAC-10",ump45:"UMP-45",mp5sd:"MP5-SD"};return names[String(w||"").toLowerCase().replace(/^weapon_/,"")]||w}
