@@ -192,6 +192,24 @@ def _event_frame_rows(frame, event_name: str, rounds: list[Round]) -> list[dict]
     return sorted(result, key=lambda x: (x["round"] or 0, x["tick"]))
 
 
+def project_match_to_radar(match: Match, projector=None) -> None:
+    """Attach Awpy's canonical world-to-radar projection to every observed position."""
+    if projector is None:
+        from awpy.plot.utils import game_to_pixel_axis
+        projector = game_to_pixel_axis
+    for row in match.map_snapshots:
+        if row.get("x") is None or row.get("y") is None:
+            continue
+        row["radar_x"] = float(projector(match.map_name, float(row["x"]), "x"))
+        row["radar_y"] = float(projector(match.map_name, float(row["y"]), "y"))
+    for trajectory in match.grenade_trajectories:
+        for point in trajectory.get("points") or []:
+            if point.get("x") is None or point.get("y") is None:
+                continue
+            point["radar_x"] = float(projector(match.map_name, float(point["x"]), "x"))
+            point["radar_y"] = float(projector(match.map_name, float(point["y"]), "y"))
+
+
 def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
     """Parse a demo into a Match. `progress(stage_text)` is called between stages (parsing itself is one native call,
     so there is no percentage inside it). Temporary decompressed files are always removed."""
@@ -261,6 +279,12 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         match = build_match(match_id=match_id, map_name=str(header.get("map_name", "unknown")),
                             tick_rate=demo.tick_rate, rounds_df=rounds, kills_df=kills, econ_df=econ,
                             players_df=players, shots_df=shots, items_df=items, source_path=str(original))
+        try:
+            project_match_to_radar(match)
+            match.capabilities["radar_projection"] = True
+        except Exception as e:
+            match.capabilities["radar_projection"] = False
+            extra_warnings.append(f"Координаты радара: используется fallback transform ({e})")
         match.damage_events = _event_frame_rows(damages, "player_hurt", match.rounds)
         match.bomb_events = _event_frame_rows(bomb, "bomb", match.rounds)
         match.blind_events = _event_frame_rows(blinds, "player_blind", match.rounds)
