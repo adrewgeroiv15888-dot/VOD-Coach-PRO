@@ -172,7 +172,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                 stat_rows = stats.to_dicts() if hasattr(stats, "to_dicts") else stats.to_dict("records")
                 stat_fields = ("kills", "deaths", "assists", "adr", "kast", "opening_kills",
                                "opening_deaths", "traded_deaths", "headshot_pct", "flash_assists",
-                               "utility_damage", "enemies_flashed", "flash_duration_dealt")
+                               "utility_damage", "enemies_flashed", "flash_duration_dealt", "clutches_won", "flash_assists")
                 for raw in stat_rows:
                     sid = str(raw.get("steamid") or "").strip()
                     if not sid or sid in ("0", "None"):
