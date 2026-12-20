@@ -23,7 +23,7 @@ async function waitFor(fn, ms = 20000, what = "condition") {
   const bar = () => d.querySelector("#jobbar").textContent;
   const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
   await waitFor(() => d.querySelector("#path"), 15000, "page render");
-  check("page renders with input and nav tabs", d.querySelectorAll("#nav button").length >= 6);
+  check("page renders with input and compact main navigation", d.querySelectorAll("#nav button").length >= 3);
   d.querySelector("#path").value = demo;
   if (scenario === "slow") {
     w.doScan();
@@ -49,11 +49,15 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     check("job bar reports total time and peak memory", /пик памяти [\d.]+ МБ/.test(bar()));
     d.querySelector("#pl").value = "1";
     w.doAnalyze();
-    await waitFor(() => d.querySelectorAll("#main .f").length > 0, 30000, "findings rendered");
-    check("analysis renders finding cards", d.querySelectorAll("#main .f").length > 0);
-    check("fact/conclusion/hypothesis tags are present", /Факт|Вывод|Гипотеза/.test(d.querySelector("#main").textContent));
-    w.go("rounds"); await waitFor(() => d.querySelectorAll("#main table tr").length >= 3, 10000, "round table");
+    await waitFor(() => d.querySelectorAll(".match-tabs button").length === 4, 30000, "match workspace tabs");
+    check("analysis opens a dedicated match workspace", d.querySelectorAll(".match-tabs button").length === 4 && !!d.querySelector(".player-overview"));
+    check("match workspace has player, map, rounds and statistics tabs", /Игрок/.test(d.querySelector(".match-tabs").textContent) && /Карта/.test(d.querySelector(".match-tabs").textContent) && /Раунды/.test(d.querySelector(".match-tabs").textContent) && /Статистика/.test(d.querySelector(".match-tabs").textContent));
+    [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Раунды").click();
+    await waitFor(() => d.querySelectorAll("#main table tr").length >= 3, 10000, "round table");
     check("round review table lists rounds", d.querySelectorAll("#main table tr").length >= 3);
+    [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Статистика").click();
+    await waitFor(() => !!d.querySelector(".match-outcome"), 10000, "match statistics");
+    check("match statistics show result and round outcomes", !!d.querySelector(".match-outcome") && !!d.querySelector(".round-strip"));
     w.go("history"); await waitFor(() => d.querySelector("#main").textContent.includes("P1"), 10000, "history");
     check("history lists the saved analysis", true);
     w.go("settings"); await waitFor(() => d.querySelector("#main").textContent.includes("Система"), 10000, "settings");
