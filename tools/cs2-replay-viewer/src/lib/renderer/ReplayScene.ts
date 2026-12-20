@@ -362,6 +362,7 @@ export class ReplayScene {
       const rightLeg = new Mesh(legGeometry, material);
       rightLeg.position.set(4.5 * SOURCE_UNIT_METERS, -17 * SOURCE_UNIT_METERS, 0);
       body.add(torso, head, leftArm, rightArm, leftLeg, rightLeg);
+      for (const part of [torso, head, leftArm, rightArm, leftLeg, rightLeg]) part.userData.steamId = player.steamId;
       body.visible = false;
 
       const healthBar = new Group();
@@ -1641,7 +1642,7 @@ export class ReplayScene {
         -((pointerStart.y - rect.top) / rect.height) * 2 + 1
       );
       this.raycaster.setFromCamera(pointer, this.camera);
-      const hit = this.raycaster.intersectObjects([...this.playerVisuals.values()].map((visual) => visual.body), false)[0];
+      const hit = this.raycaster.intersectObjects([...this.playerVisuals.values()].map((visual) => visual.body), true)[0];
       const steamId = hit?.object.userData.steamId;
       if (typeof steamId === 'bigint') this.onPlayerSelect?.(steamId);
     }
