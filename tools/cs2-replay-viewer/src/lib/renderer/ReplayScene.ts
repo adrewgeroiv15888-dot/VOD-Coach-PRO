@@ -1,5 +1,6 @@
 import {
   AmbientLight,
+  AnimationMixer,
   Box3,
   BoxGeometry,
   BufferGeometry,
@@ -33,8 +34,9 @@ import {
   Vector3,
   WebGLRenderer
 } from 'three';
-import type { Material, MeshStandardMaterial, Object3D } from 'three';
+import type { AnimationAction, AnimationClip, Material, MeshStandardMaterial, Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinnedModel } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type {
   BombEvent,
   DroppedEquipment,
@@ -122,6 +124,16 @@ interface PlayerVisual {
   rightArm: Mesh<CylinderGeometry, MeshBasicMaterial>;
   leftLeg: Mesh<CylinderGeometry, MeshBasicMaterial>;
   rightLeg: Mesh<CylinderGeometry, MeshBasicMaterial>;
+  lowPolyParts: Object3D[];
+  agentModel: Object3D | null;
+  agentMixer: AnimationMixer | null;
+  agentActions: {
+    idle: AnimationAction | null;
+    walk: AnimationAction | null;
+    run: AnimationAction | null;
+    current: AnimationAction | null;
+  };
+  agentSide: number;
   healthBar: Group;
   healthFill: Mesh<PlaneGeometry, MeshBasicMaterial>;
   nameLabel: Sprite;
@@ -169,6 +181,7 @@ export class ReplayScene {
   private readonly droppedEquipment = new Group();
   private readonly noises = new Group();
   private readonly playerVisuals = new Map<bigint, PlayerVisual>();
+  private readonly agentTemplates = new Map<number, { scene: Object3D; animations: AnimationClip[] }>();
   private readonly utilityVisuals: UtilityVisual[] = [];
   private readonly droppedEquipmentVisuals: DroppedEquipmentVisual[] = [];
   private readonly noiseVisuals: NoiseVisual[] = [];
@@ -295,6 +308,8 @@ export class ReplayScene {
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.canvas.style.cursor = '';
     this.disposeObject(this.players);
+    this.agentTemplates.forEach((template) => this.disposeObject(template.scene));
+    this.agentTemplates.clear();
     this.disposeObject(this.utilities);
     this.disposeObject(this.droppedEquipment);
     this.disposeObject(this.noises);
@@ -456,6 +471,11 @@ export class ReplayScene {
         rightArm,
         leftLeg,
         rightLeg,
+        lowPolyParts: bodyParts,
+        agentModel: null,
+        agentMixer: null,
+        agentActions: { idle: null, walk: null, run: null, current: null },
+        agentSide: 0,
         healthBar,
         healthFill,
         nameLabel,
@@ -514,6 +534,89 @@ export class ReplayScene {
     this.bombSecondaryLabel = this.createBombLabel();
     this.utilities.add(this.bombMarker, this.bombPrimaryLabel, this.bombSecondaryLabel);
     this.updateScene();
+  }
+
+  async loadPlayerModels(ctUrl: string, tUrl: string): Promise<boolean> {
+    const loader = new GLTFLoader();
+    const [ct, t] = await Promise.all([loader.loadAsync(ctUrl), loader.loadAsync(tUrl)]);
+    const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>) => {
+      const clips = gltf.animations || [];
+      const hasMovement = clips.some((clip) => /walk|run/i.test(clip.name));
+      if (!hasMovement) return null;
+      return { scene: gltf.scene, animations: clips };
+    };
+    const ctTemplate = prepare(ct);
+    const tTemplate = prepare(t);
+    if (!ctTemplate || !tTemplate) return false;
+    this.agentTemplates.set(3, ctTemplate);
+    this.agentTemplates.set(2, tTemplate);
+    for (const [steamId, visual] of this.playerVisuals) {
+      const current = frameAt(this.frames.get(steamId) ?? [], this.tick);
+      const player = this.replay?.players.find((candidate) => candidate.steamId === steamId);
+      this.attachAgentModel(visual, current?.[0].team || player?.team || 2);
+    }
+    this.updateScene();
+    return [...this.playerVisuals.values()].some((visual) => visual.agentModel !== null);
+  }
+
+  private attachAgentModel(visual: PlayerVisual, side: number): void {
+    const template = this.agentTemplates.get(side);
+    if (!template || visual.agentSide === side && visual.agentModel) return;
+    if (visual.agentModel) {
+      visual.agentMixer?.stopAllAction();
+      visual.body.remove(visual.agentModel);
+      this.disposeObject(visual.agentModel);
+      visual.agentModel = null;
+      visual.agentMixer = null;
+      visual.agentActions = { idle: null, walk: null, run: null, current: null };
+    }
+    const model = cloneSkinnedModel(template.scene);
+    model.traverse((object) => {
+      if (object instanceof Mesh) {
+        object.geometry = object.geometry.clone();
+        object.material = Array.isArray(object.material)
+          ? object.material.map((material) => material.clone())
+          : object.material.clone();
+      }
+      if (/first.?person|view.?model|defuse.?kit/i.test(object.name)) object.visible = false;
+    });
+    const bounds = new Box3().setFromObject(model);
+    const size = bounds.getSize(new Vector3());
+    if (!Number.isFinite(size.y) || size.y <= 0.1) return;
+    const scale = 1.78 / size.y;
+    model.scale.setScalar(scale);
+    model.position.y = -bounds.min.y * scale;
+    visual.body.add(model);
+    visual.lowPolyParts.forEach((part) => { part.visible = false; });
+    visual.agentModel = model;
+    visual.agentSide = side;
+    const mixer = new AnimationMixer(model);
+    const clips = template.animations;
+    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name)) || clips[0];
+    const walkClip = clips.find((clip) => /walk/i.test(clip.name));
+    const runClip = clips.find((clip) => /run/i.test(clip.name)) || walkClip;
+    visual.agentMixer = mixer;
+    visual.agentActions = {
+      idle: idleClip ? mixer.clipAction(idleClip) : null,
+      walk: walkClip ? mixer.clipAction(walkClip) : null,
+      run: runClip ? mixer.clipAction(runClip) : null,
+      current: null
+    };
+  }
+
+  private updateAgentAnimation(visual: PlayerVisual, movement: number, tickRate: number): void {
+    const actions = visual.agentActions;
+    const target = movement > 0.12
+      ? (movement > 0.68 ? actions.run || actions.walk : actions.walk || actions.run)
+      : actions.idle || actions.walk || actions.run;
+    if (!target || !visual.agentMixer) return;
+    if (actions.current !== target) {
+      actions.current?.fadeOut(0.12);
+      target.reset().fadeIn(0.12).play();
+      actions.current = target;
+    }
+    const duration = target.getClip().duration;
+    if (duration > 0) visual.agentMixer.setTime((this.tick / tickRate) % duration);
   }
 
   async loadMap(url: string): Promise<void> {
@@ -700,6 +803,7 @@ export class ReplayScene {
 
       const player = this.replay.players.find((candidate) => candidate.steamId === steamId);
       const team = a.team || (player?.team ?? 2);
+      this.attachAgentModel(visual, team);
       const teamColor = team === 3 ? CT_COLOR : T_COLOR;
       visual.bodyMaterial.color.setHex(alive ? teamColor : DEAD_COLOR);
       visual.bodyMaterial.transparent = !alive;
@@ -763,12 +867,16 @@ export class ReplayScene {
       const frameSeconds = frameTicks / tickRate;
       const travel = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
       const movement = Math.min(1, (travel / frameSeconds) / 210);
-      const gait = Math.sin((this.tick / tickRate) * 9.5);
-      const gaitAmount = movement * (ducking ? 0.28 : 0.48);
-      visual.leftArm.rotation.x = -gait * gaitAmount;
-      visual.rightArm.rotation.x = gait * gaitAmount;
-      visual.leftLeg.rotation.x = gait * gaitAmount * 1.15;
-      visual.rightLeg.rotation.x = -gait * gaitAmount * 1.15;
+      if (visual.agentModel) {
+        this.updateAgentAnimation(visual, movement, tickRate);
+      } else {
+        const gait = Math.sin((this.tick / tickRate) * 9.5);
+        const gaitAmount = movement * (ducking ? 0.28 : 0.48);
+        visual.leftArm.rotation.x = -gait * gaitAmount;
+        visual.rightArm.rotation.x = gait * gaitAmount;
+        visual.leftLeg.rotation.x = gait * gaitAmount * 1.15;
+        visual.rightLeg.rotation.x = -gait * gaitAmount * 1.15;
+      }
       visual.sightLine.material.color.setHex(teamColor);
       this.updateSightLineGeometry(visual);
     }
