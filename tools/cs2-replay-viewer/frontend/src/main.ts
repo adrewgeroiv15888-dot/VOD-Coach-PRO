@@ -99,7 +99,7 @@ async function loadReplay(demoPath: string) {
     tickRate = replay.header.tickRate || 64;
     maxTick = replay.header.totalTicks || replay.rounds.at(-1)?.endTick || 1;
     scene.setReplay(replay);
-    scene.setAnalysisMode(false);
+    scene.setAnalysisMode(true);
     scene.setSightSettings(false, 650, 5, 0.5);
     scene.setPlayerEquipmentSettings(true, true, true);
     scene.setDroppedEquipmentSettings(true, true, true, true);
@@ -114,7 +114,7 @@ async function loadReplay(demoPath: string) {
     roundSelect.value = String(replay.rounds[0]?.roundNumber || 1);
     $('map-name').textContent = replay.header.mapName.toUpperCase();
     setTick(replay.rounds[0]?.startTick || 0);
-    status.textContent = 'Демка загружена · ' + replay.players.length + ' игроков';
+    status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
     let map: { url: string; map_name: string };
     try {
@@ -126,7 +126,7 @@ async function loadReplay(demoPath: string) {
       if (!gamePath) throw firstError;
       map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName, game_path: gamePath });
     }
-    status.textContent = 'Подготовка реальной геометрии карты ' + replay.header.mapName + '…';
+    status.textContent = 'Загружаю геометрию и текстуры ' + replay.header.mapName + '…';
     await scene.loadMap(map.url);
     loading.hidden = true;
     canvas.focus();
