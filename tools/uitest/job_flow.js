@@ -3,6 +3,7 @@
 const { JSDOM, VirtualConsole } = require("jsdom");
 const [base, scenario, demo] = process.argv.slice(2);
 const checks = [];
+const jsdomErrors = [];
 const check = (name, ok, extra = "") => { checks.push({ name, ok: !!ok, extra }); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(fn, ms = 20000, what = "condition") {
@@ -11,7 +12,7 @@ async function waitFor(fn, ms = 20000, what = "condition") {
   throw new Error("timeout waiting for " + what);
 }
 (async () => {
-  const alerts = [], jsdomErrors = [];
+  const alerts = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", e => jsdomErrors.push(e.stack || e.message));
   const dom = await JSDOM.fromURL(base, {
@@ -53,13 +54,13 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     w.doAnalyze();
     await waitFor(() => d.querySelectorAll(".match-tabs button").length === 4, 30000, "match workspace tabs");
     check("analysis opens a dedicated match workspace", d.querySelectorAll(".match-tabs button").length === 4 && !!d.querySelector(".player-overview"));
-    check("match workspace has player, map, rounds and statistics tabs", /Игрок/.test(d.querySelector(".match-tabs").textContent) && /Карта/.test(d.querySelector(".match-tabs").textContent) && /Раунды/.test(d.querySelector(".match-tabs").textContent) && /Статистика/.test(d.querySelector(".match-tabs").textContent));
-    [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Раунды").click();
-    await waitFor(() => d.querySelectorAll("#main table tr").length >= 3, 10000, "round table");
-    check("round review table lists rounds", d.querySelectorAll("#main table tr").length >= 3);
+    check("match workspace has player, map, grenades and statistics tabs (rounds tab removed)", /Игрок/.test(d.querySelector(".match-tabs").textContent) && /Карта/.test(d.querySelector(".match-tabs").textContent) && /Гранаты/.test(d.querySelector(".match-tabs").textContent) && /Статистика/.test(d.querySelector(".match-tabs").textContent) && !/Раунды/.test(d.querySelector(".match-tabs").textContent));
     [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Статистика").click();
     await waitFor(() => !!d.querySelector(".match-outcome"), 10000, "match statistics");
-    check("match statistics show result and round outcomes", !!d.querySelector(".match-outcome") && !!d.querySelector(".round-strip"));
+    check("match statistics show result, contribution score and clickable round outcomes", !!d.querySelector(".match-outcome") && !!d.querySelector(".round-strip") && !!d.querySelector(".impact-card"));
+    d.querySelector(".round-result").click();
+    await waitFor(() => !!d.querySelector(".round-detail"), 10000, "expanded round details");
+    check("clicking a round reveals team buys and round events", !!d.querySelector(".round-detail") && /Наша команда/.test(d.querySelector(".round-detail").textContent));
     w.go("history"); await waitFor(() => d.querySelector("#main").textContent.includes("P1"), 10000, "history");
     check("history lists the saved analysis", true);
     w.go("settings"); await waitFor(() => d.querySelector("#main").textContent.includes("Система"), 10000, "settings");
