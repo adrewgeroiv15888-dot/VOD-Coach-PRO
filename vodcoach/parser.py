@@ -102,7 +102,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             extra_warnings.append(f"Позиционные снапшоты недоступны: {e}")
         try:
             event_names = set(demo.events.names)
-            wanted = [name for name in ("player_death", "weapon_fire") if name in event_names]
+            wanted = [name for name in ("player_death", "player_hurt", "weapon_fire") if name in event_names]
             if wanted:
                 snapshot_frames.append(demo.snapshots(events=wanted))
         except Exception as e:
