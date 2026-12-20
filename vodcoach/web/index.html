@@ -77,6 +77,18 @@ function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{
  ${f.level!="fact"?`<button class="s" style="margin-top:8px" onclick='explain(${JSON.stringify(f).replace(/'/g,"&#39;")},this)'>Пересказать локальной моделью</button><div class="mut"></div>`:""}</div>`}
 async function explain(f,btn){const out=btn.nextElementSibling;btn.disabled=true;out.textContent="Генерация…";
  try{const r=await api("/api/explain",{body:{finding:f,url:S.ollama_url,model:S.ollama_model}});out.innerHTML=esc(r.text)+`<br><i>${esc(r.disclaimer)}</i>`}catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`}btn.disabled=false}
+async function explainDeath(d,btn){
+ const pc=d.position_context;
+ const evidence=["Смерть в раунде "+d.round+" на тике "+d.tick,
+   "Статус размена: "+d.trade_status+"; живых тиммейтов: "+d.teammates_alive,
+   pc?"Позиция игрока: X="+pc.x+", Y="+pc.y+", HP="+pc.health+", активное оружие="+(pc.active_weapon||"неизвестно"):"Позиционный снапшот отсутствует",
+   pc?"Ближайший тиммейт: "+(pc.nearest_teammate_distance??"нет данных")+" HU; ближайший враг: "+(pc.nearest_enemy_distance??"нет данных")+" HU; убийца в кадре: "+pc.killer_position_sampled:""
+ ].filter(Boolean);
+ const finding={title:"Позиционный разбор смерти — раунд "+d.round,level:"hypothesis",summary:d.advice,
+   metrics:{teammates_alive:d.teammates_alive,trade_status:d.trade_status},alternatives:[],
+   evidence:evidence.map(text=>({text})),round:d.round,tick:d.tick,position_context:pc};
+ return explain(finding,btn);
+}
 function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const pct=v=>v==null?"—":v+"%";
  const clsNames={sniper:"AWP / снайперские",rifle:"Винтовки",pistol:"Пистолеты",smg:"ПП",heavy:"Тяжёлое оружие",other:"Прочее",melee:"Нож / электрошокер"};
@@ -88,7 +100,7 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
   return '<div class="card"><b>Раунд '+d.round+' · '+t+' · '+esc(d.side||"сторона неизвестна")+'</b>'+
   '<p>'+esc(status)+' · живых тиммейтов в момент смерти: '+d.teammates_alive+'</p>'+
   '<p>'+esc(d.advice)+'</p><span class="mut">'+(d.opening_death?"Первая смерть раунда · ":"")+'Убийца: '+esc(d.killer||"неизвестен")+' · оружие убийцы: '+esc(d.killer_weapon||"неизвестно")+(d.awp_round?" · AWP-раунд (оружие смерти не подтверждено)":"")+'</span>'+
-  (d.position_context?'<details><summary>Позиция и окружение по демке</summary><p>Координаты: '+d.position_context.x+', '+d.position_context.y+' · снапшот за '+d.position_context.snapshot_age_seconds+' с до события · HP: '+(d.position_context.health??"—")+' · оружие в снапшоте: '+esc(d.position_context.active_weapon||"неизвестно")+'</p><p>Ближайший тиммейт: '+(d.position_context.nearest_teammate_distance==null?"нет данных":d.position_context.nearest_teammate_distance+" HU")+' · ближайший враг: '+(d.position_context.nearest_enemy_distance==null?"нет данных":d.position_context.nearest_enemy_distance+" HU")+' · врагов в кадре: '+d.position_context.enemies_nearby+'</p><p>Убийца в том же снапшоте: '+(d.position_context.killer_position_sampled?"да, расстояние "+d.position_context.killer_distance+" HU":"нет")+'</p><span class="mut">Расстояния не доказывают видимость или возможность размена.</span></details>':'<p class="mut">Позиционный снапшот около этой смерти отсутствует.</p>')+'</div>';
+  (d.position_context?'<details><summary>Позиция и окружение по демке</summary><p>Координаты: '+d.position_context.x+', '+d.position_context.y+' · снапшот за '+d.position_context.snapshot_age_seconds+' с до события · HP: '+(d.position_context.health??"—")+' · оружие в снапшоте: '+esc(d.position_context.active_weapon||"неизвестно")+'</p><p>Ближайший тиммейт: '+(d.position_context.nearest_teammate_distance==null?"нет данных":d.position_context.nearest_teammate_distance+" HU")+' · ближайший враг: '+(d.position_context.nearest_enemy_distance==null?"нет данных":d.position_context.nearest_enemy_distance+" HU")+' · врагов в кадре: '+d.position_context.enemies_nearby+'</p><p>Убийца в том же снапшоте: '+(d.position_context.killer_position_sampled?"да, расстояние "+d.position_context.killer_distance+" HU":"нет")+'</p><span class="mut">Расстояния не доказывают видимость или возможность размена.</span></details>':'<p class="mut">Позиционный снапшот около этой смерти отсутствует.</p>')+'<button class="s" onclick=\'explainDeath('+JSON.stringify(d).replace(/\'/g,"&#39;")+ ',this)\'>Разобрать эту смерть локальной моделью</button><div class="mut"></div></div>';
  }).join("");
  return `<h2>Личная статистика</h2><div class="grid">
  <div class="card"><b>K / D</b><h2>${p.kills} / ${p.deaths}</h2><span class="mut">K/D: ${p.kd??"—"}</span></div>
