@@ -83,3 +83,26 @@ def test_settings_default_to_groq_provider(tmp_path):
     settings = Settings(tmp_path / "settings.json")
     assert settings.get()["ai_provider"] == "groq"
     assert settings.get()["ai_model"] == "openai/gpt-oss-120b"
+
+
+def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return Response({"message": {"content": "Локальный разбор готов."}})
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    result = llm._cloud_text(
+        {"system": "Ты тренер.", "prompt": "Разбери эпизод.", "options": {"temperature": 0.2}},
+        "", "qwen2.5:7b-instruct", 120, provider="ollama", ollama_url="http://127.0.0.1:11434/",
+    )
+    assert result == "Локальный разбор готов."
+    assert captured["url"] == "http://127.0.0.1:11434/api/chat"
+    assert captured["body"]["model"] == "qwen2.5:7b-instruct"
+    assert captured["body"]["stream"] is False
+    assert captured["body"]["messages"][0]["role"] == "system"
+    assert captured["timeout"] == 120
+
