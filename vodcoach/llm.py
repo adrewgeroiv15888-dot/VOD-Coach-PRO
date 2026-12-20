@@ -250,130 +250,182 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                  model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "groq") -> dict:
-    """Analyze the whole parsed match timeline using the selected cloud provider."""
+    """Coach the full match from round timelines, player frames, utility and player-specific patterns."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
+
     sid = str(analysis.get("steamid") or "")
     snapshots = analysis.get("map_snapshots") or []
     by_round = {}
     for row in snapshots:
         if row.get("round") is not None:
             by_round.setdefault(int(row["round"]), []).append(row)
-    paths = {}
-    for rn, rows in by_round.items():
-        player_rows = [x for x in rows if str(x.get("steamid") or "") == sid]
-        ticks = sorted({int(x["tick"]) for x in player_rows if x.get("tick") is not None})
-        if not ticks:
-            continue
-        stride = max(1, len(ticks) // 4)
-        chosen = list(ticks[::stride][:4])
-        if ticks[-1] not in chosen:
-            chosen.append(ticks[-1])
-        samples = []
-        for tick in chosen:
-            frame = [x for x in rows if int(x.get("tick", -1)) == tick]
-            me = next((x for x in frame if str(x.get("steamid") or "") == sid), None)
-            if not me:
-                continue
-            def dist(row):
-                return ((float(row["x"])-float(me["x"]))**2 + (float(row["y"])-float(me["y"]))**2)**0.5
-            side = str(me.get("side") or "").lower()
-            allies = sorted((x for x in frame if x is not me and str(x.get("side") or "").lower() == side), key=dist)[:2]
-            enemies = sorted((x for x in frame if x is not me and str(x.get("side") or "").lower() != side), key=dist)[:2]
-            for x in [me, *allies, *enemies]:
-                samples.append({"tick": tick, "player": x.get("name") or "Игрок",
-                    "side": x.get("side"), "x": round(float(x["x"]), 1), "y": round(float(x["y"]), 1),
-                    "yaw": x.get("yaw"), "hp": x.get("health"), "weapon": x.get("active_weapon")})
-        paths[str(rn)] = samples
-    def clean_improvement(value):
-        if not isinstance(value, dict):
-            return value
-        cleaned = dict(value)
-        cleaned["facts"] = [x for x in value.get("facts", [])
-                            if "Ближайший союзник находился примерно" not in str(x)]
-        return cleaned
+
+    trajectories = analysis.get("grenade_trajectories") or []
+    grenades_by_round = {}
+    for grenade in trajectories:
+        grenades_by_round.setdefault(int(grenade.get("round") or 0), []).append(grenade)
+    items_by_round = {}
+    for item in analysis.get("item_events") or []:
+        items_by_round.setdefault(int(item.get("round") or 0), []).append(item)
+
+    personal = analysis.get("personal_stats") or {}
+    death_reviews = personal.get("death_reviews") or []
+    findings_by_round = {}
+    for finding in analysis.get("findings") or []:
+        for evidence in finding.get("evidence") or []:
+            if evidence.get("round") is not None:
+                findings_by_round.setdefault(int(evidence["round"]), []).append({
+                    "title": finding.get("title"), "level": finding.get("level"),
+                    "summary": finding.get("summary"), "evidence": evidence.get("text"),
+                })
+
+    def compact_player(row):
+        return {
+            "player": row.get("name") or "Игрок",
+            "side": row.get("side"), "x": round(float(row["x"]), 1),
+            "y": round(float(row["y"]), 1), "yaw": row.get("yaw"),
+            "hp": row.get("health"), "weapon": row.get("active_weapon"),
+            "armor": row.get("armor"), "helmet": row.get("has_helmet"),
+            "inventory": row.get("inventory"),
+            "grenades": {k: row.get(k) for k in (
+                "he_grenades", "flashbangs", "smoke_grenades", "fire_grenades", "decoy_grenades"
+            ) if row.get(k) is not None},
+        }
 
     rounds = []
     for rd in analysis.get("rounds", []):
-        round_no = rd.get("round")
-        round_rows = by_round.get(int(round_no), []) if round_no is not None else []
-        buy_tick = rd.get("freeze_end_tick")
-        buy_frame = []
-        if round_rows:
-            available_ticks = sorted({int(x["tick"]) for x in round_rows if x.get("tick") is not None})
-            if available_ticks:
-                target = int(buy_tick) if buy_tick is not None else available_ticks[0]
-                chosen_tick = min(available_ticks, key=lambda value: abs(value - target))
-                buy_frame = [x for x in round_rows if int(x.get("tick", -1)) == chosen_tick]
-        loadouts = [{
-            "player": x.get("name"), "side": x.get("side"), "weapon": x.get("primary_weapon") or x.get("active_weapon"),
-            "secondary_weapon": x.get("secondary_weapon"), "inventory": x.get("inventory"),
-            "armor": x.get("armor"), "helmet": x.get("has_helmet"),
-            "he": x.get("he_grenades"), "flash": x.get("flashbangs"), "smoke": x.get("smoke_grenades"),
-            "fire": x.get("fire_grenades"), "decoy": x.get("decoy_grenades"),
-        } for x in buy_frame]
+        rn = int(rd.get("round") or 0)
+        rows = by_round.get(rn, [])
+        ticks = sorted({int(x["tick"]) for x in rows if x.get("tick") is not None})
+        if len(ticks) > 6:
+            indexes = sorted({round(i * (len(ticks) - 1) / 5) for i in range(6)})
+            chosen_ticks = [ticks[i] for i in indexes]
+        else:
+            chosen_ticks = ticks
+        frames = []
+        for tick in chosen_ticks:
+            frame = [x for x in rows if int(x.get("tick", -1)) == tick]
+            focus = next((x for x in frame if str(x.get("steamid") or "") == sid), None)
+            if focus:
+                def distance(row):
+                    return ((float(row["x"]) - float(focus["x"])) ** 2
+                            + (float(row["y"]) - float(focus["y"])) ** 2) ** 0.5
+                focus_side = str(focus.get("side") or "").lower()
+                allies = sorted((x for x in frame if x is not focus
+                                 and str(x.get("side") or "").lower() == focus_side), key=distance)[:2]
+                enemies = sorted((x for x in frame if x is not focus
+                                  and str(x.get("side") or "").lower() != focus_side), key=distance)[:2]
+                selected = [focus, *allies, *enemies]
+            else:
+                selected = frame[:10]
+            frames.append({"tick": tick, "players": [compact_player(x) for x in selected
+                if x.get("x") is not None and x.get("y") is not None]})
+
+        nades = []
+        for grenade in grenades_by_round.get(rn, []):
+            points = grenade.get("points") or []
+            nades.append({
+                "type": grenade.get("type"), "thrower": grenade.get("player"),
+                "thrower_steamid": grenade.get("thrower_steamid"),
+                "side": grenade.get("side"), "start_tick": grenade.get("start_tick"),
+                "end_tick": grenade.get("end_tick"),
+                "path_samples": points[::max(1, len(points) // 8)][:8],
+            })
+
+        kills = rd.get("kills") or []
+        situations = []
+        for index, event in enumerate(kills):
+            alive = str(event.get("alive_before") or "")
+            if index == 0:
+                situations.append({"type": "opening_duel", "tick": event.get("tick"),
+                                   "description": "Первое зарегистрированное убийство раунда."})
+            if event.get("traded"):
+                situations.append({"type": "trade", "tick": event.get("tick"),
+                                   "description": "Зафиксирован ответный фраг после смерти тиммейта."})
+            if alive:
+                situations.append({"type": "man_count", "tick": event.get("tick"),
+                                   "alive_before": alive,
+                                   "description": "Численность игроков непосредственно до убийства."})
+            if event.get("involves_player"):
+                situations.append({"type": "selected_player_event", "tick": event.get("tick"),
+                                   "attacker": event.get("attacker"), "victim": event.get("victim"),
+                                   "weapon": event.get("weapon"), "traded": event.get("traded")})
+
         rounds.append({
-            "round": round_no, "side": rd.get("player_side"), "result": rd.get("won"), "winner_side": rd.get("winner_side"),
-            "team_buy": rd.get("own_buy"), "team_equipment_value": rd.get("own_equipment"),
-            "opponent_buy": rd.get("enemy_buy"), "opponent_equipment_value": rd.get("enemy_equipment"),
-            "buy_tick_used": buy_tick, "observed_player_loadouts_near_buy": loadouts, 
-            "events": rd.get("kills", []),
-            "grenade_events": [
-                {"type": g.get("type"), "thrower": g.get("player"),
-                 "start_tick": g.get("start_tick"), "end_tick": g.get("end_tick"),
-                 "points": (g.get("points") or [])[:12]}
-                for g in (analysis.get("grenade_trajectories") or [])
-                if g.get("round") == rd.get("round")
+            "round": rn, "side": rd.get("player_side"), "result": rd.get("won"),
+            "winner_side": rd.get("winner_side"),
+            "economy": {"own_buy": rd.get("own_buy"), "own_equipment": rd.get("own_equipment"),
+                        "enemy_buy": rd.get("enemy_buy"), "enemy_equipment": rd.get("enemy_equipment")},
+            "kill_timeline": kills,
+            "utility_timeline": nades,
+            "item_events": items_by_round.get(rn, [])[:60],
+            "observed_player_frames": frames,
+            "situations": situations,
+            "selected_player_death_review": [
+                {k: d.get(k) for k in ("time_in_round", "side", "killer", "killer_weapon",
+                    "opening_death", "teammates_alive", "enemies_alive", "trade_status",
+                    "review_category", "review_category_reason", "improvement", "position_context")}
+                for d in death_reviews if int(d.get("round") or 0) == rn
             ],
-            "player_relevant_flags": [x for x in rd.get("flags", []) if "игрока" in x.lower() or "смерть" in x.lower()],
-            "player_path_samples": paths.get(str(rd.get("round")), []),
+            "analysis_evidence": findings_by_round.get(rn, [])[:12],
+            "post_round_kills": rd.get("post_round_kills") or [],
+            "flags": rd.get("flags") or [],
         })
-    personal = analysis.get("personal_stats") or {}
+
+    utility = personal.get("team_contribution", {}).get("players", [])
+    selected_utility = next((p for p in utility if str(p.get("steamid")) == sid), {})
     facts = {
-        "map": analysis.get("map_name"), "player": analysis.get("player_name"),
-        "role_detected_by_current_analyzer": analysis.get("role_used"),
+        "map": analysis.get("map_name"), "selected_player": analysis.get("player_name"),
+        "role_estimate": personal.get("role_profile") or analysis.get("role_used"),
         "match_rounds": rounds,
-        "player_stats": {k: personal.get(k) for k in (
-            "kills", "deaths", "kd", "headshots", "hs_pct", "opening", "by_class", "impact_score", "role_profile"
+        "selected_player_stats": {k: personal.get(k) for k in (
+            "kills", "deaths", "kd", "headshots", "hs_pct", "opening", "by_class",
+            "impact_score", "role_profile", "death_reviews"
         )},
-        "shared_reference_cases": analysis.get("shared_reference_cases", [])[:3],
-        "death_episodes": [
-            {**{k: d.get(k) for k in ("round", "time_in_round", "side", "killer", "killer_weapon",
-                "opening_death", "teammates_alive", "enemies_alive", "trade_status")},
-             "improvement": clean_improvement(d.get("improvement")),
-             "position_before_death": ({k: d.get("position_context", {}).get(k) for k in
-                ("x", "y", "yaw", "health", "active_weapon", "snapshot_age_seconds")}
-                if isinstance(d.get("position_context"), dict) else None)}
-            for d in personal.get("death_reviews", [])
-        ],
+        "selected_player_utility": selected_utility,
+        "utility_telemetry": {
+            "available": (analysis.get("capabilities") or {}).get("grenades"),
+            "trajectory_count": len(trajectories),
+            "trajectory_throwers": sorted({str(g.get("player") or "") for g in trajectories}),
+        },
+        "warnings": analysis.get("warnings") or [],
         "limitations": [
-            "Это структурированная реконструкция демки, не просмотр видео/аудио.",
-            "Позиции — редкие снимки, а не каждый тик; видимость, коммуникация и точные линии огня не подтверждены.",
-            "Покупки представлены стоимостью экипировки команды, не индивидуальным балансом игроков.",
-            "Если гранаты, урон или ассисты не присутствуют в данных, не делай выводов о них."
+            "Это реконструкция по событиям и позиционным снимкам, не просмотр видео или аудио.",
+            "Позиционные кадры дискретные; между ними точный маршрут, видимость и коммуникация не подтверждены.",
+            "Траектория показывает зарегистрированное движение снаряда, но сама по себе не доказывает, что игрок видел эффект или получил информацию.",
+            "Не приписывай игрокам намерения. Отделяй факт, тактическую интерпретацию и неизвестное.",
         ],
     }
     system = (
-        "Ты профессиональный аналитик Counter-Strike 2. Проанализируй ВЕСЬ матч, а не один эпизод. "
-        "Сопоставляй раунды между собой: стартовые решения, контроль карты, тайминги, перемещения, "
-        "первые дуэли, размены, закупы, гранаты и их тайминг, позиции союзников/соперников в доступных снимках, "
-        "повторяющиеся смерти и вклад игрока. Для каждого раунда сформулируй вероятную задумку только как гипотезу, "
-        "если она не подтверждена последовательностью событий. Сопоставляй, как utility меняет варианты контроля карты, "
-        "но не утверждай, что граната была видна или слышна игроку. "
-        "Не пересказывай каждый фраг и не пиши общие советы. Найди максимум 3 наиболее значимых "
-        "повторяющихся паттерна и дай конкретные действия для следующих матчей. "
-        "Отдельно оцени решения игрока с учётом информации, доступной ему в тот момент. "
-        "Не называй смерть ошибкой автоматически. Не выдумывай гранаты, урон, ассисты, бомбу, "
-        "коммуникацию, видимость или индивидуальный баланс, если этих данных нет. "
-        "Снимки позиций редкие: не утверждай точный маршрут между снимками. "
-        "Роль может быть определена приблизительно; если доказательств мало, скажи об этом. Исторические примеры общей базы используй только как сравнение, не как доказательство. "
-        "Пиши по-русски кратко и предметно в формате: 1) Общая оценка; 2) 2-3 повторяющихся паттерна "
-        "с номерами раундов; 3) лучшие решения игрока; 4) конкретные исправления; 5) чего не хватает данным."
+        "Ты не генератор общих советов. Ты персональный аналитик и тренер Counter-Strike 2 высокого соревновательного уровня. "
+        "Разбери матч как тренер после VOD review: сначала восстанови, что команда пыталась сделать в каждом значимом раунде, "
+        "затем найди решения, которые изменили вероятность победы. Не пересказывай killfeed и не заполняй текст водой. "
+        "Для каждого вывода указывай конкретные раунды, игроков, тайминг и подтверждающие события. "
+        "Сопоставляй стартовые закупы, первые дуэли, численность, размены, utility, позиции, перемещения между наблюдаемыми кадрами, "
+        "сохранение/потерю пространства, клатчи и повторяющиеся решения. "
+        "Не делай вывод о контроле конкретной зоны карты без надёжной разметки координат. "
+        "Не объявляй решение ошибкой только по смерти или проигрышу раунда; оценивай доступную игроку информацию до контакта. "
+        "Не выдумывай видимость, звук, коммуникацию, цель выхода, plant/defuse, урон гранат или экономику игрока. "
+        "Если данные позволяют только гипотезу, так и маркируй её и объясни, какие данные отсутствуют. "
+        "Utility анализируй по типу, моменту, траектории, доступным позициям и дальнейшим событиям: какую линию/маршрут она могла закрыть, "
+        "какое пространство могла дать, кого могла изолировать и что команда сделала после. Не называй гранату полезной или бесполезной только по урону. "
+        "Сравнивай раунды между собой и выдели максимум 3 повторяющихся паттерна с точными номерами раундов. "
+        "Обязательно назови 2-3 сильных решения игрока, если они подтверждаются. "
+        "Для каждого приоритетного улучшения дай конкретный вариант поведения, триггер для его применения и тренировочное упражнение. "
+        "Не используй универсальные фразы вроде «играй аккуратнее», «держись ближе», «лучше коммуницируй» без доказанного конкретного повода. "
+        "Ответ по-русски, с короткими заголовками: 1) Диагноз матча; 2) Разбор ключевых раундов; "
+        "3) Повторяющиеся паттерны; 4) Что игрок делает хорошо; 5) Три приоритетные корректировки и упражнения; "
+        "6) Что нельзя достоверно установить по этой демке."
     )
-    prompt = "Полная структурированная реконструкция матча ниже. Используй только её, не додумывай факты.\n\n" + json.dumps(facts, ensure_ascii=False)
+    prompt = (
+        "Проведи индивидуальный VOD review. Не пиши шаблонный отчёт и не выдумывай отсутствующие факты. "
+        "Если раунд не содержит значимых решений, не растягивай его описание. "
+        "Важнее глубина нескольких ключевых эпизодов, чем одинаковый абзац для каждого раунда.\n\n"
+        + json.dumps(facts, ensure_ascii=False)
+    )
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
-               "stream": False, "options": {"temperature": 0.15, "num_ctx": 16384}}
+               "stream": False, "options": {"temperature": 0.25, "num_ctx": 32768}}
     answer = _cloud_text(payload, api_key, model, 600, provider, url)
     return {"text": answer, "model": model,
-            "disclaimer": "ИИ изучил полную структурированную временную шкалу и доступные снимки демки. Это не просмотр видео/голоса; выводы ограничены данными парсера."}
-
+            "disclaimer": "Разбор основан на событиях, utility-траекториях и доступных позиционных кадрах демки; видео, звук и коммуникация не реконструируются."}
