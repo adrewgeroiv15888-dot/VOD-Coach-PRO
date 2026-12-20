@@ -79,8 +79,17 @@ function updateBroadcastHud(force = false) {
 
   activeRound = round.roundNumber;
   if (roundSelect.value !== String(activeRound)) roundSelect.value = String(activeRound);
-  const ctScore = rounds.filter(r => r.roundNumber <= activeRound && r.winnerTeam === 3).length;
-  const tScore = rounds.filter(r => r.roundNumber <= activeRound && r.winnerTeam === 2).length;
+  const firstSideOrientation = (roundNumber: number) => roundNumber <= 12 ||
+    (roundNumber >= 25 && Math.floor((roundNumber - 25) / 3) % 2 === 0);
+  let firstTeamScore = 0, secondTeamScore = 0;
+  for (const item of rounds.filter(r => r.roundNumber <= activeRound)) {
+    if ((firstSideOrientation(item.roundNumber) && item.winnerTeam === 3) ||
+        (!firstSideOrientation(item.roundNumber) && item.winnerTeam === 2)) firstTeamScore++;
+    else if ((firstSideOrientation(item.roundNumber) && item.winnerTeam === 2) ||
+        (!firstSideOrientation(item.roundNumber) && item.winnerTeam === 3)) secondTeamScore++;
+  }
+  const ctScore = firstSideOrientation(activeRound) ? firstTeamScore : secondTeamScore;
+  const tScore = firstSideOrientation(activeRound) ? secondTeamScore : firstTeamScore;
   $('hud-ct-score').textContent = String(ctScore);
   $('hud-t-score').textContent = String(tScore);
   $('hud-round').textContent = 'ROUND ' + String(activeRound).padStart(2, '0');
@@ -120,9 +129,9 @@ function updateBroadcastHud(force = false) {
       '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
   };
   const renderTeam = (team: number) => replay!.players
-    .filter(p => p.team === team)
     .map(p => ({ player: p, frame: latestFrameAt(framesByPlayer.get(p.steamId) || [], currentTick) }))
-    .filter(x => x.frame !== null && Math.abs(currentTick - x.frame.tick) <= tickRate * 3)
+    .filter(x => x.frame !== null && x.frame.team === team &&
+      Math.abs(currentTick - x.frame.tick) <= tickRate * 3)
     .sort((a, b) => Number(b.frame!.isAlive) - Number(a.frame!.isAlive) ||
       a.player.name.localeCompare(b.player.name))
     .map(({ player, frame }) => {
