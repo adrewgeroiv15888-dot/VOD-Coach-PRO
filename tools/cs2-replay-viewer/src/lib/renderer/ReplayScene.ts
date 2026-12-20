@@ -28,6 +28,7 @@ import {
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
+  Texture,
   TextureLoader,
   Vector2,
   Vector3,
@@ -172,6 +173,7 @@ export class ReplayScene {
   private maxNoiseLookbackTicks = 1;
   private droppedEquipmentCarryovers = new WeakSet<DroppedEquipment>();
   private readonly equipmentTextureLoader = new TextureLoader();
+  private readonly equipmentTextures = new Map<string, Texture>();
   private bombMarker: Mesh<SphereGeometry, MeshBasicMaterial> | null = null;
   private bombPrimaryLabel: Sprite | null = null;
   private bombSecondaryLabel: Sprite | null = null;
@@ -295,6 +297,8 @@ export class ReplayScene {
     this.disposeObject(this.firstPersonFlashOverlay);
     if (this.physicsRoot) this.disposeObject(this.physicsRoot);
     this.analysisMaterials.forEach((material) => material.dispose());
+    this.equipmentTextures.forEach((texture) => texture.dispose());
+    this.equipmentTextures.clear();
     this.renderer.dispose();
   }
 
@@ -1282,15 +1286,13 @@ export class ReplayScene {
   }
 
   private createEquipmentIcon(equipmentName: string, iconSize: number, renderOrder: number): Sprite {
-    let icon: Sprite;
-    const texture = this.equipmentTextureLoader.load(getWeaponIconPath(equipmentName), (loadedTexture) => {
-      const image = loadedTexture.image as HTMLImageElement | undefined;
-      const width = image?.naturalWidth || image?.width || 1;
-      const height = image?.naturalHeight || image?.height || 1;
-      const scale = iconSize / Math.max(width, height);
-      icon.scale.set(width * scale, height * scale, 1);
-    });
-    icon = new Sprite(new SpriteMaterial({
+    const path = getWeaponIconPath(equipmentName);
+    let texture = this.equipmentTextures.get(path);
+    if (!texture) {
+      texture = this.equipmentTextureLoader.load(path);
+      this.equipmentTextures.set(path, texture);
+    }
+    const icon = new Sprite(new SpriteMaterial({
       map: texture,
       transparent: true,
       depthTest: false,
@@ -1723,7 +1725,8 @@ export class ReplayScene {
   private disposeObject(root: Object3D): void {
     root.traverse((object) => {
       if (object instanceof Sprite) {
-        object.material.map?.dispose();
+        const texture = object.material.map;
+        if (texture && ![...this.equipmentTextures.values()].includes(texture)) texture.dispose();
         object.material.dispose();
         return;
       }
