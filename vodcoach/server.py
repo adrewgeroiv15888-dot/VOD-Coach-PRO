@@ -543,11 +543,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/", response_class=HTMLResponse)
     def index():
+        # The rebuilt frontend is self-contained; do not inject the legacy overlay UI.
         html = (web_dir() / "index.html").read_text(encoding="utf-8")
-        marker = "</body>"
-        script = '<script src="/pro-knowledge.js" defer></script>'
-        if marker in html and script not in html:
-            html = html.replace(marker, script + marker)
         return HTMLResponse(html)
 
     @app.get("/api/pro-knowledge")
