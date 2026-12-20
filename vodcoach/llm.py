@@ -12,14 +12,19 @@ import urllib.error
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 
-def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "groq") -> str:
+def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "groq", ollama_url: str = "http://127.0.0.1:11434") -> str:
     """Call selected cloud provider; API keys stay on the local app server."""
     key = (api_key or "").strip()
     provider = (provider or "groq").strip().lower()
-    if not key:
+    if provider != "ollama" and not key:
         raise RuntimeError("Добавьте API-ключ выбранного AI-провайдера в Настройки.")
     system, user_prompt = payload.get("system", ""), payload.get("prompt", "")
-    if provider == "google":
+    if provider == "ollama":
+        model_id = (model or "qwen2.5:7b-instruct").strip()
+        url = _base_url(ollama_url) + "/api/chat"
+        body = {"model": model_id, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}], "stream": False, "options": dict(payload.get("options") or {})}
+        headers = {"Content-Type": "application/json"}
+    elif provider == "google":
         model_id = (model or "gemini-3.8-flash").strip()
         if not model_id.startswith("models/"): model_id = "models/" + model_id
         url = "https://generativelanguage.googleapis.com/v1beta/" + model_id + ":generateContent"
@@ -38,6 +43,10 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     req = urllib.request.Request(url, method="POST", headers=headers, data=json.dumps(body,ensure_ascii=False).encode("utf-8"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response: data = json.loads(response.read().decode("utf-8"))
+        if provider == "ollama":
+            answer = ((data.get("message") or {}).get("content") or "").strip()
+            if not answer: raise RuntimeError("Ollama вернул пустой ответ. Проверьте модель и её загрузку.")
+            return answer
         if provider == "google":
             candidates = data.get("candidates") or []
             parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
@@ -54,13 +63,13 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         try:
             obj = json.loads(error.read().decode("utf-8")); err = obj.get("error"); detail = err.get("message") if isinstance(err,dict) else err
         except Exception: detail = None
-        name = "Google Gemini" if provider == "google" else "GroqCloud"
+        name = {"google":"Google Gemini","ollama":"Ollama"}.get(provider,"GroqCloud")
         if error.code == 401: raise RuntimeError(f"{name}: API-ключ не принят. Проверьте ключ.") from error
         if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён." + (f" {detail}" if detail else "")) from error
         if error.code == 429: raise RuntimeError(f"{name}: бесплатный лимит исчерпан. Подождите сброса." + (f" {detail}" if detail else "")) from error
         raise RuntimeError(f"{name} API (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
     except urllib.error.URLError as error:
-        name = "Google Gemini" if provider == "google" else "GroqCloud"
+        name = {"google":"Google Gemini","ollama":"Ollama"}.get(provider,"GroqCloud")
         raise RuntimeError(f"Нет соединения с {name}: {error.reason}") from error
 
 def gpu_info() -> dict:
@@ -199,7 +208,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "op
     )
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
                "stream": False, "options": {"temperature": 0.2}}
-    text = _cloud_text(payload, api_key, model, 180, provider)
+    text = _cloud_text(payload, api_key, model, 180, provider, url)
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
 
 
@@ -229,7 +238,7 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     prompt = "Разбери этот лучший момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
                "stream": False, "options": {"temperature": 0.15}}
-    answer = _cloud_text(payload, api_key, model, 240, provider)
+    answer = _cloud_text(payload, api_key, model, 240, provider, url)
     return {"text": answer, "model": model,
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
@@ -329,7 +338,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     prompt = "Полная структурированная реконструкция матча ниже. Используй только её, не додумывай факты.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
                "stream": False, "options": {"temperature": 0.15, "num_ctx": 16384}}
-    answer = _cloud_text(payload, api_key, model, 600, provider)
+    answer = _cloud_text(payload, api_key, model, 600, provider, url)
     return {"text": answer, "model": model,
             "disclaimer": "ИИ изучил полную структурированную временную шкалу и доступные снимки демки. Это не просмотр видео/голоса; выводы ограничены данными парсера."}
 
