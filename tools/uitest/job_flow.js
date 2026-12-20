@@ -59,8 +59,16 @@ async function waitFor(fn, ms = 20000, what = "condition") {
       loadoutHtml.includes("loadout-weapons") && loadoutHtml.includes("loadout-nades") && !loadoutHtml.includes("Kevlar"));
     check("2D armor badge renders beside player vitals", w.renderArmorBadge({ armor: 75 }).includes("armor-vitals"));
     check("utility throw fallback counts the player's recorded grenade trajectories",
-      w.teamMetric({ players: { "1": { name: "P1" } }, grenade_trajectories: [{ player: "P1" }, { player: "P1" }] },
+      w.teamMetric({ capabilities: { grenades: true }, players: { "1": { name: "P1" } }, grenade_trajectories: [{ player: "P1" }, { player: "P1" }] },
         { steamid: "1" }, "utility_throws") === 2);
+    check("utility throws remain unknown when grenade telemetry is unavailable",
+      w.teamMetric({ capabilities: { grenades: false }, players: { "1": { name: "P1" } }, grenade_trajectories: [] },
+        { steamid: "1" }, "utility_throws") === "—");
+    w.state.mapRound = 1;
+    const mergedArmor = w.mapPlayerInventory({ steamid: "1", inventory: "ak47" },
+      { item_events: [{ steamid: "1", round: 1, tick: 20, item: "item_assaultsuit", action: "purchase" }] }, 30);
+    check("2D inventory merges purchased armor omitted by periodic inventory snapshots",
+      mergedArmor.some(item => /assaultsuit/i.test(item)));
     const tabText = d.querySelector(".match-tabs").textContent;
     check("match workspace has player, map, best moments and statistics tabs; standalone grenades tab is removed",
       /Игрок/.test(tabText) && /Карта/.test(tabText) && /Лучшие моменты/.test(tabText) &&
