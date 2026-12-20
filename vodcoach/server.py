@@ -216,6 +216,19 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         data["ai_key_configured"] = bool(data.pop("ai_api_key", ""))
         return data
 
+    @app.get("/api/3d-viewer/status")
+    def three_d_viewer_status():
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+        frontend = web_dir() / "3d-viewer" / "index.html"
+        parser_exe = base / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+        extractor = base / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+        return {
+            "frontend": frontend.is_file(),
+            "parser": parser_exe.is_file(),
+            "extractor": extractor.is_file(),
+            "icons": (web_dir() / "3d-viewer" / "equipment-icons" / "ak47.svg").is_file(),
+        }
+
     @app.post("/api/3d-viewer/parse")
     def parse_3d_demo(req: PathReq):
         source_demo = Path(req.path).expanduser().resolve()
