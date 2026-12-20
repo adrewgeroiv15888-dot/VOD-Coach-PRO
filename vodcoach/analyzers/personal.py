@@ -133,7 +133,25 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
             if awp_context:
                 advice += (" Раунд отмечен как AWP-раунд по выстрелам/покупке/убийствам, "
                            "но оружие именно в момент смерти демка не подтверждает.")
+            round_won = bool(rd.winner_side and rd.winner_side == k.victim_side)
+            earlier_kill = any(x.is_duel and x.attacker == sid and x.tick < k.tick for x in match.kills if x.round == rd.num)
+            mine_before = ctx.t_before if k.victim_side == "T" else ctx.ct_before
+            enemy_before = ctx.ct_before if k.victim_side == "T" else ctx.t_before
+            # A clean label needs several positive facts. An error label needs several independent
+            # warning signals; no-trade or no-teammates alone never decides the category.
+            if ctx.traded and round_won and earlier_kill:
+                review_category = "Без ошибок"
+                review_category_reason = "Есть ответный фраг, игрок ранее принёс убийство, команда выиграла раунд."
+            elif (not is_opening and ctx.teammates_alive_before > 0 and not ctx.traded
+                  and mine_before > enemy_before and not earlier_kill
+                  and rd.winner_side == k.attacker_side):
+                review_category = "Ошибка"
+                review_category_reason = "Предварительный сигнал: смерть не в первом контакте, команда имела численный перевес, размена и личного фрага до смерти нет, раунд проигран. Проверь цель выхода, информацию, позиции, utility и бомбу."
+            else:
+                review_category = "Спорный момент"
+                review_category_reason = "Данных недостаточно для уверенного вердикта; исход размена и число живых не оцениваются отдельно от контекста."
             reviews.append({
+                "review_category": review_category, "review_category_reason": review_category_reason,
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
                 "map_name": match.map_name,
                 "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
@@ -206,6 +224,75 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
     return {"label": " · ".join(labels), "roles": labels, "confidence": confidence, "limitations": caveat}
 
 
+
+def _team_contribution(match, sid: str) -> dict:
+    """Split one 100-point team pool across the selected player's demo team.
+    Weights use only facts currently present in the demo; ADR/assists/utility value are not fabricated."""
+    team_name = match.players.get(sid, {}).get("team")
+    roster = [pid for pid, info in match.players.items()
+              if team_name and info.get("team") == team_name]
+    if not roster:
+        sid_sides = player_side_by_round(match, sid)
+        for pid in match.players:
+            other_sides = player_side_by_round(match, pid)
+            common_round = next((rd.num for rd in match.rounds
+                                 if sid_sides.get(rd.num) and other_sides.get(rd.num)), None)
+            if common_round is not None and sid_sides[common_round] == other_sides[common_round]:
+                roster.append(pid)
+    if sid not in roster:
+        roster.append(sid)
+    stats = {}
+    for pid in roster:
+        pk = [k for k in match.kills if k.is_duel and k.attacker == pid]
+        pd = [k for k in match.kills if k.is_duel and k.victim == pid]
+        assists = sum(1 for k in match.kills if k.is_duel and k.assister == pid)
+        opening_wins = opening_attempts = 0
+        for rd in match.rounds:
+            fd = first_duel(round_timeline(match, rd.num))
+            if fd and (fd.kill.attacker == pid or fd.kill.victim == pid):
+                opening_attempts += 1
+                opening_wins += int(fd.kill.attacker == pid)
+        official = match.player_stats.get(pid, {})
+        kills = int(official.get("kills") if official.get("kills") is not None else len(pk))
+        deaths = int(official.get("deaths") if official.get("deaths") is not None else len(pd))
+        assists = int(official.get("assists") if official.get("assists") is not None else assists)
+        opening_wins = int(official.get("opening_kills") if official.get("opening_kills") is not None else opening_wins)
+        opening_deaths = int(official.get("opening_deaths") or 0)
+        opening_attempts = max(opening_attempts, opening_wins + opening_deaths)
+        utility_damage = float(official.get("utility_damage") or 0)
+        enemies_flashed = int(official.get("enemies_flashed") or 0)
+        clutches_won = int(official.get("clutches_won") or 0)
+        traded_deaths = int(official.get("traded_deaths") or 0)
+        # One shared team pool. Include combat, openings, utility, clutch and traded-death value;
+        # ordinary deaths have a small cost, never an automatic tactical verdict.
+        weight = max(0.25, kills * 3.0 + assists * 1.25 + opening_wins * 1.5
+                     + opening_attempts * 0.35 + utility_damage * 0.02
+                     + enemies_flashed * 0.35 + clutches_won * 2.0
+                     + traded_deaths * 0.75 - deaths * 0.35)
+        stats[pid] = {"name": match.players.get(pid, {}).get("name") or pid,
+                      "kills": kills, "deaths": deaths, "assists": assists,
+                      "opening_wins": opening_wins, "opening_attempts": opening_attempts,
+                      "utility_damage": round(utility_damage, 1), "enemies_flashed": enemies_flashed,
+                      "clutches_won": clutches_won, "weight": weight}
+    total = sum(x["weight"] for x in stats.values()) or 1.0
+    ordered = sorted(stats.items(), key=lambda item: (-item[1]["weight"], item[1]["name"].lower()))
+    distribution = []
+    assigned = 0.0
+    for index, (pid, item) in enumerate(ordered):
+        points = round(100.0 * item["weight"] / total, 1) if index < len(ordered) - 1 else round(100.0 - assigned, 1)
+        assigned += points
+        distribution.append({"steamid": pid, "name": item["name"], "points": points,
+                             "kills": item["kills"], "deaths": item["deaths"],
+                             "opening_wins": item["opening_wins"],
+                             "opening_attempts": item["opening_attempts"], "assists": item["assists"],
+                             "utility_damage": item["utility_damage"], "enemies_flashed": item["enemies_flashed"],
+                             "clutches_won": item["clutches_won"]})
+    own = next((x for x in distribution if x["steamid"] == sid), None)
+    return {"team_name": team_name, "team_pool": 100, "players": distribution,
+            "player_points": own["points"] if own else None,
+            "basis": "100 командных баллов распределены пропорционально фрагам, ассистам, первым дуэлям, полезности гранат, флешам и выигранным клатчам; смерти учитываются с небольшим весом. ADR как средний урон не даёт отдельный бонус, чтобы не считать один и тот же урон дважды."}
+
+
 def build_personal_stats(match, sid: str) -> dict:
     """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
     sides = player_side_by_round(match, sid)
@@ -271,16 +358,14 @@ def build_personal_stats(match, sid: str) -> dict:
     for review in death_reviews:
         review["improvement"] = death_improvement(review)
 
-    # A deliberately limited impact estimate: only kill-feed and round-outcome data.
-    # It is not ADR/KAST and must never be presented as a complete player rating.
-    kd_component = min(1.0, (len(kills) / max(1, len(deaths))) / 1.5)
-    opening_component = opening["wins"] / opening["attempts"] if opening["attempts"] else 0.5
-    involvement_component = len({k.round for k in kills + deaths if k.round is not None}) / max(1, total_rounds)
-    impact_score = round(100 * (0.50 * kd_component + 0.30 * opening_component + 0.20 * involvement_component))
+    # A team shares one 100-point pool; the selected player's points are their share.
+    team_contribution = _team_contribution(match, sid)
+    impact_score = team_contribution.get("player_points")
     return {
         "role_profile": _infer_role_profile(match, sid, sides, kills),
         "impact_score": impact_score,
-        "impact_basis": "Оценка только по K/D, первым дуэлям и участию в раундах; урон, ассисты, флеш-ассисты и полезность гранат не входят.",
+        "impact_basis": team_contribution["basis"],
+        "team_contribution": team_contribution,
         "weapon_advice": advice,
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),

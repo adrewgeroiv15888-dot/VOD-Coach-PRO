@@ -25,6 +25,7 @@ def review_rounds(match: Match, sid: str) -> list[dict]:
             events.append({
                 "time": fmt_time(c.time_in_round), "tick": k.tick,
                 "attacker": names.get(k.attacker, k.attacker), "victim": names.get(k.victim, k.victim),
+                "assister": names.get(k.assister, k.assister) if k.assister else None,
                 "weapon": k.weapon, "headshot": k.headshot, "alive_before": f"{c.t_before}T v {c.ct_before}CT",
                 "traded": c.traded, "is_duel": c.is_duel, "involves_player": sid in (k.attacker, k.victim),
             })
@@ -41,7 +42,8 @@ def review_rounds(match: Match, sid: str) -> list[dict]:
         e_my = match.econ.get((rd.num, my)) if my else None
         e_en = match.econ.get((rd.num, en)) if en else None
         out.append({
-            "round": rd.num, "player_side": my, "winner_side": rd.winner_side,
+            "round": rd.num, "start_tick": rd.start_tick, "freeze_end_tick": rd.freeze_end_tick, "end_tick": rd.end_tick,
+            "player_side": my, "winner_side": rd.winner_side,
             "won": (rd.winner_side == my) if (my and rd.winner_side) else None,
             "own_buy": e_my.buy_type if e_my else None, "own_equipment": e_my.equipment_value if e_my else None,
             "enemy_buy": e_en.buy_type if e_en else None, "enemy_equipment": e_en.equipment_value if e_en else None,

@@ -25,7 +25,7 @@ SPECS = {
                      "attacker_side": ["attacker_side"], "victim_side": ["victim_side"]},
         "optional": {"weapon": ["weapon", "weapon_name"], "headshot": ["headshot"],
                      "thrusmoke": ["thrusmoke", "thru_smoke"], "attackerblind": ["attackerblind", "attacker_blind"],
-                     "noscope": ["noscope", "no_scope"], "penetrated": ["penetrated"]},
+                     "noscope": ["noscope", "no_scope"], "penetrated": ["penetrated"], "assister": ["assister_steamid", "assister"]},
     },
     "round_economy": {
         "required": {"round": ["round_num", "round"], "side": ["side"], "value": ["equipment_value"],
@@ -152,7 +152,8 @@ def build_match(*, match_id: str, map_name: str, tick_rate: float, rounds_df, ki
             weapon=norm_weapon(r.get(km.get("weapon", ""), "")),
             headshot=_b(r.get(km.get("headshot", ""))), thrusmoke=_b(r.get(km.get("thrusmoke", ""))),
             attackerblind=_b(r.get(km.get("attackerblind", ""))), noscope=_b(r.get(km.get("noscope", ""))),
-            penetrated=int(r.get(km.get("penetrated", ""), 0) or 0))
+            penetrated=int(r.get(km.get("penetrated", ""), 0) or 0),
+            assister=_sid(r.get(km.get("assister", ""), None)))
         {"in": kills, "post": post_kills, "out": unassigned}[phase].append(k)
     kills.sort(key=lambda k: k.tick)
     raw_count = len(kills) + len(post_kills) + len(unassigned)
