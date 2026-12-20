@@ -14,6 +14,14 @@ def register_routes(app, service):
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
+    @app.post("/api/shared-knowledge/sync")
+    def shared_sync(payload: dict):
+        try:
+            from .shared_knowledge import DEFAULT_CORPUS_URL
+            return service.sync_from_url(payload.get("url") or DEFAULT_CORPUS_URL)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(502, str(exc))
+
     @app.post("/api/shared-knowledge/similar")
     def shared_similar(payload: dict):
         return service.search(payload.get("context") or {}, payload.get("limit", 5))
