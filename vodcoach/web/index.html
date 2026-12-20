@@ -53,6 +53,7 @@ main{max-width:1800px;padding:28px clamp(18px,2.1vw,38px) 55px}.aim-main-head{di
     <button data-page="history">▣ <span>Matches</span></button>
     <button data-page="review" data-subnav="events">▥ <span>Analytics</span></button>
     <button data-page="coach">◎ <span>Training</span></button>
+    <button data-page="replay">▣ <span>2D Replay</span></button>
     <button data-page="coach">✧ <span>AI Coach</span></button>
     <button data-page="coach">⚑ <span>Goals</span></button>
     <button data-page="review" data-subnav="events">⌖ <span>Weapons & Utility</span></button>
@@ -107,7 +108,7 @@ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 async function api(url,opts={}){const r=await fetch(url,{method:opts.method||"GET",headers:opts.body?{"Content-Type":"application/json"}:{},body:opts.body?JSON.stringify(opts.body):undefined});if(!r.ok){let msg=await r.text();try{msg=JSON.parse(msg).detail||msg}catch{}throw Error(msg)}return r.json()}
 let scan=null,analysis=null,selected=null,jobId=null,jobTimer=null,mapInfo=null,mapLower=false,roundNum=null,frameTick=0,frameTicks=[],allSnapshots=[],replaySnapshots=[];
 function page(name){$$("[id^=page-]").forEach(x=>x.classList.toggle("hidden",x.id!=="page-"+name));$("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name && !x.dataset.subnav));if(name==="history")loadHistory();if(name==="knowledge")loadKnowledge();if(name==="settings")loadSettings()}
-$('#nav button').forEach(b=>b.onclick=()=>{page(b.dataset.page);if(b.dataset.subnav){const tab=$('[data-sub="'+b.dataset.subnav+'"]');if(tab)tab.click()}});
+$("#nav button").forEach(b=>b.onclick=()=>{page(b.dataset.page);if(b.dataset.subnav){const tab=$('[data-sub="'+b.dataset.subnav+'"]');if(tab)tab.click()}});
 $$('.tabs button').forEach(b=>b.onclick=()=>{$$('.tabs button').forEach(x=>x.classList.toggle('active',x===b));$$('.subpage').forEach(x=>x.classList.toggle('hidden',x.id!=="sub-"+b.dataset.sub))});
 function status(msg,kind=""){const el=$("#jobStatus");el.textContent=msg;el.className="status "+kind;if(kind==="running"&&jobId){const b=document.createElement("button");b.id="cancelJob";b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Отменить";b.onclick=cancelCurrentJob;el.appendChild(b)}} 
 async function cancelCurrentJob(){try{await api("/api/jobs/"+jobId+"/cancel",{method:"POST"});status("Запрошена отмена…","running")}catch(e){status(e.message,"error")}}
