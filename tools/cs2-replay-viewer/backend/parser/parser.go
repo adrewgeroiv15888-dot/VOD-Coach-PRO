@@ -1255,12 +1255,28 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		if wep := player.ActiveWeapon(); wep != nil {
 			frame.Weapon = wep.String()
 		}
+		hasHelmet := false
 		for _, equipment := range player.Weapons() {
-			if equipment != nil && equipment.Type == common.EqBomb {
+			if equipment == nil {
+				continue
+			}
+			if equipment.Type == common.EqBomb {
 				frame.HasBomb = true
 			}
-			if isInventoryUtility(equipment) {
+			if equipment.Type == common.EqHelmet {
+				hasHelmet = true
+			}
+			// Keep the full carried loadout, not just grenades: the 3D HUD uses
+			// this list for primary/secondary weapons and utility icons.
+			if isShootingWeapon(equipment) || isInventoryUtility(equipment) {
 				frame.Utilities = append(frame.Utilities, equipment.String())
+			}
+		}
+		if frame.Armor > 0 {
+			if hasHelmet {
+				frame.Utilities = append(frame.Utilities, "Kevlar + Helmet")
+			} else {
+				frame.Utilities = append(frame.Utilities, "Kevlar Vest")
 			}
 		}
 		sort.Strings(frame.Utilities)
