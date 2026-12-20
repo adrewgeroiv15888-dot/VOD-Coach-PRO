@@ -279,6 +279,13 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         except Exception as e:
             raise HTTPException(503, f"Локальная модель недоступна: {e}")
 
+    @app.post("/api/explain-moment")
+    def explain_moment(req: ExplainReq):
+        try:
+            return llm.explain_moment(req.finding, req.url, req.model)
+        except Exception as e:
+            raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
+
     @app.post("/api/explain-demo")
     def explain_demo(req: DemoExplainReq):
         try:
