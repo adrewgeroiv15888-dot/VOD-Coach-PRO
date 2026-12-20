@@ -42,7 +42,8 @@ def review_rounds(match: Match, sid: str) -> list[dict]:
         e_my = match.econ.get((rd.num, my)) if my else None
         e_en = match.econ.get((rd.num, en)) if en else None
         out.append({
-            "round": rd.num, "player_side": my, "winner_side": rd.winner_side,
+            "round": rd.num, "start_tick": rd.start_tick, "freeze_end_tick": rd.freeze_end_tick, "end_tick": rd.end_tick,
+            "player_side": my, "winner_side": rd.winner_side,
             "won": (rd.winner_side == my) if (my and rd.winner_side) else None,
             "own_buy": e_my.buy_type if e_my else None, "own_equipment": e_my.equipment_value if e_my else None,
             "enemy_buy": e_en.buy_type if e_en else None, "enemy_equipment": e_en.equipment_value if e_en else None,
