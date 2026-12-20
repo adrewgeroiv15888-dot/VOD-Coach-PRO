@@ -1,4 +1,4 @@
-from vodcoach.analyzers.coaching import death_improvement, build_coaching_summary, meta_lessons, tactical_principles_for_context
+from vodcoach.analyzers.coaching import death_improvement, build_coaching_summary, meta_lessons, tactical_principles_for_context, tactical_scenarios_for_death
 
 
 def test_awp_context_is_conditional_not_a_default_reposition_order():
@@ -86,3 +86,39 @@ def test_tactical_context_does_not_claim_unseen_utility_or_map_control():
     )
     assert any("не нужно ли перераспределить внимание" in item["tactical_idea"] for item in rules)
     assert any("гипотеза" in item["limitations"] for item in rules)
+
+
+
+def test_ct_late_solo_round_can_use_utility_to_deny_route():
+    scenarios = tactical_scenarios_for_death({
+        "side": "CT", "time_in_round": 70, "teammates_alive": 0,
+        "enemies_alive": 2, "map_name": "de_anubis",
+    })
+    assert any("задержка соло-позиции" in item["title"].lower() for item in scenarios)
+    assert any("выиграть время" in item["idea"] for item in scenarios)
+
+
+def test_t_three_v_three_prefers_coordinated_contact_but_keeps_utility_conditional():
+    scenarios = tactical_scenarios_for_death({
+        "side": "T", "time_in_round": 55, "teammates_alive": 2,
+        "enemies_alive": 3, "map_name": "de_anubis",
+    })
+    assert any("сгруппированный контакт" in item["title"].lower() for item in scenarios)
+    assert any("не приказ" in item["caveat"] for item in scenarios)
+
+
+def test_anubis_empty_probe_requires_explicit_zone_evidence():
+    base = {"side": "CT", "time_in_round": 45, "teammates_alive": 3,
+            "enemies_alive": 4, "map_name": "de_anubis"}
+    assert not any("Anubis CT" in item["title"] for item in tactical_scenarios_for_death(base))
+    enriched = {**base, "last_probed_zone": "water", "probe_no_contact": True}
+    assert any("Anubis CT" in item["title"] for item in tactical_scenarios_for_death(enriched))
+
+
+def test_death_improvement_exposes_tactical_context_separately_from_trade_advice():
+    result = death_improvement({
+        "side": "CT", "time_in_round": 70, "teammates_alive": 0,
+        "enemies_alive": 2, "map_name": "de_anubis", "trade_status": "no_teammates_alive",
+    })
+    assert result["tactical_scenarios"]
+    assert "размена" not in result["tactical_scenarios"][0]["idea"].lower()
