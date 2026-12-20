@@ -19,7 +19,6 @@ if not parser_exe.is_file():
     raise RuntimeError("The CS2 3D replay parser has not been built")
 if not (extractor_dir / "Source2Viewer-CLI.exe").is_file():
     raise RuntimeError("The Source 2 map extractor has not been provisioned")
-datas.append((str(viewer_dist), "vodcoach/web/3d-viewer"))
 binaries.append((str(parser_exe), "tools/cs2-replay-viewer"))
 for runtime_file in extractor_dir.iterdir():
     if runtime_file.is_file() and runtime_file.suffix.lower() in (".exe", ".dll"):
