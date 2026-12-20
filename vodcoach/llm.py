@@ -33,8 +33,14 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         options = dict(payload.get("options") or {})
         body = {"model":model_id,"messages":[{"role":"system","content":system},{"role":"user","content":user_prompt}],"temperature":options.get("temperature",0.2),"max_tokens":8192}
         headers = {"Content-Type":"application/json","Authorization":"Bearer " + key}
+    elif provider == "deepseek":
+        model_id = (model or "deepseek-flash").strip()
+        url = "https://api.deepseek.com/chat/completions"
+        options = dict(payload.get("options") or {})
+        body = {"model":model_id,"messages":[{"role":"system","content":system},{"role":"user","content":user_prompt}],"temperature":options.get("temperature",0.2),"max_tokens":8192,"thinking":{"type":"disabled"}}
+        headers = {"Content-Type":"application/json","Authorization":"Bearer " + key}
     else:
-        raise RuntimeError("Неизвестный AI-провайдер. Выберите GroqCloud или Google Gemini.")
+        raise RuntimeError("Неизвестный AI-провайдер. Выберите GroqCloud, DeepSeek или Google Gemini.")
     req = urllib.request.Request(url, method="POST", headers=headers, data=json.dumps(body,ensure_ascii=False).encode("utf-8"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response: data = json.loads(response.read().decode("utf-8"))
@@ -54,7 +60,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         try:
             obj = json.loads(error.read().decode("utf-8")); err = obj.get("error"); detail = err.get("message") if isinstance(err,dict) else err
         except Exception: detail = None
-        name = "Google Gemini" if provider == "google" else "GroqCloud"
+        name = {"google":"Google Gemini","deepseek":"DeepSeek"}.get(provider,"GroqCloud")
         if error.code == 401: raise RuntimeError(f"{name}: API-ключ не принят. Проверьте ключ.") from error
         if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён." + (f" {detail}" if detail else "")) from error
         if error.code == 429: raise RuntimeError(f"{name}: бесплатный лимит исчерпан. Подождите сброса." + (f" {detail}" if detail else "")) from error
