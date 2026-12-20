@@ -116,18 +116,19 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
                 continue
             is_opening = ctx is first_duel(timeline)
             if ctx.traded:
-                advice = ("После твоей смерти союзник быстро убил соперника. Это помогло команде ответить, и сама по себе такая смерть не обязательно ошибка.")
                 trade_status = "traded"
+                outcome_note = "После твоей смерти зафиксирован ответный фраг."
             elif ctx.teammates_alive_before > 0:
-                advice = (f"Когда ты погиб, в живых оставалось союзников: {ctx.teammates_alive_before}, но быстро ответить на убийство никто не смог. "
-                          "Это не доказывает, что напарник мог помочь: он мог быть за стеной или занят другим соперником. "
-                          "В похожей ситуации держись ближе к союзнику или заранее договорись, кто прикрывает.")
                 trade_status = "untraded"
+                outcome_note = "После твоей смерти быстрый ответный фраг не зафиксирован."
             else:
-                advice = ("К моменту твоей смерти все союзники уже погибли, поэтому помочь было некому. Когда команда теряет игроков, подумай, можно ли отойти и сохранить дорогое оружие.")
                 trade_status = "no_teammates_alive"
-            if is_opening:
-                advice += " Ты первым погиб в раунде. Перед выходом на соперника оцени, есть ли рядом союзник, который сможет прикрыть тебя."
+                outcome_note = "К моменту твоей смерти живых союзников уже не осталось."
+            advice = (
+                outcome_note + " Это описание результата, а не оценка качества твоего решения. "
+                "Самостоятельный пик может быть правильным, если он решает задачу по контролю карты, "
+                "информации или таймингу. Нужен разбор цели и контекста до контакта."
+            )
             awp_context = rd.num in awp_rounds
             if awp_context:
                 advice += (" Раунд отмечен как AWP-раунд по выстрелам/покупке/убийствам, "
@@ -139,6 +140,7 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
                 "trade_status": trade_status, "awp_round": awp_context,
                 "victim_weapon_known": False,
                 "position_context": _position_context(match, sid, k.tick, rd.num, k.attacker),
+                "outcome_note": outcome_note,
                 "advice": advice,
             })
     return sorted(reviews, key=lambda x: (x["round"], x["tick"]))
