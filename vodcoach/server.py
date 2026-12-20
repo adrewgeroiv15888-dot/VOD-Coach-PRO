@@ -12,7 +12,6 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__, llm, parser
@@ -271,7 +270,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             vdf = root / "steamapps" / "libraryfolders.vdf"
             try:
                 raw = vdf.read_text(encoding="utf-8", errors="ignore")
-                for value in re.findall(r'"path"\\s+"([^"]+)"', raw):
+                for value in re.findall(r'"path"\s+"([^"]+)"', raw):
                     candidate = Path(value.replace("\\\\", "\\"))
                     if candidate not in libraries:
                         libraries.append(candidate)
