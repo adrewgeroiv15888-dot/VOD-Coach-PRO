@@ -49,6 +49,12 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("round timeline tab opens",!d.querySelector("#sub-rounds").classList.contains("hidden"));
   d.querySelector('[data-sub="events"]').click();
   check("event table tab opens",!!d.querySelector("#eventTable table"));
+  d.querySelector('[data-page="review"][data-subnav="players"]').click();
+  check("Performance navigation opens player analytics",!d.querySelector("#sub-players").classList.contains("hidden"));
+  d.querySelector('[data-page="review"][data-subnav="events"]').click();
+  check("Analytics navigation opens event analysis",!d.querySelector("#sub-events").classList.contains("hidden"));
+  d.querySelector('[data-page="review"]:not([data-subnav])').click();
+  check("Dashboard navigation returns to summary",!d.querySelector("#sub-summary").classList.contains("hidden"));
   d.querySelector('[data-page="history"]').click();
   await waitFor(()=>!d.querySelector("#historyList").textContent.includes("Загрузка"),10000,"history");
   check("history page loads local analyses",!d.querySelector("#historyList").textContent.includes("Загрузка"));
