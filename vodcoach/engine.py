@@ -34,7 +34,7 @@ class AnalysisResult:
     kills: list = field(default_factory=list)
     players: dict = field(default_factory=dict)
     kill_events: list = field(default_factory=list)
-    damage_events: list = field(default_factory=list)
+    shot_events: list = field(default_factory=list)\n    damage_events: list = field(default_factory=list)
     bomb_events: list = field(default_factory=list)
     blind_events: list = field(default_factory=list)
     chat_events: list = field(default_factory=list)
@@ -48,7 +48,7 @@ class AnalysisResult:
                 "rounds": self.rounds, "warnings": self.warnings,
                 "unknown_side_rounds": self.unknown_side_rounds, "personal_stats": self.personal_stats,
                 "map_snapshots": self.map_snapshots, "grenade_trajectories": self.grenade_trajectories, "item_events": self.item_events, "player_stats": self.player_stats, "capabilities": self.capabilities, "kills": self.kills, "players": self.players, "kill_events": self.kill_events,
-                "damage_events": self.damage_events, "bomb_events": self.bomb_events,
+                "shot_events": self.shot_events, "damage_events": self.damage_events, "bomb_events": self.bomb_events,
                 "blind_events": self.blind_events, "chat_events": self.chat_events,
                 "raw_events": self.raw_events, "event_counts": self.event_counts}
 
@@ -99,6 +99,6 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                                                    ("post_round", match.post_round_kills),
                                                    ("unassigned", match.unassigned_kills))
                               for k in group],
-                          damage_events=match.damage_events, bomb_events=match.bomb_events,
+                          shot_events=match.shot_events, damage_events=match.damage_events, bomb_events=match.bomb_events,
                           blind_events=match.blind_events, chat_events=match.chat_events,
                           raw_events=match.raw_events, event_counts=match.event_counts)
