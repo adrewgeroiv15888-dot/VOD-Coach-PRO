@@ -99,11 +99,11 @@ async function formatDistance(hu){if(hu==null)return "нет данных";retur
    evidence:evidence.map(text=>({text})),round:d.round,tick:d.tick,position_context:pc};
  return explain(finding,btn);
 }
-function personalStats(r){const p=r.personal_stats;if(!p)return "";
+function weaponName(w){const names={elite:"Dual Berettas",hkp2000:"P2000",usp_silencer:"USP-S",m4a1_silencer:"M4A1-S",ssg08:"SSG 08",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",mac10:"MAC-10",ump45:"UMP-45",mp5sd:"MP5-SD"};return names[String(w||"").toLowerCase().replace(/^weapon_/,"")]||w}\nfunction personalStats(r){const p=r.personal_stats;if(!p)return "";
  const pct=v=>v==null?"—":v+"%";
  const clsNames={sniper:"AWP / снайперские",rifle:"Винтовки",pistol:"Пистолеты",smg:"ПП",heavy:"Тяжёлое оружие",other:"Прочее",melee:"Нож / электрошокер"};
- const cards=Object.entries(p.by_class||{}).map(([k,v])=>`<div class="card"><b>${esc(clsNames[k]||k)}</b><p>${v.kills} убийств · HS ${pct(v.hs_pct)}</p><span class="mut">${Object.entries(v.weapons||{}).map(([w,n])=>esc(w)+": "+n).join(" · ")}</span></div>`).join("");
- const weapons=Object.entries(p.by_weapon||{}).map(([w,v])=>`<tr><td>${esc(w)}</td><td>${v.kills}</td><td>${v.headshots}</td><td>${pct(v.hs_pct)}</td></tr>`).join("");
+ const cards=Object.entries(p.by_class||{}).map(([k,v])=>`<div class="card"><b>${esc(clsNames[k]||k)}</b><p>${v.kills} убийств · HS ${pct(v.hs_pct)}</p><span class="mut">${Object.entries(v.weapons||{}).map(([w,n])=>esc(weaponName(w))+": "+n).join(" · ")}</span></div>`).join("");
+ const weapons=Object.entries(p.by_weapon||{}).map(([w,v])=>`<tr><td>${esc(weaponName(w))}</td><td>${v.kills}</td><td>${v.headshots}</td><td>${pct(v.hs_pct)}</td></tr>`).join("");
  const advice=(p.weapon_advice||[]).map(a=>`<div class="card"><b>${esc(clsNames[a.weapon_class]||a.weapon_class)} · ${a.kills} убийств в демке</b><p>${esc(a.advice)}</p><span class="mut">События в раундах: ${a.evidence_rounds.join(", ")||"—"}</span></div>`).join("");
  const deaths=(p.death_reviews||[]).map(d=>{const t=d.time_in_round==null?"время неизвестно":Math.floor(d.time_in_round/60)+":"+String(Math.floor(d.time_in_round%60)).padStart(2,"0");
   const status={traded:"Размен состоялся",untraded:"Без размена",no_teammates_alive:"Тиммейтов уже не было"}[d.trade_status]||d.trade_status;
@@ -121,7 +121,7 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
  <details class="section-fold"><summary>Статистика по типу оружия</summary><div class="grid">${cards||'<div class="card mut">Нет распознанных убийств с оружием.</div>'}</div></details>
  <details class="section-fold"><summary>Статистика по конкретному оружию</summary><div class="card"><table><tr><th>Оружие</th><th>Убийства</th><th>HS</th><th>HS%</th></tr>${weapons||'<tr><td colspan="4">Нет данных</td></tr>'}</table></div></details>
  <details class="section-fold"><summary>Советы по оружию</summary><div class="grid">${advice||'<div class="card mut">Пока недостаточно событий с известным оружием для подсказок.</div>'}</div></details>
- <details class="section-fold" open><summary>Смерти и разбор ошибок (${p.death_reviews.length})</summary><div class="grid">${deaths||'<div class="card mut">В kill-событиях нет смертей выбранного игрока.</div>'}</div></details>
+ <details class="section-fold"><summary>Смерти и разбор ошибок (${p.death_reviews.length})</summary><div class="grid">${deaths||'<div class="card mut">В kill-событиях нет смертей выбранного игрока.</div>'}</div></details>
  `;
 }
 async function saveReport(){try{const r=await api("/api/report",{body:{match_id:state.result.match_id,steamid:state.result.steamid}});$("#rp").textContent="Сохранено: "+r.path}catch(e){$("#rp").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
@@ -181,7 +181,7 @@ function changeMapRound(value){state.mapRound=Number(value);state.mapTick=0;rend
 function drawMap(){
  const host=document.getElementById("radar-overlay"),r=state.result;
  if(!host||!r)return;
- if(!state.radar){loadRadar();return}
+ if(!state.radar||state.radarMap!==r.map_name){loadRadar();return}
  const rows=(r.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound));
  const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
  if(!ticks.length){host.innerHTML="";return}
