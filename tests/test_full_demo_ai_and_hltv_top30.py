@@ -22,7 +22,7 @@ def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
     result = llm.explain_demo({
         "map_name": "de_mirage", "steamid": "1", "player_name": "P1",
         "rounds": rounds, "map_snapshots": [{"round": 1, "tick": 100, "steamid": "1", "x": 12.5, "y": 45.0, "side": "T", "health": 90}], "grenade_trajectories": [],
-        "item_events": [], "findings": [], "personal_stats": {},
+        "item_events": [], "findings": [], "personal_stats": {},\n        "damage_events": [{"round": 1, "tick": 101, "fields": {"damage_health": 30}}],\n        "bomb_events": [{"round": 1, "tick": 120, "fields": {"site": "A"}}],\n        "blind_events": [{"round": 1, "tick": 125, "fields": {"duration": 2.0}}],\n        "chat_events": [{"round": 1, "tick": 130, "fields": {"message": "go"}}],\n        "raw_events": [{"round": 1, "tick": 140, "event": "weapon_fire", "fields": {}}],\n        "event_counts": {"bomb_planted": 1},
         "capabilities": {"grenades": False}, "warnings": [],
         "shared_reference_cases": [{"source": "HLTV", "map": "de_mirage"}],
     }, api_key="test", provider="groq")
