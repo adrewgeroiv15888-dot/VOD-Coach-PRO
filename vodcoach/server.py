@@ -210,6 +210,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             encoded = base64.b64encode(radar.read_bytes()).decode("ascii")
             return {"map": map_name, "image": "data:image/png;base64," + encoded,
                     "lower": lower, "has_lower_level": has_lower,
+                    "verticalsections": meta.get("verticalsections") or {},
                     "transform": {k: meta.get(k) for k in ("pos_x", "pos_y", "scale", "rotate", "zoom")}}
         except HTTPException:
             raise
