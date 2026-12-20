@@ -33,7 +33,7 @@ def test_gemini_uses_server_side_key_and_selected_model(monkeypatch):
     monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
     result = llm._cloud_text(
         {"system": "Ты тренер.", "prompt": "Разбери эпизод.", "generationConfig": {"temperature": 0.2}},
-        "secret-test-key", "gemini-3.8-flash", 90,
+        "secret-test-key", "gemini-3.8-flash", 90, provider="google",
     )
     assert result == "Разбор готов."
     assert captured["url"] == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
@@ -44,12 +44,42 @@ def test_gemini_uses_server_side_key_and_selected_model(monkeypatch):
 
 
 def test_gemini_requires_api_key():
-    with pytest.raises(RuntimeError, match="Google AI Studio"):
-        llm._cloud_text({"system": "", "prompt": ""}, "", "gemini-3.8-flash", 10)
+    with pytest.raises(RuntimeError, match="API-ключ"):
+        llm._cloud_text({"system": "", "prompt": ""}, "", "gemini-3.8-flash", 10, provider="google")
 
 
 def test_blank_settings_form_does_not_erase_saved_cloud_key(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    settings.update({"ai_api_key": "secret", "ai_model": "gemini-3.8-flash"})
-    settings.update({"ai_api_key": "", "ai_model": "gemini-3.8-flash"})
+    settings.update({"ai_api_key": "secret", "ai_provider": "groq", "ai_model": "openai/gpt-oss-120b"})
+    settings.update({"ai_api_key": "", "ai_provider": "groq", "ai_model": "openai/gpt-oss-120b"})
     assert settings.get()["ai_api_key"] == "secret"
+
+
+def test_groq_uses_openai_compatible_chat_api_and_server_side_key(monkeypatch):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["auth"] = request.get_header("Authorization")
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return Response({"choices": [{"message": {"content": "Тактический разбор готов."}}]})
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    result = llm._cloud_text(
+        {"system": "Ты тренер.", "prompt": "Разбери эпизод.", "options": {"temperature": 0.15}},
+        "gsk-test-key", "openai/gpt-oss-120b", 120,
+    )
+    assert result == "Тактический разбор готов."
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["auth"] == "Bearer gsk-test-key"
+    assert captured["body"]["model"] == "openai/gpt-oss-120b"
+    assert captured["body"]["messages"][0]["content"] == "Ты тренер."
+    assert captured["body"]["messages"][1]["content"] == "Разбери эпизод."
+    assert captured["timeout"] == 120
+
+
+def test_settings_default_to_groq_provider(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    assert settings.get()["ai_provider"] == "groq"
+    assert settings.get()["ai_model"] == "openai/gpt-oss-120b"
