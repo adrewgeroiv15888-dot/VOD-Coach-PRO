@@ -84,6 +84,7 @@ class Kill:
     attackerblind: bool = False
     noscope: bool = False
     penetrated: int = 0
+    assister: Optional[str] = None
 
     @property
     def is_duel(self) -> bool:
