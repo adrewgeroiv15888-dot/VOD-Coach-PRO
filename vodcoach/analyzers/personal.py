@@ -129,7 +129,9 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
             clock_before = f"{int(max(0.0, 115.0 - ctx.time_in_round)) // 60:02d}:{int(max(0.0, 115.0 - ctx.time_in_round)) % 60:02d}" if ctx.time_in_round is not None else "время неизвестно"
             advice = (
                 f"{clock_before}: до контакта было {mine_before} игроков своей стороны против {enemy_before} соперников. "
+                + "Это описание результата эпизода, а не готовый вердикт о качестве решения. "
                 + outcome_note
+                + (" Самостоятельный пик может быть правильным, если он давал пространство или информацию; это нужно проверить по позиции и задаче." if not is_opening else "")
             )
             awp_context = rd.num in awp_rounds
             if awp_context:
