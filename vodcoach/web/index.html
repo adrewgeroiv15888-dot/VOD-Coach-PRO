@@ -490,15 +490,16 @@ function gearImage(item,label){const src=cs2ItemIcon(item);return src?'<img clas
 function renderArmorBadge(p){
  const raw=String(p?.inventory||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
  const value=p?.armor??p?.armor_value??p?.armorValue;
- const purchased=raw.some(x=>/kevlar|armor|vest|assaultsuit/.test(x));
- const helmet=p?.has_helmet===true||raw.some(x=>/helmet|assaultsuit/.test(x));
+ const purchased=raw.some(x=>/kevlar|armor|vest|assaultsuit|vesthelm|item_kevlar/i.test(x));
+ const helmet=p?.has_helmet===true||raw.some(x=>/helmet|assaultsuit|vesthelm/i.test(x));
  if(value==null&&!purchased&&!helmet)return '<span class="armor-vitals unknown" title="Броня не записана"><span class="armor-mark">◇</span> —</span>';
- const label=value==null?(helmet?"броня куплена":"броня куплена"):Math.round(Number(value));
+ const numeric=Number(value);
+ const label=value==null||(purchased&&Number.isFinite(numeric)&&numeric<=0)?"куплена":Math.round(numeric);
  return '<span class="armor-vitals" title="'+(helmet?"Броня и шлем":"Броня")+'"><img src="/3d-viewer/equipment-icons/'+(helmet?"armor_helmet.svg":"armor.svg")+'" alt="">'+label+'</span>';
 }
 function renderLoadoutVisual(p){
  const raw=String(p?.inventory||"").split(",").map(x=>x.trim()).filter(Boolean);
- const isNade=x=>/grenade|molotov|incendiary|flashbang|smoke|decoy|hegrenade|kevlar|armor|helmet|defuse|c4/i.test(String(x));
+ const isNade=x=>/grenade|molotov|incendiary|flashbang|smoke|decoy|hegrenade|kevlar|armor|helmet|defuse|c4|assaultsuit|vesthelm/i.test(String(x));
  const guns=raw.filter(x=>!isNade(x));
  const primary=p?.primary_weapon||p?.active_weapon||guns[0]||null,secondary=p?.secondary_weapon||guns[1]||null;
  const weapons=[];
@@ -578,7 +579,7 @@ function roundBroadcast(selected,r){
  const buyTick=selected.freeze_end_tick==null?(rows.length?Math.min(...rows.map(x=>Number(x.tick))):null):Number(selected.freeze_end_tick);
  const atBuy=rows.length&&buyTick!=null?rows.reduce((best,p)=>Math.abs(Number(p.tick)-buyTick)<Math.abs(Number(best.tick)-buyTick)?p:best,rows[0]).tick:null;
  const frame=atBuy==null?[]:rows.filter(x=>Number(x.tick)===Number(atBuy));
- const team=(s,label)=>{const players=frame.filter(p=>sideCode(p.side)===s).map(p=>{const bought=(r.item_events||[]).filter(e=>String(e.steamid)===String(p.steamid)&&e.round===selected.round&&Number(e.tick)<=Number(buyTick)&&/purchase|buy/.test(String(e.action||"").toLowerCase())).map(e=>e.item);const gear={...p,inventory:p.inventory||bought.join(",")};return '<div class="round-buy-player"><strong>'+esc(p.name||"Игрок")+'</strong><span class="round-vitals">'+((p.health==null)?"HP ?":p.health+" HP")+renderArmorBadge(gear)+'</span>'+renderLoadoutVisual(gear)+'<small>'+(bought.length?"Покупки: "+bought.map(weaponName).join(" · "):"Снимок экипировки на старте раунда")+'</small></div>'}).join("");return '<section class="round-buy-team"><h4>'+label+' · '+(s||"сторона неизвестна")+'</h4>'+(players||'<p class="mut">Снимки экипировки на старте раунда отсутствуют.</p>')+'</section>'};
+ const team=(s,label)=>{const players=frame.filter(p=>sideCode(p.side)===s).map(p=>{const bought=(r.item_events||[]).filter(e=>String(e.steamid)===String(p.steamid)&&e.round===selected.round&&Number(e.tick)<=Number(buyTick)&&/purchase|buy/.test(String(e.action||"").toLowerCase())).map(e=>e.item);const gear={...p,inventory:[...new Set([...String(p.inventory||"").split(",").map(x=>x.trim()).filter(Boolean),...bought])].join(",")};return '<div class="round-buy-player"><strong>'+esc(p.name||"Игрок")+'</strong><span class="round-vitals">'+((p.health==null)?"HP ?":p.health+" HP")+renderArmorBadge(gear)+'</span>'+renderLoadoutVisual(gear)+'<small>'+(bought.length?"Покупки: "+bought.map(weaponName).join(" · "):"Снимок экипировки на старте раунда")+'</small></div>'}).join("");return '<section class="round-buy-team"><h4>'+label+' · '+(s||"сторона неизвестна")+'</h4>'+(players||'<p class="mut">Снимки экипировки на старте раунда отсутствуют.</p>')+'</section>'};
  const previous=(r.rounds||[]).filter(x=>x.round<selected.round),ownScore=previous.filter(x=>x.won===true).length,enemyScore=previous.filter(x=>x.won===false).length;
  const events=(selected.kills||[]).map(k=>{const a=sideCode(k.attacker_side),v=sideCode(k.victim_side),same=a&&v&&a===v;return '<div class="round-kill-row"><b class="round-kill-time">'+esc(k.clock_time||(selected.freeze_end_tick!=null?roundClockAt(selected,k.tick,r.tick_rate):k.time)||"--:--")+'</b><span class="round-kill-names"><b>'+esc(k.attacker||"Неизвестно")+'</b> '+(same?"TK":"→")+' <b>'+esc(k.victim||"Неизвестно")+'</b> · '+esc(weaponName(k.weapon)||"")+(k.headshot?" · HS":"")+'</span><span class="round-kill-side">'+(a||"?")+' → '+(v||"?")+(k.traded?" · размен":"")+'</span></div>'}).join("");
  return '<div class="round-broadcast"><div class="round-broadcast-top"><div><div class="eyebrow">ROUND '+selected.round+' · '+esc(selected.won===true?"ПОБЕДА":selected.won===false?"ПОРАЖЕНИЕ":"БЕЗ РЕЗУЛЬТАТА")+'</div><div class="scoreline">'+ownScore+' : '+enemyScore+'</div><small class="mut">Счёт до начала раунда · СВОИ : СОПЕРНИК</small><small class="mut">Закуп: '+(selected.own_equipment==null?"нет данных":Number(selected.own_equipment).toLocaleString("ru-RU")+"$")+' · Соперник: '+(selected.enemy_equipment==null?"нет данных":Number(selected.enemy_equipment).toLocaleString("ru-RU")+"$")+'</small></div><div><div class="eyebrow">СТАРТ РАУНДА</div><div class="clockline">01:55</div><small class="mut">'+(selected.player_side||"Сторона неизвестна")+'</small></div></div><div class="round-buy-grid">'+team(side,"СВОЯ КОМАНДА")+team(enemy,"СОПЕРНИК")+'</div><div class="round-kill-list">'+(events||'<div class="round-kill-row mut">В раунде нет зарегистрированных убийств.</div>')+'</div></div>';
@@ -730,9 +731,19 @@ function mapPlayerStats(name,r,steamid){
 }
 function selectMapPlayer(id){state.mapPlayer=String(id);state.mapFollow=true;const sel=document.getElementById("map-player");if(sel)sel.value=state.mapPlayer;const follow=document.querySelector(".follow-toggle input[type=checkbox]");if(follow)follow.checked=true;drawMap()}
 function mapPlayerInventory(p,r,tick){
- if(p.inventory)return String(p.inventory).split(",").map(x=>x.trim()).filter(Boolean);
- const events=(r.item_events||[]).filter(x=>String(x.steamid)===String(p.steamid)&&x.round===Number(state.mapRound)&&x.tick<=tick);
- const inv=[];for(const e of events){const item=String(e.item||"").replace(/^weapon_/,""),act=String(e.action||"").toLowerCase();if(/drop|remove|destroy/.test(act)){const at=inv.indexOf(item);if(at>=0)inv.splice(at,1)}else if(item&&!inv.includes(item))inv.push(item)}
+ const inv=String(p.inventory||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const events=(r.item_events||[]).filter(x=>String(x.steamid)===String(p.steamid)&&x.round===Number(state.mapRound)&&Number(x.tick)<=Number(tick));
+ // Awpy's player inventory snapshots may omit armor even when the item-event
+ // stream records a successful purchase. Merge armor facts independently.
+ for(const e of events){
+  const item=String(e.item||"").replace(/^weapon_/,"").trim(),act=String(e.action||"").toLowerCase();
+  if(!item)continue;
+  const armorItem=/kevlar|armor|vest|assaultsuit|vesthelm|helmet/i.test(item);
+  if(inv.length&& !armorItem)continue;
+  const index=inv.findIndex(x=>x.toLowerCase()===item.toLowerCase());
+  if(/drop|remove|destroy|sell/.test(act)){if(index>=0)inv.splice(index,1)}
+  else if(/purchase|buy|pickup|equip/.test(act)&&index<0)inv.push(item);
+ }
  return inv;
 }
 function sideCode(value){const s=String(value||"").toLowerCase();return s==="ct"||s==="counterterrorist"||s==="counter-terrorist"||s==="3"?"CT":s==="t"||s==="terrorist"||s==="2"?"T":""}
