@@ -148,6 +148,56 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
     return sorted(reviews, key=lambda x: (x["round"], x["tick"]))
 
 
+def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
+    """Conservative role hints; site-side anchor labels require zone metadata we do not yet have."""
+    labels = []
+    confidence = "низкая"
+    team = match.players.get(sid, {}).get("team")
+    if team:
+        teammates = [pid for pid, info in match.players.items() if info.get("team") == team]
+        counts = Counter(k.attacker for k in match.kills if k.is_duel and k.attacker in teammates)
+        ranked = sorted(teammates, key=lambda pid: (-counts.get(pid, 0), pid))
+        if len(ranked) >= 3 and counts.get(sid, 0) >= 2:
+            rank = ranked.index(sid) + 1
+            if rank == 1:
+                labels.append("Star")
+                confidence = "средняя"
+            elif rank == 2:
+                labels.append("Second star")
+                confidence = "средняя"
+
+    t_kills, isolated = 0, 0
+    for kill in kills:
+        if sides.get(kill.round) != "T" or kill.attacker != sid:
+            continue
+        t_kills += 1
+        ctx = _position_context(match, sid, kill.tick, kill.round, None)
+        if ctx and (ctx.get("nearest_teammate_distance") or 0) >= 650:
+            isolated += 1
+    if t_kills >= 3 and isolated / max(1, t_kills) >= 0.6:
+        labels.insert(0, "Lurker")
+        confidence = "средняя" if t_kills >= 5 else "низкая"
+
+    ct_rows = [x for x in match.map_snapshots if x.get("steamid") == sid
+               and sides.get(x.get("round")) == "CT"]
+    ct_rounds = {x.get("round") for x in ct_rows}
+    if len(ct_rounds) >= 3 and len(ct_rows) >= 12:
+        xs = sorted(float(x["x"]) for x in ct_rows)
+        ys = sorted(float(x["y"]) for x in ct_rows)
+        mx, my = xs[len(xs)//2], ys[len(ys)//2]
+        radius = sorted(((float(x["x"])-mx)**2 + (float(x["y"])-my)**2)**0.5 for x in ct_rows)
+        compact_share = sum(v <= 450 for v in radius) / len(radius)
+        if compact_share >= 0.7:
+            labels.append("Опорник CT")
+            confidence = "средняя" if len(ct_rounds) >= 5 else "низкая"
+
+    if not labels:
+        awp_rounds = len(match.awp_rounds_hint.get(sid, set()))
+        labels.append("AWPer" if awp_rounds >= 3 else "Rifler / универсал")
+    caveat = "Автооценка по статистике и позиционным снимкам. Открытый/закрытый плент пока не различается: у анализатора нет надёжной разметки зон карты."
+    return {"label": " · ".join(labels), "roles": labels, "confidence": confidence, "limitations": caveat}
+
+
 def build_personal_stats(match, sid: str) -> dict:
     """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
     sides = player_side_by_round(match, sid)
@@ -220,6 +270,7 @@ def build_personal_stats(match, sid: str) -> dict:
     involvement_component = len({k.round for k in kills + deaths if k.round is not None}) / max(1, total_rounds)
     impact_score = round(100 * (0.50 * kd_component + 0.30 * opening_component + 0.20 * involvement_component))
     return {
+        "role_profile": _infer_role_profile(match, sid, sides, kills),
         "impact_score": impact_score,
         "impact_basis": "Оценка только по K/D, первым дуэлям и участию в раундах; урон, ассисты, флеш-ассисты и полезность гранат не входят.",
         "weapon_advice": advice,
