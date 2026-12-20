@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: "Number of new matches to process (1-2)"
+        description: "Number of new Top-30 matches to process (1-20)"
         required: false
-        default: "2"
+        default: "10"
   schedule:
     - cron: "23 4 * * *"
 permissions:
@@ -54,7 +54,7 @@ jobs:
         env:
           PYTHONPATH: app
         run: |
-          LIMIT="${{ github.event.inputs.limit || '2' }}"
+          LIMIT="${{ github.event.inputs.limit || '10' }}"
           python app/tools/hltv_research.py --limit "$LIMIT" --output corpus/research-data/knowledge.json
       - name: Validate published corpus
         run: |
