@@ -205,11 +205,10 @@ async function explain(f,btn){const out=btn.parentElement.querySelector(".ai-ans
 async function explainDeath(d,btn){
  const pc=d.position_context,review=d.improvement||{};
  const evidence=["Смерть в раунде "+d.round+" на стороне "+(d.side||"неизвестно"),
-   "Убийца: "+(d.killer||"неизвестен")+"; оружие убийцы: "+(d.killer_weapon||"неизвестно"),
+   "Убийца: "+deathKillerName(d,state.result)+"; оружие убийцы: "+(d.killer_weapon||"неизвестно"),
    "Результат после смерти: "+(d.outcome_note||d.advice),
    "Первая смерть раунда: "+(d.opening_death?"да":"нет"),
-   pc?"Снимок за "+pc.snapshot_age_seconds+" с до смерти; здоровье "+(pc.health??"неизвестно")+" HP; оружие "+(pc.active_weapon||"неизвестно"):"Позиционного снимка рядом со смертью нет",
-   pc?"Позиция перед контактом: "+(pc.health??"неизвестно")+" HP; оружие "+(pc.active_weapon||"неизвестно"):""
+   pc?"Позиция перед контактом: "+(pc.health??"неизвестно")+" HP; оружие "+(pc.active_weapon||"неизвестно"):"Позиционного снимка рядом со смертью нет"
  ].filter(Boolean).concat(review.facts||[]);
  const finding={title:"Тактический разбор решения — раунд "+d.round,level:"hypothesis",
    summary:"Оцени качество решения до смерти. Не считай сам факт смерти или отсутствие размена доказательством ошибки.",
@@ -224,6 +223,7 @@ async function explainDeath(d,btn){
  return explain(finding,btn);
 }
 function weaponName(w){const names={elite:"Dual Berettas",hkp2000:"P2000",usp_silencer:"USP-S",m4a1_silencer:"M4A1-S",ssg08:"SSG 08",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",mac10:"MAC-10",ump45:"UMP-45",mp5sd:"MP5-SD"};return names[String(w||"").toLowerCase().replace(/^weapon_/,"")]||w}
+function deathKillerName(d,r){const ev=(r?.rounds||[]).find(x=>x.round===d.round)?.kills?.find(x=>Number(x.tick)===Number(d.tick));return ev?.attacker||d.killer||"Неизвестен"}
 function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const pct=v=>v==null?"—":v+"%";
  const clsNames={sniper:"AWP / снайперские",rifle:"Винтовки",pistol:"Пистолеты",smg:"ПП",heavy:"Тяжёлое оружие",other:"Прочее",melee:"Нож / электрошокер"};
@@ -233,12 +233,13 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const deaths=(p.death_reviews||[]).map(d=>{const t=d.time_in_round==null?"время неизвестно":Math.floor(d.time_in_round/60)+":"+String(Math.floor(d.time_in_round%60)).padStart(2,"0"),status={traded:"Ответный фраг зафиксирован",untraded:"Ответный фраг не зафиксирован",no_teammates_alive:"Союзников уже не было"}[d.trade_status]||d.trade_status;
  return '<details class="death-item"><summary><span class="death-title">Раунд '+d.round+' · '+t+' · '+esc(d.side||"сторона не определена")+'</span><span class="death-status '+(d.trade_status==="traded"?"good":"")+'">'+esc(status)+'</span></summary><div class="death-body"><p>'+esc(d.advice)+'</p>'+
  (d.improvement?'<div class="alternative"><span class="eyebrow">ПРЕДВАРИТЕЛЬНАЯ ОЦЕНКА · НЕ ВЕРДИКТ</span><p>'+esc(d.improvement.action)+'</p><details><summary>Что известно и что нужно выяснить</summary><p>'+esc(d.improvement.why)+'</p>'+(d.improvement.facts||[]).map(x=>'<p class="mut">• '+esc(x)+'</p>').join('')+(d.improvement.questions||[]).map(x=>'<p>Проверить: '+esc(x)+'</p>').join('')+'</details>'+((d.improvement.tactical_scenarios||[]).length?'<div class="tactical-scenarios"><span class="eyebrow">ТАКТИЧЕСКИЙ КОНТЕКСТ</span>'+d.improvement.tactical_scenarios.map(s=>'<div class="tactical-scenario"><b>'+esc(s.title)+'</b><p>'+esc(s.idea)+'</p><p class="mut">'+esc(s.caveat)+'</p></div>').join('</div><div class="tactical-scenarios">')+'</div>':'')+'</div>':'')+
- '<div class="death-meta">'+(d.opening_death?"Первая смерть раунда · ":"")+'Убийца: '+esc(d.killer||"неизвестен")+' · '+esc(d.killer_weapon||"оружие неизвестно")+(d.awp_round?" · AWP-раунд":"")+'</div>'+
+ '<div class="death-meta">'+(d.opening_death?"Первая смерть раунда · ":"")+'Убийца: '+esc(deathKillerName(d,r))+' · '+esc(d.killer_weapon||"оружие неизвестно")+(d.awp_round?" · AWP-раунд":"")+'</div>'+
  (d.position_context?'<details><summary>Позиция перед смертью</summary><p>Снимок за '+d.position_context.snapshot_age_seconds+' с · '+(d.position_context.health??"—")+' HP · '+esc(d.position_context.active_weapon||"оружие неизвестно")+'</p></details>':'')+
  '<div class="death-actions"><button class="s ai-button" onclick=\'explainDeath('+JSON.stringify(d).replaceAll("'","&#39;")+ ',this)\'>Оценить тактическое решение с ИИ</button><div class="ai-answer"></div></div></div></details>';
  }).join("");
  return `<div class="player-overview"><div><div class="eyebrow">PLAYER REPORT</div><h2>Личная статистика</h2><p class="mut">Показатели выбранного игрока в этой демке.</p></div><div class="player-kpis"><div class="kpi"><div class="kpi-label">K / D</div><div class="kpi-value">${p.kills} / ${p.deaths}</div><div class="kpi-sub">K/D ${p.kd??"—"}</div></div><div class="kpi"><div class="kpi-label">HEADSHOTS</div><div class="kpi-value">${pct(p.hs_pct)}</div><div class="kpi-sub">${p.headshots} убийств в голову</div></div><div class="kpi"><div class="kpi-label">OPENING</div><div class="kpi-value">${p.opening.wins} / ${p.opening.attempts}</div><div class="kpi-sub">победы / участия</div></div></div></div>
  ${learning?`<section class="player-section"><h3>Что улучшить по эпизодам смертей</h3><div class="lesson-list">${learning}</div></section>`:""}
+ <div class="impact-card"><div class="eyebrow">АВТОМАТИЧЕСКИ ОПРЕДЕЛЁННАЯ РОЛЬ</div><b>${esc(p.role_profile?.label||"Rifler / универсал")}</b><p class="mut">${esc(p.role_profile?.limitations||"Роль предварительная и зависит от доступных данных.")} Уверенность: ${esc(p.role_profile?.confidence||"низкая")}.</p></div>
  <details class="player-section-fold"><summary>Профиль оружия</summary><div class="weapon-grid">${cards||'<p class="mut">Нет распознанных убийств.</p>'}</div><details class="sub-fold"><summary>Статистика по каждому оружию</summary><table><tr><th>Оружие</th><th>Убийства</th><th>HS</th><th>HS%</th></tr>${weapons||'<tr><td colspan="4">Нет данных</td></tr>'}</table></details></details>
  <section class="death-section"><div class="section-heading"><div><h2>Мои смерти</h2><p class="mut">Эпизоды свернуты, чтобы не перегружать экран. Открой нужный раунд для подробностей.</p></div><span class="count-pill">${p.death_reviews.length}</span></div><div class="death-list">${deaths||'<p class="mut">Смертей в kill-событиях не найдено.</p>'}</div></section>`
 }
