@@ -89,7 +89,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
         }
         facts["position_note"] = (
             "Distances are approximate straight-line distances between recorded player positions. "
-            "They do not prove that players could see or shoot each other."
+            "Они не доказывают, что игроки видели друг друга или могли стрелять друг по другу."
         )
 
     system = (
@@ -107,7 +107,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
         "от предположения. Не называй гипотезу доказанной ошибкой."
     )
     prompt = (
-        "Объясни этот игровой эпизод простым языком. Дай один конкретный и выполнимый совет, "
+        "Объясни этот игровой эпизод простым языком. Используй ТОЛЬКО факты ниже. Дай один конкретный и выполнимый совет, "
         "если данные позволяют. Не перечисляй технические детали, которые не помогают игроку.\n\n"
         + json.dumps(facts, ensure_ascii=False)
     )
