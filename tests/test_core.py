@@ -285,6 +285,26 @@ def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions():
     assert "76561198000000001" not in prompt
 
 
+def test_llm_explain_moment_uses_positive_decision_system_prompt():
+    seen = {}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"response": " Хорошая серия. "}).encode())
+        def log_message(self, *a): pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    finding = {"title": "Серия из трёх фрагов", "level": "hypothesis", "summary": "Оцени решения",
+               "metrics": {"kills": 3}, "alternatives": [],
+               "evidence": [{"text": "Игрок сменил позицию между контактами", "round": 4}]}
+    out = llm.explain_moment(finding, f"http://127.0.0.1:{srv.server_port}", "m")
+    srv.shutdown()
+    assert out["text"] == "Хорошая серия."
+    assert "положительный игровой эпизод" in seen["body"]["system"]
+    assert "редкие" in seen["body"]["system"] and "оптимальность" in seen["body"]["system"]
+
+
 def test_llm_explain_against_mock_server():
     seen = {}
 
