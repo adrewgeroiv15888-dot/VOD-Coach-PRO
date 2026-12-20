@@ -206,6 +206,48 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
     return {"label": " · ".join(labels), "roles": labels, "confidence": confidence, "limitations": caveat}
 
 
+
+def _team_contribution(match, sid: str) -> dict:
+    """Split one 100-point team pool across the selected player's demo team.
+    Weights use only facts currently present in the demo; ADR/assists/utility value are not fabricated."""
+    team_name = match.players.get(sid, {}).get("team")
+    roster = [pid for pid, info in match.players.items()
+              if team_name and info.get("team") == team_name]
+    if sid not in roster:
+        roster = [sid]
+    stats = {}
+    for pid in roster:
+        pk = [k for k in match.kills if k.is_duel and k.attacker == pid]
+        pd = [k for k in match.kills if k.is_duel and k.victim == pid]
+        opening_wins = opening_attempts = 0
+        for rd in match.rounds:
+            fd = first_duel(round_timeline(match, rd.num))
+            if fd and (fd.kill.attacker == pid or fd.kill.victim == pid):
+                opening_attempts += 1
+                opening_wins += int(fd.kill.attacker == pid)
+        # Reward direct round impact and first-contact wins; deaths are a modest cost,
+        # not a verdict about the decision that caused them.
+        weight = max(0.25, len(pk) * 3.0 + opening_wins * 1.5 + opening_attempts * 0.35 - len(pd) * 0.35)
+        stats[pid] = {"name": match.players.get(pid, {}).get("name") or pid,
+                      "kills": len(pk), "deaths": len(pd), "opening_wins": opening_wins,
+                      "opening_attempts": opening_attempts, "weight": weight}
+    total = sum(x["weight"] for x in stats.values()) or 1.0
+    ordered = sorted(stats.items(), key=lambda item: (-item[1]["weight"], item[1]["name"].lower()))
+    distribution = []
+    assigned = 0.0
+    for index, (pid, item) in enumerate(ordered):
+        points = round(100.0 * item["weight"] / total, 1) if index < len(ordered) - 1 else round(100.0 - assigned, 1)
+        assigned += points
+        distribution.append({"steamid": pid, "name": item["name"], "points": points,
+                             "kills": item["kills"], "deaths": item["deaths"],
+                             "opening_wins": item["opening_wins"],
+                             "opening_attempts": item["opening_attempts"]})
+    own = next((x for x in distribution if x["steamid"] == sid), None)
+    return {"team_name": team_name, "team_pool": 100, "players": distribution,
+            "player_points": own["points"] if own else None,
+            "basis": "100 командных баллов распределены пропорционально фрагам, победам в первых дуэлях и попыткам первых дуэлей; смерти учитываются с небольшим весом. ADR, ассисты, урон и ценность utility пока не входят."}
+
+
 def build_personal_stats(match, sid: str) -> dict:
     """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
     sides = player_side_by_round(match, sid)
@@ -271,16 +313,14 @@ def build_personal_stats(match, sid: str) -> dict:
     for review in death_reviews:
         review["improvement"] = death_improvement(review)
 
-    # A deliberately limited impact estimate: only kill-feed and round-outcome data.
-    # It is not ADR/KAST and must never be presented as a complete player rating.
-    kd_component = min(1.0, (len(kills) / max(1, len(deaths))) / 1.5)
-    opening_component = opening["wins"] / opening["attempts"] if opening["attempts"] else 0.5
-    involvement_component = len({k.round for k in kills + deaths if k.round is not None}) / max(1, total_rounds)
-    impact_score = round(100 * (0.50 * kd_component + 0.30 * opening_component + 0.20 * involvement_component))
+    # A team shares one 100-point pool; the selected player's points are their share.
+    team_contribution = _team_contribution(match, sid)
+    impact_score = team_contribution.get("player_points")
     return {
         "role_profile": _infer_role_profile(match, sid, sides, kills),
         "impact_score": impact_score,
-        "impact_basis": "Оценка только по K/D, первым дуэлям и участию в раундах; урон, ассисты, флеш-ассисты и полезность гранат не входят.",
+        "impact_basis": team_contribution["basis"],
+        "team_contribution": team_contribution,
         "weapon_advice": advice,
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),
