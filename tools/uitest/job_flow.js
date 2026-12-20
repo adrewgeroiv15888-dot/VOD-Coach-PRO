@@ -66,7 +66,7 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     check("match statistics show result, contribution score and clickable round outcomes", !!d.querySelector(".match-outcome") && !!d.querySelector(".round-strip") && !!d.querySelector(".impact-card"));
     d.querySelector(".round-result").click();
     await waitFor(() => !!d.querySelector(".round-detail"), 10000, "expanded round details");
-    check("clicking a round reveals team buys and round events", !!d.querySelector(".round-detail") && /Наша команда/.test(d.querySelector(".round-detail").textContent));
+    check("clicking a round reveals team buys and round events", !!d.querySelector(".round-detail") && /СВОЯ КОМАНДА/.test(d.querySelector(".round-detail").textContent));
     w.go("history"); await waitFor(() => d.querySelector("#main").textContent.includes("P1"), 10000, "history");
     check("history lists the saved analysis", true);
     w.go("settings"); await waitFor(() => d.querySelector("#main").textContent.includes("Система"), 10000, "settings");
