@@ -541,8 +541,9 @@ export class ReplayScene {
     const [ct, t] = await Promise.all([loader.loadAsync(ctUrl), loader.loadAsync(tUrl)]);
     const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>) => {
       const clips = gltf.animations || [];
+      const hasIdle = clips.some((clip) => /idle|stand/i.test(clip.name));
       const hasMovement = clips.some((clip) => /walk|run/i.test(clip.name));
-      if (!hasMovement) return null;
+      if (!hasIdle || !hasMovement) return null;
       return { scene: gltf.scene, animations: clips };
     };
     const ctTemplate = prepare(ct);
