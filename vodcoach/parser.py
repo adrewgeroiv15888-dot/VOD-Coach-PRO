@@ -204,7 +204,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             row.get("inventory") or row.get("primary_weapon") or row.get("active_weapon")
             for row in match.map_snapshots
         )
-        match.perf["snapshot_equipment_samples"] = {
+        perf["snapshot_equipment_samples"] = {
             "total": len(match.map_snapshots), "armor_known": armor_samples,
             "helmet_known": helmet_samples,
         }
