@@ -34,23 +34,23 @@ def test_cloud_text_uses_server_side_bearer_key_and_selected_model(monkeypatch):
     monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
     result = llm._cloud_text(
         {"system": "Ты тренер.", "prompt": "Разбери эпизод.", "options": {"temperature": 0.2}},
-        "secret-test-key", "gpt-5-mini", 90,
+        "secret-test-key", "gpt-6-luna", 90,
     )
     assert result == "Разбор готов."
     assert captured["url"] == "https://api.openai.com/v1/chat/completions"
     assert captured["authorization"] == "Bearer secret-test-key"
-    assert captured["body"]["model"] == "gpt-5-mini"
+    assert captured["body"]["model"] == "gpt-6-luna"
     assert captured["body"]["messages"][0]["role"] == "system"
     assert captured["timeout"] == 90
 
 
 def test_cloud_text_requires_api_key():
     with pytest.raises(RuntimeError, match="API-ключ"):
-        llm._cloud_text({"system": "", "prompt": ""}, "", "gpt-5-mini", 10)
+        llm._cloud_text({"system": "", "prompt": ""}, "", "gpt-6-luna", 10)
 
 
 def test_blank_settings_form_does_not_erase_saved_cloud_key(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    settings.update({"ai_api_key": "secret", "ai_model": "gpt-5-mini"})
-    settings.update({"ai_api_key": "", "ai_model": "gpt-5-mini"})
+    settings.update({"ai_api_key": "secret", "ai_model": "gpt-6-luna"})
+    settings.update({"ai_api_key": "", "ai_model": "gpt-6-luna"})
     assert settings.get()["ai_api_key"] == "secret"
