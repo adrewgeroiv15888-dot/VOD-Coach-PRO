@@ -44,6 +44,9 @@ def test_engine_includes_personal_stats_in_serialized_result():
     assert result["kills"][0]["attacker"] == "1"
     assert result["kills"][0]["weapon"] == "ak47"
     assert result["kill_events"][0]["phase"] == "round"
+    assert result["damage_events"] == []
+    assert result["bomb_events"] == []
+    assert result["event_counts"] == {}
     assert result["players"]["1"]["name"] == "P1"
     assert result["capabilities"]["weapon"] is True
     assert "grenades" not in result["capabilities"]
