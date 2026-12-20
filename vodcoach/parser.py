@@ -55,7 +55,7 @@ def prepare_demo_file(path: str | Path, workdir: Path | None = None) -> Path:
 
 
 def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
-    """Group Awpy's observed per-tick projectile positions into real grenade flight paths."""
+    """Normalize Awpy projectile rows; some Awpy versions omit start_tick on every row."""
     if frame is None:
         return []
     rows = frame.to_dicts() if hasattr(frame, "to_dicts") else frame
@@ -63,8 +63,10 @@ def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
     for row in rows:
         try:
             tick = int(row.get("tick"))
-            start_tick = int(row.get("start_tick", tick))
-            key = (row.get("entity_id"), row.get("entity_serial"), start_tick)
+            entity = row.get("entity_id", row.get("entityid"))
+            serial = row.get("entity_serial", row.get("serial"))
+            # Group by projectile identity, not by tick: start_tick is absent in several Awpy schemas.
+            key = (entity, serial, str(row.get("thrower_steamid") or row.get("thrower_name") or ""))
             group = grouped.setdefault(key, {"meta": row, "points": []})
             group["points"].append({
                 "tick": tick, "x": round(float(row["x"]), 2),
@@ -77,26 +79,28 @@ def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
         points = sorted(group["points"], key=lambda p: p["tick"])
         if not points:
             continue
-        start_tick = int(key[2])
+        meta = group["meta"]
+        try:
+            start_tick = int(meta.get("start_tick") or points[0]["tick"])
+        except (TypeError, ValueError):
+            start_tick = points[0]["tick"]
         rd = next((r for r in rounds if r.start_tick <= start_tick <= r.end_tick), None)
         if rd is None:
             continue
-        stride = max(1, (len(points) - 1) // 36)
+        stride = max(1, (len(points) - 1) // 48)
         sampled = points[::stride]
         if sampled[-1]["tick"] != points[-1]["tick"]:
             sampled.append(points[-1])
-        meta = group["meta"]
         try:
             end_tick = int(meta.get("end_tick") or points[-1]["tick"])
         except (TypeError, ValueError):
             end_tick = points[-1]["tick"]
+        kind = meta.get("type") or meta.get("grenade_type") or meta.get("weapon") or "grenade"
         out.append({
             "round": rd.num, "entity_id": key[0], "entity_serial": key[1],
-            "type": str(meta.get("type") or "grenade"),
-            "player": str(meta.get("thrower_name") or "Неизвестный игрок"),
-            "side": str(meta.get("thrower_side") or ""),
-            "start_tick": start_tick, "end_tick": max(points[-1]["tick"], end_tick),
-            "points": sampled,
+            "type": str(kind), "player": str(meta.get("thrower_name") or meta.get("player_name") or "Неизвестный игрок"),
+            "side": str(meta.get("thrower_side") or ""), "start_tick": start_tick,
+            "end_tick": max(points[-1]["tick"], end_tick), "points": sampled,
         })
     return sorted(out, key=lambda x: (x["round"], x["start_tick"]))
 
