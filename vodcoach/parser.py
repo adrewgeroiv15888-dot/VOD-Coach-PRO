@@ -288,6 +288,17 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                 "grenade_start_tick"
             })
             match.capabilities["grenades"] = grenade_frame is not None and has_tick and has_x and has_y and has_identity
+            perf["grenade_schema"] = {
+                "columns": sorted(grenade_columns),
+                "rows": int(getattr(grenade_frame, "height", len(grenade_frame) if isinstance(grenade_frame, list) else 0) or 0),
+                "identity_supported": has_identity,
+                "normalized_trajectories": len(match.grenade_trajectories),
+            }
+            if grenade_frame is not None and not match.capabilities["grenades"]:
+                extra_warnings.append(
+                    "Таблица гранат получена, но схема Awpy не содержит подтверждённые tick/x/y и идентификатор снаряда; "
+                    "броски не будут выдумываться. Колонки: " + ", ".join(sorted(grenade_columns))
+                )
         except Exception as e:
             match.capabilities["grenades"] = False
             extra_warnings.append(f"Траектории гранат не прочитаны: {e}")
