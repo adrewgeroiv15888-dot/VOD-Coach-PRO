@@ -79,7 +79,20 @@ def build_personal_stats(match, sid: str) -> dict:
             "hs_pct": round(100 * v["headshots"] / v["kills"], 1) if v["kills"] else None,
             "weapons": dict(v["weapons"].most_common()),
         }
+    advice = []
+    advice_text = {
+        "sniper": "AWP/SSG: после выстрела заранее планируй отход или смену угла; первые контакты проверяй с поддержкой. Демка фиксирует убийства, но не показывает прицеливание и промахи.",
+        "rifle": "Винтовки: сравнивай свои первые контакты и размены с общей статистикой раундов; не делай вывод о качестве стрельбы только по HS%. Проверяй позиции и тайминги по VOD.",
+        "pistol": "Пистолеты: отдельно разбирай раунды с пистолетным закупом; не переноси процент HS на винтовочные раунды. Для тренировки проверь первые попадания и дистанцию контакта в VOD.",
+        "smg": "ПП: оценивай, в каких раундах и на каких дистанциях получались убийства; не делай вывод о правильности закупа только по числу фрагов.",
+        "heavy": "Дробовики/пулемёты: разбирай конкретные дистанции и позиции в VOD; число убийств само по себе не доказывает эффективность выбора оружия."
+    }
+    for cls, v in sorted(by_class.items(), key=lambda x: -x[1]["kills"]):
+        if cls in advice_text:
+            advice.append({"weapon_class": cls, "kills": v["kills"], "advice": advice_text[cls],
+                           "evidence_rounds": sorted({k.round for k in kills if weapon_class(k.weapon) == cls and k.round is not None})})
     return {
+        "weapon_advice": advice,
         "kills": len(kills), "deaths": len(deaths),
         "kd": round(len(kills) / len(deaths), 2) if deaths else None,
         "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
