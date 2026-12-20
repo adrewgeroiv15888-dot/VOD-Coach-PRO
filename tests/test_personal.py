@@ -107,7 +107,7 @@ def test_personal_stats_use_official_adr_when_available():
 
 
 def test_personal_stats_fallback_adr_requires_attributed_damage_events():
-    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T"})
+    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
     match.damage_events = [
         {"round": 1, "tick": 100, "fields": {"attacker_steamid": "1", "dmg_health": 42}},
         {"round": 1, "tick": 101, "fields": {"attacker_steamid": "2", "dmg_health": 99}},
