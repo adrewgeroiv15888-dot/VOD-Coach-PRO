@@ -135,6 +135,8 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
                            "но оружие именно в момент смерти демка не подтверждает.")
             reviews.append({
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
+                "map_name": match.map_name,
+                "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
                 "side": sides.get(rd.num), "killer": k.attacker, "killer_weapon": weapon_label(k.weapon),
                 "opening_death": is_opening, "teammates_alive": ctx.teammates_alive_before,
                 "trade_status": trade_status, "awp_round": awp_context,
