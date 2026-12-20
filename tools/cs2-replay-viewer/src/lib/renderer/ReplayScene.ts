@@ -361,8 +361,42 @@ export class ReplayScene {
       leftLeg.position.set(-4.5 * SOURCE_UNIT_METERS, -17 * SOURCE_UNIT_METERS, 0);
       const rightLeg = new Mesh(legGeometry, material);
       rightLeg.position.set(4.5 * SOURCE_UNIT_METERS, -17 * SOURCE_UNIT_METERS, 0);
-      body.add(torso, head, leftArm, rightArm, leftLeg, rightLeg);
-      for (const part of [torso, head, leftArm, rightArm, leftLeg, rightLeg]) part.userData.steamId = player.steamId;
+
+      // More readable tactical operator silhouette: helmet, plate carrier,
+      // shoulder pads, knee protection, boots and a compact carried rifle.
+      const armorMaterial = new MeshBasicMaterial({ color: 0x293746 });
+      const trimMaterial = new MeshBasicMaterial({ color: 0x101923 });
+      const helmetMaterial = new MeshBasicMaterial({ color: player.team === 3 ? 0x426b91 : 0x987044 });
+      const vest = new Mesh(new BoxGeometry(17 * SOURCE_UNIT_METERS, 19 * SOURCE_UNIT_METERS, 9 * SOURCE_UNIT_METERS), armorMaterial);
+      vest.position.set(0, 1.5 * SOURCE_UNIT_METERS, 1.2 * SOURCE_UNIT_METERS);
+      const helmet = new Mesh(
+        new SphereGeometry(7.5 * SOURCE_UNIT_METERS, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        helmetMaterial
+      );
+      helmet.position.set(0, 26 * SOURCE_UNIT_METERS, 0);
+      const leftShoulder = new Mesh(new SphereGeometry(4.5 * SOURCE_UNIT_METERS, 7, 5), armorMaterial);
+      leftShoulder.position.set(-11 * SOURCE_UNIT_METERS, 10 * SOURCE_UNIT_METERS, 0);
+      const rightShoulder = new Mesh(new SphereGeometry(4.5 * SOURCE_UNIT_METERS, 7, 5), armorMaterial);
+      rightShoulder.position.set(11 * SOURCE_UNIT_METERS, 10 * SOURCE_UNIT_METERS, 0);
+      const leftKnee = new Mesh(new BoxGeometry(8 * SOURCE_UNIT_METERS, 7 * SOURCE_UNIT_METERS, 5 * SOURCE_UNIT_METERS), trimMaterial);
+      leftKnee.position.set(-4.5 * SOURCE_UNIT_METERS, -19 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS);
+      const rightKnee = new Mesh(new BoxGeometry(8 * SOURCE_UNIT_METERS, 7 * SOURCE_UNIT_METERS, 5 * SOURCE_UNIT_METERS), trimMaterial);
+      rightKnee.position.set(4.5 * SOURCE_UNIT_METERS, -19 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS);
+      const leftBoot = new Mesh(new BoxGeometry(9 * SOURCE_UNIT_METERS, 6 * SOURCE_UNIT_METERS, 13 * SOURCE_UNIT_METERS), trimMaterial);
+      leftBoot.position.set(-4.5 * SOURCE_UNIT_METERS, -30 * SOURCE_UNIT_METERS, 3 * SOURCE_UNIT_METERS);
+      const rightBoot = new Mesh(new BoxGeometry(9 * SOURCE_UNIT_METERS, 6 * SOURCE_UNIT_METERS, 13 * SOURCE_UNIT_METERS), trimMaterial);
+      rightBoot.position.set(4.5 * SOURCE_UNIT_METERS, -30 * SOURCE_UNIT_METERS, 3 * SOURCE_UNIT_METERS);
+      const rifleMaterial = new MeshBasicMaterial({ color: 0x111820 });
+      const rifle = new Mesh(new BoxGeometry(3.2 * SOURCE_UNIT_METERS, 3.2 * SOURCE_UNIT_METERS, 27 * SOURCE_UNIT_METERS), rifleMaterial);
+      rifle.position.set(0, 1 * SOURCE_UNIT_METERS, 12 * SOURCE_UNIT_METERS);
+      const rifleBarrel = new Mesh(new CylinderGeometry(0.8 * SOURCE_UNIT_METERS, 0.8 * SOURCE_UNIT_METERS, 13 * SOURCE_UNIT_METERS, 6), rifleMaterial);
+      rifleBarrel.rotation.x = Math.PI / 2;
+      rifleBarrel.position.set(0, 1 * SOURCE_UNIT_METERS, 31 * SOURCE_UNIT_METERS);
+
+      const bodyParts = [torso, head, leftArm, rightArm, leftLeg, rightLeg, vest, helmet,
+        leftShoulder, rightShoulder, leftKnee, rightKnee, leftBoot, rightBoot, rifle, rifleBarrel];
+      body.add(...bodyParts);
+      for (const part of bodyParts) part.userData.steamId = player.steamId;
       body.visible = false;
 
       const healthBar = new Group();
