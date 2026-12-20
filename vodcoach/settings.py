@@ -17,6 +17,7 @@ DEFAULTS = {
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": True,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
+    "cs2_game_path": "",
 }
 CHOICES = {"role": {"auto", "rifler", "awper"}}
 
