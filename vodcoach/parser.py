@@ -238,9 +238,12 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         try:
             grenade_frame = demo.grenades
             match.grenade_trajectories = normalize_grenade_trajectories(grenade_frame, match.rounds)
+            # An empty but successfully decoded event table means zero throws,
+            # not missing telemetry. Keep availability separate from row count.
+            match.capabilities["grenades"] = grenade_frame is not None
         except Exception as e:
+            match.capabilities["grenades"] = False
             extra_warnings.append(f"Траектории гранат не прочитаны: {e}")
-        match.capabilities["grenades"] = bool(match.grenade_trajectories)
         perf["rows"]["grenade_trajectories"] = len(match.grenade_trajectories)
         if not match.map_snapshots:
             match.warnings.append("Позиции игроков не извлечены: карта и позиционный разбор для этой демки недоступны")
