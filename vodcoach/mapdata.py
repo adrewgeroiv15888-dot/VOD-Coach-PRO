@@ -48,6 +48,14 @@ def normalize_snapshots(frames, rounds, tick_rate):
                        "x": x, "y": y}
                 for field in _FIELDS[2:]:
                     value = raw.get(field)
+                    if value is None and field == "armor":
+                        value = raw.get("armor_value")
+                    if value is None and field == "active_weapon":
+                        value = raw.get("weapon")
+                    if value is None and field == "has_helmet":
+                        value = raw.get("helmet")
+                    if value is None and field == "inventory":
+                        value = raw.get("weapons")
                     if field in ("active_weapon", "inventory", "primary_weapon", "secondary_weapon"):
                         row[field] = (", ".join(map(str, value)) if isinstance(value, (list, tuple, set)) else str(value)) if value not in (None, "") else None
                     elif field in ("has_helmet", "has_defuser", "has_bomb", "is_scoped"):

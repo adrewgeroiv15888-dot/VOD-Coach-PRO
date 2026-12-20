@@ -153,6 +153,7 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
             reviews.append({
                 "review_category": review_category, "review_category_reason": review_category_reason,
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
+                "clock_time": (lambda seconds: f"{int(seconds)//60:02d}:{int(seconds)%60:02d}")(max(0.0, 115.0 - ctx.time_in_round)) if ctx.time_in_round is not None else None,
                 "map_name": match.map_name,
                 "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
                 "side": sides.get(rd.num), "killer": match.players.get(k.attacker, {}).get("name", "Неизвестный игрок"), "killer_weapon": weapon_label(k.weapon),
@@ -260,6 +261,8 @@ def _team_contribution(match, sid: str) -> dict:
         opening_deaths = int(official.get("opening_deaths") or 0)
         opening_attempts = max(opening_attempts, opening_wins + opening_deaths)
         utility_damage = float(official.get("utility_damage") or 0)
+        player_name = match.players.get(pid, {}).get("name") or pid
+        utility_throws = sum(1 for g in match.grenade_trajectories if str(g.get("player") or "") == str(player_name))
         enemies_flashed = int(official.get("enemies_flashed") or 0)
         clutches_won = int(official.get("clutches_won") or 0)
         traded_deaths = int(official.get("traded_deaths") or 0)
@@ -269,7 +272,7 @@ def _team_contribution(match, sid: str) -> dict:
                      + opening_attempts * 0.35 + utility_damage * 0.02
                      + enemies_flashed * 0.35 + clutches_won * 2.0
                      + traded_deaths * 0.75 - deaths * 0.35)
-        stats[pid] = {"name": match.players.get(pid, {}).get("name") or pid,
+        stats[pid] = {"name": player_name, "utility_throws": utility_throws,
                       "kills": kills, "deaths": deaths, "assists": assists,
                       "opening_wins": opening_wins, "opening_attempts": opening_attempts,
                       "utility_damage": round(utility_damage, 1), "enemies_flashed": enemies_flashed,
@@ -285,7 +288,7 @@ def _team_contribution(match, sid: str) -> dict:
                              "kills": item["kills"], "deaths": item["deaths"],
                              "opening_wins": item["opening_wins"],
                              "opening_attempts": item["opening_attempts"], "assists": item["assists"],
-                             "utility_damage": item["utility_damage"], "enemies_flashed": item["enemies_flashed"],
+                             "utility_damage": item["utility_damage"], "utility_throws": item["utility_throws"], "enemies_flashed": item["enemies_flashed"],
                              "clutches_won": item["clutches_won"]})
     own = next((x for x in distribution if x["steamid"] == sid), None)
     return {"team_name": team_name, "team_pool": 100, "players": distribution,

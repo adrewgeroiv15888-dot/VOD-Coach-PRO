@@ -137,9 +137,10 @@ class Job:
 class JobManager:
     def __init__(self, store, dirs: dict, *, mode: str = "process", loader=None,
                  loader_spec: str = "vodcoach.parser:load_demo", max_seconds: float = DEFAULT_MAX_SECONDS,
-                 use_cache: bool = True):
+                 use_cache: bool = True, on_analysis_saved=None):
         self.store, self.dirs, self.mode = store, dirs, mode
         self.loader, self.loader_spec, self.max_seconds = loader, loader_spec, max_seconds
+        self.on_analysis_saved = on_analysis_saved
         self.cache_dir = (Path(dirs["data"]) / "cache") if use_cache else None
         self.jobs: dict[str, Job] = {}
         self.active: str | None = None
@@ -313,6 +314,16 @@ class JobManager:
                 if job.kind == "analyze":
                     result["perf"] = job.perf
                     self.store.save(result, job.spec["path"])
+                    if self.on_analysis_saved:
+                        def learn_in_background(path=job.spec["path"]):
+                            try:
+                                cached_match = match_cache.load(self.cache_dir, path) if self.cache_dir is not None else None
+                                learned = self.on_analysis_saved(path, match=cached_match)
+                                log.info("Pro Knowledge auto-learning: %s", learned)
+                            except Exception:
+                                log.exception("Pro Knowledge не смог обучиться на демке %s", path)
+                        threading.Thread(target=learn_in_background, daemon=True,
+                                         name=f"pro-knowledge-learn-{job.id[:8]}").start()
                 job.result, status = result, "done"
             except Exception as e:  # noqa: BLE001
                 log.exception("Задача %s: не удалось сохранить результат", job.id[:8])

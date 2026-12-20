@@ -1,6 +1,5 @@
-"""Optional local Ollama coach.
-It can explain an existing finding or synthesize a whole-match review from structured parsed demo data.
-The parser and deterministic analysis remain usable without Ollama."""
+"""Optional cloud AI coach.
+It explains structured parsed demo data on demand; deterministic analysis works without network access."""
 from __future__ import annotations
 
 from .analyzers.coaching import tactical_principles_for_context, tactical_scenarios_for_death
@@ -11,7 +10,61 @@ import subprocess
 import urllib.request
 import urllib.error
 
-DISCLAIMER = "Пересказ локальной языковой модели. Источник истины — факты и доказательства в карточке вывода."
+DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
+
+def _cloud_text(payload: dict, api_key: str, model: str, timeout: int) -> str:
+    """Call Google Gemini Developer API; key remains on the local app server."""
+    key = (api_key or "").strip()
+    if not key:
+        raise RuntimeError("Для облачного AI добавьте бесплатный API-ключ Google AI Studio в Настройки.")
+    model_id = (model or "gemini-3.8-flash").strip()
+    if not model_id.startswith("models/"):
+        model_id = "models/" + model_id
+    url = "https://generativelanguage.googleapis.com/v1beta/" + model_id + ":generateContent"
+    system = payload.get("system", "")
+    user_prompt = payload.get("prompt", "")
+    generation = dict(payload.get("generationConfig") or {})
+    if "temperature" not in generation:
+        generation["temperature"] = 0.2
+    body = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": generation,
+    }
+    req = urllib.request.Request(
+        url, method="POST",
+        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+        answer = "\n".join(p.get("text", "") for p in parts if isinstance(p.get("text"), str)).strip()
+        if not answer:
+            feedback = data.get("promptFeedback") or {}
+            reason = feedback.get("blockReason")
+            raise RuntimeError("Google Gemini не вернул текст" + (f" (блокировка: {reason})" if reason else "") + ".")
+        return answer
+    except urllib.error.HTTPError as error:
+        try:
+            detail = json.loads(error.read().decode("utf-8")).get("error", {}).get("message")
+        except Exception:
+            detail = None
+        if error.code == 400:
+            raise RuntimeError("Google Gemini отклонил запрос. Проверьте модель и формат данных." + (f" {detail}" if detail else "")) from error
+        if error.code == 401:
+            raise RuntimeError("Google AI API-ключ не принят. Проверьте ключ из Google AI Studio.") from error
+        if error.code == 403:
+            raise RuntimeError("Google не разрешил бесплатный API для этого проекта или ключа. Проверьте доступ Free Tier в AI Studio. " + (detail or "")) from error
+        if error.code == 429:
+            raise RuntimeError("Бесплатный лимит Google Gemini исчерпан. Подождите сброса квоты и повторите запрос.") from error
+        raise RuntimeError(f"Ошибка Google Gemini API (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"Нет соединения с Google Gemini: {error.reason}") from error
+
+
 
 
 def gpu_info() -> dict:
@@ -68,7 +121,7 @@ def _friendly_distance(value):
     return round(float(value) * 0.0254, 1)
 
 
-def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qwen2.5:7b-instruct") -> dict:
+def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gemini-3.8-flash", api_key: str = "") -> dict:
     required = ("title", "level", "summary", "metrics", "alternatives")
     missing = [k for k in required if k not in finding]
     if missing:
@@ -150,22 +203,12 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
     )
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
                "stream": False, "options": {"temperature": 0.2}}
-    req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
-                                 headers={"Content-Type": "application/json"},
-                                 data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-    try:
-        with urllib.request.urlopen(req, timeout=180) as r:
-            data = json.loads(r.read().decode("utf-8"))
-        text = (data.get("response") or "").strip()
-        if not text:
-            raise RuntimeError("Ollama ответил пустым текстом. Проверьте модель и повторите запрос.")
-    except Exception as e:
-        raise RuntimeError(_ollama_error(e)) from e
+    text = _cloud_text(payload, api_key, model, 180)
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
 
 
 def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
-                   model: str = "qwen2.5:7b-instruct") -> dict:
+                   model: str = "gemini-3.8-flash", api_key: str = "") -> dict:
     """Explain a positive multi-kill sequence without treating outcome as proof of perfect decisions."""
     required = ("title", "level", "summary", "metrics", "alternatives", "evidence")
     missing = [k for k in required if k not in finding]
@@ -190,23 +233,13 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     prompt = "Разбери этот лучший момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
                "stream": False, "options": {"temperature": 0.15}}
-    req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
-        headers={"Content-Type": "application/json"},
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-    try:
-        with urllib.request.urlopen(req, timeout=240) as response:
-            data = json.loads(response.read().decode("utf-8"))
-        answer = (data.get("response") or "").strip()
-        if not answer:
-            raise RuntimeError("Ollama вернул пустой ответ.")
-    except Exception as e:
-        raise RuntimeError(_ollama_error(e)) from e
+    answer = _cloud_text(payload, api_key, model, 240)
     return {"text": answer, "model": model,
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
-                 model: str = "qwen2.5:7b-instruct") -> dict:
-    """Analyze the whole parsed match timeline; Ollama receives structured demo data, not the binary .dem."""
+                 model: str = "gemini-3.8-flash", api_key: str = "") -> dict:
+    """Analyze the whole parsed match timeline; Google Gemini receives structured demo data, not the binary .dem."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
     sid = str(analysis.get("steamid") or "")
@@ -300,17 +333,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     prompt = "Полная структурированная реконструкция матча ниже. Используй только её, не додумывай факты.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
                "stream": False, "options": {"temperature": 0.15, "num_ctx": 16384}}
-    req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
-        headers={"Content-Type": "application/json"},
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-    try:
-        with urllib.request.urlopen(req, timeout=600) as response:
-            data = json.loads(response.read().decode("utf-8"))
-        answer = (data.get("response") or "").strip()
-        if not answer:
-            raise RuntimeError("Ollama вернул пустой ответ.")
-    except Exception as e:
-        raise RuntimeError(_ollama_error(e)) from e
+    answer = _cloud_text(payload, api_key, model, 600)
     return {"text": answer, "model": model,
             "disclaimer": "ИИ изучил полную структурированную временную шкалу и доступные снимки демки. Это не просмотр видео/голоса; выводы ограничены данными парсера."}
 

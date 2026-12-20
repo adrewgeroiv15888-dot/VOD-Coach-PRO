@@ -13,6 +13,7 @@ log = logging.getLogger("vodcoach.settings")
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
+    "ai_provider": "google", "ai_api_key": "", "ai_model": "gemini-3.8-flash",
     "window_width": 1280, "window_height": 820,
 }
 CHOICES = {"role": {"auto", "rifler", "awper"}}
@@ -61,7 +62,10 @@ class Settings:
 
     def update(self, patch: dict) -> dict:
         with self._lock:
-            self.data.update(self._clean(patch))
+            cleaned = self._clean(patch)
+            if "ai_api_key" in cleaned and not cleaned["ai_api_key"].strip():
+                cleaned.pop("ai_api_key")
+            self.data.update(cleaned)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(tmp, self.path)
