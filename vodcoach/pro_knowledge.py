@@ -214,6 +214,28 @@ class ProKnowledge:
                 self._job["finished_at"] = time.time()
                 self._job["current"] = ""
 
+    def learn_file(self, source_file: str) -> dict:
+        """Automatically learn factual episodes from a demo after a successful player analysis."""
+        path = Path(source_file).expanduser()
+        if not path.is_file() or not path.name.lower().endswith(DEMO_SUFFIXES):
+            raise ValueError(f"Файл демки не найден или формат не поддерживается: {path}")
+        match = load_demo(path)
+        episodes = extract_episodes(match, str(path))
+        with self._connect() as db:
+            exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
+            if exists:
+                return {"status": "already_learned", "match_id": match.match_id, "episodes": 0}
+            db.execute("INSERT INTO demos VALUES (?,?,?,?,?,?,?,?)", (
+                match.match_id, str(path), match.map_name, time.time(), "",
+                len(match.rounds), len(episodes), _json(match.warnings)))
+            db.executemany("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)", [
+                (e["episode_id"], match.match_id, e.get("map"), e.get("round"),
+                 e.get("kind"), e.get("team"), e.get("start_tick"), _json(e))
+                for e in episodes
+            ])
+        return {"status": "learned", "match_id": match.match_id, "episodes": len(episodes),
+                "map": match.map_name, "rounds": len(match.rounds)}
+
     def list_episodes(self, map_name: str = "", kind: str = "", limit: int = 100) -> list[dict]:
         limit = max(1, min(int(limit), 300))
         query = "SELECT payload FROM episodes WHERE 1=1"
