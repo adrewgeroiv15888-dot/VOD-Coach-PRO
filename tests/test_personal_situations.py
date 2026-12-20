@@ -51,5 +51,5 @@ def test_death_improvement_is_specific_to_the_episode_not_a_reused_script():
     assert opening["action"] != last_alive["action"]
     assert any("первый контакт" in fact for fact in opening["facts"])
     assert any("живых союзников" in fact for fact in last_alive["facts"])
-    assert "размена" in opening["action"]
+    assert "первый контакт" in opening["action"]
     assert "последнего выжившего" in last_alive["action"]
