@@ -24,7 +24,6 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int) -> str:
             {"role": "system", "content": payload.get("system", "")},
             {"role": "user", "content": payload.get("prompt", "")},
         ],
-        "temperature": payload.get("options", {}).get("temperature", 0.2),
     }
     req = urllib.request.Request(
         "https://api.openai.com/v1/chat/completions",
