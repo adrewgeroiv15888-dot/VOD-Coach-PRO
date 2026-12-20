@@ -301,7 +301,10 @@ def _team_contribution(match, sid: str) -> dict:
                       "kills": kills, "deaths": deaths, "assists": assists,
                       "opening_wins": opening_wins, "opening_attempts": opening_attempts,
                       "utility_damage": round(utility_damage, 1), "enemies_flashed": enemies_flashed,
-                      "clutches_won": clutches_won, "weight": weight}
+                      "flash_assists": flash_assists, "clutches_won": clutches_won, "weight": weight,
+                      "utility_damage_known": utility_damage_known, "utility_throws_known": utility_throws_known,
+                      "enemies_flashed_known": enemies_flashed_known, "flash_assists_known": flash_assists_known,
+                      "clutches_won_known": clutches_won_known}
     total = sum(x["weight"] for x in stats.values()) or 1.0
     ordered = sorted(stats.items(), key=lambda item: (-item[1]["weight"], item[1]["name"].lower()))
     distribution = []
