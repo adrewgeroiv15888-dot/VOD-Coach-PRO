@@ -550,6 +550,6 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                      "unassigned_kill_events": len(facts["unassigned_kill_events"]),
                      "utility_trajectories": len(trajectories),
                      "item_events": len(analysis.get("item_events") or []),
-                     "position_samples": len(snapshots)},
+                     "position_samples": sum(len(item.get("position_samples") or []) for item in rounds)},
         "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
     }
