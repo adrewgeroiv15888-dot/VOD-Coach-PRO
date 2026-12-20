@@ -716,11 +716,13 @@ export class ReplayScene {
       const eyeY = useEyes ? a.eyeY + (b.eyeY - a.eyeY) * alpha : y;
       const eyeZ = useEyes ? a.eyeZ + (b.eyeZ - a.eyeZ) * alpha : z + (ducking ? 46 : 64);
       sourceToThree(eyeX, eyeY, eyeZ, visual.eye);
+      const interpolatedYaw = lerpAngleDegrees(a.yaw, b.yaw, alpha);
       sourceViewDirection(
-        lerpAngleDegrees(a.yaw, b.yaw, alpha),
+        interpolatedYaw,
         lerpAngleDegrees(a.pitch, b.pitch, alpha),
         visual.direction
       );
+      visual.body.rotation.y = (interpolatedYaw * Math.PI) / 180;
       visual.sightLine.material.color.setHex(teamColor);
       this.updateSightLineGeometry(visual);
     }
