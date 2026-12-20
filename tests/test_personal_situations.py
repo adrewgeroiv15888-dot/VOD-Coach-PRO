@@ -1,5 +1,6 @@
 from vodcoach.models import Econ, Kill, Match, Round
 from vodcoach.analyzers.personal import build_personal_stats
+from vodcoach.analyzers.coaching import death_improvement
 
 
 def test_personal_report_exposes_utility_and_observed_round_situations():
@@ -33,3 +34,22 @@ def test_personal_report_exposes_utility_and_observed_round_situations():
     assert report["situations"]["opening_wins"] == 1
     assert report["situations"]["trade_kills"] == 1
     assert report["situations"]["traded_deaths"] == 1
+
+
+def test_death_improvement_is_specific_to_the_episode_not_a_reused_script():
+    opening = death_improvement({
+        "round": 3, "side": "T", "time_in_round": 18.0,
+        "opening_death": True, "trade_status": "traded",
+        "teammates_alive": 4, "enemies_alive": 5,
+    })
+    last_alive = death_improvement({
+        "round": 11, "side": "CT", "time_in_round": 101.0,
+        "opening_death": False, "trade_status": "no_teammates_alive",
+        "teammates_alive": 0, "enemies_alive": 2,
+    })
+
+    assert opening["action"] != last_alive["action"]
+    assert any("первый контакт" in fact for fact in opening["facts"])
+    assert any("живых союзников" in fact for fact in last_alive["facts"])
+    assert "размена" in opening["action"]
+    assert "последнего выжившего" in last_alive["action"]
