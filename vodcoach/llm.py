@@ -172,7 +172,7 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     if missing:
         raise ValueError("В карточке момента отсутствуют поля: " + ", ".join(missing))
     facts = {k: finding[k] for k in required}
-    for key in ("round", "time_in_round", "side", "map_name", "position_context"):
+    for key in ("round", "time_in_round", "side", "map_name", "position_context", "position_samples"):
         if finding.get(key) is not None:
             facts[key] = finding[key]
     system = (
