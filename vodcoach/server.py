@@ -22,6 +22,8 @@ from .store import Store
 from .sync import export_bundle, import_bundle
 from .training import build_plan
 from .pro_knowledge import ProKnowledge
+from .shared_knowledge import SharedKnowledge
+from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
 
 
 def web_dir() -> Path:
@@ -113,6 +115,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
     app.state.jobs = manager
     app.state.pro_knowledge = pro_knowledge
+    shared_knowledge = SharedKnowledge(dirs["data"] / "shared_knowledge.sqlite3")
+    app.state.shared_knowledge = shared_knowledge
+    register_shared_knowledge_routes(app, shared_knowledge)
 
     @app.exception_handler(Exception)
     async def unhandled(request, exc):
