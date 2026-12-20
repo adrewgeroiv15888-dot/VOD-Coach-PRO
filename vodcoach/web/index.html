@@ -40,6 +40,7 @@ const tabs={analyze:"Анализ",rounds:"Раунды",recurring:"Повтор
 let state={tab:"analyze",scan:null,result:null,path:"",steamid:""};let S={};
 async function loadS(){S=await api("/api/settings")}
 async function saveS(p){S=await api("/api/settings",{method:"PUT",body:p})}
+async function checkOllama(){const el=$("#ollama-status");el.textContent="Проверяю подключение…";try{const url=$("#u").value.trim();const r=await api("/api/ollama/models?url="+encodeURIComponent(url),{method:"GET"});if(!r.available){el.textContent="Ollama недоступен: "+r.error;return}const names=r.models||[];el.textContent=names.length?"Подключение работает. Установленные модели: "+names.join(", "):"Ollama запущен, но моделей нет. Установите модель командой ollama pull qwen2.5:7b-instruct.";const chosen=$("#m").value.trim();if(chosen&&!names.includes(chosen))el.textContent+=" Выбранная модель «"+chosen+"» не найдена в списке. Укажите точное имя или установите её через ollama pull."}catch(e){el.textContent="Ошибка проверки: "+e.message}}
 window.addEventListener("unhandledrejection",e=>{$("#main").insertAdjacentHTML("afterbegin",`<div class="card err">Ошибка: ${esc(e.reason&&e.reason.message||e.reason)}</div>`)});
 async function api(u,o){const r=await fetch(u,o&&{method:o.method||"POST",headers:{"Content-Type":"application/json"},body:o.body?JSON.stringify(o.body):undefined});if(!r.ok){let t=await r.text();try{t=JSON.parse(t).detail||t}catch(e){}throw new Error(t)}return r.json()}
 let JOB=null,pollT=null,JOBDONE={};
@@ -96,7 +97,7 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
  <h3>Статистика по типу оружия</h3><div class="grid">${cards||'<div class="card mut">Нет распознанных убийств с оружием.</div>'}</div>
  <h3>По конкретному оружию</h3><div class="card"><table><tr><th>Оружие</th><th>Убийства</th><th>HS</th><th>HS%</th></tr>${weapons||'<tr><td colspan="4">Нет данных</td></tr>'}</table></div>
  <h3>Разбор по оружию</h3><div class="grid">${advice||'<div class="card mut">Пока недостаточно событий с известным оружием для подсказок.</div>'}</div>
- <h3>Каждая смерть — отдельный разбор</h3><div class="grid">\${deaths||'<div class="card mut">В kill-событиях нет смертей выбранного игрока.</div>'}</div>
+ <h3>Каждая смерть — отдельный разбор</h3><div class="grid">${deaths||'<div class="card mut">В kill-событиях нет смертей выбранного игрока.</div>'}</div>
  <details class="card"><summary>Что статистика пока не считает</summary><ul>${p.limitations.map(x=>'<li>'+esc(x)+'</li>').join("")}</ul></details>`;
 }
 async function saveReport(){try{const r=await api("/api/report",{body:{match_id:state.result.match_id,steamid:state.result.steamid}});$("#rp").textContent="Сохранено: "+r.path}catch(e){$("#rp").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
@@ -150,7 +151,7 @@ async function viewSettings(){const sys=await api("/api/system");
  <div class="row"><button class="s" onclick="folder('data')">Папка data</button><button class="s" onclick="folder('reports')">Папка reports</button><button class="s" onclick="folder('logs')">Папка logs</button></div>
  <p class="mut">Анализ демок — детерминированные правила и статистика, GPU не требуется. GPU использует только локальная языковая модель (Ollama) для пересказа выводов.</p></div>
  <div class="card"><h3>Локальная модель (необязательно)</h3><div class="row"><div><label>Ollama URL</label><input id="u" value="${esc(S.ollama_url)}"></div><div><label>Модель</label><input id="m" value="${esc(S.ollama_model)}"></div>
- <button class="p" style="flex:0" onclick="saveS({ollama_url:$('#u').value,ollama_model:$('#m').value}).then(()=>alert('Сохранено'))">Сохранить</button></div></div>
+ <button class="p" style="flex:0" onclick="saveS({ollama_url:$('#u').value,ollama_model:$('#m').value}).then(()=>alert('Сохранено'))">Сохранить</button><button class="s" style="flex:0" onclick="checkOllama()">Проверить модели</button></div><p id="ollama-status" class="mut">Нажмите «Проверить модели», чтобы увидеть установленные модели и состояние подключения.</p></div>
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Облачный бэкенд не реализован. Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
  <button class="s" style="flex:0" onclick="bundle('export')">Экспорт</button><button class="s" style="flex:0" onclick="bundle('import')">Импорт</button></div><p id="bm" class="mut"></p></div>`}
 async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").value}});$("#bm").textContent="Готово: "+(r.exported??r.imported)+" анализ(ов)"}catch(e){$("#bm").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
