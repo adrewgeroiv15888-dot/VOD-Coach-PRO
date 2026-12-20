@@ -195,8 +195,17 @@ def _event_frame_rows(frame, event_name: str, rounds: list[Round]) -> list[dict]
 def project_match_to_radar(match: Match, projector=None) -> None:
     """Attach Awpy's canonical world-to-radar projection to every observed position."""
     if projector is None:
-        from awpy.plot.utils import game_to_pixel_axis
-        projector = game_to_pixel_axis
+        try:
+            from awpy import data
+            meta = data.map_data()[match.map_name]
+            scale, pos_x, pos_y = float(meta["scale"]), float(meta["pos_x"]), float(meta["pos_y"])
+            projector = lambda _map, value, axis: (
+                (value - pos_x) / scale if axis == "x" else (pos_y - value) / scale
+            )
+        except Exception:
+            # Older Awpy versions expose the same conversion from plot.utils.
+            from awpy.plot.utils import game_to_pixel_axis
+            projector = game_to_pixel_axis
     for row in match.map_snapshots:
         if row.get("x") is None or row.get("y") is None:
             continue
