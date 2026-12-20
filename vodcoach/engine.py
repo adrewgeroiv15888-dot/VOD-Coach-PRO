@@ -15,6 +15,7 @@ from .analyzers.personal import build_personal_stats
 class AnalysisResult:
     match_id: str
     map_name: str
+    tick_rate: float
     steamid: str
     player_name: str
     role_requested: str
@@ -28,7 +29,7 @@ class AnalysisResult:
     map_snapshots: list = field(default_factory=list)
 
     def to_dict(self) -> dict:
-        return {"match_id": self.match_id, "map_name": self.map_name, "steamid": self.steamid,
+        return {"match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
                 "player_name": self.player_name, "role_requested": self.role_requested, "role_used": self.role_used,
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
                 "rounds": self.rounds, "warnings": self.warnings,
@@ -54,7 +55,7 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
     warnings += [f"Противоречие в данных о сторонах: {c}" for c in info.conflicts]
     if role == Role.AUTO and not match.capabilities.get("weapon", True) and not match.awp_rounds_hint.get(steamid):
         warnings.append("Роль определена как rifler по умолчанию: недостаточно данных об оружии (нет kills.weapon, shots, item_events)")
-    return AnalysisResult(match_id=match.match_id, map_name=match.map_name, steamid=steamid,
+    return AnalysisResult(match_id=match.match_id, map_name=match.map_name, tick_rate=match.tick_rate, steamid=steamid,
                           player_name=match.players[steamid]["name"], role_requested=role.value, role_used=role_used,
                           team_analysis=team, findings=findings, rounds=review_rounds(match, steamid),
                           warnings=warnings, unknown_side_rounds=info.unknown_rounds,
