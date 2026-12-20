@@ -34,3 +34,37 @@ def test_user_contribution_requires_consent_and_anonymizes(tmp_path):
     assert "source_file" not in safe and "team" not in safe
     assert bundle["requires_review"] is True
     assert service.status()["pending_contributions"]==1
+
+
+
+def test_sync_from_public_raw_corpus(monkeypatch, tmp_path):
+    import json
+    from vodcoach.shared_knowledge import SharedKnowledge
+
+    payload = {"schema_version": 1, "matches": [{
+        "source": "HLTV", "source_match_id": "remote-1", "map": "de_nuke",
+        "rounds": [{"kind": "round_context", "map": "de_nuke"}]
+    }]}
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, size=-1):
+            return json.dumps(payload).encode("utf-8")
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: Response())
+    service = SharedKnowledge(tmp_path / "shared.sqlite3")
+    result = service.sync_from_url(
+        "https://raw.githubusercontent.com/example/project/branch/knowledge.json")
+    assert result["imported"] == 1
+    assert service.status()["remote_sync"]["status"] == "success"
+
+
+def test_sync_rejects_non_raw_or_non_https_urls(tmp_path):
+    from vodcoach.shared_knowledge import SharedKnowledge
+
+    service = SharedKnowledge(tmp_path / "shared.sqlite3")
+    with pytest.raises(ValueError):
+        service.sync_from_url("http://example.com/knowledge.json")
