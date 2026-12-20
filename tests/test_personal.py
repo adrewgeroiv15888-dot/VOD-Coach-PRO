@@ -39,3 +39,22 @@ def test_engine_includes_personal_stats_in_serialized_result():
     result = analyze(match, "1", Role.RIFLER).to_dict()
     assert result["personal_stats"]["kills"] == 1
     assert result["personal_stats"]["by_weapon"]["ak47"]["kills"] == 1
+
+
+
+def test_each_death_gets_its_own_round_context_and_advice():
+    kills = [
+        kill(1, 5, "7", "1", side_att="CT", weapon="awp"),
+        kill(1, 7, "2", "7", weapon="ak47"),
+        kill(2, 8, "7", "1", side_att="CT", weapon="awp"),
+    ]
+    match = make(2, kills, {1: "T", 2: "T"})
+    stats = build_personal_stats(match, "1")
+    reviews = stats["death_reviews"]
+
+    assert [r["round"] for r in reviews] == [1, 2]
+    assert reviews[0]["trade_status"] == "traded"
+    assert reviews[1]["trade_status"] == "untraded"
+    assert reviews[1]["teammates_alive"] > 0
+    assert reviews[1]["victim_weapon_known"] is False
+    assert "размена" in reviews[1]["advice"]
