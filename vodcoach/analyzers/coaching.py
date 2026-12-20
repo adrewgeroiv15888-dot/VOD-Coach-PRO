@@ -78,6 +78,87 @@ def build_coaching_summary(death_reviews: list[dict]) -> list[dict]:
     return []
 
 
+
+TACTICAL_PRINCIPLES = [
+    {
+        "id": "ct_space_after_probe",
+        "scope": "CT",
+        "when": "Команда CT проверила/заняла один участок карты, но не встретила соперника",
+        "principle": "Отсутствие контакта — тоже информация. Проверьте, не нужно ли перераспределить внимание и закрыть вероятный выход на противоположной стороне; не складывайте всех игроков на уже спокойный сайт.",
+        "caution": "Не отправляй автоматически одного игрока на противоположную сторону: учитывай оставшиеся маршруты, время ротации, контроль мида, плент и возможность быстрого возврата соперника.",
+    },
+    {
+        "id": "ct_late_round_block",
+        "scope": "CT",
+        "when": "Мало времени, CT удерживает крайнюю позицию или играет один",
+        "principle": "Сохраняй возможность задержать выход: дым на choke/линию прохода или молотов на узкий маршрут может вынудить соперника ждать, обходить или входить через огонь.",
+        "caution": "Смотри на оставшееся время, наличие бомбы/планта, число живых, оставшуюся utility и безопасный путь отхода. Не называй гранату ошибкой только потому, что она не нанесла урон.",
+    },
+    {
+        "id": "ct_low_time_even_numbers",
+        "scope": "CT",
+        "when": "Равная ситуация 3v3 или похожая, времени около 30 секунд или меньше",
+        "principle": "Задача CT — не обязательно искать дуэль. Важнее перекрыть наиболее вероятные маршруты, сохранить перекрёстный огонь и заставить атаку потратить время на обход или ожидание.",
+        "caution": "Учитывай, установлен ли C4: после установки приоритеты и допустимые риски меняются. Не делай вывод о правильном направлении ротации без положения игроков и бомбы.",
+    },
+    {
+        "id": "t_contact_grouping",
+        "scope": "T",
+        "when": "У атаки численный баланс около 3v3 и команда выбирает точку для выхода",
+        "principle": "Часто сильный вариант — синхронизировать игроков и пробить одну сторону контактом, чтобы не отдавать дуэли по одному. Гранаты можно сохранить на реакцию после первого контакта, если вход без них реалистичен.",
+        "caution": "Это не универсальное правило: если нужны ранняя флешка, дым на опасную линию или молотов против сильной позиции, utility до контакта может быть обязательна. Проверяй закуп, позиции защиты, время и доступные гранаты.",
+    },
+    {
+        "id": "utility_as_time",
+        "scope": "ANY",
+        "when": "Мало времени до конца раунда или до взрыва C4",
+        "principle": "Оцени гранаты как инструмент управления временем и пространством: дым может заблокировать маршрут/линию, молотов — задержать проход или вытеснить соперника. Противник может ждать окончания эффекта, обходить или отказаться от выхода; отсутствие урона не означает плохое применение.",
+        "caution": "Нужны факты о типе гранаты, месте, времени броска, позиции C4 и маршруте соперника. Без них формулируй это как возможный план, а не как установленную ошибку.",
+    },
+    {
+        "id": "post_utility_reaction",
+        "scope": "ANY",
+        "when": "Команда потратила гранаты/проверила зону, но контакта не произошло",
+        "principle": "Сразу переоценивай карту: где соперник мог уступить пространство, где может появиться ротация и какие зоны теперь остались без контроля. Не повторяй старый план автоматически.",
+        "caution": "Нельзя заключать, что соперник точно ушёл на другую сторону только по отсутствию контакта. Это гипотеза, которую нужно сопоставить с таймингами, позициями и последующими событиями.",
+    },
+]
+
+
+def tactical_principles_for_context(map_name=None, side=None, time_in_round=None,
+                                    teammates_alive=None, enemies_alive=None):
+    """Return conditional tactical reminders; never claim an unobserved event occurred."""
+    side = (side or "").upper()
+    try:
+        remaining = max(0, 115 - float(time_in_round)) if time_in_round is not None else None
+    except (TypeError, ValueError):
+        remaining = None
+    selected = []
+    for rule in TACTICAL_PRINCIPLES:
+        if rule["scope"] not in ("ANY", side):
+            continue
+        if rule["id"] == "ct_late_round_block" and not (
+            side == "CT" and remaining is not None and remaining <= 60
+        ):
+            continue
+        if rule["id"] == "ct_low_time_even_numbers" and not (
+            side == "CT" and remaining is not None and remaining <= 30
+            and teammates_alive is not None and enemies_alive is not None
+            and teammates_alive == enemies_alive
+        ):
+            continue
+        if rule["id"] == "t_contact_grouping" and not (
+            side == "T" and teammates_alive is not None and enemies_alive is not None
+            and teammates_alive == enemies_alive and teammates_alive <= 3
+        ):
+            continue
+        selected.append({
+            "situation": rule["when"],
+            "tactical_idea": rule["principle"],
+            "limitations": rule["caution"],
+        })
+    return selected
+
 def meta_lessons() -> list[dict]:
     """Short in-app CS2 learning notes, paraphrased from current CS2-focused material."""
     return [
