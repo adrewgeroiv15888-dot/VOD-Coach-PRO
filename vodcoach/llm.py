@@ -63,10 +63,10 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         name = {"google":"Google Gemini","deepseek":"DeepSeek"}.get(provider,"GroqCloud")
         if error.code == 401: raise RuntimeError(f"{name}: API-ключ не принят. Проверьте ключ.") from error
         if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён." + (f" {detail}" if detail else "")) from error
-        if error.code == 429: raise RuntimeError(f"{name}: бесплатный лимит исчерпан. Подождите сброса." + (f" {detail}" if detail else "")) from error
+        if error.code == 429: raise RuntimeError(f"{name}: лимит запросов или доступный баланс исчерпан. Проверьте квоту и баланс аккаунта." + (f" {detail}" if detail else "")) from error
         raise RuntimeError(f"{name} API (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
     except urllib.error.URLError as error:
-        name = "Google Gemini" if provider == "google" else "GroqCloud"
+        name = {"google":"Google Gemini","deepseek":"DeepSeek"}.get(provider,"GroqCloud")
         raise RuntimeError(f"Нет соединения с {name}: {error.reason}") from error
 
 def gpu_info() -> dict:
