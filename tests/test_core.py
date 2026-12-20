@@ -42,6 +42,22 @@ def test_side_normalisation():
     assert norm_side(2) == "T" and norm_side("ct") == "CT" and norm_side("spec") is None and norm_side(None) is None
 
 
+def test_normalize_grenade_trajectories_groups_real_projectile_points():
+    match = make(1, [kill(1, 5, "1", "6")], {1: "T"})
+    rows = [
+        {"tick": 100, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 1, "y": 2, "z": 3},
+        {"tick": 102, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 4, "y": 5, "z": 6},
+        {"tick": 105, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 7, "y": 8, "z": 9},
+    ]
+    paths = parser.normalize_grenade_trajectories(rows, match.rounds)
+    assert len(paths) == 1
+    assert paths[0]["round"] == 1 and paths[0]["player"] == "P1"
+    assert [p["tick"] for p in paths[0]["points"]] == [100, 102, 105]
+
+
 def test_parser_rejects_garbage_with_real_awpy(tmp_path):
     f = tmp_path / "bad.dem"
     f.write_bytes(b"definitely not a demo" * 50)
