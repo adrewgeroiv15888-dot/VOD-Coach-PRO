@@ -82,6 +82,12 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const cards=Object.entries(p.by_class||{}).map(([k,v])=>`<div class="card"><b>${esc(clsNames[k]||k)}</b><p>${v.kills} убийств · HS ${pct(v.hs_pct)}</p><span class="mut">${Object.entries(v.weapons||{}).map(([w,n])=>esc(w)+": "+n).join(" · ")}</span></div>`).join("");
  const weapons=Object.entries(p.by_weapon||{}).map(([w,v])=>`<tr><td>${esc(w)}</td><td>${v.kills}</td><td>${v.headshots}</td><td>${pct(v.hs_pct)}</td></tr>`).join("");
  const advice=(p.weapon_advice||[]).map(a=>`<div class="card"><b>${esc(clsNames[a.weapon_class]||a.weapon_class)} · ${a.kills} убийств в демке</b><p>${esc(a.advice)}</p><span class="mut">События в раундах: ${a.evidence_rounds.join(", ")||"—"}</span></div>`).join("");
+ const deaths=(p.death_reviews||[]).map(d=>{const t=d.time_in_round==null?"время неизвестно":Math.floor(d.time_in_round/60)+":"+String(Math.floor(d.time_in_round%60)).padStart(2,"0");
+  const status={traded:"Размен состоялся",untraded:"Без размена",no_teammates_alive:"Тиммейтов уже не было"}[d.trade_status]||d.trade_status;
+  return '<div class="card"><b>Раунд '+d.round+' · '+t+' · '+esc(d.side||"сторона неизвестна")+'</b>'+
+  '<p>'+esc(status)+' · живых тиммейтов в момент смерти: '+d.teammates_alive+'</p>'+
+  '<p>'+esc(d.advice)+'</p><span class="mut">'+(d.opening_death?"Первая смерть раунда · ":"")+'Убийца: '+esc(d.killer||"неизвестен")+' · оружие убийцы: '+esc(d.killer_weapon||"неизвестно")+(d.awp_round?" · AWP-раунд (оружие смерти не подтверждено)":"")+'</span></div>';
+ }).join("");
  return `<h2>Личная статистика</h2><div class="grid">
  <div class="card"><b>K / D</b><h2>${p.kills} / ${p.deaths}</h2><span class="mut">K/D: ${p.kd??"—"}</span></div>
  <div class="card"><b>Headshot</b><h2>${p.headshots} (${pct(p.hs_pct)})</h2><span class="mut">Только убийства, где оружие/HS записаны в kill-событии</span></div>
@@ -90,6 +96,7 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
  <h3>Статистика по типу оружия</h3><div class="grid">${cards||'<div class="card mut">Нет распознанных убийств с оружием.</div>'}</div>
  <h3>По конкретному оружию</h3><div class="card"><table><tr><th>Оружие</th><th>Убийства</th><th>HS</th><th>HS%</th></tr>${weapons||'<tr><td colspan="4">Нет данных</td></tr>'}</table></div>
  <h3>Разбор по оружию</h3><div class="grid">${advice||'<div class="card mut">Пока недостаточно событий с известным оружием для подсказок.</div>'}</div>
+ <h3>Каждая смерть — отдельный разбор</h3><div class="grid">\${deaths||'<div class="card mut">В kill-событиях нет смертей выбранного игрока.</div>'}</div>
  <details class="card"><summary>Что статистика пока не считает</summary><ul>${p.limitations.map(x=>'<li>'+esc(x)+'</li>').join("")}</ul></details>`;
 }
 async function saveReport(){try{const r=await api("/api/report",{body:{match_id:state.result.match_id,steamid:state.result.steamid}});$("#rp").textContent="Сохранено: "+r.path}catch(e){$("#rp").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
