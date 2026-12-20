@@ -119,6 +119,7 @@ class Match:
     capabilities: dict = field(default_factory=dict)       # which optional datasets/columns were really available
     raw_kill_count: int = 0                                # kills received from the parser (= kills+post+unassigned)
     perf: dict = field(default_factory=dict)               # measured parse timings / row counts (filled by the loader)
+    map_snapshots: list = field(default_factory=list)        # sampled player positions/yaw/health for round playback
 
     def round_by_num(self, n: int) -> Optional[Round]:
         for r in self.rounds:
