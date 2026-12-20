@@ -432,7 +432,7 @@ function mapPlayerInventory(p,r,tick){
  if(!ticks.length){host.innerHTML="";return}
  const cursor=Math.max(0,Math.min(Number(state.mapCursor)||0,ticks.length-1)),lo=Math.floor(cursor),hi=Math.min(ticks.length-1,lo+1),alpha=cursor-lo;
  const first=rows.filter(x=>x.tick===ticks[lo]),second=new Map(rows.filter(x=>x.tick===ticks[hi]).map(x=>[x.steamid,x]));
- const frame=first.map(p=>{const q=second.get(p.steamid);if(!q)return p;let yaw=p.yaw;if(Number.isFinite(Number(p.yaw))&&Number.isFinite(Number(q.yaw))){let d=((Number(q.yaw)-Number(p.yaw)+540)%360)-180;yaw=Number(p.yaw)+d*alpha}return {...p,x:p.x+(q.x-p.x)*alpha,y:p.y+(q.y-p.y)*alpha,yaw,health:alpha<.5?p.health:q.health}});
+ const killEvents=(r.rounds||[]).find(x=>x.round===Number(state.mapRound))?.kills||[],deadAtCursor=new Set(killEvents.filter(k=>Number(k.tick)<=ticks[lo]).map(k=>k.victim));const frame=first.filter(p=>!deadAtCursor.has(p.name)).map(p=>{const q=second.get(p.steamid);if(!q)return p;let yaw=p.yaw;if(Number.isFinite(Number(p.yaw))&&Number.isFinite(Number(q.yaw))){let d=((Number(q.yaw)-Number(p.yaw)+540)%360)-180;yaw=Number(p.yaw)+d*alpha}return {...p,x:p.x+(q.x-p.x)*alpha,y:p.y+(q.y-p.y)*alpha,yaw,health:alpha<.5?p.health:q.health}});
  const tr=state.radar.transform||{},posX=Number(tr.pos_x),posY=Number(tr.pos_y),scale=Number(tr.scale);
  if(!Number.isFinite(posX)||!Number.isFinite(posY)||!Number.isFinite(scale)||!scale){host.innerHTML="";return}
  const point=p=>({x:(p.x-posX)/scale,y:(posY-p.y)/scale});let svg="",focus=null;
