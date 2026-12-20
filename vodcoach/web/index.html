@@ -717,8 +717,33 @@ async function loadRadar(mapOverride){
  try{state.radar=await api("/api/maps/"+encodeURIComponent(map));state.radarMap=map;const current=document.getElementById("radar-bg")||document.getElementById("grenade-radar-bg");if(current){current.src=state.radar.image;if(current.id==="radar-bg")current.onload=drawMap;else drawGrenadeRadar();}}
  catch(e){const frame=document.getElementById("map-frame");if(frame)frame.innerHTML='<div class="map-error">Не удалось загрузить радар: '+esc(e.message)+'</div>';}
 }
-function stopMapPlayback(){if(state.mapTimer){clearInterval(state.mapTimer);state.mapTimer=null}state.mapPlaying=false;const b=document.getElementById("map-play");if(b)b.textContent="Воспроизвести"}
-function startMapPlayback(reset=false){if(reset)stopMapPlayback();if(state.mapTimer)return;const rows=(state.result?.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound));const ticks=[...new Set(rows.map(x=>Number(x.tick)))].sort((a,b)=>a-b);if(!ticks.length){stopMapPlayback();return}state.mapPlaying=true;state.mapPlaybackTick=ticks[Math.max(0,Math.min(ticks.length-1,Math.floor(state.mapCursor)||0))];const rate=Number(state.result?.tick_rate)||64;const b=document.getElementById("map-play");if(b)b.textContent="Пауза";state.mapTimer=setInterval(()=>{state.mapPlaybackTick+=rate*0.05*state.mapSpeed;if(state.mapPlaybackTick>=ticks[ticks.length-1]){state.mapCursor=ticks.length-1;state.mapTick=ticks[ticks.length-1];stopMapPlayback();drawMap();return}let lo=0;while(lo<ticks.length-1&&ticks[lo+1]<state.mapPlaybackTick)lo++;const gap=Math.max(1,ticks[lo+1]-ticks[lo]);state.mapCursor=lo+(state.mapPlaybackTick-ticks[lo])/gap;state.mapTick=Math.floor(state.mapPlaybackTick);const slider=document.getElementById("map-tick");if(slider)slider.value=state.mapCursor;drawMap()},50)}
+function stopMapPlayback(){if(state.mapTimer){clearInterval(state.mapTimer);state.mapTimer=null}state.mapPlaying=false;state.mapPlaybackLastTime=0;const b=document.getElementById("map-play");if(b)b.textContent="Воспроизвести"}
+function startMapPlayback(reset=false){
+ if(reset)stopMapPlayback();if(state.mapTimer)return;
+ const rows=(state.result?.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound));
+ const ticks=[...new Set(rows.map(x=>Number(x.tick)))].sort((a,b)=>a-b);
+ if(!ticks.length){stopMapPlayback();return}
+ const cursor=Math.max(0,Math.min(ticks.length-1,Number(state.mapCursor)||0)),lo=Math.floor(cursor),hi=Math.min(ticks.length-1,lo+1);
+ state.mapPlaying=true;
+ state.mapPlaybackTick=ticks[lo]+(ticks[hi]-ticks[lo])*(cursor-lo);
+ state.mapPlaybackLastTime=performance.now();
+ const rate=Number(state.result?.tick_rate)||64;
+ const b=document.getElementById("map-play");if(b)b.textContent="Пауза";
+ state.mapTimer=setInterval(()=>{
+  const now=performance.now(),elapsed=Math.max(0,now-(state.mapPlaybackLastTime||now));
+  state.mapPlaybackLastTime=now;
+  state.mapPlaybackTick+=rate*(elapsed/1000)*state.mapSpeed;
+  if(state.mapPlaybackTick>=ticks[ticks.length-1]){
+   state.mapCursor=ticks.length-1;state.mapTick=ticks[ticks.length-1];stopMapPlayback();drawMap();return;
+  }
+  let index=0;while(index<ticks.length-1&&ticks[index+1]<state.mapPlaybackTick)index++;
+  const gap=Math.max(1,ticks[index+1]-ticks[index]);
+  state.mapCursor=index+(state.mapPlaybackTick-ticks[index])/gap;
+  state.mapTick=Math.floor(state.mapPlaybackTick);
+  const slider=document.getElementById("map-tick");if(slider)slider.value=state.mapCursor;
+  drawMap();
+ },50);
+}
 function toggleMapPlayback(){if(state.mapPlaying)stopMapPlayback();else startMapPlayback()}
 function changeMapRound(value){stopMapPlayback();state.mapRound=Number(value);state.mapCursor=0;state.mapTick=0;render()}
 function changeMapSpeed(value){if(value==="custom"){state.mapSpeed=Number(state.mapCustomSpeed)||1;const input=document.getElementById("map-custom-speed");if(input)input.style.display="";}else{state.mapSpeed=Number(value);const input=document.getElementById("map-custom-speed");if(input)input.style.display="none"}if(state.mapPlaying)startMapPlayback(true)}
