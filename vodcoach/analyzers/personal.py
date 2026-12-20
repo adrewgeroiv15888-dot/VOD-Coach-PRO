@@ -30,6 +30,29 @@ def weapon_class(weapon: str) -> str:
     return "other"
 
 
+WEAPON_LABELS = {
+    "elite": "Dual Berettas", "weapon_elite": "Dual Berettas",
+    "hkp2000": "P2000", "weapon_hkp2000": "P2000",
+    "usp_silencer": "USP-S", "weapon_usp_silencer": "USP-S",
+    "m4a1_silencer": "M4A1-S", "weapon_m4a1_silencer": "M4A1-S",
+    "ssg08": "SSG 08", "weapon_ssg08": "SSG 08",
+    "scar20": "SCAR-20", "g3sg1": "G3SG1",
+    "cz75a": "CZ75-Auto", "fiveseven": "Five-SeveN",
+    "mac10": "MAC-10", "mp5sd": "MP5-SD", "ump45": "UMP-45",
+    "xm1014": "XM1014", "sawedoff": "Sawed-Off", "mag7": "MAG-7",
+}
+
+
+def weapon_label(weapon: str | None) -> str:
+    raw = (weapon or "").strip()
+    if not raw:
+        return "неизвестно"
+    clean = raw.lower().removeprefix("weapon_")
+    if clean in WEAPON_LABELS:
+        return WEAPON_LABELS[clean]
+    return clean.upper() if clean in {"awp", "ak47", "deagle", "p250", "glock", "tec9", "nova", "negev"} else raw
+
+
 def _position_context(match, sid: str, tick: int, round_num: int, killer: str | None) -> dict | None:
     """Describe measured nearby positions at the closest snapshot before a death."""
     rows = [r for r in match.map_snapshots if r.get("round") == round_num]
@@ -67,7 +90,7 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
         "snapshot_age_seconds": round((tick - snap_tick) / (match.tick_rate or 64), 2),
         "x": round(player["x"], 1), "y": round(player["y"], 1),
         "yaw": player.get("yaw"), "health": player.get("health"),
-        "active_weapon": player.get("active_weapon"),
+        "active_weapon": weapon_label(player.get("active_weapon")) if player.get("active_weapon") else None,
         "teammates_nearby": sorted(allies, key=lambda x: x["distance"])[:3],
         "nearest_teammate_distance": min((x["distance"] for x in allies), default=None),
         "enemies_nearby": len(enemies),
@@ -93,27 +116,27 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
             is_opening = ctx is first_duel(timeline)
             if ctx.traded:
                 advice = ("Смерть была разменяна в пределах 5.25 секунды. Это не автоматически ошибка: "
-                          "проверь по VOD, помог ли размен занять позицию/пространство и не погиб ли второй игрок зря.")
+                          "Размен зафиксирован. Это не автоматически ошибка: важно, удалось ли команде сохранить позицию или занять пространство.")
                 trade_status = "traded"
             elif ctx.teammates_alive_before > 0:
                 advice = (f"На момент смерти оставалось живых тиммейтов: {ctx.teammates_alive_before}, "
                           "но ответного убийства в окне 5.25 секунды не зафиксировано. "
-                          "Проверь по VOD, был ли напарник достаточно близко для размена; "
+                          "По записи не подтверждено, мог ли напарник помочь: расстояние само по себе этого не доказывает. "
                           "если позиция была изолированной, заранее согласуй отход или поддержку.")
                 trade_status = "untraded"
             else:
                 advice = ("На момент смерти живых тиммейтов не оставалось — размен уже был невозможен. "
-                          "Проверь, можно ли было раньше отойти, сохранить оружие или изменить решение после потери команды.")
+                          "На будущее: после потери нескольких напарников оцени, можно ли безопасно отойти и сохранить оружие.")
                 trade_status = "no_teammates_alive"
             if is_opening:
-                advice += " Это также первая смерть раунда: отдельно проверь, был ли первый контакт необходим и была ли у тебя информация/поддержка."
+                advice += " Это первая смерть раунда. В похожей ситуации сначала оцени, есть ли рядом поддержка и что команда знает о соперниках."
             awp_context = rd.num in awp_rounds
             if awp_context:
                 advice += (" Раунд отмечен как AWP-раунд по выстрелам/покупке/убийствам, "
                            "но оружие именно в момент смерти демка не подтверждает.")
             reviews.append({
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
-                "side": sides.get(rd.num), "killer": k.attacker, "killer_weapon": k.weapon or None,
+                "side": sides.get(rd.num), "killer": k.attacker, "killer_weapon": weapon_label(k.weapon),
                 "opening_death": is_opening, "teammates_alive": ctx.teammates_alive_before,
                 "trade_status": trade_status, "awp_round": awp_context,
                 "victim_weapon_known": False,
