@@ -198,8 +198,10 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
             confidence = "средняя" if len(ct_rounds) >= 5 else "низкая"
 
     if not labels:
-        awp_rounds = len(match.awp_rounds_hint.get(sid, set()))
-        labels.append("AWPer" if awp_rounds >= 3 else "Rifler / универсал")
+        awp_rounds = set(match.awp_rounds_hint.get(sid, set()))
+        awp_rounds.update(k.round for k in match.kills
+                          if k.attacker == sid and k.round is not None and "awp" in (k.weapon or "").lower())
+        labels.append("AWPer" if len(awp_rounds) >= 3 else "Rifler / универсал")
     caveat = "Автооценка по статистике и позиционным снимкам. Открытый/закрытый плент пока не различается: у анализатора нет надёжной разметки зон карты."
     return {"label": " · ".join(labels), "roles": labels, "confidence": confidence, "limitations": caveat}
 
