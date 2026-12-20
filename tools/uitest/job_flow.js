@@ -69,6 +69,13 @@ async function waitFor(fn, ms = 20000, what = "condition") {
       { item_events: [{ steamid: "1", round: 1, tick: 20, item: "item_assaultsuit", action: "purchase" }] }, 30);
     check("2D inventory merges purchased armor omitted by periodic inventory snapshots",
       mergedArmor.some(item => /assaultsuit/i.test(item)));
+    const buyHtml = w.roundBroadcast({ round: 1, player_side: "CT", freeze_end_tick: 30, won: true,
+      kills: [], own_equipment: 0, enemy_equipment: 0 },
+      { tick_rate: 64, map_snapshots: [{ round: 1, tick: 30, steamid: "1", name: "P1",
+        side: "CT", health: 100, armor: 0, inventory: "ak47" }],
+        item_events: [{ round: 1, tick: 20, steamid: "1", item: "item_assaultsuit", action: "purchase" }] });
+    check("round buy HUD displays armor purchase next to HP even when snapshot armor is zero",
+      buyHtml.includes("armor-vitals") && buyHtml.includes("куплена"));
     const tabText = d.querySelector(".match-tabs").textContent;
     check("match workspace has player, map, best moments and statistics tabs; standalone grenades tab is removed",
       /Игрок/.test(tabText) && /Карта/.test(tabText) && /Лучшие моменты/.test(tabText) &&
