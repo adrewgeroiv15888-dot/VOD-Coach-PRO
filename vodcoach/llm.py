@@ -185,7 +185,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     rounds = []
     for rd in analysis.get("rounds", []):
         rounds.append({
-            "round": rd.get("round"), "side": rd.get("player_side"), "result": rd.get("won"),
+            "round": rd.get("round"), "side": rd.get("player_side"), "result": rd.get("won"), "winner_side": rd.get("winner_side"),
             "team_buy": rd.get("own_buy"), "team_equipment_value": rd.get("own_equipment"),
             "opponent_buy": rd.get("enemy_buy"), "opponent_equipment_value": rd.get("enemy_equipment"),
             "events": rd.get("kills", []),
@@ -198,7 +198,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "role_detected_by_current_analyzer": analysis.get("role_used"),
         "match_rounds": rounds,
         "player_stats": {k: personal.get(k) for k in (
-            "kills", "deaths", "kd", "headshots", "hs_pct", "opening", "by_class", "impact_score"
+            "kills", "deaths", "kd", "headshots", "hs_pct", "opening", "by_class", "impact_score", "role_profile"
         )},
         "death_episodes": [
             {**{k: d.get(k) for k in ("round", "time_in_round", "side", "killer", "killer_weapon",
