@@ -232,6 +232,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def plan(steamid: str, role: str = "rifler"):
         return build_plan(recurring_patterns(store, steamid), role)
 
+    @app.get("/api/ollama/models")
+    def ollama_models(url: str = "http://127.0.0.1:11434"):
+        return llm.list_models(url)
+
     @app.post("/api/explain")
     def explain(req: ExplainReq):
         try:
