@@ -119,6 +119,25 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     app.state.shared_knowledge = shared_knowledge
     register_shared_knowledge_routes(app, shared_knowledge)
 
+    def attach_shared_examples(payload: dict) -> dict:
+        enriched = dict(payload)
+        cfg = settings.get()
+        if cfg.get("shared_knowledge_auto_sync", True):
+            shared_knowledge.sync_if_due(cfg.get("shared_knowledge_url"))
+        map_name = enriched.get("map_name") or enriched.get("map")
+        context = {"map": map_name}
+        if enriched.get("teammates_alive") is not None and enriched.get("enemies_alive") is not None:
+            context["alive_diff"] = int(enriched["teammates_alive"]) - int(enriched["enemies_alive"])
+        found = shared_knowledge.search(context, 4)
+        enriched["shared_reference_cases"] = [
+            {"source": row["source"], "map": row["episode"].get("map"),
+             "alive": row["episode"].get("alive"), "kills": row["episode"].get("kills"),
+             "grenades": row["episode"].get("grenades"),
+             "evidence_note": "Исторический пример из общей базы; не доказательство для текущего эпизода."}
+            for row in found["matches"] if row["similarity"] > 0
+        ][:3]
+        return enriched
+
     @app.exception_handler(Exception)
     async def unhandled(request, exc):
         log.exception("Необработанная ошибка в %s", request.url.path)
@@ -335,7 +354,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain(req.finding, url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
+            return llm.explain(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
         except Exception as e:
             raise HTTPException(503, f"Облачный AI недоступен: {e}")
 
@@ -343,7 +362,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_moment(req.finding, url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
+            return llm.explain_moment(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
         except Exception as e:
             raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
 
@@ -351,7 +370,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_demo(req.analysis, url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
+            return llm.explain_demo(attach_shared_examples(req.analysis), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
         except Exception as e:
             raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
