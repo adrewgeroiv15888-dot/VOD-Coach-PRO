@@ -449,12 +449,43 @@ def build_personal_stats(match, sid: str) -> dict:
         "rounds": sorted({g.get("round") for g in utility_rows if g.get("round") is not None}),
     }
 
+    # Prefer official Awpy ADR. Fall back only to explicitly attributed damage events.
+    official_stats = match.player_stats.get(sid, {})
+    adr = None
+    try:
+        if official_stats.get("adr") is not None:
+            adr = round(float(official_stats["adr"]), 1)
+    except (TypeError, ValueError):
+        adr = None
+    damage_total = 0.0
+    damage_rows = 0
+    for event in match.damage_events:
+        fields = event.get("fields") or {}
+        attacker = (fields.get("attacker_steamid") or fields.get("attacker")
+                    or fields.get("attacker_id") or fields.get("attacker_userid"))
+        if str(attacker or "") != str(sid):
+            continue
+        amount = fields.get("dmg_health")
+        if amount is None:
+            amount = fields.get("damage_health")
+        if amount is None:
+            amount = fields.get("damage")
+        try:
+            value = float(amount)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            damage_total += value
+            damage_rows += 1
+    if adr is None and damage_rows and total_rounds:
+        adr = round(damage_total / total_rounds, 1)
+
     # A team shares one 100-point pool; the selected player's points are their share.
     team_contribution = _team_contribution(match, sid)
     impact_score = team_contribution.get("player_points")
     return {
         "role_profile": _infer_role_profile(match, sid, sides, kills),
-        "impact_score": impact_score,
+        "impact_score": impact_score,\n        "adr": adr,\n        "damage_total": round(damage_total, 1) if damage_rows else None,\n        "damage_events_used": damage_rows,
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,
         "utility": utility,
@@ -476,7 +507,7 @@ def build_personal_stats(match, sid: str) -> dict:
                       for w, v in sorted(by_weapon.items(), key=lambda x: (-x[1]["kills"], x[0]))},
         "by_side": {side: dict(v) for side, v in by_side.items()},
         "limitations": [
-            "ADR и точный нанесённый урон недоступны: в этой версии не загружается полный damage-датасет.",
+            "ADR берётся из Awpy stats; fallback рассчитывается только по player_hurt с подтверждённым SteamID атакующего и значением урона.",
             "KAST и ассисты не рассчитываются: kill-события не содержат полной информации об ассистах и выживании.",
             "Оружие в момент твоей смерти неизвестно; статистика оружия считает только оружие в твоих убийствах.",
             "Раунд считается активным только при зафиксированном убийстве или смерти игрока.",
