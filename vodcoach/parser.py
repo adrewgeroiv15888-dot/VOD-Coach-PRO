@@ -130,15 +130,17 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         except Exception as e:  # native parser errors
             raise DemoParseError(f"Ошибка парсера: {e}") from e
 
-        shots = items = None
+        shots = items = stats = None
         extra_warnings = []
-        for name in ("shots", "item_events"):
+        for name in ("shots", "item_events", "stats"):
             try:
                 val = getattr(demo, name)
                 if name == "shots":
                     shots = val
-                else:
+                elif name == "item_events":
                     items = val
+                else:
+                    stats = val
             except Exception as e:
                 extra_warnings.append(f"{name} не прочитан: {e}")
         # Player snapshots are sampled once per second plus exact death/fire event ticks.
@@ -159,11 +161,25 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         perf["rows"] = {"rounds": rounds.height, "kills": kills.height, "round_economy": econ.height,
                         "players": players.height, "shots": shots.height if shots is not None else None,
                         "item_events": items.height if items is not None else None,
+                        "stats": stats.height if stats is not None else None,
                         "snapshot_frames": len(snapshot_frames)}
         say("Нормализация данных")
         match = build_match(match_id=match_id, map_name=str(header.get("map_name", "unknown")),
                             tick_rate=demo.tick_rate, rounds_df=rounds, kills_df=kills, econ_df=econ,
                             players_df=players, shots_df=shots, items_df=items, source_path=str(original))
+        if stats is not None:
+            try:
+                stat_rows = stats.to_dicts() if hasattr(stats, "to_dicts") else stats.to_dict("records")
+                stat_fields = ("kills", "deaths", "assists", "adr", "kast", "opening_kills",
+                               "opening_deaths", "traded_deaths", "headshot_pct", "flash_assists",
+                               "utility_damage", "enemies_flashed", "flash_duration_dealt")
+                for raw in stat_rows:
+                    sid = str(raw.get("steamid") or "").strip()
+                    if not sid or sid in ("0", "None"):
+                        continue
+                    match.player_stats[sid] = {key: raw.get(key) for key in stat_fields if key in raw}
+            except Exception as e:
+                extra_warnings.append(f"Турнирная статистика игроков не нормализована: {e}")
         match.map_snapshots = normalize_snapshots(snapshot_frames, match.rounds, match.tick_rate)
         match.capabilities["positions"] = bool(match.map_snapshots)
         if items is not None:
@@ -204,7 +220,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         perf["normalize_s"] = timer.lap()
         match.warnings.extend(extra_warnings)
         match.perf = perf
-        del demo, rounds, kills, econ, players, shots, items, grenade_frame  # release the big native frames before returning
+        del demo, rounds, kills, econ, players, shots, items, stats, grenade_frame  # release the big native frames before returning
         return match
     finally:
         if own_tmp is not None:
