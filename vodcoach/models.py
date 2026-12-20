@@ -123,6 +123,7 @@ class Match:
     map_snapshots: list = field(default_factory=list)        # sampled player positions/yaw/health for round playback
     grenade_trajectories: list = field(default_factory=list) # observed per-tick projectile paths from the demo
     item_events: list = field(default_factory=list) # per-player purchases, pickups and drops for round HUD
+    player_stats: dict = field(default_factory=dict) # Awpy scoreboard: K/D/A, ADR, KAST and utility stats
 
     def round_by_num(self, n: int) -> Optional[Round]:
         for r in self.rounds:
