@@ -13,7 +13,7 @@
     button,select,input{font:inherit;color:inherit;background:#182536;border:1px solid #34465d;border-radius:7px;padding:7px 10px}
     button{cursor:pointer;font-weight:650}button:hover{background:#24364b}button.active{border-color:#ff713d;color:#ff9b72}
     select{min-width:130px}label{display:flex;align-items:center;gap:7px;color:#aab8ca;font-size:12px}
-    .stage{position:relative;min-height:0;background:#070b10}
+     .stage{position:relative;min-height:0;background:#070b10;overflow:hidden}.hud-top{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:18px;padding:8px 18px;background:#080d14e8;border:1px solid #40516a;border-radius:10px;box-shadow:0 8px 28px #0009;white-space:nowrap;pointer-events:none}.hud-score{font-size:23px;font-weight:900;font-variant-numeric:tabular-nums}.hud-round,.hud-clock{font-weight:850;font-variant-numeric:tabular-nums}.hud-clock{font-size:21px;color:#f6d17c}.hud-killfeed{position:absolute;z-index:3;right:12px;top:76px;width:min(290px,32%);display:flex;flex-direction:column;gap:5px;pointer-events:none}.hud-kill{padding:6px 9px;background:#080d14df;border:1px solid #35465c;border-radius:6px;font-size:11px;text-align:right}.hud-roster{position:absolute;z-index:3;top:82px;left:12px;width:180px;max-height:calc(100% - 100px);overflow:auto;background:#080d14d9;border:1px solid #35465c;border-radius:8px;padding:7px 10px;pointer-events:none}.hud-roster.right{left:auto;right:12px}.hud-roster h4{margin:2px 0 5px;font-size:10px;letter-spacing:1px;color:#aab8ca}.hud-player{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:4px 0;border-top:1px solid #263548;font-size:10px}.hud-player small{color:#8e9db1}.hud-player.dead{opacity:.42}.hud-player strong{font-variant-numeric:tabular-nums}.hud-roster .gear{color:#c1d0e2;font-size:9px;grid-column:1/-1}
     canvas{display:block;width:100%;height:100%;outline:none}
     .loading{position:absolute;inset:0;display:grid;place-items:center;background:#080d14e8;color:#b8c7d9;text-align:center;padding:24px;z-index:2}
     .loading[hidden]{display:none}.error{color:#ff9298;max-width:760px}
@@ -21,7 +21,7 @@
     .transport{display:flex;gap:6px;align-items:center}.transport button{min-width:40px}
     input[type=range]{width:100%;padding:0;accent-color:#ff713d}
     .muted{color:#8292a8;font-size:11px}.round-label{font-variant-numeric:tabular-nums;white-space:nowrap}
-    @media(max-width:720px){.bottom{grid-template-columns:1fr}.brand{width:100%}.top{gap:7px}select{min-width:100px}}
+    @media(max-width:720px){.bottom{grid-template-columns:1fr}.brand{width:100%}.top{gap:7px}select{min-width:100px}.hud-roster{width:125px;top:72px;padding:5px 7px}.hud-killfeed{width:34%;top:70px}.hud-top{gap:9px;padding:6px 10px}.hud-score{font-size:17px}}
   </style>
 </head>
 <body>
@@ -38,6 +38,10 @@
     </div>
     <div class="stage">
       <canvas id="scene" tabindex="0"></canvas>
+      <div class="hud-top"><div><span class="muted" id="hud-ct-name">CT</span><div class="hud-score" id="hud-ct-score">0</div></div><div class="hud-round" id="hud-round">ROUND —</div><div class="hud-clock" id="hud-clock">--:--</div><div class="hud-score" id="hud-t-score">0</div><div><span class="muted" id="hud-t-name">T</span></div></div>
+      <div class="hud-roster" id="hud-ct-roster"><h4>COUNTER-TERRORISTS</h4><div id="hud-ct-list"></div></div>
+      <div class="hud-roster right" id="hud-t-roster"><h4>TERRORISTS</h4><div id="hud-t-list"></div></div>
+      <div class="hud-killfeed" id="hud-killfeed"></div>
       <div class="loading" id="loading">Загружаю демку и 3D-карту…</div>
     </div>
     <div class="bottom">
