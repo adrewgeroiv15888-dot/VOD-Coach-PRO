@@ -234,6 +234,23 @@ nav button.on{background:#192637;border-color:#26394f}
 .map-scoreboard .score{font-size:26px;font-weight:900}.map-scoreboard .clock{font-size:23px;font-weight:900;color:#f5d17b}
 .map-killfeed{position:absolute;z-index:5;right:10px;top:66px;width:min(260px,38%);display:flex;flex-direction:column;gap:4px;padding:0;background:transparent;border:0;pointer-events:none}
 @media(max-width:620px){.map-scoreboard{top:8px;left:8px;transform:none;padding:6px 10px}.map-scoreboard .score{font-size:20px}.map-scoreboard .clock{font-size:18px}.map-killfeed{top:60px;width:48%;right:6px}}
+
+/* Side-by-side broadcast layout: team rosters flank the radar */
+.map-frame{display:grid;grid-template-columns:minmax(155px,190px) minmax(320px,1fr) minmax(155px,190px);grid-template-rows:auto minmax(320px,1fr);align-items:stretch;gap:0}
+.map-tournament-top{grid-column:1/-1;grid-row:1;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+.map-buy-rosters{display:contents}
+.map-edge-buy{grid-row:2;min-width:0;max-height:min(70vh,760px);overflow-y:auto;overflow-x:hidden;border:0;border-radius:0;padding:10px 8px;background:#0d141e;box-shadow:none}
+#map-own-edge{grid-column:1;grid-row:2;border-right:1px solid #27384b}
+#map-enemy-edge{grid-column:3;grid-row:2;border-left:1px solid #27384b}
+.radar-stage{grid-column:2;grid-row:2;min-width:0;width:100%;height:min(70vh,760px);min-height:320px;overflow:hidden}
+.radar-world{width:min(100%,min(70vh,760px));height:100%;max-width:100%}
+#radar-overlay{pointer-events:auto!important;touch-action:manipulation}
+.map-player-token{pointer-events:all;cursor:pointer}
+.map-player-token .hit-target{pointer-events:all;cursor:pointer}
+.map-player-token:hover>circle:not(.hit-target){stroke:#fff;stroke-width:5}
+.map-roster-player{cursor:pointer;user-select:none}
+@media(max-width:1050px){.map-shell{grid-template-columns:minmax(0,1fr)}.map-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}.map-side-head,.map-player-card{grid-column:1/-1}}
+@media(max-width:760px){.map-frame{grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(280px,1fr) auto}.map-tournament-top{grid-column:1/-1;grid-row:1;grid-template-columns:1fr auto 1fr}.radar-stage{grid-column:1/-1;grid-row:2;height:min(68vh,620px);min-height:280px}.map-edge-buy{grid-row:3;max-height:300px;border-top:1px solid #27384b}.map-edge-buy#map-own-edge{grid-column:1;border-right:1px solid #27384b}.map-edge-buy#map-enemy-edge{grid-column:2;border-left:0}.map-side{grid-template-columns:1fr}.map-side-head,.map-player-card{grid-column:1}}
 </style></head><body>
 <header><div class="logo">VOD<b>COACH</b> PRO</div><div class="mut" id="sys"></div></header>
 <div class="app-shell"><aside class="sidebar"><div class="sidebar-label">РАБОЧЕЕ МЕСТО</div><nav id="nav"></nav><div class="side-note">Локальный анализ демок<br>Данные остаются на этом компьютере</div></aside><section class="workspace"><div id="jobbar"></div><main id="main"></main></section></div>
@@ -491,7 +508,7 @@ function mapPlayerStats(name,r,steamid){
  const kills=official.kills??fallbackKills,deaths=official.deaths??fallbackDeaths,assists=official.assists??fallbackAssists,roster=[...new Set((r.map_snapshots||[]).map(x=>x.name))],rank=roster.map(n=>({name:n,k:all.filter(x=>x.attacker===n&&x.is_duel).length})).sort((a,b)=>b.k-a.k).findIndex(x=>x.name===name)+1;
  return {kills,deaths,assists,adr:official.adr,kast:official.kast,kd:deaths?(kills/deaths).toFixed(2):"—",rank,total:roster.length};
 }
-function selectMapPlayer(id){state.mapPlayer=String(id);const sel=document.getElementById("map-player");if(sel)sel.value=state.mapPlayer;drawMap()}
+function selectMapPlayer(id){state.mapPlayer=String(id);state.mapFollow=true;const sel=document.getElementById("map-player");if(sel)sel.value=state.mapPlayer;const follow=document.querySelector(".follow-toggle input[type=checkbox]");if(follow)follow.checked=true;drawMap()}
 function mapPlayerInventory(p,r,tick){
  if(p.inventory)return String(p.inventory).split(",").map(x=>x.trim()).filter(Boolean);
  const events=(r.item_events||[]).filter(x=>String(x.steamid)===String(p.steamid)&&x.round===Number(state.mapRound)&&x.tick<=tick);
