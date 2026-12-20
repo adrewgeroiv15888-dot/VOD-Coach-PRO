@@ -96,3 +96,24 @@ def test_weapon_labels_are_readable_for_new_players():
     assert weapon_label("Elite") == "Dual Berettas"
     assert weapon_label("weapon_elite") == "Dual Berettas"
     assert weapon_label("weapon_awp") == "AWP"
+
+
+def test_personal_stats_use_official_adr_when_available():
+    match = make(1, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T"})
+    match.player_stats["1"] = {"adr": 87.5}
+    stats = build_personal_stats(match, "1")
+    assert stats["adr"] == 87.5
+    assert stats["damage_total"] is None
+
+
+def test_personal_stats_fallback_adr_requires_attributed_damage_events():
+    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T"})
+    match.damage_events = [
+        {"round": 1, "tick": 100, "fields": {"attacker_steamid": "1", "dmg_health": 42}},
+        {"round": 1, "tick": 101, "fields": {"attacker_steamid": "2", "dmg_health": 99}},
+        {"round": 1, "tick": 102, "fields": {"dmg_health": 80}},
+    ]
+    stats = build_personal_stats(match, "1")
+    assert stats["damage_total"] == 42.0
+    assert stats["damage_events_used"] == 1
+    assert stats["adr"] == 21.0
