@@ -1206,11 +1206,8 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	if tick > r.maxTick {
 		r.maxTick = tick
 	}
-	// Sampling every other game tick remains smooth with interpolation and halves
-	// the expensive per-frame entity walk. Event handlers still retain exact ticks.
-	if tick%2 != 0 {
-		return
-	}
+	// Capture every demo tick (normally 64 Hz) so the 3D replay has dense,
+	// timestamp-accurate player positions. The renderer interpolates between ticks.
 	r.observeInitialRoundInventory(p)
 	r.recordDroppedEquipment(p, tick)
 	r.recordGrenadeProjectiles(p, tick)
