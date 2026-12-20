@@ -243,7 +243,7 @@ async function loadReplay(demoPath: string) {
 function animationFrame(now: number) {
   if (playing && replay) {
     if (lastFrame) {
-      const deltaSeconds = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
+      const deltaSeconds = Math.max(0, (now - lastFrame) / 1000);
       const nextTick = currentTick + deltaSeconds * tickRate * speed;
       if (nextTick >= maxTick) {
         setTick(maxTick);
@@ -286,6 +286,7 @@ $('sight').addEventListener('change', e => {
 });
 scene.setPlayerSelectHandler(selectPlayer);
 requestAnimationFrame(animationFrame);
+document.addEventListener('visibilitychange', () => { lastFrame = 0; });
 
 const params = new URLSearchParams(window.location.search);
 const demoPath = params.get('demo') || '';
