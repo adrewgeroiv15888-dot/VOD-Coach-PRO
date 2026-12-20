@@ -30,6 +30,51 @@ def weapon_class(weapon: str) -> str:
     return "other"
 
 
+def _position_context(match, sid: str, tick: int, round_num: int, killer: str | None) -> dict | None:
+    """Describe measured nearby positions at the closest snapshot before a death."""
+    rows = [r for r in match.map_snapshots if r.get("round") == round_num]
+    if not rows:
+        return None
+    prior_ticks = [r["tick"] for r in rows if r["tick"] <= tick]
+    snap_tick = max(prior_ticks) if prior_ticks else min(r["tick"] for r in rows)
+    if abs(tick - snap_tick) > max(2, int(match.tick_rate * 1.25)):
+        return None
+    frame = [r for r in rows if r["tick"] == snap_tick]
+    player = next((r for r in frame if r.get("steamid") == sid), None)
+    if not player:
+        return None
+
+    def distance(a, b):
+        return round(((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5)
+
+    side = (player.get("side") or "").lower()
+    allies, enemies = [], []
+    for other in frame:
+        if other.get("steamid") == sid:
+            continue
+        item = {"name": other.get("name") or other.get("steamid"),
+                "steamid": other.get("steamid"), "distance": distance(player, other)}
+        other_side = (other.get("side") or "").lower()
+        if side and other_side == side:
+            allies.append(item)
+        elif side and other_side and other_side != side:
+            enemies.append(item)
+    killer_row = next((r for r in frame if r.get("steamid") == killer), None)
+    return {
+        "snapshot_tick": snap_tick,
+        "snapshot_age_seconds": round((tick - snap_tick) / (match.tick_rate or 64), 2),
+        "x": round(player["x"], 1), "y": round(player["y"], 1),
+        "yaw": player.get("yaw"), "health": player.get("health"),
+        "active_weapon": player.get("active_weapon"),
+        "teammates_nearby": sorted(allies, key=lambda x: x["distance"])[:3],
+        "nearest_teammate_distance": min((x["distance"] for x in allies), default=None),
+        "enemies_nearby": len(enemies),
+        "nearest_enemy_distance": min((x["distance"] for x in enemies), default=None),
+        "killer_distance": distance(player, killer_row) if killer_row else None,
+        "killer_position_sampled": bool(killer_row),
+    }
+
+
 def _round_death_reviews(match, sid: str) -> list[dict]:
     """Explain each recorded death separately, using only kill-feed context."""
     sides = player_side_by_round(match, sid)
@@ -69,7 +114,9 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
                 "side": sides.get(rd.num), "killer": k.attacker, "killer_weapon": k.weapon or None,
                 "opening_death": is_opening, "teammates_alive": ctx.teammates_alive_before,
                 "trade_status": trade_status, "awp_round": awp_context,
-                "victim_weapon_known": False, "advice": advice,
+                "victim_weapon_known": False,
+                "position_context": _position_context(match, sid, k.tick, rd.num, k.attacker),
+                "advice": advice,
             })
     return sorted(reviews, key=lambda x: (x["round"], x["tick"]))
 
@@ -154,6 +201,7 @@ def build_personal_stats(match, sid: str) -> dict:
             "ADR и точный нанесённый урон недоступны: в этой версии не загружается полный damage-датасет.",
             "KAST и ассисты не рассчитываются: kill-события не содержат полной информации об ассистах и выживании.",
             "Оружие в момент твоей смерти неизвестно; статистика оружия считает только оружие в твоих убийствах.",
-            "Раунд считается активным только при зафиксированном убийстве или смерти игрока."
+            "Раунд считается активным только при зафиксированном убийстве или смерти игрока.",
+            "Позиционный контекст рассчитывается по ближайшему сохранённому снапшоту; расстояние не доказывает видимость или возможность размена."
         ],
     }
