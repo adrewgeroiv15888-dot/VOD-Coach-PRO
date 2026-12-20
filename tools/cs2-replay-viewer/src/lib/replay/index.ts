@@ -19,13 +19,15 @@ export function roundStart(round: RoundData): number {
 
 export function frameAt(frames: PlayerFrame[], tick: number): [PlayerFrame, PlayerFrame, number] | null {
   if (!frames.length) return null;
-  // Demo recording can start after warmup and a participant can stop emitting
-  // snapshots before the global demo end. Hold the nearest edge frame instead
-  // of hiding that player for the entire gap.
-  if (tick <= frames[0].tick) return [frames[0], frames[0], 0];
+  // Hold a nearby edge sample through short recording boundaries, but never
+  // leave a dead/stale actor frozen on the map for the rest of the match.
+  const maxHoldTicks = 3 * 64;
+  if (tick <= frames[0].tick) {
+    return frames[0].tick - tick <= maxHoldTicks ? [frames[0], frames[0], 0] : null;
+  }
   if (tick >= frames[frames.length - 1].tick) {
     const last = frames[frames.length - 1];
-    return [last, last, 0];
+    return tick - last.tick <= maxHoldTicks ? [last, last, 0] : null;
   }
   let low = 0;
   let high = frames.length - 1;
@@ -37,6 +39,10 @@ export function frameAt(frames: PlayerFrame[], tick: number): [PlayerFrame, Play
   const a = frames[Math.max(0, high)];
   const b = frames[Math.min(frames.length - 1, high + 1)];
   const span = b.tick - a.tick;
+  if (span > maxHoldTicks) {
+    const nearest = tick - a.tick <= b.tick - tick ? a : b;
+    return Math.abs(tick - nearest.tick) <= maxHoldTicks ? [nearest, nearest, 0] : null;
+  }
   return [a, b, span > 0 ? (tick - a.tick) / span : 0];
 }
 
