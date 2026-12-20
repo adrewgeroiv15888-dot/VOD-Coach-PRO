@@ -264,6 +264,7 @@ def _team_contribution(match, sid: str) -> dict:
         player_name = match.players.get(pid, {}).get("name") or pid
         utility_throws = sum(1 for g in match.grenade_trajectories if str(g.get("player") or "") == str(player_name))
         enemies_flashed = int(official.get("enemies_flashed") or 0)
+        flash_assists = int(official.get("flash_assists") or 0)
         clutches_won = int(official.get("clutches_won") or 0)
         traded_deaths = int(official.get("traded_deaths") or 0)
         # One shared team pool. Include combat, openings, utility, clutch and traded-death value;
@@ -288,7 +289,7 @@ def _team_contribution(match, sid: str) -> dict:
                              "kills": item["kills"], "deaths": item["deaths"],
                              "opening_wins": item["opening_wins"],
                              "opening_attempts": item["opening_attempts"], "assists": item["assists"],
-                             "utility_damage": item["utility_damage"], "utility_throws": item["utility_throws"], "enemies_flashed": item["enemies_flashed"],
+                             "utility_damage": item["utility_damage"], "utility_throws": item["utility_throws"], "enemies_flashed": item["enemies_flashed"], "flash_assists": item["flash_assists"],
                              "clutches_won": item["clutches_won"]})
     own = next((x for x in distribution if x["steamid"] == sid), None)
     return {"team_name": team_name, "team_pool": 100, "players": distribution,
