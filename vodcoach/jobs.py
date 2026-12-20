@@ -317,7 +317,8 @@ class JobManager:
                     if self.on_analysis_saved:
                         def learn_in_background(path=job.spec["path"]):
                             try:
-                                learned = self.on_analysis_saved(path)
+                                cached_match = match_cache.load(self.cache_dir, path) if self.cache_dir is not None else None
+                                learned = self.on_analysis_saved(path, match=cached_match)
                                 log.info("Pro Knowledge auto-learning: %s", learned)
                             except Exception:
                                 log.exception("Pro Knowledge не смог обучиться на демке %s", path)
