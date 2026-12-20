@@ -1,6 +1,9 @@
-"""Optional local LLM explainer (Ollama, runs on NVIDIA GPU when Ollama is installed with CUDA).
-It ONLY rephrases an already computed finding; it never produces findings and is off by default."""
+"""Optional local Ollama coach.
+It can explain an existing finding or synthesize a whole-match review from structured parsed demo data.
+The parser and deterministic analysis remain usable without Ollama."""
 from __future__ import annotations
+
+from .analyzers.coaching import tactical_principles_for_context, tactical_scenarios_for_death
 
 import json
 import shutil
@@ -75,40 +78,74 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
     if finding.get("round") is not None:
         facts["round"] = finding["round"]
+    tactical_context = tactical_principles_for_context(
+        map_name=finding.get("map_name"),
+        side=finding.get("side"),
+        time_in_round=finding.get("time_in_round"),
+        teammates_alive=finding.get("teammates_alive"),
+        enemies_alive=finding.get("enemies_alive"),
+    )
+    if tactical_context:
+        facts["conditional_cs2_tactical_principles"] = tactical_context
+    tactical_scenarios = tactical_scenarios_for_death(finding)
+    if tactical_scenarios:
+        facts["situation_specific_tactical_scenarios"] = tactical_scenarios
 
     pc = finding.get("position_context")
     if isinstance(pc, dict):
         facts["position"] = {
-            "nearby_teammate_distance_m": _friendly_distance(pc.get("nearest_teammate_distance")),
-            "nearby_opponent_distance_m": _friendly_distance(pc.get("nearest_enemy_distance")),
             "killer_distance_m": _friendly_distance(pc.get("killer_distance")),
             "health": pc.get("health"),
             "active_weapon": pc.get("active_weapon"),
             "snapshot_age_seconds": pc.get("snapshot_age_seconds"),
             "opponents_in_sample": pc.get("enemies_nearby"),
+            "killer_position_sampled": pc.get("killer_position_sampled"),
         }
-        facts["position_note"] = (
-            "Расстояния примерные, по прямой между записанными позициями. "
-            "Они не доказывают, что игроки видели друг друга или могли стрелять друг по другу."
-        )
 
+    coaching = finding.get("coaching_context")
+    if isinstance(coaching, dict):
+        clean_coaching = dict(coaching)
+        clean_coaching["facts"] = [
+            x for x in coaching.get("facts", [])
+            if "Ближайший союзник находился примерно" not in str(x)
+        ]
+        facts["death_review"] = clean_coaching
     system = (
-        "Ты спокойный персональный тренер по Counter-Strike 2. Объясняй так, чтобы понял новичок, "
-        "который не знает профессиональный сленг и технические термины. Пиши по-русски, короткими "
-        "абзацами и простыми словами. Не используй HU, тики, SteamID, сырые названия полей и кодовые "
-        "названия оружия. Вместо этого говори «примерно 8 метров», «в этом раунде», «две Beretta» и т.п. "
-        "Структура ответа: 1) Что произошло. 2) Что это значит для игрока. 3) Что конкретно попробовать "
-        "в следующем раунде. Не повторяй одно и то же и не превращай каждый ответ в общую рекомендацию "
-        "посмотреть VOD. Не используй фразы «проверь VOD» или «надо проверить видео» как универсальную "
-        "отписку. Если данных действительно недостаточно, точно назови недостающий факт и объясни, "
-        "какой вывод из-за этого нельзя сделать. Не придумывай причины, видимость, прострелы, намерения "
-        "игроков или события, которых нет во входных данных. Расстояния не доказывают видимость или возможность размена. "
-        "Отличай измеренный факт "
-        "от предположения. Не называй гипотезу доказанной ошибкой."
+        "Ты аналитик и тренер по Counter-Strike 2. Твоя задача — разобрать КАЧЕСТВО РЕШЕНИЯ до смерти, "
+        "а не объяснить смерть задним числом. Пиши по-русски, коротко, понятно и предметно. "
+        "Никогда не считай самостоятельный пик ошибкой сам по себе. Соло-пик может быть правильным, "
+        "если он нужен для раннего контроля участка, получения информации, проверки тайминга, ловли ротации, "
+        "создания давления или использования преимущества по гранатам/позиции. Также не считай отсутствие "
+        "размена доказательством плохого решения. Размен — только один из факторов и упоминается лишь если "
+        "факты действительно показывают, что союзник мог поддержать этот конкретный контакт. "
+        "Не советуй автоматически «держаться ближе», «ждать тиммейта», «не пикать» или «сменить угол». "
+        "Сначала выясни вероятную задачу эпизода и оцени альтернативы: продолжить пик, занять/удержать зону, "
+        "отойти, сменить тайминг, использовать гранату, сыграть вместе или сознательно принять риск. "
+        "Не выдумывай цель игрока: если она не видна из данных, назови несколько правдоподобных вариантов "
+        "и скажи, чего не хватает для вердикта. "
+        "Структура ответа: 1) Контекст и подтверждённые факты. 2) Оценка решения: оправдано, спорно или "
+        "недостаточно данных — объясни почему. 3) Что можно было сделать иначе именно здесь (не обязательно "
+        "изменять исходный план). 4) Один конкретный вывод на похожую ситуацию. "
+        "Если пик был тактически оправдан, прямо скажи это, даже если игрок умер; не выдумывай ошибку ради совета. "
+        "Учитывай, что зритель демки видит больше, чем игрок в момент раунда. Не придумывай видимость, прострелы, "
+        "намерения, гранаты, бомбу, экономику или коммуникацию, если этих данных нет. "
+        "Расстояния по прямой не доказывают линию видимости или возможность размена. Статус размена — только "
+        "результат после смерти, не оценка решения до неё. Отличай факты от гипотез и не называй гипотезу ошибкой. "
+        "Используй условные тактические принципы из контекста как идеи для проверки, а не как доказательство, "
+        "что ситуация точно произошла. Для CT учитывай перераспределение контроля после пустой проверки зоны, "
+        "ценность блокирующих дымов/молотовых при малом времени и сохранение маршрутов ротации. Для T в равных "
+        "ситуациях оцени синхронный контакт на одной стороне и не трать utility автоматически до выхода: "
+        "сначала проверь, нужна ли граната для безопасного входа. Учитывай исключения, позиции, C4, экономику, "
+        "количество игроков и оставшиеся гранаты. На Anubis не путай Water, B Main, Mid и подходы к сайтам; "
+        "если координаты/названия зон не определены парсером, не утверждай, что игрок контролировал конкретную зону. "
+        "Не используй технические поля, HU, тики, SteamID и сырые названия оружия."
     )
     prompt = (
-        "Объясни этот игровой эпизод простым языком. Используй ТОЛЬКО факты ниже. Дай один конкретный и выполнимый совет, "
-        "если данные позволяют. Не перечисляй технические детали, которые не помогают игроку.\n\n"
+        "Разбери один эпизод смерти. Не подгоняй его под универсальный совет. "
+        "Смотри на цель действия, тайминг, контроль карты, информацию, позицию, оружие, возможную поддержку "
+        "и пользу для команды. Если доступных фактов недостаточно, честно оставь вердикт неопределённым. "
+        "Используй только входные данные ниже.\n\n"
+        + " Используй ТОЛЬКО входные данные из этой карточки и не додумывай отсутствующие факты.\n\n"
         + json.dumps(facts, ensure_ascii=False)
     )
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
@@ -125,3 +162,155 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
     except Exception as e:
         raise RuntimeError(_ollama_error(e)) from e
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
+
+
+def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
+                   model: str = "qwen2.5:7b-instruct") -> dict:
+    """Explain a positive multi-kill sequence without treating outcome as proof of perfect decisions."""
+    required = ("title", "level", "summary", "metrics", "alternatives", "evidence")
+    missing = [k for k in required if k not in finding]
+    if missing:
+        raise ValueError("В карточке момента отсутствуют поля: " + ", ".join(missing))
+    facts = {k: finding[k] for k in required}
+    for key in ("round", "time_in_round", "side", "map_name", "position_context", "position_samples"):
+        if finding.get(key) is not None:
+            facts[key] = finding[key]
+    system = (
+        "Ты аналитик и тренер Counter-Strike 2. Разбери положительный игровой эпизод с несколькими убийствами. "
+        "Объясни не только результат, но и вероятную логику решений: тайминг, использование первого контакта, "
+        "смена или удержание позиции, изоляция дуэлей, направление внимания, оружие и доступная поддержка. "
+        "Не приписывай игроку намерения, которых нет в данных. Не утверждай, что он видел соперника или слышал "
+        "информацию, если это не подтверждено. Позиционные снимки редкие: они показывают только отдельные точки, "
+        "не точный маршрут между ними. Серия убийств сама по себе не доказывает оптимальность каждого решения и не означает, что каждое решение было идеальным. "
+        "Отделяй подтверждённые факты от вероятной тактической интерпретации. Если данных мало, укажи это. "
+        "Структура: 1) Что точно произошло; 2) Какие решения могли создать преимущество и почему; "
+        "3) Что можно повторить в похожей ситуации; 4) Какие детали нельзя подтвердить по демке. "
+        "Пиши по-русски кратко, предметно, без общих фраз и без SteamID."
+    )
+    prompt = "Разбери этот лучший момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
+    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+               "stream": False, "options": {"temperature": 0.15}}
+    req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
+        headers={"Content-Type": "application/json"},
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=240) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        answer = (data.get("response") or "").strip()
+        if not answer:
+            raise RuntimeError("Ollama вернул пустой ответ.")
+    except Exception as e:
+        raise RuntimeError(_ollama_error(e)) from e
+    return {"text": answer, "model": model,
+            "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
+
+def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
+                 model: str = "qwen2.5:7b-instruct") -> dict:
+    """Analyze the whole parsed match timeline; Ollama receives structured demo data, not the binary .dem."""
+    if not isinstance(analysis, dict) or not analysis.get("rounds"):
+        raise ValueError("Нет полной временной шкалы раундов для анализа.")
+    sid = str(analysis.get("steamid") or "")
+    snapshots = analysis.get("map_snapshots") or []
+    by_round = {}
+    for row in snapshots:
+        if row.get("round") is not None:
+            by_round.setdefault(int(row["round"]), []).append(row)
+    paths = {}
+    for rn, rows in by_round.items():
+        player_rows = [x for x in rows if str(x.get("steamid") or "") == sid]
+        ticks = sorted({int(x["tick"]) for x in player_rows if x.get("tick") is not None})
+        if not ticks:
+            continue
+        stride = max(1, len(ticks) // 4)
+        chosen = list(ticks[::stride][:4])
+        if ticks[-1] not in chosen:
+            chosen.append(ticks[-1])
+        samples = []
+        for tick in chosen:
+            frame = [x for x in rows if int(x.get("tick", -1)) == tick]
+            me = next((x for x in frame if str(x.get("steamid") or "") == sid), None)
+            if not me:
+                continue
+            def dist(row):
+                return ((float(row["x"])-float(me["x"]))**2 + (float(row["y"])-float(me["y"]))**2)**0.5
+            side = str(me.get("side") or "").lower()
+            allies = sorted((x for x in frame if x is not me and str(x.get("side") or "").lower() == side), key=dist)[:2]
+            enemies = sorted((x for x in frame if x is not me and str(x.get("side") or "").lower() != side), key=dist)[:2]
+            for x in [me, *allies, *enemies]:
+                samples.append({"tick": tick, "player": x.get("name") or "Игрок",
+                    "side": x.get("side"), "x": round(float(x["x"]), 1), "y": round(float(x["y"]), 1),
+                    "yaw": x.get("yaw"), "hp": x.get("health"), "weapon": x.get("active_weapon")})
+        paths[str(rn)] = samples
+    def clean_improvement(value):
+        if not isinstance(value, dict):
+            return value
+        cleaned = dict(value)
+        cleaned["facts"] = [x for x in value.get("facts", [])
+                            if "Ближайший союзник находился примерно" not in str(x)]
+        return cleaned
+
+    rounds = []
+    for rd in analysis.get("rounds", []):
+        rounds.append({
+            "round": rd.get("round"), "side": rd.get("player_side"), "result": rd.get("won"), "winner_side": rd.get("winner_side"),
+            "team_buy": rd.get("own_buy"), "team_equipment_value": rd.get("own_equipment"),
+            "opponent_buy": rd.get("enemy_buy"), "opponent_equipment_value": rd.get("enemy_equipment"),
+            "events": rd.get("kills", []),
+            "player_relevant_flags": [x for x in rd.get("flags", []) if "игрока" in x.lower() or "смерть" in x.lower()],
+            "player_path_samples": paths.get(str(rd.get("round")), []),
+        })
+    personal = analysis.get("personal_stats") or {}
+    facts = {
+        "map": analysis.get("map_name"), "player": analysis.get("player_name"),
+        "role_detected_by_current_analyzer": analysis.get("role_used"),
+        "match_rounds": rounds,
+        "player_stats": {k: personal.get(k) for k in (
+            "kills", "deaths", "kd", "headshots", "hs_pct", "opening", "by_class", "impact_score", "role_profile"
+        )},
+        "death_episodes": [
+            {**{k: d.get(k) for k in ("round", "time_in_round", "side", "killer", "killer_weapon",
+                "opening_death", "teammates_alive", "enemies_alive", "trade_status")},
+             "improvement": clean_improvement(d.get("improvement")),
+             "position_before_death": ({k: d.get("position_context", {}).get(k) for k in
+                ("x", "y", "yaw", "health", "active_weapon", "snapshot_age_seconds")}
+                if isinstance(d.get("position_context"), dict) else None)}
+            for d in personal.get("death_reviews", [])
+        ],
+        "limitations": [
+            "Это структурированная реконструкция демки, не просмотр видео/аудио.",
+            "Позиции — редкие снимки, а не каждый тик; видимость, коммуникация и точные линии огня не подтверждены.",
+            "Покупки представлены стоимостью экипировки команды, не индивидуальным балансом игроков.",
+            "Если гранаты, урон или ассисты не присутствуют в данных, не делай выводов о них."
+        ],
+    }
+    system = (
+        "Ты профессиональный аналитик Counter-Strike 2. Проанализируй ВЕСЬ матч, а не один эпизод. "
+        "Сопоставляй раунды между собой: стартовые решения, контроль карты, тайминги, перемещения, "
+        "первые дуэли, размены, закупы, повторяющиеся смерти и вклад игрока. "
+        "Не пересказывай каждый фраг и не пиши общие советы. Найди максимум 3 наиболее значимых "
+        "повторяющихся паттерна и дай конкретные действия для следующих матчей. "
+        "Отдельно оцени решения игрока с учётом информации, доступной ему в тот момент. "
+        "Не называй смерть ошибкой автоматически. Не выдумывай гранаты, урон, ассисты, бомбу, "
+        "коммуникацию, видимость или индивидуальный баланс, если этих данных нет. "
+        "Снимки позиций редкие: не утверждай точный маршрут между снимками. "
+        "Роль может быть определена приблизительно; если доказательств мало, скажи об этом. "
+        "Пиши по-русски кратко и предметно в формате: 1) Общая оценка; 2) 2-3 повторяющихся паттерна "
+        "с номерами раундов; 3) лучшие решения игрока; 4) конкретные исправления; 5) чего не хватает данным."
+    )
+    prompt = "Полная структурированная реконструкция матча ниже. Используй только её, не додумывай факты.\n\n" + json.dumps(facts, ensure_ascii=False)
+    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+               "stream": False, "options": {"temperature": 0.15, "num_ctx": 16384}}
+    req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
+        headers={"Content-Type": "application/json"},
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=600) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        answer = (data.get("response") or "").strip()
+        if not answer:
+            raise RuntimeError("Ollama вернул пустой ответ.")
+    except Exception as e:
+        raise RuntimeError(_ollama_error(e)) from e
+    return {"text": answer, "model": model,
+            "disclaimer": "ИИ изучил полную структурированную временную шкалу и доступные снимки демки. Это не просмотр видео/голоса; выводы ограничены данными парсера."}
+

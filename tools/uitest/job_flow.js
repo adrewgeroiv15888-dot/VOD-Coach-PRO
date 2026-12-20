@@ -1,8 +1,9 @@
 // Executes the REAL page (HTML+JS) in jsdom against a live VOD Coach server. Not a visual/browser test:
 // it verifies behaviour (DOM state, buttons, job bar, tabs), not pixels. Usage: node job_flow.js <baseUrl> <slow|ok> <demoPath>
-const { JSDOM } = require("jsdom");
+const { JSDOM, VirtualConsole } = require("jsdom");
 const [base, scenario, demo] = process.argv.slice(2);
 const checks = [];
+const jsdomErrors = [];
 const check = (name, ok, extra = "") => { checks.push({ name, ok: !!ok, extra }); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(fn, ms = 20000, what = "condition") {
@@ -12,8 +13,10 @@ async function waitFor(fn, ms = 20000, what = "condition") {
 }
 (async () => {
   const alerts = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on("jsdomError", e => jsdomErrors.push(e.stack || e.message));
   const dom = await JSDOM.fromURL(base, {
-    runScripts: "dangerously", resources: "usable", pretendToBeVisual: true,
+    runScripts: "dangerously", resources: "usable", pretendToBeVisual: true, virtualConsole,
     beforeParse(window) {
       window.fetch = (u, o) => fetch(new URL(u, base), o);
       window.alert = (m) => alerts.push(String(m));
@@ -23,7 +26,7 @@ async function waitFor(fn, ms = 20000, what = "condition") {
   const bar = () => d.querySelector("#jobbar").textContent;
   const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
   await waitFor(() => d.querySelector("#path"), 15000, "page render");
-  check("page renders with input and nav tabs", d.querySelectorAll("#nav button").length >= 6);
+  check("page renders with input and compact main navigation", d.querySelectorAll("#nav button").length >= 3);
   d.querySelector("#path").value = demo;
   if (scenario === "slow") {
     w.doScan();
@@ -49,17 +52,27 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     check("job bar reports total time and peak memory", /пик памяти [\d.]+ МБ/.test(bar()));
     d.querySelector("#pl").value = "1";
     w.doAnalyze();
-    await waitFor(() => d.querySelectorAll("#main .f").length > 0, 30000, "findings rendered");
-    check("analysis renders finding cards", d.querySelectorAll("#main .f").length > 0);
-    check("fact/conclusion/hypothesis tags are present", /Факт|Вывод|Гипотеза/.test(d.querySelector("#main").textContent));
-    w.go("rounds"); await waitFor(() => d.querySelectorAll("#main table tr").length >= 3, 10000, "round table");
-    check("round review table lists rounds", d.querySelectorAll("#main table tr").length >= 3);
+    await waitFor(() => d.querySelectorAll(".match-tabs button").length === 5, 30000, "match workspace tabs");
+    check("analysis opens a dedicated match workspace", d.querySelectorAll(".match-tabs button").length === 5 && !!d.querySelector(".player-overview"));
+    check("match workspace has player, map, grenades and statistics tabs (rounds tab removed)", /Игрок/.test(d.querySelector(".match-tabs").textContent) && /Карта/.test(d.querySelector(".match-tabs").textContent) && /Гранаты/.test(d.querySelector(".match-tabs").textContent) && /Лучшие моменты/.test(d.querySelector(".match-tabs").textContent) && /Статистика/.test(d.querySelector(".match-tabs").textContent) && !/Раунды/.test(d.querySelector(".match-tabs").textContent));
+    [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Лучшие моменты").click();
+    await waitFor(() => /Лучшие моменты|Мульти-киллы не найдены/.test(d.querySelector("#main").textContent), 10000, "best moments tab");
+    check("best moments tab opens and explains its multi-kill criteria", !!d.querySelector(".moment-card") || d.querySelector("#main").textContent.includes("Мульти-киллы не найдены"));
+    [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Гранаты").click();
+    await waitFor(() => !!d.querySelector(".lineup-item"), 15000, "grenade lineup library");
+    check("grenade tab loads the bundled lineup library", !!d.querySelector(".lineup-item") && /Библиотека раскидок/.test(d.querySelector("#main").textContent));
+    [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Статистика").click();
+    await waitFor(() => !!d.querySelector(".match-outcome"), 10000, "match statistics");
+    check("match statistics show result, contribution score and clickable round outcomes", !!d.querySelector(".match-outcome") && !!d.querySelector(".round-strip") && !!d.querySelector(".impact-card"));
+    d.querySelector(".round-result").click();
+    await waitFor(() => !!d.querySelector(".round-detail"), 10000, "expanded round details");
+    check("clicking a round reveals team buys and round events", !!d.querySelector(".round-detail") && /Наша команда/.test(d.querySelector(".round-detail").textContent));
     w.go("history"); await waitFor(() => d.querySelector("#main").textContent.includes("P1"), 10000, "history");
     check("history lists the saved analysis", true);
     w.go("settings"); await waitFor(() => d.querySelector("#main").textContent.includes("Система"), 10000, "settings");
     check("settings tab shows system info", d.querySelector("#main").textContent.includes("Журнал"));
   }
   check("no unexpected alerts", alerts.length === 0, alerts.join(" | "));
-  console.log(JSON.stringify({ scenario, checks }));
+  console.log(JSON.stringify({ scenario, checks, jsdomErrors }));
   process.exit(checks.every((c) => c.ok) ? 0 : 1);
-})().catch((e) => { console.log(JSON.stringify({ scenario, checks, fatal: String(e) })); process.exit(2); });
+})().catch((e) => { console.log(JSON.stringify({ scenario, checks, jsdomErrors, fatal: String(e) })); process.exit(2); });

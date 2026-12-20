@@ -53,6 +53,53 @@ def prepare_demo_file(path: str | Path, workdir: Path | None = None) -> Path:
     return out
 
 
+
+def normalize_grenade_trajectories(frame, rounds: list) -> list[dict]:
+    """Group Awpy's observed per-tick projectile positions into real grenade flight paths."""
+    if frame is None:
+        return []
+    rows = frame.to_dicts() if hasattr(frame, "to_dicts") else frame
+    grouped = {}
+    for row in rows:
+        try:
+            tick = int(row.get("tick"))
+            start_tick = int(row.get("start_tick", tick))
+            key = (row.get("entity_id"), row.get("entity_serial"), start_tick)
+            group = grouped.setdefault(key, {"meta": row, "points": []})
+            group["points"].append({
+                "tick": tick, "x": round(float(row["x"]), 2),
+                "y": round(float(row["y"]), 2), "z": round(float(row.get("z") or 0), 2)
+            })
+        except (TypeError, ValueError, KeyError):
+            continue
+    out = []
+    for key, group in grouped.items():
+        points = sorted(group["points"], key=lambda p: p["tick"])
+        if not points:
+            continue
+        start_tick = int(key[2])
+        rd = next((r for r in rounds if r.start_tick <= start_tick <= r.end_tick), None)
+        if rd is None:
+            continue
+        stride = max(1, (len(points) - 1) // 36)
+        sampled = points[::stride]
+        if sampled[-1]["tick"] != points[-1]["tick"]:
+            sampled.append(points[-1])
+        meta = group["meta"]
+        try:
+            end_tick = int(meta.get("end_tick") or points[-1]["tick"])
+        except (TypeError, ValueError):
+            end_tick = points[-1]["tick"]
+        out.append({
+            "round": rd.num, "entity_id": key[0], "entity_serial": key[1],
+            "type": str(meta.get("type") or "grenade"),
+            "player": str(meta.get("thrower_name") or "Неизвестный игрок"),
+            "side": str(meta.get("thrower_side") or ""),
+            "start_tick": start_tick, "end_tick": max(points[-1]["tick"], end_tick),
+            "points": sampled,
+        })
+    return sorted(out, key=lambda x: (x["round"], x["start_tick"]))
+
 def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
     """Parse a demo into a Match. `progress(stage_text)` is called between stages (parsing itself is one native call,
     so there is no percentage inside it). Temporary decompressed files are always removed."""
@@ -119,13 +166,21 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                             players_df=players, shots_df=shots, items_df=items, source_path=str(original))
         match.map_snapshots = normalize_snapshots(snapshot_frames, match.rounds, match.tick_rate)
         match.capabilities["positions"] = bool(match.map_snapshots)
+        grenade_frame = None
+        try:
+            grenade_frame = demo.grenades
+            match.grenade_trajectories = normalize_grenade_trajectories(grenade_frame, match.rounds)
+        except Exception as e:
+            extra_warnings.append(f"Траектории гранат не прочитаны: {e}")
+        match.capabilities["grenades"] = bool(match.grenade_trajectories)
+        perf["rows"]["grenade_trajectories"] = len(match.grenade_trajectories)
         if not match.map_snapshots:
             match.warnings.append("Позиции игроков не извлечены: карта и позиционный разбор для этой демки недоступны")
         perf["rows"]["map_snapshots"] = len(match.map_snapshots)
         perf["normalize_s"] = timer.lap()
         match.warnings.extend(extra_warnings)
         match.perf = perf
-        del demo, rounds, kills, econ, players, shots, items  # release the big native frames before returning
+        del demo, rounds, kills, econ, players, shots, items, grenade_frame  # release the big native frames before returning
         return match
     finally:
         if own_tmp is not None:

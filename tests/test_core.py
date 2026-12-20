@@ -42,6 +42,22 @@ def test_side_normalisation():
     assert norm_side(2) == "T" and norm_side("ct") == "CT" and norm_side("spec") is None and norm_side(None) is None
 
 
+def test_normalize_grenade_trajectories_groups_real_projectile_points():
+    match = make(1, [kill(1, 5, "1", "6")], {1: "T"})
+    rows = [
+        {"tick": 100, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 1, "y": 2, "z": 3},
+        {"tick": 102, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 4, "y": 5, "z": 6},
+        {"tick": 105, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 7, "y": 8, "z": 9},
+    ]
+    paths = parser.normalize_grenade_trajectories(rows, match.rounds)
+    assert len(paths) == 1
+    assert paths[0]["round"] == 1 and paths[0]["player"] == "P1"
+    assert [p["tick"] for p in paths[0]["points"]] == [100, 102, 105]
+
+
 def test_parser_rejects_garbage_with_real_awpy(tmp_path):
     f = tmp_path / "bad.dem"
     f.write_bytes(b"definitely not a demo" * 50)
@@ -245,6 +261,66 @@ def test_sync_roundtrip(tmp_path):
 
 
 # ---------- LLM (local mock of Ollama API) ----------
+def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions():
+    seen = {}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"response": " Полный разбор. "}).encode())
+        def log_message(self, *a): pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    analysis = {
+        "steamid": "76561198000000001", "map_name": "de_anubis", "player_name": "P1", "role_used": "rifler",
+        "rounds": [{"round": 1, "player_side": "T", "won": True, "winner_side": "T",
+                    "own_buy": "full", "own_equipment": 30000, "enemy_buy": "force", "enemy_equipment": 18000,
+                    "kills": [{"tick": 100, "time": "0:20", "attacker": "P1", "victim": "Enemy",
+                               "weapon": "ak47", "alive_before": "5T v 5CT"}], "flags": []}],
+        "map_snapshots": [
+            {"round": 1, "tick": 100, "steamid": "76561198000000001", "name": "P1", "side": "t",
+             "x": 10, "y": 20, "yaw": 90, "health": 87, "active_weapon": "ak47"},
+            {"round": 1, "tick": 100, "steamid": "2", "name": "Mate", "side": "t",
+             "x": 12, "y": 22, "yaw": 0, "health": 100, "active_weapon": "m4a1"},
+            {"round": 1, "tick": 100, "steamid": "3", "name": "Enemy", "side": "ct",
+             "x": 14, "y": 24, "yaw": 180, "health": 55, "active_weapon": "awp"},
+        ],
+        "personal_stats": {"kills": 1, "deaths": 0, "kd": None, "headshots": 0, "hs_pct": 0,
+            "opening": {"wins": 1, "attempts": 1}, "by_class": {}, "impact_score": 80,
+            "role_profile": {"label": "Star"},
+            "death_reviews": [{"round": 1, "killer": "Enemy",
+                "position_context": {"nearest_teammate_distance": 100, "x": 10, "y": 20, "health": 87},
+                "improvement": {"facts": ["Ближайший союзник находился примерно в 2,5 м"], "action": "Проверь тайминг."}}]},
+    }
+    out = llm.explain_demo(analysis, f"http://127.0.0.1:{srv.server_port}", "m")
+    srv.shutdown()
+    prompt = seen["body"]["prompt"]
+    assert out["text"] == "Полный разбор."
+    assert "P1" in prompt and "Enemy" in prompt and "full" in prompt and "Star" in prompt
+    assert "Ближайший союзник находился примерно" not in prompt
+    assert "76561198000000001" not in prompt
+
+
+def test_llm_explain_moment_uses_positive_decision_system_prompt():
+    seen = {}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"response": " Хорошая серия. "}).encode())
+        def log_message(self, *a): pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    finding = {"title": "Серия из трёх фрагов", "level": "hypothesis", "summary": "Оцени решения",
+               "metrics": {"kills": 3}, "alternatives": [],
+               "evidence": [{"text": "Игрок сменил позицию между контактами", "round": 4}]}
+    out = llm.explain_moment(finding, f"http://127.0.0.1:{srv.server_port}", "m")
+    srv.shutdown()
+    assert out["text"] == "Хорошая серия."
+    assert "положительный игровой эпизод" in seen["body"]["system"]
+    assert "редкие" in seen["body"]["system"] and "оптимальность" in seen["body"]["system"]
+
+
 def test_llm_explain_against_mock_server():
     seen = {}
 

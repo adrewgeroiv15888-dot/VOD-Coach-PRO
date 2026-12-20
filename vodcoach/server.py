@@ -54,6 +54,12 @@ class ExplainReq(BaseModel):
     model: str = "qwen2.5:7b-instruct"
 
 
+class DemoExplainReq(BaseModel):
+    analysis: dict
+    url: str = "http://127.0.0.1:11434"
+    model: str = "qwen2.5:7b-instruct"
+
+
 class PathReq(BaseModel):
     path: str
 
@@ -126,6 +132,14 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(403, f"Нет доступа к папке: {p}")
         entries.sort(key=lambda e: (e["type"] != "dir", e["name"].lower()))
         return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "entries": entries, "drives": _drives()}
+
+    @app.get("/api/grenade-lineups")
+    def grenade_lineups():
+        """MIT-licensed community grenade lineups bundled with the desktop app."""
+        path = web_dir() / "grenade_lineups.json"
+        if not path.exists():
+            raise HTTPException(404, "Библиотека раскидок не найдена")
+        return FileResponse(path, media_type="application/json")
 
     @app.get("/api/maps/{map_name}")
     def map_radar(map_name: str):
@@ -264,6 +278,20 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             return llm.explain(req.finding, req.url, req.model)
         except Exception as e:
             raise HTTPException(503, f"Локальная модель недоступна: {e}")
+
+    @app.post("/api/explain-moment")
+    def explain_moment(req: ExplainReq):
+        try:
+            return llm.explain_moment(req.finding, req.url, req.model)
+        except Exception as e:
+            raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
+
+    @app.post("/api/explain-demo")
+    def explain_demo(req: DemoExplainReq):
+        try:
+            return llm.explain_demo(req.analysis, req.url, req.model)
+        except Exception as e:
+            raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
     @app.post("/api/export")
     def export(req: PathReq):

@@ -116,32 +116,94 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
                 continue
             is_opening = ctx is first_duel(timeline)
             if ctx.traded:
-                advice = ("После твоей смерти союзник быстро убил соперника. Это помогло команде ответить, и сама по себе такая смерть не обязательно ошибка.")
                 trade_status = "traded"
+                outcome_note = "После твоей смерти зафиксирован ответный фраг."
             elif ctx.teammates_alive_before > 0:
-                advice = (f"Когда ты погиб, в живых оставалось союзников: {ctx.teammates_alive_before}, но быстро ответить на убийство никто не смог. "
-                          "Это не доказывает, что напарник мог помочь: он мог быть за стеной или занят другим соперником. "
-                          "В похожей ситуации держись ближе к союзнику или заранее договорись, кто прикрывает.")
                 trade_status = "untraded"
+                outcome_note = "После твоей смерти быстрый ответный фраг не зафиксирован."
             else:
-                advice = ("К моменту твоей смерти все союзники уже погибли, поэтому помочь было некому. Когда команда теряет игроков, подумай, можно ли отойти и сохранить дорогое оружие.")
                 trade_status = "no_teammates_alive"
-            if is_opening:
-                advice += " Ты первым погиб в раунде. Перед выходом на соперника оцени, есть ли рядом союзник, который сможет прикрыть тебя."
+                outcome_note = "К моменту твоей смерти живых союзников уже не осталось."
+            advice = (
+                outcome_note + " Это описание результата, а не оценка качества твоего решения. "
+                "Самостоятельный пик может быть правильным, если он решает задачу по контролю карты, "
+                "информации или таймингу. Нужен разбор цели и контекста до контакта."
+            )
             awp_context = rd.num in awp_rounds
             if awp_context:
                 advice += (" Раунд отмечен как AWP-раунд по выстрелам/покупке/убийствам, "
                            "но оружие именно в момент смерти демка не подтверждает.")
             reviews.append({
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
-                "side": sides.get(rd.num), "killer": k.attacker, "killer_weapon": weapon_label(k.weapon),
+                "map_name": match.map_name,
+                "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
+                "side": sides.get(rd.num), "killer": match.players.get(k.attacker, {}).get("name", "Неизвестный игрок"), "killer_weapon": weapon_label(k.weapon),
                 "opening_death": is_opening, "teammates_alive": ctx.teammates_alive_before,
                 "trade_status": trade_status, "awp_round": awp_context,
                 "victim_weapon_known": False,
                 "position_context": _position_context(match, sid, k.tick, rd.num, k.attacker),
+                "outcome_note": outcome_note,
                 "advice": advice,
             })
     return sorted(reviews, key=lambda x: (x["round"], x["tick"]))
+
+
+def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
+    """Conservative role hints; site-side anchor labels require zone metadata we do not yet have."""
+    labels = []
+    confidence = "низкая"
+    team = match.players.get(sid, {}).get("team")
+    if team:
+        teammates = [pid for pid, info in match.players.items() if info.get("team") == team]
+        counts = Counter(k.attacker for k in match.kills if k.is_duel and k.attacker in teammates)
+        ranked = sorted(teammates, key=lambda pid: (-counts.get(pid, 0), pid))
+        if len(ranked) >= 3 and counts.get(sid, 0) >= 2:
+            rank = ranked.index(sid) + 1
+            if rank == 1:
+                labels.append("Star")
+                confidence = "средняя"
+            elif rank == 2:
+                labels.append("Second star")
+                confidence = "средняя"
+
+    t_kills, isolated = 0, 0
+    for kill in kills:
+        if sides.get(kill.round) != "T" or kill.attacker != sid:
+            continue
+        rd = match.round_by_num(kill.round) if kill.round is not None else None
+        if not rd or rd.freeze_end_tick is None:
+            continue
+        elapsed = (kill.tick - rd.freeze_end_tick) / (match.tick_rate or 64)
+        if elapsed < 35:
+            continue
+        t_kills += 1
+        ctx = _position_context(match, sid, kill.tick, kill.round, None)
+        if ctx and (ctx.get("nearest_teammate_distance") or 0) >= 650:
+            isolated += 1
+    if t_kills >= 3 and isolated / max(1, t_kills) >= 0.6:
+        labels.insert(0, "Lurker")
+        confidence = "средняя" if t_kills >= 5 else "низкая"
+
+    ct_rows = [x for x in match.map_snapshots if x.get("steamid") == sid
+               and sides.get(x.get("round")) == "CT"]
+    ct_rounds = {x.get("round") for x in ct_rows}
+    if len(ct_rounds) >= 3 and len(ct_rows) >= 12:
+        xs = sorted(float(x["x"]) for x in ct_rows)
+        ys = sorted(float(x["y"]) for x in ct_rows)
+        mx, my = xs[len(xs)//2], ys[len(ys)//2]
+        radius = sorted(((float(x["x"])-mx)**2 + (float(x["y"])-my)**2)**0.5 for x in ct_rows)
+        compact_share = sum(v <= 450 for v in radius) / len(radius)
+        if compact_share >= 0.7:
+            labels.append("Опорник CT")
+            confidence = "средняя" if len(ct_rounds) >= 5 else "низкая"
+
+    if not labels:
+        awp_rounds = set(match.awp_rounds_hint.get(sid, set()))
+        awp_rounds.update(k.round for k in match.kills
+                          if k.attacker == sid and k.round is not None and "awp" in (k.weapon or "").lower())
+        labels.append("AWPer" if len(awp_rounds) >= 3 else "Rifler / универсал")
+    caveat = "Автооценка по статистике и позиционным снимкам. Открытый/закрытый плент пока не различается: у анализатора нет надёжной разметки зон карты."
+    return {"label": " · ".join(labels), "roles": labels, "confidence": confidence, "limitations": caveat}
 
 
 def build_personal_stats(match, sid: str) -> dict:
@@ -208,7 +270,17 @@ def build_personal_stats(match, sid: str) -> dict:
     death_reviews = _round_death_reviews(match, sid)
     for review in death_reviews:
         review["improvement"] = death_improvement(review)
+
+    # A deliberately limited impact estimate: only kill-feed and round-outcome data.
+    # It is not ADR/KAST and must never be presented as a complete player rating.
+    kd_component = min(1.0, (len(kills) / max(1, len(deaths))) / 1.5)
+    opening_component = opening["wins"] / opening["attempts"] if opening["attempts"] else 0.5
+    involvement_component = len({k.round for k in kills + deaths if k.round is not None}) / max(1, total_rounds)
+    impact_score = round(100 * (0.50 * kd_component + 0.30 * opening_component + 0.20 * involvement_component))
     return {
+        "role_profile": _infer_role_profile(match, sid, sides, kills),
+        "impact_score": impact_score,
+        "impact_basis": "Оценка только по K/D, первым дуэлям и участию в раундах; урон, ассисты, флеш-ассисты и полезность гранат не входят.",
         "weapon_advice": advice,
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),
