@@ -1,7 +1,11 @@
 """Shared CS2 knowledge foundation with explicit privacy boundaries."""
 from __future__ import annotations
-import json, sqlite3, time, uuid
+import json, sqlite3, time, uuid, urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
+
+DEFAULT_CORPUS_URL = "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json"
+MAX_CORPUS_BYTES = 20 * 1024 * 1024
 
 
 def _dump(value):
@@ -36,6 +40,8 @@ class SharedKnowledge:
     def __init__(self, database):
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
+        self._last_sync_attempt = 0.0
+        self._sync_state = {"status": "not_started", "last_sync": None, "error": None}
         with self._connect() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS shared_matches (
                 source_id TEXT PRIMARY KEY, source TEXT NOT NULL, map_name TEXT,
@@ -87,7 +93,34 @@ class SharedKnowledge:
             maps = [r[0] for r in db.execute("SELECT DISTINCT map_name FROM shared_matches WHERE map_name<>'' ORDER BY map_name")]
         return {"matches": total, "by_source": {r["source"]:r["n"] for r in rows},
                 "maps": maps, "pending_contributions": pending, "sync_mode":"manual_curated_json",
-                "privacy":"Локальные демки не отправляются автоматически."}
+                "privacy":"Локальные демки не отправляются автоматически.", "remote_sync":dict(self._sync_state)}
+
+    def sync_from_url(self, url=DEFAULT_CORPUS_URL, timeout=25):
+        parsed = urlparse(str(url))
+        if parsed.scheme != "https" or parsed.hostname != "raw.githubusercontent.com":
+            raise ValueError("Общая база должна загружаться только по HTTPS с raw.githubusercontent.com")
+        request = urllib.request.Request(str(url), headers={"User-Agent": "VODCoachPRO/1.0", "Accept": "application/json"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(MAX_CORPUS_BYTES + 1)
+        if len(raw) > MAX_CORPUS_BYTES:
+            raise ValueError("Общий корпус превышает лимит 20 MiB")
+        corpus = json.loads(raw.decode("utf-8"))
+        result = self.import_corpus(corpus)
+        self._sync_state = {"status": "success", "last_sync": time.time(), "error": None,
+                            "imported": result["imported"], "url": str(url)}
+        return result
+
+    def sync_if_due(self, url=DEFAULT_CORPUS_URL, interval_seconds=21600):
+        now = time.time()
+        if now - self._last_sync_attempt < interval_seconds:
+            return {"skipped": True, **self._sync_state}
+        self._last_sync_attempt = now
+        try:
+            return self.sync_from_url(url)
+        except Exception as exc:
+            self._sync_state = {"status": "error", "last_sync": now, "error": str(exc)[:300],
+                                "url": str(url)}
+            return {"skipped": False, **self._sync_state}
 
     def contribute(self, match_id, episodes, consent):
         if consent is not True:
