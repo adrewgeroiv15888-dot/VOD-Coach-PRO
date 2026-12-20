@@ -64,7 +64,7 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     check("utility throws remain unknown when grenade telemetry is unavailable",
       w.teamMetric({ capabilities: { grenades: false }, players: { "1": { name: "P1" } }, grenade_trajectories: [] },
         { steamid: "1" }, "utility_throws") === "—");
-    w.state.mapRound = 1;
+    w.eval('state.mapRound = 1');
     const mergedArmor = w.mapPlayerInventory({ steamid: "1", inventory: "ak47" },
       { item_events: [{ steamid: "1", round: 1, tick: 20, item: "item_assaultsuit", action: "purchase" }] }, 30);
     check("2D inventory merges purchased armor omitted by periodic inventory snapshots",
