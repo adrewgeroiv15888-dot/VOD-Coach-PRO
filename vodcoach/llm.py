@@ -228,7 +228,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "death_episodes": [
             {**{k: d.get(k) for k in ("round", "time_in_round", "side", "killer", "killer_weapon",
                 "opening_death", "teammates_alive", "enemies_alive", "trade_status")},
-             "improvement": clean_improvement(d.get("improvement"))},
+             "improvement": clean_improvement(d.get("improvement")),
              "position_before_death": ({k: d.get("position_context", {}).get(k) for k in
                 ("x", "y", "yaw", "health", "active_weapon", "snapshot_age_seconds")}
                 if isinstance(d.get("position_context"), dict) else None)}
