@@ -22,3 +22,15 @@ def test_pro_knowledge_api_and_dashboard(tmp_path):
     assert client.post("/api/pro-knowledge/similar", json={"context": {"map": "de_mirage"}}).status_code == 200
     assert client.post("/api/pro-knowledge/import", json={}).status_code == 400
     assert client.post("/api/open-folder", json={"name": "pro_demos"}).status_code == 200
+
+
+def test_pro_knowledge_javascript_syntax():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if not node:
+        return
+    script = Path(__file__).parent.parent / "vodcoach" / "web" / "pro_knowledge.js"
+    checked = subprocess.run([node, "--check", str(script)], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
