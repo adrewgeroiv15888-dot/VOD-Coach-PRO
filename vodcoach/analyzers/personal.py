@@ -233,10 +233,12 @@ def _team_contribution(match, sid: str) -> dict:
               if team_name and info.get("team") == team_name]
     if not roster:
         sid_sides = player_side_by_round(match, sid)
-        anchor_round = next((rd.num for rd in match.rounds if sid_sides.get(rd.num)), None)
-        anchor_side = sid_sides.get(anchor_round) if anchor_round is not None else None
-        if anchor_side:
-            roster = [pid for pid in match.players if player_side_by_round(match, pid).get(anchor_round) == anchor_side]
+        for pid in match.players:
+            other_sides = player_side_by_round(match, pid)
+            common_round = next((rd.num for rd in match.rounds
+                                 if sid_sides.get(rd.num) and other_sides.get(rd.num)), None)
+            if common_round is not None and sid_sides[common_round] == other_sides[common_round]:
+                roster.append(pid)
     if sid not in roster:
         roster.append(sid)
     stats = {}
