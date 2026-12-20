@@ -38,6 +38,9 @@ jobs:
         run: |
           Push-Location tools/cs2-replay-viewer/frontend
           npm install --no-audit --no-fund
+          if (-not (Test-Path ..\node_modules)) {
+            New-Item -ItemType Junction -Path ..\node_modules -Target (Join-Path $PWD "node_modules") | Out-Null
+          }
           npm run build
           Pop-Location
       - name: Install UI test dependencies
