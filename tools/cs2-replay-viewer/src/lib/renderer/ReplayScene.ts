@@ -118,6 +118,10 @@ const SOLID_PHYSICS_NAMES = new Set([
 interface PlayerVisual {
   body: Group;
   bodyMaterial: MeshBasicMaterial;
+  leftArm: Mesh<CylinderGeometry, MeshBasicMaterial>;
+  rightArm: Mesh<CylinderGeometry, MeshBasicMaterial>;
+  leftLeg: Mesh<CylinderGeometry, MeshBasicMaterial>;
+  rightLeg: Mesh<CylinderGeometry, MeshBasicMaterial>;
   healthBar: Group;
   healthFill: Mesh<PlaneGeometry, MeshBasicMaterial>;
   nameLabel: Sprite;
@@ -455,6 +459,10 @@ export class ReplayScene {
       this.playerVisuals.set(player.steamId, {
         body,
         bodyMaterial: material,
+        leftArm,
+        rightArm,
+        leftLeg,
+        rightLeg,
         healthBar,
         healthFill,
         nameLabel,
@@ -758,6 +766,16 @@ export class ReplayScene {
         visual.direction
       );
       visual.body.rotation.y = (interpolatedYaw * Math.PI) / 180;
+      const frameTicks = Math.max(1, b.tick - a.tick);
+      const frameSeconds = frameTicks / tickRate;
+      const travel = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      const movement = Math.min(1, (travel / frameSeconds) / 210);
+      const gait = Math.sin((this.tick / tickRate) * 9.5);
+      const gaitAmount = movement * (ducking ? 0.28 : 0.48);
+      visual.leftArm.rotation.x = -gait * gaitAmount;
+      visual.rightArm.rotation.x = gait * gaitAmount;
+      visual.leftLeg.rotation.x = gait * gaitAmount * 1.15;
+      visual.rightLeg.rotation.x = -gait * gaitAmount * 1.15;
       visual.sightLine.material.color.setHex(teamColor);
       this.updateSightLineGeometry(visual);
     }
