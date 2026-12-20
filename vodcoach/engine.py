@@ -28,6 +28,7 @@ class AnalysisResult:
     personal_stats: dict = field(default_factory=dict)
     map_snapshots: list = field(default_factory=list)
     grenade_trajectories: list = field(default_factory=list)
+    item_events: list = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {"match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
@@ -35,7 +36,7 @@ class AnalysisResult:
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
                 "rounds": self.rounds, "warnings": self.warnings,
                 "unknown_side_rounds": self.unknown_side_rounds, "personal_stats": self.personal_stats,
-                "map_snapshots": self.map_snapshots, "grenade_trajectories": self.grenade_trajectories}
+                "map_snapshots": self.map_snapshots, "grenade_trajectories": self.grenade_trajectories, "item_events": self.item_events}
 
 
 def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = False) -> AnalysisResult:
@@ -61,4 +62,4 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                           team_analysis=team, findings=findings, rounds=review_rounds(match, steamid),
                           warnings=warnings, unknown_side_rounds=info.unknown_rounds,
                           personal_stats=build_personal_stats(match, steamid),
-                          map_snapshots=match.map_snapshots, grenade_trajectories=match.grenade_trajectories)
+                          map_snapshots=match.map_snapshots, grenade_trajectories=match.grenade_trajectories, item_events=match.item_events)
