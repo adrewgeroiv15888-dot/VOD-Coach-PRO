@@ -129,7 +129,7 @@ function updateBroadcastHud(force = false) {
         '<b class="hp-pill">' + Math.max(0, f.health) + '<small>HP</small></b>' +
         (armorKnown && f.armor > 0 ? '<b class="armor-pill"><img class="hud-icon" src="/3d-viewer/equipment-icons/' + armorIcon + '" alt="Armor">' + f.armor + '</b>' : '')) +
         '</span></div>' +
-        '<div class="hud-player-gear">' + (weapon ? itemIcon(weapon, weapon) : '') +
+        '<div class="hud-player-gear">' + (weapon ? itemIcon(f.weapon || weapon, weapon) : '') +
         '<span class="hud-money">$' + Math.max(0, f.money).toLocaleString('en-US') + '</span>' +
         '<span class="hud-utility-icons">' + utilityIcons + '</span></div></div>';
     }).join('') || '<span class="muted">Нет данных игроков</span>';
