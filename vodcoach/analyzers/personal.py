@@ -135,11 +135,23 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
                            "но оружие именно в момент смерти демка не подтверждает.")
             round_won = bool(rd.winner_side and rd.winner_side == k.victim_side)
             earlier_kill = any(x.is_duel and x.attacker == sid and x.tick < k.tick for x in match.kills if x.round == rd.num)
-            # A positive episode is marked clean only when a trade is confirmed and the team converts the round.
-            # Otherwise keep it disputed: a missing trade or a death alone cannot establish an error.
-            review_category = "Без ошибок" if ctx.traded and round_won and earlier_kill else "Спорный момент"
+            mine_before = ctx.t_before if k.victim_side == "T" else ctx.ct_before
+            enemy_before = ctx.ct_before if k.victim_side == "T" else ctx.t_before
+            # A clean label needs several positive facts. An error label needs several independent
+            # warning signals; no-trade or no-teammates alone never decides the category.
+            if ctx.traded and round_won and earlier_kill:
+                review_category = "Без ошибок"
+                review_category_reason = "Есть ответный фраг, игрок ранее принёс убийство, команда выиграла раунд."
+            elif (not is_opening and ctx.teammates_alive_before > 0 and not ctx.traded
+                  and mine_before > enemy_before and not earlier_kill
+                  and rd.winner_side == k.attacker_side):
+                review_category = "Ошибка"
+                review_category_reason = "Предварительный сигнал: смерть не в первом контакте, команда имела численный перевес, размена и личного фрага до смерти нет, раунд проигран. Проверь цель выхода, информацию, позиции, utility и бомбу."
+            else:
+                review_category = "Спорный момент"
+                review_category_reason = "Данных недостаточно для уверенного вердикта; исход размена и число живых не оцениваются отдельно от контекста."
             reviews.append({
-                "review_category": review_category,
+                "review_category": review_category, "review_category_reason": review_category_reason,
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
                 "map_name": match.map_name,
                 "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
