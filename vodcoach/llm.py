@@ -65,9 +65,14 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
         raise ValueError("В карточке анализа отсутствуют поля: " + ", ".join(missing))
     facts = {k: finding[k] for k in required}
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
+    for key in ("round", "tick", "position_context"):
+        if key in finding:
+            facts[key] = finding[key]
     prompt = ("Ты тренер по CS2. Перескажи вывод простым языком в 3-5 предложениях. "
               "Используй ТОЛЬКО данные ниже, не добавляй новых фактов, цифр и причин. "
-              "Не называй гипотезу фактом. Если данных мало, прямо скажи об этом.\n\n" +
+              "Не называй гипотезу фактом. Позиции и расстояния описывают только геометрию снапшота, "
+              "они не доказывают видимость, прострел или возможность размена. "
+              "Если снапшот отсутствует или данных мало, прямо скажи, что причину смерти установить нельзя.\\n\\n" +
               json.dumps(facts, ensure_ascii=False))
     payload = {"model": model.strip(), "prompt": prompt, "stream": False}
     req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
