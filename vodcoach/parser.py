@@ -193,7 +193,8 @@ def _event_frame_rows(frame, event_name: str, rounds: list[Round]) -> list[dict]
 
 
 def project_match_to_radar(match: Match, projector=None) -> None:
-    """Attach Awpy's canonical world-to-radar projection to every observed position."""
+    """Attach Awpy's canonical radar projection and floor level to positions."""
+    meta = None
     if projector is None:
         try:
             from awpy import data
@@ -206,17 +207,24 @@ def project_match_to_radar(match: Match, projector=None) -> None:
             # Older Awpy versions expose the same conversion from plot.utils.
             from awpy.plot.utils import game_to_pixel_axis
             projector = game_to_pixel_axis
+    lower = (meta or {}).get("verticalsections", {}).get("lower") or {}
     for row in match.map_snapshots:
         if row.get("x") is None or row.get("y") is None:
             continue
         row["radar_x"] = float(projector(match.map_name, float(row["x"]), "x"))
         row["radar_y"] = float(projector(match.map_name, float(row["y"]), "y"))
+        if meta:
+            z = float(row.get("z") or 0)
+            row["radar_level"] = "lower" if lower and float(lower["AltitudeMin"]) <= z < float(lower["AltitudeMax"]) else "upper"
     for trajectory in match.grenade_trajectories:
         for point in trajectory.get("points") or []:
             if point.get("x") is None or point.get("y") is None:
                 continue
             point["radar_x"] = float(projector(match.map_name, float(point["x"]), "x"))
             point["radar_y"] = float(projector(match.map_name, float(point["y"]), "y"))
+            if meta:
+                z = float(point.get("z") or 0)
+                point["radar_level"] = "lower" if lower and float(lower["AltitudeMin"]) <= z < float(lower["AltitudeMax"]) else "upper"
 
 
 def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
