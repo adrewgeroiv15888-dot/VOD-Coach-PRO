@@ -194,18 +194,22 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         return FileResponse(path, media_type="application/json")
 
     @app.get("/api/maps/{map_name}")
-    def map_radar(map_name: str):
+    def map_radar(map_name: str, lower: bool = False):
         """Return the official Awpy radar and its world-coordinate transform for the selected CS2 map."""
         if not re.fullmatch(r"[a-z0-9_]{2,48}", map_name):
             raise HTTPException(400, "Некорректное имя карты")
         try:
             from awpy import data as awpy_data
-            radar = awpy_data.radar_path(map_name)
             meta = awpy_data.map_data().get(map_name)
+            has_lower = bool((meta or {}).get("verticalsections", {}).get("lower"))
+            if lower and not has_lower:
+                raise HTTPException(404, f"Нижний уровень для карты {map_name} не определён")
+            radar = awpy_data.radar_path(map_name, lower=lower)
             if not radar or not radar.exists() or not meta:
                 raise HTTPException(404, f"Радар для карты {map_name} не найден")
             encoded = base64.b64encode(radar.read_bytes()).decode("ascii")
             return {"map": map_name, "image": "data:image/png;base64," + encoded,
+                    "lower": lower, "has_lower_level": has_lower,
                     "transform": {k: meta.get(k) for k in ("pos_x", "pos_y", "scale", "rotate", "zoom")}}
         except HTTPException:
             raise
