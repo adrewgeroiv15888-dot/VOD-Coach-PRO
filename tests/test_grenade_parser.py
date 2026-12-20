@@ -26,3 +26,19 @@ def test_grenade_rows_outside_rounds_are_ignored():
     assert normalize_grenade_trajectories(
         [{"tick": 600, "entity_id": 1, "x": 1, "y": 2}], rounds
     ) == []
+
+
+def test_grenade_reentry_with_same_entity_handle_starts_new_trajectory():
+    rounds = [SimpleNamespace(num=1, start_tick=100, end_tick=500)]
+    rows = [
+        {"tick": 128, "start_tick": 120, "end_tick": 130, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_steamid": "765", "x": 1, "y": 2, "z": 3},
+        {"tick": 129, "start_tick": 120, "end_tick": 130, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_steamid": "765", "x": 2, "y": 3, "z": 4},
+        {"tick": 240, "start_tick": 230, "end_tick": 250, "entity_id": 7, "entity_serial": 2,
+         "type": "smoke", "thrower_steamid": "765", "x": 8, "y": 9, "z": 10},
+    ]
+    paths = normalize_grenade_trajectories(rows, rounds)
+    assert len(paths) == 2
+    assert [path["start_tick"] for path in paths] == [120, 230]
+    assert [len(path["points"]) for path in paths] == [2, 1]
