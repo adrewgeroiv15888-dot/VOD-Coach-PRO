@@ -8,7 +8,7 @@ export default defineConfig({
   resolve: { alias: { '$lib': resolve(here, '../src/lib') } },
   build: {
     outDir: resolve(here, '../../../vodcoach/web/3d-viewer'),
-    emptyOutDir: true,
+    emptyOutDir: false,
     sourcemap: false,
     target: 'es2022'
   }
