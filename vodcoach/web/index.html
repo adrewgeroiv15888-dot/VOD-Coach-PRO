@@ -452,7 +452,7 @@ function utilitySummary(p,sid,match){
  const official=(match?.player_stats||{})[String(sid)]||{};
  const playerName=match?.players?.[String(sid)]?.name||match?.players?.[String(sid)]?.player_name;
  const trajectoryRows=Array.isArray(match?.grenade_trajectories)?match.grenade_trajectories:null;
- const derivedThrows=trajectoryRows&&playerName?trajectoryRows.filter(g=>String(g.player||g.thrower||"")===String(playerName)).length:null;
+ const derivedThrows=match?.capabilities?.grenades===true&&trajectoryRows&&playerName?trajectoryRows.filter(g=>String(g.player||g.thrower||"")===String(playerName)).length:null;
  const value=(known,primary,fallback)=>known?primary:(fallback!=null?fallback:"—");
  const throws=derivedThrows!=null?derivedThrows:value(c.utility_throws_known,c.utility_throws,null);
  const damage=value(c.utility_damage_known,c.utility_damage,official.utility_damage);
