@@ -238,9 +238,17 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         try:
             grenade_frame = demo.grenades
             match.grenade_trajectories = normalize_grenade_trajectories(grenade_frame, match.rounds)
-            # An empty but successfully decoded event table means zero throws,
-            # not missing telemetry. Keep availability separate from row count.
-            match.capabilities["grenades"] = grenade_frame is not None
+            # An empty but schema-valid event table means zero throws,
+            # not missing telemetry. A present but incompatible table is unknown.
+            grenade_columns = set(getattr(grenade_frame, "columns", []) or [])
+            if not grenade_columns and isinstance(grenade_frame, list) and grenade_frame:
+                grenade_columns = set(grenade_frame[0])
+            has_entity_id = ("entity_id" in grenade_columns or "entityid" in grenade_columns)
+            has_entity_serial = ("entity_serial" in grenade_columns or "serial" in grenade_columns)
+            match.capabilities["grenades"] = (
+                grenade_frame is not None and {"tick", "x", "y"}.issubset(grenade_columns)
+                and has_entity_id and has_entity_serial
+            )
         except Exception as e:
             match.capabilities["grenades"] = False
             extra_warnings.append(f"Траектории гранат не прочитаны: {e}")
