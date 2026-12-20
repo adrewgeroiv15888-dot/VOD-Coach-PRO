@@ -76,6 +76,22 @@ function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{
  ${f.level!="fact"?`<button class="s" style="margin-top:8px" onclick='explain(${JSON.stringify(f).replace(/'/g,"&#39;")},this)'>Пересказать локальной моделью</button><div class="mut"></div>`:""}</div>`}
 async function explain(f,btn){const out=btn.nextElementSibling;btn.disabled=true;out.textContent="Генерация…";
  try{const r=await api("/api/explain",{body:{finding:f,url:S.ollama_url,model:S.ollama_model}});out.innerHTML=esc(r.text)+`<br><i>${esc(r.disclaimer)}</i>`}catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`}btn.disabled=false}
+function personalStats(r){const p=r.personal_stats;if(!p)return "";
+ const pct=v=>v==null?"—":v+"%";
+ const clsNames={sniper:"AWP / снайперские",rifle:"Винтовки",pistol:"Пистолеты",smg:"ПП",heavy:"Тяжёлое оружие",other:"Прочее",melee:"Нож / электрошокер"};
+ const cards=Object.entries(p.by_class||{}).map(([k,v])=>`<div class="card"><b>${esc(clsNames[k]||k)}</b><p>${v.kills} убийств · HS ${pct(v.hs_pct)}</p><span class="mut">${Object.entries(v.weapons||{}).map(([w,n])=>esc(w)+": "+n).join(" · ")}</span></div>`).join("");
+ const weapons=Object.entries(p.by_weapon||{}).map(([w,v])=>`<tr><td>${esc(w)}</td><td>${v.kills}</td><td>${v.headshots}</td><td>${pct(v.hs_pct)}</td></tr>`).join("");
+ const advice=(p.weapon_advice||[]).map(a=>`<div class="card"><b>${esc(clsNames[a.weapon_class]||a.weapon_class)} · ${a.kills} убийств в демке</b><p>${esc(a.advice)}</p><span class="mut">События в раундах: ${a.evidence_rounds.join(", ")||"—"}</span></div>`).join("");
+ return `<h2>Личная статистика</h2><div class="grid">
+ <div class="card"><b>K / D</b><h2>${p.kills} / ${p.deaths}</h2><span class="mut">K/D: ${p.kd??"—"}</span></div>
+ <div class="card"><b>Headshot</b><h2>${p.headshots} (${pct(p.hs_pct)})</h2><span class="mut">Только убийства, где оружие/HS записаны в kill-событии</span></div>
+ <div class="card"><b>Первые дуэли</b><h2>${p.opening.wins} / ${p.opening.attempts}</h2><span class="mut">Победы / участия</span></div>
+ <div class="card"><b>Участие в раундах</b><h2>${p.rounds_with_kill_or_death} / ${p.rounds_total}</h2><span class="mut">Раунды с убийством или смертью</span></div></div>
+ <h3>Статистика по типу оружия</h3><div class="grid">${cards||'<div class="card mut">Нет распознанных убийств с оружием.</div>'}</div>
+ <h3>По конкретному оружию</h3><div class="card"><table><tr><th>Оружие</th><th>Убийства</th><th>HS</th><th>HS%</th></tr>${weapons||'<tr><td colspan="4">Нет данных</td></tr>'}</table></div>
+ <h3>Разбор по оружию</h3><div class="grid">${advice||'<div class="card mut">Пока недостаточно событий с известным оружием для подсказок.</div>'}</div>
+ <details class="card"><summary>Что статистика пока не считает</summary><ul>${p.limitations.map(x=>'<li>'+esc(x)+'</li>').join("")}</ul></details>`;
+}
 async function saveReport(){try{const r=await api("/api/report",{body:{match_id:state.result.match_id,steamid:state.result.steamid}});$("#rp").textContent="Сохранено: "+r.path}catch(e){$("#rp").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
 async function folder(n){try{const r=await api("/api/open-folder",{body:{name:n}});if(!window.pywebview)alert(r.path)}catch(e){alert(e.message)}}
 async function pick(){if(window.pywebview?.api?.pick_file){const p=await pywebview.api.pick_file();if(p)$("#path").value=p;return}
@@ -105,6 +121,7 @@ function viewAnalyze(){const sc=state.scan,r=state.result;
  if(r){h+=`<div class="card"><b>${esc(r.player_name)}</b> · ${esc(r.map_name)} · роль: ${r.role_used}${r.role_requested=="auto"?" (определена автоматически)":""} · командный анализ: ${r.team_analysis?"вкл":"выкл"}
  ${r.warnings.map(w=>`<br><span class="warn">⚠ ${esc(w)}</span>`).join("")}
  <br><button class="s" style="margin-top:8px" onclick="saveReport()">Сохранить отчёт (.md)</button> <span id="rp" class="mut"></span></div>`;
+ h+=personalStats(r);
  for(const [lv,name] of [["conclusion","Выводы"],["hypothesis","Гипотезы (требуют проверки в VOD)"],["fact","Факты"]]){const fs=r.findings.filter(f=>f.level==lv);if(fs.length)h+=`<h2>${name}</h2><div class="grid">${fs.map(finding).join("")}</div>`}}
  return h}
 function viewRounds(){const r=state.result;if(!r)return`<div class="card mut">Сначала выполните анализ.</div>`;
