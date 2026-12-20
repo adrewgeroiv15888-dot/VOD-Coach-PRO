@@ -31,6 +31,7 @@ from .training import build_plan
 from .pro_knowledge import ProKnowledge
 from .shared_knowledge import SharedKnowledge
 from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
+from .replay_crosscheck import diagnose_demo
 
 
 def web_dir() -> Path:
@@ -228,6 +229,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             "parser": parser_exe.is_file(),
             "extractor": extractor.is_file(),
             "icons": (web_dir() / "3d-viewer" / "equipment-icons" / "ak47.svg").is_file(),
+            "secondary_parser": __import__("importlib.util").util.find_spec("demoparser2") is not None,
         }
 
     @app.post("/api/3d-viewer/parse")
@@ -293,6 +295,42 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         finally:
             output.unlink(missing_ok=True)
             unpacked.unlink(missing_ok=True)
+
+    @app.post("/api/3d-viewer/diagnostics")
+    def diagnose_3d_demo(req: PathReq):
+        """Run the independent Rust parser and report tick/position coverage."""
+        source_demo = Path(req.path).expanduser().resolve()
+        name = source_demo.name.lower()
+        if not source_demo.is_file() or not name.endswith(DEMO_SUFFIXES):
+            raise HTTPException(400, "Выбери файл демки CS2")
+        temporary = dirs["data"] / "3d_replay" / f"crosscheck-{uuid.uuid4().hex}.dem"
+        demo_to_check = source_demo
+        try:
+            if name.endswith(".dem.gz"):
+                with gzip.open(source_demo, "rb") as src, temporary.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_check = temporary
+            elif name.endswith(".dem.bz2"):
+                with bz2.open(source_demo, "rb") as src, temporary.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_check = temporary
+            elif name.endswith((".dem.zst", ".dem.zstd")):
+                import zstandard
+                with source_demo.open("rb") as compressed, temporary.open("wb") as dst:
+                    with zstandard.ZstdDecompressor().stream_reader(compressed) as src:
+                        shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_check = temporary
+            try:
+                return diagnose_demo(demo_to_check)
+            except ImportError as exc:
+                raise HTTPException(503, "Rust demoparser2 не установлен в этой сборке") from exc
+            except Exception as exc:
+                log.exception("demoparser2 cross-check failed")
+                raise HTTPException(422, f"Независимая проверка демки не удалась: {exc}") from exc
+        except (OSError, EOFError) as exc:
+            raise HTTPException(422, f"Не удалось распаковать демку: {exc}") from exc
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _steam_cs2_candidates() -> list[Path]:
         roots: list[Path] = []
