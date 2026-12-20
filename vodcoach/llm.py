@@ -88,7 +88,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
             "opponents_in_sample": pc.get("enemies_nearby"),
         }
         facts["position_note"] = (
-            "Distances are approximate straight-line distances between recorded player positions. "
+            "Расстояния примерные, по прямой между записанными позициями. "
             "Они не доказывают, что игроки видели друг друга или могли стрелять друг по другу."
         )
 
