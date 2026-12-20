@@ -188,15 +188,21 @@ async function explain(f,btn){const out=btn.parentElement.querySelector(".ai-ans
  try{const r=await api("/api/explain",{body:{finding:f,url:S.ollama_url,model:S.ollama_model}});out.innerHTML=`<div class="ai-answer-title">РАЗБОР ИИ</div><div>${esc(r.text).replaceAll("\n","<br>")}</div><div class="ai-disclaimer">${esc(r.disclaimer)}</div>`}catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`}btn.disabled=false}
 function formatDistance(hu){if(hu==null)return "нет данных";return "примерно "+(hu*0.0254).toFixed(1).replace(".",",")+" м"}
 async function explainDeath(d,btn){
- const pc=d.position_context;
- const evidence=["Смерть в раунде "+d.round,
-   "Статус размена: "+d.trade_status+"; живых тиммейтов: "+d.teammates_alive,
-   pc?"Перед смертью у игрока было "+(pc.health==null?"неизвестное количество здоровья":pc.health+" HP")+", оружие: "+(pc.active_weapon||"неизвестно"):"Данных о позиции рядом со смертью нет",
+ const pc=d.position_context,review=d.improvement||{};
+ const evidence=["Смерть в раунде "+d.round+" на стороне "+(d.side||"неизвестно"),
+   "Убийца: "+(d.killer||"неизвестен")+"; оружие убийцы: "+(d.killer_weapon||"неизвестно"),
+   "Результат после смерти: "+(d.outcome_note||d.advice),
+   "Первая смерть раунда: "+(d.opening_death?"да":"нет"),
+   pc?"Снимок за "+pc.snapshot_age_seconds+" с до смерти; здоровье "+(pc.health??"неизвестно")+" HP; оружие "+(pc.active_weapon||"неизвестно"):"Позиционного снимка рядом со смертью нет",
    pc?"Ближайший союзник: "+formatDistance(pc.nearest_teammate_distance)+"; ближайший соперник: "+formatDistance(pc.nearest_enemy_distance):""
- ].filter(Boolean);
- const finding={title:"Позиционный разбор смерти — раунд "+d.round,level:"hypothesis",summary:d.advice,
-   metrics:{teammates_alive:d.teammates_alive,trade_status:d.trade_status},alternatives:[],
-   evidence:evidence.map(text=>({text})),round:d.round,tick:d.tick,position_context:pc};
+ ].filter(Boolean).concat(review.facts||[]);
+ const finding={title:"Тактический разбор решения — раунд "+d.round,level:"hypothesis",
+   summary:"Оцени качество решения до смерти. Не считай сам факт смерти или отсутствие размена доказательством ошибки.",
+   metrics:{teammates_alive:d.teammates_alive,trade_status:d.trade_status,opening_death:d.opening_death},
+   alternatives:[],evidence:evidence.map(text=>({text})),round:d.round,tick:d.tick,position_context:pc,
+   coaching_context:{assessment:review.assessment,facts:review.facts||[],questions:review.questions||[],
+     outcome_note:d.outcome_note,opening_death:d.opening_death,side:d.side,
+     killer_weapon:d.killer_weapon,teammates_alive:d.teammates_alive}};
  return explain(finding,btn);
 }
 function weaponName(w){const names={elite:"Dual Berettas",hkp2000:"P2000",usp_silencer:"USP-S",m4a1_silencer:"M4A1-S",ssg08:"SSG 08",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",mac10:"MAC-10",ump45:"UMP-45",mp5sd:"MP5-SD"};return names[String(w||"").toLowerCase().replace(/^weapon_/,"")]||w}
@@ -208,12 +214,12 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const learning=(p.coaching_summary||[]).map(a=>`<div class="lesson-row"><b>${esc(a.title)} <span class="mut">· ${a.count} эпиз.</span></b><p>${esc(a.detail)}</p><p><b>Что попробовать:</b> ${esc(a.action)}</p><p class="mut">${esc(a.principle)}</p></div>`).join("");
  const meta=(p.meta_lessons||[]).map(a=>`<details class="lesson-row"><summary>${esc(a.title)}</summary><p>${esc(a.detail)}</p><p><b>На своей демке:</b> ${esc(a.try)}</p><p><b>Обрати внимание:</b> ${esc(a.review)}</p><p class="mut">${esc(a.principle)}</p></details>`).join("");
  const advice=(p.weapon_advice||[]).map(a=>`<div class="lesson-row"><b>${esc(clsNames[a.weapon_class]||a.weapon_class)} · ${a.kills} убийств</b><p>${esc(a.advice)}</p></div>`).join("");
- const deaths=(p.death_reviews||[]).map(d=>{const t=d.time_in_round==null?"время неизвестно":Math.floor(d.time_in_round/60)+":"+String(Math.floor(d.time_in_round%60)).padStart(2,"0"),status={traded:"Размен состоялся",untraded:"Размена не было",no_teammates_alive:"Ты остался последним"}[d.trade_status]||d.trade_status;
+ const deaths=(p.death_reviews||[]).map(d=>{const t=d.time_in_round==null?"время неизвестно":Math.floor(d.time_in_round/60)+":"+String(Math.floor(d.time_in_round%60)).padStart(2,"0"),status={traded:"Ответный фраг зафиксирован",untraded:"Ответный фраг не зафиксирован",no_teammates_alive:"Союзников уже не было"}[d.trade_status]||d.trade_status;
  return '<details class="death-item"><summary><span class="death-title">Раунд '+d.round+' · '+t+' · '+esc(d.side||"сторона не определена")+'</span><span class="death-status '+(d.trade_status==="traded"?"good":"")+'">'+esc(status)+'</span></summary><div class="death-body"><p>'+esc(d.advice)+'</p>'+
- (d.improvement?'<div class="alternative"><span class="eyebrow">ВОЗМОЖНЫЙ ВАРИАНТ</span><p>'+esc(d.improvement.action)+'</p><details><summary>Почему это могло сработать</summary><p>'+esc(d.improvement.why)+'</p><p class="mut">'+esc(d.improvement.principle)+'</p><span class="mut">Ситуационная альтернатива, не гарантия правильного решения.</span></details></div>':'')+
+ (d.improvement?'<div class="alternative"><span class="eyebrow">ПРЕДВАРИТЕЛЬНАЯ ОЦЕНКА · НЕ ВЕРДИКТ</span><p>'+esc(d.improvement.action)+'</p><details><summary>Что известно и что нужно выяснить</summary><p>'+esc(d.improvement.why)+'</p>'+(d.improvement.facts||[]).map(x=>'<p class="mut">• '+esc(x)+'</p>').join('')+(d.improvement.questions||[]).map(x=>'<p>Проверить: '+esc(x)+'</p>').join('')+'</details></div>':'')+
  '<div class="death-meta">'+(d.opening_death?"Первая смерть раунда · ":"")+'Убийца: '+esc(d.killer||"неизвестен")+' · '+esc(d.killer_weapon||"оружие неизвестно")+(d.awp_round?" · AWP-раунд":"")+'</div>'+
  (d.position_context?'<details><summary>Позиция перед смертью</summary><p>Снимок за '+d.position_context.snapshot_age_seconds+' с · '+(d.position_context.health??"—")+' HP · '+esc(d.position_context.active_weapon||"оружие неизвестно")+'</p><p>Союзник: '+formatDistance(d.position_context.nearest_teammate_distance)+' · соперник: '+formatDistance(d.position_context.nearest_enemy_distance)+'</p><span class="mut">Расстояние не доказывает видимость или возможность размена.</span></details>':'')+
- '<div class="death-actions"><button class="s ai-button" onclick=\'explainDeath('+JSON.stringify(d).replaceAll("'","&#39;")+ ',this)\'>Разобрать эпизод с ИИ</button><div class="ai-answer"></div></div></div></details>';
+ '<div class="death-actions"><button class="s ai-button" onclick=\'explainDeath('+JSON.stringify(d).replaceAll("'","&#39;")+ ',this)\'>Оценить тактическое решение с ИИ</button><div class="ai-answer"></div></div></div></details>';
  }).join("");
  return `<div class="player-overview"><div><div class="eyebrow">PLAYER REPORT</div><h2>Личная статистика</h2><p class="mut">Показатели выбранного игрока в этой демке.</p></div><div class="player-kpis"><div class="kpi"><div class="kpi-label">K / D</div><div class="kpi-value">${p.kills} / ${p.deaths}</div><div class="kpi-sub">K/D ${p.kd??"—"}</div></div><div class="kpi"><div class="kpi-label">HEADSHOTS</div><div class="kpi-value">${pct(p.hs_pct)}</div><div class="kpi-sub">${p.headshots} убийств в голову</div></div><div class="kpi"><div class="kpi-label">OPENING</div><div class="kpi-value">${p.opening.wins} / ${p.opening.attempts}</div><div class="kpi-sub">победы / участия</div></div></div></div>
  <section class="player-section"><h3>Что улучшить</h3><div class="lesson-list">${learning||'<p class="mut">Недостаточно повторяющихся эпизодов.</p>'}</div></section>
