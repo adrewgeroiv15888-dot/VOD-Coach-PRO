@@ -78,9 +78,9 @@ function setRound(roundNumber: number) {
 
 async function loadReplay(demoPath: string) {
   try {
-    status.textContent = 'Парсинг демки…';
+    status.textContent = 'Подготовка демки…';
     loading.hidden = false;
-    loading.textContent = 'Парсинг CS2 демки…';
+    loading.textContent = 'Первый раз разбираю демку. Готовый разбор будет сохранён — следующие открытия быстрее.';
     const response = await fetch('/api/3d-viewer/parse', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -91,6 +91,8 @@ async function loadReplay(demoPath: string) {
       try { detail = (await response.json()).detail || detail; } catch {}
       throw new Error(detail);
     }
+    const cacheHit = response.headers.get('X-VOD-Replay-Cache') === 'HIT';
+    loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' : 'Разбор завершён. Загружаю данные игроков…';
     const bytes = new Uint8Array(await response.arrayBuffer());
     replay = fromBinary(ReplayDataSchema, bytes);
     if (!replay.header?.mapName || !replay.players.length || !replay.frames.length) {
