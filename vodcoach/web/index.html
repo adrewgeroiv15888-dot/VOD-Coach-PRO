@@ -168,51 +168,56 @@ function viewAnalyze(){const sc=state.scan,r=state.result;
  if(facts.length)h+=`<details class="section-fold"><summary>Подтверждённые факты (${facts.length})</summary><div class="grid">${facts.map(finding).join("")}</div></details>`}
  return h}
 function viewMap(){
- const r=state.result, snaps=r?.map_snapshots||[];
- if(!r)return '<div class="card mut">Сначала выполните анализ.</div>';
+ const r=state.result,snaps=r?.map_snapshots||[];
+ if(!r)return '<div class="mut">Сначала загрузи демку.</div>';
  if(!snaps.length)return '<div class="card"><h3>Нет данных о позициях</h3><p class="mut">В этой демке не удалось получить перемещения игроков.</p></div>';
  const rounds=[...new Set(snaps.map(x=>x.round))].sort((a,b)=>a-b);
  if(!rounds.includes(Number(state.mapRound)))state.mapRound=rounds[0];
- const rows=snaps.filter(x=>x.round===Number(state.mapRound));
- const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
- state.mapTick=Math.max(0,Math.min(Number(state.mapTick)||0,ticks.length-1));
- return '<div class="page-intro"><h1>Карта раунда</h1><p>Игроки двигаются по раунду автоматически. Можно поставить на паузу и перейти к любому моменту.</p></div><div class="card"><div class="row"><div><label>Раунд</label><select id="map-round" onchange="changeMapRound(this.value)">'+rounds.map(n=>'<option value="'+n+'" '+(n===Number(state.mapRound)?'selected':'')+'>Раунд '+n+'</option>').join('')+'</select></div><div><label>На карте</label><div id="map-time" class="mut">Загрузка…</div></div></div><div class="map-frame" id="map-frame"><div class="radar-stage"><img id="radar-bg" alt="Радар карты CS2"><svg id="radar-overlay" viewBox="0 0 1024 1024" preserveAspectRatio="xMidYMid meet"></svg></div></div><div class="map-controls"><button class="p" id="map-play" onclick="toggleMapPlayback()">Пауза</button><span class="mut" id="map-progress">Момент 1</span><input id="map-tick" type="range" min="0" max="'+Math.max(0,ticks.length-1)+'" step="1" value="'+state.mapTick+'" oninput="state.mapTick=Number(this.value);drawMap();if(state.mapPlaying)startMapPlayback(true)"><button class="s" onclick="state.mapTick=0;drawMap();startMapPlayback()">Сначала</button></div><div class="map-legend"><span>🔵 Защита (CT)</span><span>🟡 Атака (T)</span><span>Белая обводка — выбранный игрок</span><span>Стрелка — куда смотрит игрок</span></div></div>';
+ const rows=snaps.filter(x=>x.round===Number(state.mapRound)),ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
+ state.mapCursor=Math.max(0,Math.min(Number(state.mapCursor)||0,ticks.length-1));state.mapTick=Math.floor(state.mapCursor);
+ const players=[...new Map(snaps.map(x=>[x.steamid,{id:x.steamid,name:x.name||"Игрок"}])).values()];
+ if(!players.some(x=>x.id===state.mapPlayer))state.mapPlayer=r.steamid||players[0]?.id||"";
+ const speedOptions=[["1","x1"],["1.5","x1.5"],["2","x2"],["4","x4"],["8","x8"],["custom","Своя"]];
+ return `<div class="map-toolbar"><div><div class="eyebrow">ROUND REPLAY</div><h2>Тактическая карта</h2><p class="mut">Плавное воспроизведение перемещений, фокус на выбранном игроке и масштаб.</p></div><div class="map-pick"><label>Раунд</label><select id="map-round" onchange="changeMapRound(this.value)">${rounds.map(n=>'<option value="'+n+'" '+(n===Number(state.mapRound)?'selected':'')+'>Раунд '+n+'</option>').join('')}</select></div></div><div class="map-shell"><div class="map-frame" id="map-frame"><div class="radar-stage"><div class="radar-world" id="radar-world"><img id="radar-bg" alt=""><svg id="radar-overlay" viewBox="0 0 1024 1024" preserveAspectRatio="none"></svg></div></div></div><div class="map-side"><div class="map-side-head"><span class="live-dot"></span><b>Replay</b><span id="map-time" class="mut">Загрузка…</span></div><label>Следить за игроком</label><select id="map-player" onchange="state.mapPlayer=this.value;drawMap()">${players.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===state.mapPlayer?'selected':'')+'>'+esc(x.name)+'</option>').join('')}</select><label class="follow-toggle"><input type="checkbox" ${state.mapFollow?"checked":""} onchange="state.mapFollow=this.checked;drawMap()"> Центрировать выбранного игрока</label><label>Приближение <b id="zoom-value">${state.mapZoom.toFixed(1)}×</b></label><input type="range" min="1" max="3" step=".1" value="${state.mapZoom}" oninput="state.mapZoom=Number(this.value);drawMap()"><div class="map-legend"><span><i class="legend-dot ct"></i> CT</span><span><i class="legend-dot tt"></i> T</span><span>Белая рамка — выбранный игрок</span></div></div></div><div class="replay-controls"><div class="replay-buttons"><button class="p" id="map-play" onclick="toggleMapPlayback()">Пауза</button><button class="s" onclick="state.mapCursor=0;state.mapTick=0;drawMap();startMapPlayback(true)">Сначала</button><span id="map-progress" class="mut">Момент 1 из ${ticks.length}</span></div><input id="map-tick" class="timeline" type="range" min="0" max="${Math.max(0,ticks.length-1)}" step=".01" value="${state.mapCursor}" oninput="state.mapCursor=Number(this.value);state.mapTick=Math.floor(state.mapCursor);drawMap();if(state.mapPlaying)startMapPlayback(true)"><div class="speed-control"><label>Скорость</label><select id="map-speed" onchange="changeMapSpeed(this.value)">${speedOptions.map(([v,t])=>'<option value="'+v+'" '+((v==="custom"?"custom":Number(v)===state.mapSpeed)?"selected":"")+'>'+t+'</option>').join('')}</select><input id="map-custom-speed" type="number" min=".25" max="32" step=".25" value="${state.mapCustomSpeed}" style="${state.mapSpeed===state.mapCustomSpeed?'':'display:none'}" onchange="setCustomMapSpeed(this.value)"></div></div>`;
 }
 async function loadRadar(){
  const map=state.result?.map_name;if(!map)return;
- if(state.radarMap===map&&state.radar)return;
- const host=document.getElementById("radar-bg");if(host)host.alt="Загружаем радар "+map+"…";
- try{state.radar=await api("/api/maps/"+encodeURIComponent(map));state.radarMap=map;if(host){host.src=state.radar.image;host.onload=drawMap;}}
- catch(e){const frame=document.getElementById("map-frame");if(frame)frame.innerHTML='<div class="card"><b>Не удалось загрузить радар карты</b><p class="mut">'+esc(e.message)+'</p></div>';}
+ const host=document.getElementById("radar-bg");if(!host)return;
+ if(state.radarMap===map&&state.radar){if(host.src!==state.radar.image)host.src=state.radar.image;return}
+ host.alt="Загружаем радар "+map+"…";
+ try{state.radar=await api("/api/maps/"+encodeURIComponent(map));state.radarMap=map;const current=document.getElementById("radar-bg");if(current){current.src=state.radar.image;current.onload=drawMap;}}
+ catch(e){const frame=document.getElementById("map-frame");if(frame)frame.innerHTML='<div class="map-error">Не удалось загрузить радар: '+esc(e.message)+'</div>';}
 }
 function stopMapPlayback(){if(state.mapTimer){clearInterval(state.mapTimer);state.mapTimer=null}state.mapPlaying=false;const b=document.getElementById("map-play");if(b)b.textContent="Воспроизвести"}
-function startMapPlayback(reset=false){if(reset){stopMapPlayback()}if(state.mapTimer)return;state.mapPlaying=true;const b=document.getElementById("map-play");if(b)b.textContent="Пауза";state.mapTimer=setInterval(()=>{const rows=(state.result?.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound));const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);if(state.mapTick>=ticks.length-1){stopMapPlayback();return}state.mapTick++;const slider=document.getElementById("map-tick");if(slider)slider.value=state.mapTick;drawMap()},1000)}
+function startMapPlayback(reset=false){if(reset)stopMapPlayback();if(state.mapTimer)return;state.mapPlaying=true;const b=document.getElementById("map-play");if(b)b.textContent="Пауза";state.mapTimer=setInterval(()=>{const rows=(state.result?.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound));const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);if(state.mapCursor>=ticks.length-1){state.mapCursor=ticks.length-1;stopMapPlayback();drawMap();return}state.mapCursor=Math.min(ticks.length-1,state.mapCursor+0.05*state.mapSpeed);state.mapTick=Math.floor(state.mapCursor);const slider=document.getElementById("map-tick");if(slider)slider.value=state.mapCursor;drawMap()},50)}
 function toggleMapPlayback(){if(state.mapPlaying)stopMapPlayback();else startMapPlayback()}
-function changeMapRound(value){stopMapPlayback();state.mapRound=Number(value);state.mapTick=0;render();startMapPlayback()}
+function changeMapRound(value){stopMapPlayback();state.mapRound=Number(value);state.mapCursor=0;state.mapTick=0;render()}
+function changeMapSpeed(value){if(value==="custom"){state.mapSpeed=Number(state.mapCustomSpeed)||1;const input=document.getElementById("map-custom-speed");if(input)input.style.display="";}else{state.mapSpeed=Number(value);const input=document.getElementById("map-custom-speed");if(input)input.style.display="none"}if(state.mapPlaying)startMapPlayback(true)}
+function setCustomMapSpeed(value){state.mapCustomSpeed=Math.max(.25,Math.min(32,Number(value)||1));state.mapSpeed=state.mapCustomSpeed;if(state.mapPlaying)startMapPlayback(true)}
 function drawMap(){
- const host=document.getElementById("radar-overlay"),r=state.result;
- if(!host||!r)return;
+ const host=document.getElementById("radar-overlay"),r=state.result;if(!host||!r)return;
  if(!state.radar||state.radarMap!==r.map_name){loadRadar();return}
- const rows=(r.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound));
- const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
+ const rows=(r.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound)),ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
  if(!ticks.length){host.innerHTML="";return}
- const idx=Math.max(0,Math.min(Number(state.mapTick)||0,ticks.length-1)),tick=ticks[idx];
- const frame=rows.filter(x=>x.tick===tick&&Number.isFinite(x.x)&&Number.isFinite(x.y));
+ const cursor=Math.max(0,Math.min(Number(state.mapCursor)||0,ticks.length-1)),lo=Math.floor(cursor),hi=Math.min(ticks.length-1,lo+1),alpha=cursor-lo;
+ const first=rows.filter(x=>x.tick===ticks[lo]),second=new Map(rows.filter(x=>x.tick===ticks[hi]).map(x=>[x.steamid,x]));
+ const frame=first.map(p=>{const q=second.get(p.steamid);if(!q)return p;let yaw=p.yaw;if(Number.isFinite(Number(p.yaw))&&Number.isFinite(Number(q.yaw))){let d=((Number(q.yaw)-Number(p.yaw)+540)%360)-180;yaw=Number(p.yaw)+d*alpha}return {...p,x:p.x+(q.x-p.x)*alpha,y:p.y+(q.y-p.y)*alpha,yaw,health:alpha<.5?p.health:q.health}});
  const tr=state.radar.transform||{},posX=Number(tr.pos_x),posY=Number(tr.pos_y),scale=Number(tr.scale);
  if(!Number.isFinite(posX)||!Number.isFinite(posY)||!Number.isFinite(scale)||!scale){host.innerHTML="";return}
- const point=p=>({x:(p.x-posX)/scale,y:(posY-p.y)/scale});
- let svg="";
- for(const p of frame){
-  const q=point(p),x=q.x,y=q.y;
-  if(x<0||x>1024||y<0||y>1024)continue;
-  const side=String(p.side||"").toLowerCase(),ct=side==="ct"||side==="counterterrorist"||side==="counter-terrorist"||side==="3",color=ct?"#62a5ff":"#f5c542",selected=p.steamid===r.steamid;
-  const yaw=Number(p.yaw),hasYaw=p.yaw!=null&&Number.isFinite(yaw),dx=hasYaw?Math.cos(yaw*Math.PI/180)*18:0,dy=hasYaw?-Math.sin(yaw*Math.PI/180)*18:0;
-  svg+='<g><title>'+esc(p.name)+' · '+(ct?"Защита":"Атака")+' · '+(p.health??"?")+' HP</title><circle cx="'+x+'" cy="'+y+'" r="'+(selected?15:11)+'" fill="'+color+'" stroke="'+(selected?"#fff":"#101318")+'" stroke-width="'+(selected?4:2)+'"/>';
-  if(hasYaw)svg+='<line x1="'+x+'" y1="'+y+'" x2="'+(x+dx)+'" y2="'+(y+dy)+'" stroke="#fff" stroke-width="4" stroke-linecap="round"/>';
-  svg+='<text x="'+(x+17)+'" y="'+(y-14)+'" fill="#fff" stroke="#111820" stroke-width="3" paint-order="stroke" font-size="17" font-weight="700">'+esc((p.name||"Игрок").slice(0,13))+'</text></g>';
+ const point=p=>({x:(p.x-posX)/scale,y:(posY-p.y)/scale});let svg="",focus=null;
+ for(const p of frame){const q=point(p),x=q.x,y=q.y;if(x<0||x>1024||y<0||y>1024)continue;
+  const side=String(p.side||"").toLowerCase(),ct=side==="ct"||side==="counterterrorist"||side==="counter-terrorist"||side==="3",color=ct?"#62a5ff":"#f5c542",selected=p.steamid===state.mapPlayer;if(selected)focus=q;
+  const yaw=Number(p.yaw),hasYaw=p.yaw!=null&&Number.isFinite(yaw),dx=hasYaw?Math.cos(yaw*Math.PI/180)*22:0,dy=hasYaw?-Math.sin(yaw*Math.PI/180)*22:0;
+  svg+='<g><title>'+esc(p.name)+' · '+(ct?"Защита":"Атака")+' · '+(p.health??"?")+' HP</title><circle cx="'+x+'" cy="'+y+'" r="'+(selected?17:12)+'" fill="'+color+'" fill-opacity=".95" stroke="'+(selected?"#fff":"#101318")+'" stroke-width="'+(selected?4:2)+'"/>';
+  if(hasYaw)svg+='<path d="M '+x+' '+y+' L '+(x+dx)+' '+(y+dy)+'" stroke="#fff" stroke-width="4" stroke-linecap="round"/>';
+  svg+='<text x="'+(x+19)+'" y="'+(y-14)+'" fill="#fff" stroke="#111820" stroke-width="3" paint-order="stroke" font-size="17" font-weight="700">'+esc((p.name||"Игрок").slice(0,13))+'</text></g>';
  }
  host.innerHTML=svg;
- const timeEl=document.getElementById("map-time");if(timeEl)timeEl.textContent=frame.length+" игроков на карте";const progress=document.getElementById("map-progress");if(progress)progress.textContent="Момент "+(idx+1)+" из "+ticks.length;const slider=document.getElementById("map-tick");if(slider&&Number(slider.value)!==idx)slider.value=idx;
+ const world=document.getElementById("radar-world");if(world){const z=Math.max(1,Math.min(3,state.mapZoom));world.style.transform=state.mapFollow&&focus?'translate('+(50-focus.x/10.24)+'%,'+(50-focus.y/10.24)+'%) scale('+z+')':'scale('+z+')'}
+ const zoom=document.getElementById("zoom-value");if(zoom)zoom.textContent=state.mapZoom.toFixed(1)+"×";
+ const timeEl=document.getElementById("map-time");if(timeEl)timeEl.textContent=frame.length+" игроков";
+ const progress=document.getElementById("map-progress");if(progress)progress.textContent="Момент "+(lo+1)+" / "+ticks.length;
+ const slider=document.getElementById("map-tick");if(slider&&Math.abs(Number(slider.value)-cursor)>.02)slider.value=cursor;
 }
 function viewRounds(){const r=state.result;if(!r)return`<div class="card mut">Сначала выполните анализ.</div>`;
  return `<div class="card"><table><tr><th>Раунд</th><th>Сторона</th><th>Итог</th><th>Закуп (мы / враг)</th><th>Флаги</th></tr>${r.rounds.map(x=>`<tr><td>${x.round}</td><td>${x.player_side||"?"}</td><td class="${x.won==null?"":x.won?"win":"loss"}">${x.won==null?"?":x.won?"победа":"поражение"}</td>
