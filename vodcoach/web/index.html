@@ -335,7 +335,7 @@ function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{
 
  ${f.level!="fact"?`<button class="s" style="margin-top:8px" onclick='explain(${JSON.stringify(f).replace(/'/g,"&#39;")},this)'>Объяснить проще</button><div class="mut"></div>`:""}</div>`}
 async function explain(f,btn){const out=btn.parentElement.querySelector(".ai-answer")||btn.nextElementSibling;btn.disabled=true;out.classList.add("visible");out.innerHTML=`<span class="mut">ИИ разбирает эпизод…</span>`;
- try{const r=await api("/api/explain",{body:{finding:f,model:S.ai_model||"gpt-6-luna"}});out.innerHTML=`<div class="ai-answer-title">РАЗБОР ИИ</div><div>${esc(r.text).replaceAll("\n","<br>")}</div><div class="ai-disclaimer">${esc(r.disclaimer)}</div>`}catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`}btn.disabled=false}
+ try{const r=await api("/api/explain",{body:{finding:f,model:S.ai_model||"gemini-3.8-flash"}});out.innerHTML=`<div class="ai-answer-title">РАЗБОР ИИ</div><div>${esc(r.text).replaceAll("\n","<br>")}</div><div class="ai-disclaimer">${esc(r.disclaimer)}</div>`}catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`}btn.disabled=false}
 
 async function explainDeath(d,btn){
  const pc=d.position_context,review=d.improvement||{};
@@ -410,11 +410,11 @@ function viewAnalyze(){
 }
 function toggleRoundDetails(n){state.expandedRound=state.expandedRound===n?null:n;render()}
 
-async function explainImpact(btn){const out=document.getElementById("impact-ai-answer");if(!out)return;btn.disabled=true;out.classList.add("visible");out.innerHTML='<span class="mut">ИИ анализирует вклад команды…</span>';try{const players=state.result?.personal_stats?.team_contribution?.players||[];const finding={title:"Как увеличить командный вклад и баллы в следующих матчах",summary:"Дай конкретные советы игроку на основе измеренных показателей распределения баллов.",category:"team_contribution",evidence:players.map(p=>({text:p.name+": "+p.points+" баллов; K/D "+p.kills+"/"+p.deaths+"; ассисты "+p.assists+"; опенеры "+p.opening_wins+"/"+p.opening_attempts+"; utility damage "+p.utility_damage+"; гранат "+(p.utility_throws??"нет данных")+"; флеши "+p.enemies_flashed+"; клатчи "+p.clutches_won}))};const x=await api("/api/explain",{body:{finding,model:S.ai_model||"gpt-6-luna"}});out.innerHTML='<div class="ai-answer-title">ПЛАН УЛУЧШЕНИЯ ВКЛАДА</div><div>'+esc(x.text).replaceAll("\\n","<br>")+'</div><div class="ai-disclaimer">'+esc(x.disclaimer)+'</div>'}catch(e){out.innerHTML='<span class="err">'+esc(e.message)+'</span>'}btn.disabled=false}
+async function explainImpact(btn){const out=document.getElementById("impact-ai-answer");if(!out)return;btn.disabled=true;out.classList.add("visible");out.innerHTML='<span class="mut">ИИ анализирует вклад команды…</span>';try{const players=state.result?.personal_stats?.team_contribution?.players||[];const finding={title:"Как увеличить командный вклад и баллы в следующих матчах",summary:"Дай конкретные советы игроку на основе измеренных показателей распределения баллов.",category:"team_contribution",evidence:players.map(p=>({text:p.name+": "+p.points+" баллов; K/D "+p.kills+"/"+p.deaths+"; ассисты "+p.assists+"; опенеры "+p.opening_wins+"/"+p.opening_attempts+"; utility damage "+p.utility_damage+"; гранат "+(p.utility_throws??"нет данных")+"; флеши "+p.enemies_flashed+"; клатчи "+p.clutches_won}))};const x=await api("/api/explain",{body:{finding,model:S.ai_model||"gemini-3.8-flash"}});out.innerHTML='<div class="ai-answer-title">ПЛАН УЛУЧШЕНИЯ ВКЛАДА</div><div>'+esc(x.text).replaceAll("\\n","<br>")+'</div><div class="ai-disclaimer">'+esc(x.disclaimer)+'</div>'}catch(e){out.innerHTML='<span class="err">'+esc(e.message)+'</span>'}btn.disabled=false}
 async function explainFullDemo(btn){
  const out=document.getElementById("full-demo-answer");if(!out)return;
  btn.disabled=true;out.classList.add("visible");out.innerHTML='<span class="mut">ИИ изучает временную шкалу всех раундов и перемещения из демки. Это может занять несколько минут…</span>';
- try{const x=await api("/api/explain-demo",{body:{analysis:state.result,model:S.ai_model||"gpt-6-luna"}});
+ try{const x=await api("/api/explain-demo",{body:{analysis:state.result,model:S.ai_model||"gemini-3.8-flash"}});
  out.innerHTML='<div class="ai-answer-title">ПОЛНЫЙ РАЗБОР ДЕМКИ</div><div>'+esc(x.text).replaceAll("\n","<br>")+'</div><div class="ai-disclaimer">'+esc(x.disclaimer)+'</div>'}
  catch(e){out.innerHTML='<span class="err">'+esc(e.message)+'</span>'}btn.disabled=false;
 }
@@ -496,7 +496,7 @@ function momentFinding(r,m){
 }
 async function explainMoment(f,btn){
  const out=btn.parentElement.querySelector(".ai-answer")||btn.nextElementSibling;btn.disabled=true;out.classList.add("visible");out.innerHTML='<span class="mut">ИИ изучает серию, тайминги и доступные снимки позиций…</span>';
- try{const x=await api("/api/explain-moment",{body:{finding:f,model:S.ai_model||"gpt-6-luna"}});out.innerHTML='<div class="ai-answer-title">ЛОГИКА УДАЧНОГО МОМЕНТА</div><div>'+esc(x.text).replaceAll("\n","<br>")+'</div><div class="ai-disclaimer">'+esc(x.disclaimer)+'</div>'}
+ try{const x=await api("/api/explain-moment",{body:{finding:f,model:S.ai_model||"gemini-3.8-flash"}});out.innerHTML='<div class="ai-answer-title">ЛОГИКА УДАЧНОГО МОМЕНТА</div><div>'+esc(x.text).replaceAll("\n","<br>")+'</div><div class="ai-disclaimer">'+esc(x.disclaimer)+'</div>'}
  catch(e){out.innerHTML='<span class="err">'+esc(e.message)+'</span>'}btn.disabled=false;
 }
 function viewBestMoments(){
@@ -615,10 +615,10 @@ async function viewSettings(){const sys=await api("/api/system");
  return `<div class="card"><h3>Система</h3><p>Версия ${sys.version}${sys.portable?" · портативный режим":""}. Облачный AI: ${sys.ai_configured?"ключ настроен":"ключ не настроен"}.</p>
  <p class="mut">Рабочая папка: ${esc(sys.home)}<br>Журнал: ${esc(sys.log)}</p>
  <div class="row"><button class="s" onclick="folder('data')">Папка data</button><button class="s" onclick="folder('reports')">Папка reports</button><button class="s" onclick="folder('logs')">Папка logs</button></div>
- <p class="mut">Разбор демок и статистика работают локально. Облачный AI вызывается только по запросу; Ollama и локальная модель не нужны.</p></div>
- <div class="card"><h3>Облачный AI</h3><div class="row"><div><label>API-ключ</label><input id="ai-key" type="password" autocomplete="off" placeholder="${S.ai_key_configured?"Ключ уже сохранён — введите новый для замены":"Вставьте API-ключ"}"></div><div><label>Модель</label><input id="ai-model" value="${esc(S.ai_model||"gpt-6-luna")}"></div>
+ <p class="mut">Разбор демок и статистика работают локально. Google Gemini вызывается только по запросу; Ollama и локальная модель не нужны.</p></div>
+ <div class="card"><h3>Google Gemini (бесплатный API)</h3><div class="row"><div><label>API-ключ</label><input id="ai-key" type="password" autocomplete="off" placeholder="${S.ai_key_configured?"Ключ уже сохранён — введите новый для замены":"Вставьте ключ Google AI Studio"}"></div><div><label>Модель Gemini</label><input id="ai-model" value="${esc(S.ai_model||"gemini-3.8-flash")}"></div>
  <button class="p" style="flex:0" onclick="saveS({ai_api_key:$('#ai-key').value,ai_model:$('#ai-model').value}).then(()=>{$('#ai-key').value='';alert('Настройки AI сохранены')})">Сохранить</button></div>
- <p class="mut">Ключ хранится локально в settings.json (файл не шифруется приложением) и не возвращается интерфейсу. Запросы к облаку оплачиваются отдельно по тарифам API; подписка ChatGPT не включает API-кредиты. Демка разбирается локально, в облако отправляются только структурированные данные для выбранного AI-разбора.</p></div>
+ <p class="mut">Ключ хранится локально в settings.json (файл не шифруется приложением) и не возвращается интерфейсу. Используется бесплатный тариф Gemini API с ограничениями Google. Не подключайте платный биллинг, если хотите остаться на бесплатном тарифе. Лимиты зависят от проекта и модели. Демка разбирается локально, в облако отправляются только структурированные данные для выбранного AI-разбора.</p></div>
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
  <button class="s" style="flex:0" onclick="bundle('export')">Экспорт</button><button class="s" style="flex:0" onclick="bundle('import')">Импорт</button></div><p id="bm" class="mut"></p></div>`}
 async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").value}});$("#bm").textContent="Готово: "+(r.exported??r.imported)+" анализ(ов)"}catch(e){$("#bm").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
