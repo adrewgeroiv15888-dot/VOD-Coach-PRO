@@ -367,6 +367,19 @@ button.s:hover,nav button:hover{transform:translateY(-1px)}
 .kpi,.utility-stat,.lesson-row,.weapon-stat{border-radius:11px}
 input,select{border-radius:10px}
 
+.round-situations,.round-utility,.round-timeline{margin:14px 0;padding:13px 15px;background:#0e1722;border:1px solid #29394c;border-radius:9px}
+.round-situations h4,.round-utility h4,.round-timeline h4{margin:0 0 10px;color:#dce7f5;font-size:13px}
+.situation-chips,.utility-type-list{display:flex;flex-wrap:wrap;gap:7px}
+.situation-chip,.utility-type-list span{padding:6px 9px;border-radius:7px;background:#19283a;border:1px solid #344a63;color:#c9d9eb;font-size:11px}
+.round-utility .mut{margin:0}
+.utility-round-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px}
+.utility-round-item{display:flex;flex-direction:column;gap:3px;padding:9px 10px;background:#142332;border:1px solid #2b4355;border-radius:7px;font-size:11px}
+.utility-round-item small{color:#91a5bd}
+.round-timeline{display:flex;flex-direction:column;gap:5px}
+.round-timeline .round-kill-row{display:grid;grid-template-columns:55px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 8px;background:#121e2b;border:1px solid #24364a;border-radius:6px;font-size:11px}
+.round-timeline .utility-event{border-left:2px solid #55b8a4}
+.round-timeline .item-event{border-left:2px solid #7ca6d9}
+@media(max-width:600px){.round-timeline .round-kill-row{grid-template-columns:48px minmax(0,1fr)}.round-timeline .round-kill-side{grid-column:2}}
 </style></head><body>
 <header><div class="logo">VOD<b>COACH</b> PRO</div><div class="mut" id="sys"></div></header>
 <div class="app-shell"><aside class="sidebar"><div class="sidebar-label">РАБОЧЕЕ МЕСТО</div><nav id="nav"></nav><div class="side-note">Локальный анализ демок<br>Данные остаются на этом компьютере</div></aside><section class="workspace"><div id="jobbar"></div><main id="main"></main></section></div>
@@ -868,18 +881,3 @@ async function render(){const v={analyze:viewAnalyze,recurring:viewRecurring,pla
 loadS().then(()=>{state.path=S.last_demo||"";state.steamid=S.last_steamid||"";nav();render();api("/api/jobs/active").then(a=>{if(a)pollJob(a.job_id)})});api("/api/system").then(s=>$("#sys").textContent=s.gpu.nvidia_gpu?"GPU: "+s.gpu.detail.split(",")[0]:"GPU: нет");
 </script></body></html>
 
-<style>
-.round-situations,.round-utility,.round-timeline{margin:14px 0;padding:13px 15px;background:#0e1722;border:1px solid #29394c;border-radius:9px}
-.round-situations h4,.round-utility h4,.round-timeline h4{margin:0 0 10px;color:#dce7f5;font-size:13px}
-.situation-chips,.utility-type-list{display:flex;flex-wrap:wrap;gap:7px}
-.situation-chip,.utility-type-list span{padding:6px 9px;border-radius:7px;background:#19283a;border:1px solid #344a63;color:#c9d9eb;font-size:11px}
-.round-utility .mut{margin:0}
-.utility-round-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px}
-.utility-round-item{display:flex;flex-direction:column;gap:3px;padding:9px 10px;background:#142332;border:1px solid #2b4355;border-radius:7px;font-size:11px}
-.utility-round-item small{color:#91a5bd}
-.round-timeline{display:flex;flex-direction:column;gap:5px}
-.round-timeline .round-kill-row{display:grid;grid-template-columns:55px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 8px;background:#121e2b;border:1px solid #24364a;border-radius:6px;font-size:11px}
-.round-timeline .utility-event{border-left:2px solid #55b8a4}
-.round-timeline .item-event{border-left:2px solid #7ca6d9}
-@media(max-width:600px){.round-timeline .round-kill-row{grid-template-columns:48px minmax(0,1fr)}.round-timeline .round-kill-side{grid-column:2}}
-</style>
