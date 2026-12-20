@@ -226,6 +226,25 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
 
 
 
+
+def _derived_clutch_wins(match, pid: str) -> int:
+    """Count only round wins where this player is the sole recorded survivor during a live 1vX duel."""
+    wins = 0
+    for rd in match.rounds:
+        if not rd.winner_side:
+            continue
+        for ctx in round_timeline(match, rd.num):
+            kill = ctx.kill
+            if kill.attacker != pid or kill.attacker_side != rd.winner_side:
+                continue
+            own_alive = ctx.t_before if kill.attacker_side == "T" else ctx.ct_before
+            enemy_alive = ctx.ct_before if kill.attacker_side == "T" else ctx.t_before
+            if own_alive == 1 and enemy_alive >= 1:
+                wins += 1
+                break
+    return wins
+
+
 def _team_contribution(match, sid: str) -> dict:
     """Split one 100-point team pool across the selected player's demo team.
     Weights use only facts currently present in the demo; ADR/assists/utility value are not fabricated."""
@@ -265,7 +284,7 @@ def _team_contribution(match, sid: str) -> dict:
         utility_throws = sum(1 for g in match.grenade_trajectories if str(g.get("player") or "") == str(player_name))
         enemies_flashed = int(official.get("enemies_flashed") or 0)
         flash_assists = int(official.get("flash_assists") or 0)
-        clutches_won = int(official.get("clutches_won") or 0)
+        clutches_won = int(official.get("clutches_won")) if official.get("clutches_won") is not None else _derived_clutch_wins(match, pid)
         traded_deaths = int(official.get("traded_deaths") or 0)
         # One shared team pool. Include combat, openings, utility, clutch and traded-death value;
         # ordinary deaths have a small cost, never an automatic tactical verdict.
