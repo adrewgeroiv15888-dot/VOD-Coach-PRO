@@ -22,7 +22,45 @@
     input[type=range]{width:100%;padding:0;accent-color:#ff713d}
     .muted{color:#8292a8;font-size:11px}.round-label{font-variant-numeric:tabular-nums;white-space:nowrap}
     @media(max-width:720px){.bottom{grid-template-columns:1fr}.brand{width:100%}.top{gap:7px}select{min-width:100px}.hud-roster{width:125px;top:72px;padding:5px 7px}.hud-killfeed{width:34%;top:70px}.hud-top{gap:9px;padding:6px 10px}.hud-score{font-size:17px}}
-  </style>
+  
+/* Tournament broadcast HUD */
+.hud-top{top:12px;left:50%;width:min(720px,calc(100% - 400px));min-width:380px;justify-content:space-between;gap:0;padding:0;overflow:hidden;background:linear-gradient(180deg,#0b111beF,#101a29ef);border:1px solid #53647b;border-radius:8px;box-shadow:0 12px 34px #0009;white-space:nowrap}
+.hud-side{display:flex;align-items:center;gap:12px;min-width:0;padding:9px 16px;flex:1}
+.hud-side.ct{justify-content:flex-start;background:linear-gradient(90deg,#18334d,#122237)}
+.hud-side.t{justify-content:flex-end;background:linear-gradient(270deg,#49351c,#292116)}
+.hud-team-label{font-size:10px;font-weight:900;letter-spacing:1px;color:#c5d5e8;max-width:145px;overflow:hidden;text-overflow:ellipsis}
+.hud-side.t .hud-team-label{color:#f0d2a4}
+.hud-score{font-size:27px;font-weight:950;line-height:1;font-variant-numeric:tabular-nums}
+.hud-match-center{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:125px;padding:5px 12px;background:#080e17;border-left:1px solid #45566d;border-right:1px solid #45566d}
+.hud-round{font-size:9px;letter-spacing:1.2px;color:#9eb0c7;font-weight:900}
+.hud-clock{font-size:23px;line-height:1.15;color:#f5d17b;font-weight:950;font-variant-numeric:tabular-nums}
+.hud-event{font-size:7px;letter-spacing:1px;color:#71849e;font-weight:800}
+.hud-roster{top:84px;width:210px;max-height:calc(100% - 100px);padding:8px 11px;background:linear-gradient(180deg,#0a121deF,#0a1018eF);border-color:#40516a;border-radius:7px;box-shadow:0 10px 24px #0007}
+.hud-roster h4{font-size:9px;letter-spacing:1.1px;margin:2px 0 7px}
+.hud-player{display:flex;flex-direction:column;gap:3px;padding:6px 0;border-top:1px solid #27384b;font-size:10px}
+.hud-player-main,.hud-player-gear{display:flex;align-items:center;gap:6px;min-width:0}
+.hud-player-main{justify-content:space-between}
+.hud-player-name{font-weight:750;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hud-vitals{display:flex;gap:4px;align-items:center}
+.hp-pill,.armor-pill{display:inline-flex;align-items:center;gap:3px;border-radius:4px;padding:2px 5px;background:#16382d;color:#8ef0c2;font-size:10px;font-weight:900}
+.hp-pill small{font-size:7px;opacity:.8}
+.armor-pill{background:#26384d;color:#d9e8f8}
+.dead-mark{font-size:8px;color:#ff9097;letter-spacing:.5px}
+.hud-player-gear{min-height:17px}
+.hud-icon{width:20px;height:20px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 1px 2px #0008)}
+.hud-player-gear>.hud-icon{width:26px;height:17px}
+.hud-money{font-size:9px;color:#9db0c7;font-variant-numeric:tabular-nums;margin-left:auto}
+.hud-utility-icons{display:flex;gap:2px;align-items:center}
+.hud-utility-icons .hud-icon{width:14px;height:14px}
+.hud-item-fallback{font-size:8px;color:#c3d1e2;border:1px solid #43556d;border-radius:3px;padding:2px}
+.hud-killfeed{top:88px;width:min(270px,25%);display:flex;gap:4px}
+.hud-kill{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:5px 8px;background:#080e17eF;border:1px solid #3b4e65;border-radius:5px;font-size:10px;font-weight:750}
+.hud-kill .hud-icon{width:22px;height:16px}
+.hs-mark{font-size:8px;color:#ffcf77}
+@media(max-width:900px){.hud-top{width:calc(100% - 24px);min-width:0;top:8px}.hud-roster{width:155px;top:66px}.hud-killfeed{top:70px;width:28%}.hud-team-label{font-size:8px;max-width:85px}.hud-side{padding:7px 9px;gap:6px}.hud-match-center{min-width:94px}.hud-event{display:none}.hud-score{font-size:22px}}
+@media(max-width:560px){.hud-roster{width:118px;padding:5px 6px}.hud-player{font-size:8px}.hud-player-name{max-width:70px}.hud-killfeed{display:none}.hud-top{top:6px}.hud-team-label{max-width:52px;font-size:7px}.hud-side{padding:6px}.hud-match-center{min-width:75px;padding:3px 6px}.hud-clock{font-size:18px}}
+
+</style>
 </head>
 <body>
   <div class="app">
@@ -39,7 +77,7 @@
     </div>
     <div class="stage">
       <canvas id="scene" tabindex="0"></canvas>
-      <div class="hud-top"><div><span class="muted" id="hud-ct-name">CT</span><div class="hud-score" id="hud-ct-score">0</div></div><div class="hud-round" id="hud-round">ROUND —</div><div class="hud-clock" id="hud-clock">--:--</div><div class="hud-score" id="hud-t-score">0</div><div><span class="muted" id="hud-t-name">T</span></div></div>
+      <div class="hud-top"><div class="hud-side ct"><span class="hud-team-label" id="hud-ct-name">COUNTER-TERRORISTS</span><b class="hud-score" id="hud-ct-score">0</b></div><div class="hud-match-center"><span class="hud-round" id="hud-round">ROUND —</span><b class="hud-clock" id="hud-clock">--:--</b><span class="hud-event">VOD COACH PRO · MATCH FEED</span></div><div class="hud-side t"><b class="hud-score" id="hud-t-score">0</b><span class="hud-team-label" id="hud-t-name">TERRORISTS</span></div></div>
       <div class="hud-roster" id="hud-ct-roster"><h4>COUNTER-TERRORISTS</h4><div id="hud-ct-list"></div></div>
       <div class="hud-roster right" id="hud-t-roster"><h4>TERRORISTS</h4><div id="hud-t-list"></div></div>
       <div class="hud-killfeed" id="hud-killfeed"></div>
