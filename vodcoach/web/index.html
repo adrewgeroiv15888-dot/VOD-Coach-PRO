@@ -536,7 +536,7 @@ function drawMap(){
  const zoom=document.getElementById("zoom-value");if(zoom)zoom.textContent=state.mapZoom.toFixed(1)+"×";
  const timeEl=document.getElementById("map-time");if(timeEl)timeEl.textContent="На карте: "+frame.length+" живых";
  const clockEl=document.getElementById("map-clock");if(clockEl)clockEl.textContent=roundClockAt(roundInfo,currentTick,r.tick_rate);
- const roundList=(r.rounds||[]).filter(x=>x.round<=roundNo),ownScore=roundList.filter(x=>x.won===true).length,enemyScore=roundList.filter(x=>x.won===false).length,score=document.getElementById("map-score");if(score)score.textContent=ownScore+" : "+enemyScore;
+ const roundList=(r.rounds||[]).filter(x=>x.round<roundNo||(x.round===roundNo&&currentTick>=Number(x.end_tick||Infinity))),ownScore=roundList.filter(x=>x.won===true).length,enemyScore=roundList.filter(x=>x.won===false).length,score=document.getElementById("map-score");if(score)score.textContent=ownScore+" : "+enemyScore;
  const progress=document.getElementById("map-progress");if(progress)progress.textContent="Время раунда "+roundClockAt(roundInfo,currentTick,r.tick_rate)+" · кадр "+(lo+1)+"/"+ticks.length;
  const slider=document.getElementById("map-tick");if(slider&&Math.abs(Number(slider.value)-cursor)>.02)slider.value=cursor;
 }
