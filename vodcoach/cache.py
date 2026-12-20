@@ -47,7 +47,8 @@ def _encode(m: Match) -> dict:
         "awp_shots": m.awp_shots, "warnings": m.warnings, "source_path": m.source_path,
         "post_round_kills": [asdict(x) for x in m.post_round_kills],
         "unassigned_kills": [asdict(x) for x in m.unassigned_kills],
-        "capabilities": m.capabilities, "raw_kill_count": m.raw_kill_count, "perf": m.perf,\n        "map_snapshots": m.map_snapshots,
+        "capabilities": m.capabilities, "raw_kill_count": m.raw_kill_count, "perf": m.perf,
+        "map_snapshots": m.map_snapshots,
     }
 
 
@@ -67,7 +68,8 @@ def _decode(d: dict) -> Match:
         awp_shots=d["awp_shots"], warnings=d["warnings"], source_path=d["source_path"],
         post_round_kills=[Kill(**x) for x in d["post_round_kills"]],
         unassigned_kills=[Kill(**x) for x in d["unassigned_kills"]],
-        capabilities=d["capabilities"], raw_kill_count=int(d["raw_kill_count"]), perf=d["perf"],\n        map_snapshots=d["map_snapshots"],
+        capabilities=d["capabilities"], raw_kill_count=int(d["raw_kill_count"]), perf=d["perf"],
+        map_snapshots=d["map_snapshots"],
     )
 
 
