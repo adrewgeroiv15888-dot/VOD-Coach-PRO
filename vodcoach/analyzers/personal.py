@@ -35,8 +35,12 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
     rows = [r for r in match.map_snapshots if r.get("round") == round_num]
     if not rows:
         return None
-    prior_ticks = [r["tick"] for r in rows if r["tick"] <= tick]
-    snap_tick = max(prior_ticks) if prior_ticks else min(r["tick"] for r in rows)
+    player_ticks = [r["tick"] for r in rows if r.get("steamid") == sid and r["tick"] <= tick]
+    if not player_ticks:
+        player_ticks = [r["tick"] for r in rows if r.get("steamid") == sid]
+    if not player_ticks:
+        return None
+    snap_tick = min(player_ticks, key=lambda value: abs(tick - value))
     if abs(tick - snap_tick) > max(2, int(match.tick_rate * 1.25)):
         return None
     frame = [r for r in rows if r["tick"] == snap_tick]
