@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import urllib.request
+import urllib.error
 
 DISCLAIMER = "Пересказ локальной языковой модели. Источник истины — факты и доказательства в карточке вывода."
 
@@ -22,22 +23,62 @@ def gpu_info() -> dict:
         return {"nvidia_gpu": False, "detail": str(e)}
 
 
-def ollama_available(url: str = "http://127.0.0.1:11434") -> bool:
+def _base_url(url: str) -> str:
+    return url.strip().rstrip("/")
+
+
+def _ollama_error(error: Exception) -> str:
+    if isinstance(error, urllib.error.HTTPError):
+        try:
+            detail = json.loads(error.read().decode("utf-8")).get("error")
+        except Exception:
+            detail = None
+        return f"Ollama вернул HTTP {error.code}" + (f": {detail}" if detail else "")
+    if isinstance(error, urllib.error.URLError):
+        return f"Не удалось подключиться к Ollama ({error.reason}). Проверьте, что Ollama запущен и URL верный."
+    if isinstance(error, TimeoutError):
+        return "Ollama не ответил вовремя. Проверьте, загружена ли модель и хватает ли памяти."
+    return f"{type(error).__name__}: {error}"
+
+
+def list_models(url: str = "http://127.0.0.1:11434") -> dict:
+    """Return installed Ollama model tags, with actionable connection errors."""
+    req = urllib.request.Request(_base_url(url) + "/api/tags")
     try:
-        urllib.request.urlopen(url + "/api/tags", timeout=2)
-        return True
-    except Exception:
-        return False
+        with urllib.request.urlopen(req, timeout=5) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        models = data.get("models", [])
+        names = [m.get("name") or m.get("model") for m in models if m.get("name") or m.get("model")]
+        return {"available": True, "models": names, "error": None}
+    except Exception as e:
+        return {"available": False, "models": [], "error": _ollama_error(e)}
+
+
+def ollama_available(url: str = "http://127.0.0.1:11434") -> bool:
+    return list_models(url)["available"]
 
 
 def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qwen2.5:7b-instruct") -> dict:
-    facts = {k: finding[k] for k in ("title", "level", "summary", "metrics", "alternatives")}
-    facts["evidence"] = [e["text"] for e in finding["evidence"][:8]]
+    required = ("title", "level", "summary", "metrics", "alternatives")
+    missing = [k for k in required if k not in finding]
+    if missing:
+        raise ValueError("В карточке анализа отсутствуют поля: " + ", ".join(missing))
+    facts = {k: finding[k] for k in required}
+    facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
     prompt = ("Ты тренер по CS2. Перескажи вывод простым языком в 3-5 предложениях. "
               "Используй ТОЛЬКО данные ниже, не добавляй новых фактов, цифр и причин. "
-              "Не называй гипотезу фактом.\n\n" + json.dumps(facts, ensure_ascii=False))
-    req = urllib.request.Request(url + "/api/generate", method="POST", headers={"Content-Type": "application/json"},
-                                 data=json.dumps({"model": model, "prompt": prompt, "stream": False}).encode())
-    with urllib.request.urlopen(req, timeout=120) as r:
-        text = json.loads(r.read())["response"]
-    return {"text": text.strip(), "model": model, "disclaimer": DISCLAIMER}
+              "Не называй гипотезу фактом. Если данных мало, прямо скажи об этом.\\n\\n" +
+              json.dumps(facts, ensure_ascii=False))
+    payload = {"model": model.strip(), "prompt": prompt, "stream": False}
+    req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
+                                 headers={"Content-Type": "application/json"},
+                                 data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        text = (data.get("response") or "").strip()
+        if not text:
+            raise RuntimeError("Ollama ответил пустым текстом. Проверьте модель и повторите запрос.")
+    except Exception as e:
+        raise RuntimeError(_ollama_error(e)) from e
+    return {"text": text, "model": model, "disclaimer": DISCLAIMER}
