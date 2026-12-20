@@ -55,9 +55,20 @@ def extract_demo(archive: Path, folder: Path) -> Path:
 def run(limit: int, output: Path) -> dict:
     processed, failures = [], []
     target = max(1, min(int(limit), MAX_MATCHES))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    old = {"matches": []}
+    if output.exists():
+        try:
+            old = json.loads(output.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            old = {"matches": []}
+    known_ids = {str(x.get("source_match_id")) for x in old.get("matches", [])
+                 if isinstance(x, dict) and x.get("source_match_id")}
     for match_id in discover_matches(target):
         if len(processed) >= target:
             break
+        if str(match_id) in known_ids:
+            continue
         try:
             urls = demo_urls(match_id)
             if urls:
@@ -79,12 +90,8 @@ def run(limit: int, output: Path) -> dict:
         except Exception as exc:
             failures.append({"match_id": match_id, "error": str(exc)[:300]})
         time.sleep(3)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    old = {"matches": []}
-    if output.exists():
-        try: old = json.loads(output.read_text(encoding="utf-8"))
-        except (ValueError, OSError): pass
-    merged = {str(x.get("source_match_id")): x for x in old.get("matches", [])}
+    merged = {str(x.get("source_match_id")): x for x in old.get("matches", [])
+              if isinstance(x, dict) and x.get("source_match_id")}
     for item in processed: merged[str(item["source_match_id"])] = item
     result = {"schema_version": 1, "updated_at": int(time.time()), "matches": list(merged.values())[-500:],
               "last_run": {"processed": len(processed), "failed": failures},
