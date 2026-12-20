@@ -43,7 +43,6 @@ def test_engine_includes_personal_stats_in_serialized_result():
     assert result["personal_stats"]["by_weapon"]["ak47"]["kills"] == 1
 
 
-
 def test_each_death_gets_its_own_round_context_and_advice():
     kills = [
         kill(1, 5, "7", "1", side_att="CT", weapon="awp"),
@@ -59,7 +58,7 @@ def test_each_death_gets_its_own_round_context_and_advice():
     assert reviews[1]["trade_status"] == "untraded"
     assert reviews[1]["teammates_alive"] > 0
     assert reviews[1]["victim_weapon_known"] is False
-    assert "размена" in reviews[1]["advice"]
+    assert "быстро ответить на убийство" in reviews[1]["advice"]
 
 
 def test_death_review_includes_measured_nearby_position_context():
@@ -79,7 +78,7 @@ def test_death_review_includes_measured_nearby_position_context():
     assert pos["nearest_teammate_distance"] == 100
     assert pos["nearest_enemy_distance"] == 300
     assert pos["killer_distance"] == 300
-    assert pos["active_weapon"] == "ak47"
+    assert pos["active_weapon"] == "AK47"
 
 
 def test_weapon_labels_are_readable_for_new_players():
