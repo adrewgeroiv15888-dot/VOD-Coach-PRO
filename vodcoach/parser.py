@@ -249,7 +249,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         try:
             demo = Demo(str(dem))
             preload_warnings = []
-            requested_datasets = ("shots", "item_events", "stats", "damages", "bomb", "blinds", "chat", "events")
+            requested_datasets = ("rounds", "kills", "players", "round_economy", "grenades", "shots", "item_events", "stats", "damages", "bomb", "blinds", "chat", "events")
             try:
                 available_datasets = set(Demo.available_datasets())
             except Exception:
