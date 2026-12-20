@@ -260,17 +260,15 @@ def test_sync_roundtrip(tmp_path):
         import_bundle(b, tmp_path / "bad.json")
 
 
-# ---------- LLM (local mock of Ollama API) ----------
-def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions():
+# ---------- Cloud AI (mocked transport; no real API key or network) ----------
+def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypatch):
     seen = {}
-
-    class H(BaseHTTPRequestHandler):
-        def do_POST(self):
-            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"response": " Полный разбор. "}).encode())
-        def log_message(self, *a): pass
-
-    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    def fake_cloud(payload, api_key, model, timeout):
+        seen["payload"] = payload
+        seen["api_key"] = api_key
+        seen["model"] = model
+        return "Полный разбор."
+    monkeypatch.setattr(llm, "_cloud_text", fake_cloud)
     analysis = {
         "steamid": "76561198000000001", "map_name": "de_anubis", "player_name": "P1", "role_used": "rifler",
         "rounds": [{"round": 1, "player_side": "T", "won": True, "winner_side": "T",
@@ -292,50 +290,40 @@ def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions():
                 "position_context": {"nearest_teammate_distance": 100, "x": 10, "y": 20, "health": 87},
                 "improvement": {"facts": ["Ближайший союзник находился примерно в 2,5 м"], "action": "Проверь тайминг."}}]},
     }
-    out = llm.explain_demo(analysis, f"http://127.0.0.1:{srv.server_port}", "m")
-    srv.shutdown()
-    prompt = seen["body"]["prompt"]
+    out = llm.explain_demo(analysis, model="m", api_key="test-key")
+    prompt = seen["payload"]["prompt"]
     assert out["text"] == "Полный разбор."
+    assert seen["api_key"] == "test-key" and seen["model"] == "m"
     assert "P1" in prompt and "Enemy" in prompt and "full" in prompt and "Star" in prompt
     assert "Ближайший союзник находился примерно" not in prompt
     assert "76561198000000001" not in prompt
 
 
-def test_llm_explain_moment_uses_positive_decision_system_prompt():
+def test_llm_explain_moment_uses_positive_decision_system_prompt(monkeypatch):
     seen = {}
-
-    class H(BaseHTTPRequestHandler):
-        def do_POST(self):
-            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"response": " Хорошая серия. "}).encode())
-        def log_message(self, *a): pass
-
-    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    def fake_cloud(payload, api_key, model, timeout):
+        seen["payload"] = payload
+        return "Хорошая серия."
+    monkeypatch.setattr(llm, "_cloud_text", fake_cloud)
     finding = {"title": "Серия из трёх фрагов", "level": "hypothesis", "summary": "Оцени решения",
                "metrics": {"kills": 3}, "alternatives": [],
                "evidence": [{"text": "Игрок сменил позицию между контактами", "round": 4}]}
-    out = llm.explain_moment(finding, f"http://127.0.0.1:{srv.server_port}", "m")
-    srv.shutdown()
+    out = llm.explain_moment(finding, model="m", api_key="test-key")
     assert out["text"] == "Хорошая серия."
-    assert "положительный игровой эпизод" in seen["body"]["system"]
-    assert "редкие" in seen["body"]["system"] and "оптимальность" in seen["body"]["system"]
+    assert "положительный игровой эпизод" in seen["payload"]["system"]
+    assert "редкие" in seen["payload"]["system"] and "оптимальность" in seen["payload"]["system"]
 
 
-def test_llm_explain_against_mock_server():
+def test_llm_explain_against_mock_cloud_transport(monkeypatch):
     seen = {}
-
-    class H(BaseHTTPRequestHandler):
-        def do_POST(self):
-            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"response": " Пересказ. "}).encode())
-        def log_message(self, *a): pass
-
-    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
-    f = analyze(weak_opening_match(), "1", Role.RIFLER).to_dict()["findings"]
-    f = next(x for x in f if x["key"] == "opening_duels_weak:T")
-    f["position_context"] = {"nearest_teammate_distance": 120, "killer_distance": 640, "killer_position_sampled": True}
-    out = llm.explain(f, f"http://127.0.0.1:{srv.server_port}", "m")
-    srv.shutdown()
+    def fake_cloud(payload, api_key, model, timeout):
+        seen["payload"] = payload
+        return "Пересказ."
+    monkeypatch.setattr(llm, "_cloud_text", fake_cloud)
+    findings = analyze(weak_opening_match(), "1", Role.RIFLER).to_dict()["findings"]
+    finding = next(x for x in findings if x["key"] == "opening_duels_weak:T")
+    finding["position_context"] = {"nearest_teammate_distance": 120, "killer_distance": 640, "killer_position_sampled": True}
+    out = llm.explain(finding, model="m", api_key="test-key")
     assert out["text"] == "Пересказ." and out["disclaimer"]
-    assert "ТОЛЬКО" in seen["body"]["prompt"] and seen["body"]["stream"] is False
-    assert "killer_distance_m" in seen["body"]["prompt"] and "не доказывают" in seen["body"]["system"]
+    assert "ТОЛЬКО" in seen["payload"]["prompt"]
+    assert "killer_distance_m" in seen["payload"]["prompt"] and "не доказывают" in seen["payload"]["system"]
