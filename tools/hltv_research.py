@@ -123,8 +123,27 @@ def run(limit: int, output: Path) -> dict:
         if isinstance(x, dict) and x.get("source_match_id")
     }
     processed, failures = [], []
-    ranking = discover_top30_teams()
-    candidates = discover_matches(target, ranking)
+    try:
+        ranking = discover_top30_teams()
+    except Exception as exc:
+        result = {
+            "schema_version": 1, "updated_at": int(time.time()),
+            "matches": list(merged.values())[-500:],
+            "ranking_snapshot": None,
+            "last_run": {"requested": target, "qualified_candidates": 0, "processed": 0,
+                         "failed": [{"stage": "ranking_snapshot", "error": str(exc)[:300]}]},
+            "limitations": [
+                "HLTV ranking snapshot could not be verified; no new match was accepted.",
+                "The existing corpus was preserved without adding unverified teams.",
+            ],
+        }
+        output.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        return result
+    try:
+        candidates = discover_matches(target, ranking)
+    except Exception as exc:
+        candidates = []
+        failures.append({"stage": "match_discovery", "error": str(exc)[:300]})
     for candidate in candidates:
         if len(processed) >= target:
             break
