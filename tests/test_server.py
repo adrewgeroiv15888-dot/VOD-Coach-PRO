@@ -25,6 +25,12 @@ def test_full_api_flow(tmp_path):
     f = tmp_path / "x.dem"; f.write_bytes(b"x")
     c = client(tmp_path, weak_opening_match())
     assert c.get("/").status_code == 200 and "VOD" in c.get("/").text
+    library = c.get("/api/grenade-lineups")
+    assert library.status_code == 200
+    lineups = library.json()["lineups"]
+    assert len(lineups) >= 400
+    assert {x["map"] for x in lineups} >= {"de_mirage", "de_anubis", "de_nuke"}
+    assert all(len(x["start"]) == 3 and len(x["target"]) == 3 and len(x["landing"]) == 3 for x in lineups)
     scan = wait(c, c.post("/api/scan", json={"path": str(f)}).json()["job_id"])
     assert scan["status"] == "done" and len(scan["result"]["players"]) == 10
     job = wait(c, c.post("/api/analyze", json={"path": str(f), "steamid": "1", "role": "rifler", "team": True}).json()["job_id"])
