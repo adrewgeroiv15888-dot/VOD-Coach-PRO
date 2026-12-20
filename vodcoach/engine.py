@@ -32,7 +32,8 @@ class AnalysisResult:
                 "player_name": self.player_name, "role_requested": self.role_requested, "role_used": self.role_used,
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
                 "rounds": self.rounds, "warnings": self.warnings,
-                "unknown_side_rounds": self.unknown_side_rounds, "personal_stats": self.personal_stats,\n                "map_snapshots": self.map_snapshots}
+                "unknown_side_rounds": self.unknown_side_rounds, "personal_stats": self.personal_stats,
+                "map_snapshots": self.map_snapshots}
 
 
 def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = False) -> AnalysisResult:
@@ -57,4 +58,5 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                           player_name=match.players[steamid]["name"], role_requested=role.value, role_used=role_used,
                           team_analysis=team, findings=findings, rounds=review_rounds(match, steamid),
                           warnings=warnings, unknown_side_rounds=info.unknown_rounds,
-                          personal_stats=build_personal_stats(match, steamid),\n                          map_snapshots=match.map_snapshots)
+                          personal_stats=build_personal_stats(match, steamid),
+                          map_snapshots=match.map_snapshots)
