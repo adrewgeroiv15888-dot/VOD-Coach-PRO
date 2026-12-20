@@ -275,7 +275,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         match.capabilities["bomb_events"] = bomb is not None
         match.capabilities["blind_events"] = blinds is not None
         match.capabilities["chat_events"] = chat is not None
-        match.capabilities["raw_events"] = bool(getattr(demo, "events", None))
+        match.capabilities["raw_events"] = getattr(demo, "events", None) is not None
         if stats is not None:
             try:
                 stat_rows = stats.to_dicts() if hasattr(stats, "to_dicts") else stats.to_dict("records")
