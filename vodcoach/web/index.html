@@ -643,7 +643,7 @@ function setReplayView(is3d){
 function viewMap(){
  const r=state.result,snaps=r?.map_snapshots||[];
  if(!r)return '<div class="mut">Сначала загрузи демку.</div>';
- const rounds=snaps.length?[...new Set(snaps.map(x=>x.round))].sort((a,b)=>a-b):(r.rounds||[]).map(x=>Number(x.round)).filter(Number.isFinite);
+ const rounds=snaps.length?[...new Set(snaps.map(x=>x.round))].sort((a,b)=>a-b):(r.rounds||[]).map(x=>Number(x.num??x.round)).filter(Number.isFinite);
  if(!rounds.length)return '<div class="card"><h3>Нет данных о раундах</h3><p class="mut">Парсер не нашёл раунды в этой демке.</p></div>';
  if(!rounds.includes(Number(state.mapRound)))state.mapRound=rounds[0];
  const rows=snaps.filter(x=>x.round===Number(state.mapRound)),ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
