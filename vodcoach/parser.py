@@ -186,6 +186,20 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                 extra_warnings.append(f"Турнирная статистика игроков не нормализована: {e}")
         match.map_snapshots = normalize_snapshots(snapshot_frames, match.rounds, match.tick_rate)
         match.capabilities["positions"] = bool(match.map_snapshots)
+        armor_samples = sum(row.get("armor") is not None for row in match.map_snapshots)
+        helmet_samples = sum(row.get("has_helmet") is not None for row in match.map_snapshots)
+        match.capabilities["armor"] = armor_samples > 0
+        match.capabilities["helmet"] = helmet_samples > 0
+        match.capabilities["loadout"] = any(
+            row.get("inventory") or row.get("primary_weapon") or row.get("active_weapon")
+            for row in match.map_snapshots
+        )
+        match.perf["snapshot_equipment_samples"] = {
+            "total": len(match.map_snapshots), "armor_known": armor_samples,
+            "helmet_known": helmet_samples,
+        }
+        if match.map_snapshots and not armor_samples:
+            match.warnings.append("Awpy не вернул armor в снапшотах этой демки: броня отображается как «нет данных», ноль не подставляется")
         if items is not None:
             try:
                 item_rows = items.to_dicts() if hasattr(items, "to_dicts") else items.to_dict("records")
