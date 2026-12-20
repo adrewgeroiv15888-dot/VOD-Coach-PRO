@@ -262,4 +262,4 @@ def test_llm_explain_against_mock_server():
     srv.shutdown()
     assert out["text"] == "Пересказ." and out["disclaimer"]
     assert "ТОЛЬКО" in seen["body"]["prompt"] and seen["body"]["stream"] is False
-    assert "killer_distance" in seen["body"]["prompt"] and "не доказывают видимость" in seen["body"]["prompt"]
+    assert "killer_distance_m" in seen["body"]["prompt"] and "не доказывают" in seen["body"]["system"]
