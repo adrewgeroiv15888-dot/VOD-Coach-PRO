@@ -252,12 +252,28 @@ def _team_contribution(match, sid: str) -> dict:
             if fd and (fd.kill.attacker == pid or fd.kill.victim == pid):
                 opening_attempts += 1
                 opening_wins += int(fd.kill.attacker == pid)
-        # Reward direct round impact and first-contact wins; deaths are a modest cost,
-        # not a verdict about the decision that caused them.
-        weight = max(0.25, len(pk) * 3.0 + assists * 1.25 + opening_wins * 1.5 + opening_attempts * 0.35 - len(pd) * 0.35)
+        official = match.player_stats.get(pid, {})
+        kills = int(official.get("kills") if official.get("kills") is not None else len(pk))
+        deaths = int(official.get("deaths") if official.get("deaths") is not None else len(pd))
+        assists = int(official.get("assists") if official.get("assists") is not None else assists)
+        opening_wins = int(official.get("opening_kills") if official.get("opening_kills") is not None else opening_wins)
+        opening_deaths = int(official.get("opening_deaths") or 0)
+        opening_attempts = max(opening_attempts, opening_wins + opening_deaths)
+        utility_damage = float(official.get("utility_damage") or 0)
+        enemies_flashed = int(official.get("enemies_flashed") or 0)
+        clutches_won = int(official.get("clutches_won") or 0)
+        traded_deaths = int(official.get("traded_deaths") or 0)
+        # One shared team pool. Include combat, openings, utility, clutch and traded-death value;
+        # ordinary deaths have a small cost, never an automatic tactical verdict.
+        weight = max(0.25, kills * 3.0 + assists * 1.25 + opening_wins * 1.5
+                     + opening_attempts * 0.35 + utility_damage * 0.02
+                     + enemies_flashed * 0.35 + clutches_won * 2.0
+                     + traded_deaths * 0.75 - deaths * 0.35)
         stats[pid] = {"name": match.players.get(pid, {}).get("name") or pid,
-                      "kills": len(pk), "deaths": len(pd), "assists": assists, "opening_wins": opening_wins,
-                      "opening_attempts": opening_attempts, "weight": weight}
+                      "kills": kills, "deaths": deaths, "assists": assists,
+                      "opening_wins": opening_wins, "opening_attempts": opening_attempts,
+                      "utility_damage": round(utility_damage, 1), "enemies_flashed": enemies_flashed,
+                      "clutches_won": clutches_won, "weight": weight}
     total = sum(x["weight"] for x in stats.values()) or 1.0
     ordered = sorted(stats.items(), key=lambda item: (-item[1]["weight"], item[1]["name"].lower()))
     distribution = []
@@ -268,11 +284,13 @@ def _team_contribution(match, sid: str) -> dict:
         distribution.append({"steamid": pid, "name": item["name"], "points": points,
                              "kills": item["kills"], "deaths": item["deaths"],
                              "opening_wins": item["opening_wins"],
-                             "opening_attempts": item["opening_attempts"], "assists": item["assists"]})
+                             "opening_attempts": item["opening_attempts"], "assists": item["assists"],
+                             "utility_damage": item["utility_damage"], "enemies_flashed": item["enemies_flashed"],
+                             "clutches_won": item["clutches_won"]})
     own = next((x for x in distribution if x["steamid"] == sid), None)
     return {"team_name": team_name, "team_pool": 100, "players": distribution,
             "player_points": own["points"] if own else None,
-            "basis": "100 командных баллов распределены пропорционально фрагам, ассистам, победам и попыткам первых дуэлей; смерти учитываются с небольшим весом. ADR, точный урон и ценность utility пока не входят."}
+            "basis": "100 командных баллов распределены пропорционально фрагам, ассистам, первым дуэлям, полезности гранат, флешам и выигранным клатчам; смерти учитываются с небольшим весом. ADR как средний урон не даёт отдельный бонус, чтобы не считать один и тот же урон дважды."}
 
 
 def build_personal_stats(match, sid: str) -> dict:
