@@ -91,7 +91,7 @@ nav button.on{background:#192637;border-color:#26394f}
 .death-item>summary::-webkit-details-marker{display:none}
 .death-title{font-weight:700}
 .death-status{font-size:11px;color:#f0bb72;background:#34291d;padding:4px 8px;border-radius:20px;white-space:nowrap}
-.death-status.good{color:#75dcb7;background:#17362f}
+.death-status.good{color:#75dcb7;background:#17362f}.death-status.error{color:#ff9aa1;background:#3a2029}
 .death-body{padding:0 0 14px;color:#b8c5d5}
 .death-body>p{margin:4px 0 12px}
 .alternative{border-left:2px solid var(--acc);background:#151e2a;padding:12px 14px;border-radius:0 7px 7px 0;margin:12px 0}
@@ -368,8 +368,8 @@ function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const weapons=Object.entries(p.by_weapon||{}).map(([w,v])=>`<tr><td>${esc(weaponName(w))}</td><td>${v.kills}</td><td>${v.headshots}</td><td>${pct(v.hs_pct)}</td></tr>`).join("");
  const learning=(p.coaching_summary||[]).map(a=>`<div class="lesson-row"><b>${esc(a.title)} <span class="mut">· ${a.count} эпиз.</span></b><p>${esc(a.detail)}</p><p><b>Что попробовать:</b> ${esc(a.action)}</p><p class="mut">${esc(a.principle)}</p></div>`).join("");
  const understanding=(p.death_reviews||[]).filter(d=>d.improvement?.action).map(d=>`<details class="lesson-row"><summary>Раунд ${d.round} · ${esc(d.side||"сторона не определена")+' · '+esc(d.review_category||"Спорный момент")}</summary><p><b>Что можно было сделать:</b> ${esc(d.improvement.action)}</p><p>${esc(d.improvement.why||"")}</p>${(d.improvement.tactical_scenarios||[]).map(x=>`<p><b>${esc(x.title)}:</b> ${esc(x.idea)}</p>`).join("")}</details>`).join("");
- const deaths=(p.death_reviews||[]).map(d=>{const t=d.clock_time||(d.time_in_round==null?"время неизвестно":(()=>{const remain=Math.max(0,115-Math.floor(Number(d.time_in_round)));return String(Math.floor(remain/60)).padStart(2,"0")+":"+String(remain%60).padStart(2,"0")})()),status=d.error_assessment==="error"?"Есть признаки ошибки":d.error_assessment==="clean"?"Ошибок не выявлено":"Недостаточно данных для оценки";
- return '<details class="death-item"><summary><span class="death-title">Раунд '+d.round+' · '+t+' · '+esc(d.side||"сторона не определена")+'</span><span class="death-status '+(d.error_assessment==="clean"?"good":"")+'">'+esc(status)+'</span></summary><div class="death-body"><p>'+esc(d.advice)+'</p><p class="mut">Категория: '+esc(d.review_category_reason||"Недостаточно данных для вердикта.")+'</p>'+
+ const deaths=(p.death_reviews||[]).map(d=>{const t=d.clock_time||(d.time_in_round==null?"время неизвестно":(()=>{const remain=Math.max(0,115-Math.floor(Number(d.time_in_round)));return String(Math.floor(remain/60)).padStart(2,"0")+":"+String(remain%60).padStart(2,"0")})()),status=d.review_category||"Спорный момент";
+ return '<details class="death-item"><summary><span class="death-title">Раунд '+d.round+' · '+t+' · '+esc(d.side||"сторона не определена")+'</span><span class="death-status '+(d.review_category==="Без ошибок"?"good":d.review_category==="Ошибка"?"error":"")+'">'+esc(status)+'</span></summary><div class="death-body"><p>'+esc(d.advice)+'</p><p class="mut">Категория: '+esc(d.review_category_reason||"Недостаточно данных для вердикта.")+'</p>'+
  (d.improvement?'<div class="alternative"><span class="eyebrow">ПРЕДВАРИТЕЛЬНАЯ ОЦЕНКА · НЕ ВЕРДИКТ</span><p>'+esc(d.improvement.action)+'</p><details><summary>Что известно и что нужно выяснить</summary><p>'+esc(d.improvement.why)+'</p>'+(d.improvement.facts||[]).filter(x=>!String(x).includes("Ближайший союзник находился примерно")).map(x=>'<p class="mut">• '+esc(x)+'</p>').join('')+(d.improvement.questions||[]).map(x=>'<p>Проверить: '+esc(x)+'</p>').join('')+'</details>'+((d.improvement.tactical_scenarios||[]).length?'<div class="tactical-scenarios"><span class="eyebrow">ТАКТИЧЕСКИЙ КОНТЕКСТ</span>'+d.improvement.tactical_scenarios.map(s=>'<div class="tactical-scenario"><b>'+esc(s.title)+'</b><p>'+esc(s.idea)+'</p><p class="mut">'+esc(s.caveat)+'</p></div>').join('</div><div class="tactical-scenarios">')+'</div>':'')+'</div>':'')+
  '<div class="death-meta">'+(d.opening_death?"Первая смерть раунда · ":"")+'Убийца: '+esc(deathKillerName(d,r))+' · '+esc(d.killer_weapon||"оружие неизвестно")+(d.awp_round?" · AWP-раунд":"")+'</div>'+
  (d.position_context?'<details><summary>Позиция перед смертью</summary><p>Снимок за '+d.position_context.snapshot_age_seconds+' с · '+(d.position_context.health??"—")+' HP · '+esc(d.position_context.active_weapon||"оружие неизвестно")+'</p></details>':'')+
@@ -511,7 +511,7 @@ async function seekRadar(round,tick){
  stopMapPlayback();state.section="map";state.mapRound=Number(round);state.mapCursor=0;state.pauseMapOnOpen=true;await render();
  const rows=(state.result?.map_snapshots||[]).filter(x=>x.round===Number(round)),ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);if(!ticks.length)return;
  let index=0;for(let i=1;i<ticks.length;i++)if(Math.abs(ticks[i]-tick)<Math.abs(ticks[index]-tick))index=i;
- state.mapCursor=index;state.mapTick=index;drawMap();const progress=document.getElementById("map-progress");if(progress)progress.textContent="Выбран момент · тик "+ticks[index];
+ state.mapCursor=index;state.mapTick=index;drawMap();const progress=document.getElementById("map-progress");if(progress)progress.textContent="Время раунда "+roundClockAt((state.result?.rounds||[]).find(x=>x.round===Number(state.mapRound)),ticks[index],state.result?.tick_rate);
 }
 function viewMap(){
  const r=state.result,snaps=r?.map_snapshots||[];
