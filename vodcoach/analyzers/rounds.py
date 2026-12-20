@@ -25,6 +25,7 @@ def review_rounds(match: Match, sid: str) -> list[dict]:
             events.append({
                 "time": fmt_time(c.time_in_round), "tick": k.tick,
                 "attacker": names.get(k.attacker, k.attacker), "victim": names.get(k.victim, k.victim),
+                "assister": names.get(k.assister, k.assister) if k.assister else None,
                 "weapon": k.weapon, "headshot": k.headshot, "alive_before": f"{c.t_before}T v {c.ct_before}CT",
                 "traded": c.traded, "is_duel": c.is_duel, "involves_player": sid in (k.attacker, k.victim),
             })
