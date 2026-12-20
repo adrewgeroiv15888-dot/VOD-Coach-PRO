@@ -41,13 +41,13 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         if provider == "google":
             candidates = data.get("candidates") or []
             parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-            answer = "\\n".join(p.get("text","") for p in parts if isinstance(p.get("text"),str)).strip()
+            answer = "\n".join(p.get("text","") for p in parts if isinstance(p.get("text"),str)).strip()
             if not answer: raise RuntimeError("Google Gemini не вернул текст ответа.")
             return answer
         choices = data.get("choices") or []
         message = (choices[0].get("message") or {}) if choices else {}
         answer = message.get("content", "")
-        if isinstance(answer,list): answer = "\\n".join(p.get("text","") for p in answer if isinstance(p,dict))
+        if isinstance(answer,list): answer = "\n".join(p.get("text","") for p in answer if isinstance(p,dict))
         if not isinstance(answer,str) or not answer.strip(): raise RuntimeError("GroqCloud вернул пустой ответ.")
         return answer.strip()
     except urllib.error.HTTPError as error:
