@@ -1,0 +1,101 @@
+"""Player-centric match statistics derived only from events present in the demo."""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+
+from .context import first_duel, player_side_by_round, round_timeline
+
+
+RIFLES = {"ak47", "m4a1", "m4a1_silencer", "galilar", "famas", "aug", "sg556"}
+PISTOLS = {"glock", "hkp2000", "usp_silencer", "p250", "tec9", "fiveseven",
+           "cz75a", "deagle", "revolver", "elite"}
+SMGS = {"mac10", "mp9", "mp7", "mp5sd", "ump45", "p90", "bizon"}
+HEAVY = {"nova", "xm1014", "mag7", "sawedoff", "m249", "negev"}
+
+
+def weapon_class(weapon: str) -> str:
+    w = (weapon or "").lower().removeprefix("weapon_")
+    if "awp" in w or "ssg08" in w:
+        return "sniper"
+    if w in RIFLES:
+        return "rifle"
+    if w in PISTOLS:
+        return "pistol"
+    if w in SMGS:
+        return "smg"
+    if w in HEAVY:
+        return "heavy"
+    if w in {"knife", "taser"}:
+        return "melee"
+    return "other"
+
+
+def build_personal_stats(match, sid: str) -> dict:
+    """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
+    sides = player_side_by_round(match, sid)
+    kills = [k for k in match.kills if k.is_duel and k.attacker == sid]
+    deaths = [k for k in match.kills if k.is_duel and k.victim == sid]
+    hs = sum(bool(k.headshot) for k in kills)
+
+    by_weapon = defaultdict(lambda: {"kills": 0, "headshots": 0})
+    by_class = defaultdict(lambda: {"kills": 0, "headshots": 0, "weapons": Counter()})
+    by_side = defaultdict(lambda: {"kills": 0, "deaths": 0, "headshots": 0})
+    for k in kills:
+        w = k.weapon or "unknown"
+        cls = weapon_class(w)
+        by_weapon[w]["kills"] += 1
+        by_weapon[w]["headshots"] += bool(k.headshot)
+        by_class[cls]["kills"] += 1
+        by_class[cls]["headshots"] += bool(k.headshot)
+        by_class[cls]["weapons"][w] += 1
+        side = sides.get(k.round)
+        if side:
+            by_side[side]["kills"] += 1
+            by_side[side]["headshots"] += bool(k.headshot)
+    for k in deaths:
+        side = sides.get(k.round)
+        if side:
+            by_side[side]["deaths"] += 1
+
+    opening = {"attempts": 0, "wins": 0}
+    opening_by_class = defaultdict(lambda: {"attempts": 0, "wins": 0})
+    for rd in match.rounds:
+        tl = round_timeline(match, rd.num)
+        fd = first_duel(tl)
+        if fd and (fd.kill.attacker == sid or fd.kill.victim == sid):
+            opening["attempts"] += 1
+            won = fd.kill.attacker == sid
+            opening["wins"] += int(won)
+            if won:
+                cls = weapon_class(fd.kill.weapon)
+                opening_by_class[cls]["attempts"] += 1
+                opening_by_class[cls]["wins"] += 1
+
+    total_rounds = len(match.rounds)
+    weapon_classes = {}
+    for cls, v in sorted(by_class.items()):
+        weapon_classes[cls] = {
+            "kills": v["kills"], "headshots": v["headshots"],
+            "hs_pct": round(100 * v["headshots"] / v["kills"], 1) if v["kills"] else None,
+            "weapons": dict(v["weapons"].most_common()),
+        }
+    return {
+        "kills": len(kills), "deaths": len(deaths),
+        "kd": round(len(kills) / len(deaths), 2) if deaths else None,
+        "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
+        "rounds_total": total_rounds,
+        "rounds_with_kill_or_death": len({k.round for k in kills + deaths if k.round is not None}),
+        "kills_per_round": round(len(kills) / total_rounds, 2) if total_rounds else None,
+        "opening": opening,
+        "by_class": weapon_classes,
+        "by_weapon": {w: {"kills": v["kills"], "headshots": v["headshots"],
+                          "hs_pct": round(100 * v["headshots"] / v["kills"], 1) if v["kills"] else None}
+                      for w, v in sorted(by_weapon.items(), key=lambda x: (-x[1]["kills"], x[0]))},
+        "by_side": {side: dict(v) for side, v in by_side.items()},
+        "limitations": [
+            "ADR и точный нанесённый урон недоступны: в этой версии не загружается полный damage-датасет.",
+            "KAST и ассисты не рассчитываются: kill-события не содержат полной информации об ассистах и выживании.",
+            "Оружие в момент твоей смерти неизвестно; статистика оружия считает только оружие в твоих убийствах.",
+            "Раунд считается активным только при зафиксированном убийстве или смерти игрока."
+        ],
+    }
