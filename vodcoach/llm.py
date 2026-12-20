@@ -163,6 +163,47 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
         raise RuntimeError(_ollama_error(e)) from e
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
 
+
+def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
+                   model: str = "qwen2.5:7b-instruct") -> dict:
+    """Explain a positive multi-kill sequence without treating outcome as proof of perfect decisions."""
+    required = ("title", "level", "summary", "metrics", "alternatives", "evidence")
+    missing = [k for k in required if k not in finding]
+    if missing:
+        raise ValueError("В карточке момента отсутствуют поля: " + ", ".join(missing))
+    facts = {k: finding[k] for k in required}
+    for key in ("round", "time_in_round", "side", "map_name", "position_context"):
+        if finding.get(key) is not None:
+            facts[key] = finding[key]
+    system = (
+        "Ты аналитик и тренер Counter-Strike 2. Разбери положительный игровой эпизод с несколькими убийствами. "
+        "Объясни не только результат, но и вероятную логику решений: тайминг, использование первого контакта, "
+        "смена или удержание позиции, изоляция дуэлей, направление внимания, оружие и доступная поддержка. "
+        "Не приписывай игроку намерения, которых нет в данных. Не утверждай, что он видел соперника или слышал "
+        "информацию, если это не подтверждено. Позиционные снимки редкие: они показывают только отдельные точки, "
+        "не точный маршрут между ними. Серия убийств сама по себе не доказывает, что каждое решение было идеальным. "
+        "Отделяй подтверждённые факты от вероятной тактической интерпретации. Если данных мало, укажи это. "
+        "Структура: 1) Что точно произошло; 2) Какие решения могли создать преимущество и почему; "
+        "3) Что можно повторить в похожей ситуации; 4) Какие детали нельзя подтвердить по демке. "
+        "Пиши по-русски кратко, предметно, без общих фраз и без SteamID."
+    )
+    prompt = "Разбери этот лучший момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
+    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+               "stream": False, "options": {"temperature": 0.15}}
+    req = urllib.request.Request(_base_url(url) + "/api/generate", method="POST",
+        headers={"Content-Type": "application/json"},
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=240) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        answer = (data.get("response") or "").strip()
+        if not answer:
+            raise RuntimeError("Ollama вернул пустой ответ.")
+    except Exception as e:
+        raise RuntimeError(_ollama_error(e)) from e
+    return {"text": answer, "model": model,
+            "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
+
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                  model: str = "qwen2.5:7b-instruct") -> dict:
     """Analyze the whole parsed match timeline; Ollama receives structured demo data, not the binary .dem."""
