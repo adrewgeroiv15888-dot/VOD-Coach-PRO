@@ -234,8 +234,8 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
-                 model: str = "gemini-3.8-flash", api_key: str = "") -> dict:
-    """Analyze the whole parsed match timeline; Google Gemini receives structured demo data, not the binary .dem."""
+                 model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "groq") -> dict:
+    """Analyze the whole parsed match timeline using the selected cloud provider."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
     sid = str(analysis.get("steamid") or "")
