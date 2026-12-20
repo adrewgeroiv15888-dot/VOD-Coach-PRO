@@ -19,7 +19,7 @@ def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
     ]
     result = llm.explain_demo({
         "map_name": "de_mirage", "steamid": "1", "player_name": "P1",
-        "rounds": rounds, "map_snapshots": [], "grenade_trajectories": [],
+        "rounds": rounds, "map_snapshots": [{"round": 1, "tick": 100, "steamid": "1", "x": 12.5, "y": 45.0, "side": "T", "health": 90}], "grenade_trajectories": [],
         "item_events": [], "findings": [], "personal_stats": {},
         "capabilities": {"grenades": False}, "warnings": [],
         "shared_reference_cases": [{"source": "HLTV", "map": "de_mirage"}],
@@ -29,10 +29,12 @@ def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
     assert result["coverage"]["rounds_reviewed"] == 3
     assert result["coverage"]["rounds"] == [1, 2, 3]
     assert result["coverage"]["batches"] == 3
+    assert result["coverage"]["position_samples"] == 1
     assert len(calls) == 4  # three round batches plus final synthesis
     for n in range(1, 4):
         assert any(f"round-evidence-{n}" in prompt for prompt in calls[:3])
     assert "round_coverage" in calls[-1]
+    assert "position_samples" in calls[0]
 
 
 def test_hltv_team_id_extraction_is_unique_and_top30_filter_is_explicit(monkeypatch):
