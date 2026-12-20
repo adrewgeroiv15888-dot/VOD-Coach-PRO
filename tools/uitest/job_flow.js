@@ -52,9 +52,15 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     check("job bar reports total time and peak memory", /пик памяти [\d.]+ МБ/.test(bar()));
     d.querySelector("#pl").value = "1";
     w.doAnalyze();
-    await waitFor(() => d.querySelectorAll(".match-tabs button").length === 4, 30000, "match workspace tabs");
-    check("analysis opens a dedicated match workspace", d.querySelectorAll(".match-tabs button").length === 4 && !!d.querySelector(".player-overview"));
-    check("match workspace has player, map, grenades and statistics tabs (rounds tab removed)", /Игрок/.test(d.querySelector(".match-tabs").textContent) && /Карта/.test(d.querySelector(".match-tabs").textContent) && /Гранаты/.test(d.querySelector(".match-tabs").textContent) && /Статистика/.test(d.querySelector(".match-tabs").textContent) && !/Раунды/.test(d.querySelector(".match-tabs").textContent));
+    await waitFor(() => d.querySelectorAll(".match-tabs button").length === 5, 30000, "match workspace tabs");
+    check("analysis opens a dedicated match workspace", d.querySelectorAll(".match-tabs button").length === 5 && !!d.querySelector(".player-overview"));
+    check("match workspace has player, map, grenades and statistics tabs (rounds tab removed)", /Игрок/.test(d.querySelector(".match-tabs").textContent) && /Карта/.test(d.querySelector(".match-tabs").textContent) && /Гранаты/.test(d.querySelector(".match-tabs").textContent) && /Лучшие моменты/.test(d.querySelector(".match-tabs").textContent) && /Статистика/.test(d.querySelector(".match-tabs").textContent) && !/Раунды/.test(d.querySelector(".match-tabs").textContent));
+    [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Лучшие моменты").click();
+    await waitFor(() => /Лучшие моменты|Мульти-киллы не найдены/.test(d.querySelector("#main").textContent), 10000, "best moments tab");
+    check("best moments tab opens and explains its multi-kill criteria", /Лучшие моменты|Мульти-киллы не найдены/.test(d.querySelector("#main").textContent));
+    [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Гранаты").click();
+    await waitFor(() => !!d.querySelector(".lineup-item") || d.querySelector("#main").textContent.includes("Библиотека раскидок"), 15000, "grenade lineup library");
+    check("grenade tab loads the bundled lineup library", !!d.querySelector(".lineup-item") && /Библиотека раскидок/.test(d.querySelector("#main").textContent));
     [...d.querySelectorAll(".match-tabs button")].find(b => b.textContent.trim() === "Статистика").click();
     await waitFor(() => !!d.querySelector(".match-outcome"), 10000, "match statistics");
     check("match statistics show result, contribution score and clickable round outcomes", !!d.querySelector(".match-outcome") && !!d.querySelector(".round-strip") && !!d.querySelector(".impact-card"));
