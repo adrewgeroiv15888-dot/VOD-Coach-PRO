@@ -36,7 +36,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 .win{color:var(--ok)}.loss{color:var(--bad)}
 .ind{height:5px;border-radius:4px;background:var(--panel2);overflow:hidden;position:relative;margin:9px 0}.ind i{position:absolute;inset:0 auto 0 -35%;width:35%;background:var(--acc);animation:slide 1.2s ease-in-out infinite}@keyframes slide{to{left:100%}}
 .steps{display:flex;gap:6px;margin:6px 0}.steps b{flex:1;height:4px;border-radius:2px;background:var(--line)}.steps b.on{background:var(--acc)}
-.sw{display:flex;gap:8px;align-items:center}.sw input{width:auto;min-height:0}.map-frame{background:#101720;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px;position:relative;max-width:980px;margin-left:auto;margin-right:auto}.radar-stage{position:relative;width:100%;line-height:0}.radar-stage img{display:block;width:100%;height:auto}.radar-stage svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.map-legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--mut);font-size:12px;margin-top:10px}
+.sw{display:flex;gap:8px;align-items:center}.sw input{width:auto;min-height:0}.map-frame{background:#101720;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px;position:relative;width:100%;max-width:none;margin-left:auto;margin-right:auto}.radar-stage{position:relative;width:100%;height:min(68vh,760px);min-height:260px;display:flex;align-items:center;justify-content:center;line-height:0}.radar-stage img{display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}.radar-stage svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}.map-legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--mut);font-size:12px;margin-top:10px}.map-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}.map-controls input[type=range]{flex:1;min-width:180px}.map-controls button{flex:0 0 auto}.f.card{background:#121923;border:0;border-left:3px solid #344155;border-radius:4px;padding:14px 18px}.f h3{font-size:16px}.section-fold{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0 4px;margin:10px 0}.section-fold>summary{padding:12px 0}.kpi{background:#121923;border:0;border-radius:6px}.workspace main{max-width:1240px;padding-top:24px}
 .kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}.kpi{background:#151d28;border:1px solid #283343;border-radius:10px;padding:13px 15px}.kpi-label{font-size:11px;color:var(--mut);font-weight:650}.kpi-value{font-size:24px;font-weight:800;letter-spacing:-.6px;margin-top:2px}.kpi-sub{font-size:11px;color:var(--mut)}
 .section-fold{background:#111821;border:1px solid var(--line);border-radius:10px;padding:0 15px;margin:12px 0}.section-fold>summary{padding:14px 0;font-size:13px;color:#e0e7f0}.section-fold[open]{padding-bottom:14px}.section-fold .grid{margin-top:10px}
 @media(max-width:850px){.app-shell{grid-template-columns:1fr}.sidebar{position:sticky;top:62px;height:auto;padding:8px 12px;border-right:0;border-bottom:1px solid var(--line);z-index:8}.sidebar-label,.side-note{display:none}nav{flex-direction:row;overflow-x:auto;gap:5px}nav button{width:auto;white-space:nowrap;padding:9px 12px}nav button:before{display:none!important}.workspace main{padding:20px 16px 40px}#jobbar{padding:0 16px}}
@@ -46,8 +46,8 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 <div class="app-shell"><aside class="sidebar"><div class="sidebar-label">РАБОЧЕЕ МЕСТО</div><nav id="nav"></nav><div class="side-note">Локальный анализ демок<br>Данные остаются на этом компьютере</div></aside><section class="workspace"><div id="jobbar"></div><main id="main"></main></section></div>
 <script>
 const $=s=>document.querySelector(s);const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const tabs={analyze:"Анализ",map:"Карта",rounds:"Раунды",recurring:"Повторы",plan:"План",history:"История",settings:"Настройки"};
-let state={tab:"analyze",scan:null,result:null,path:"",steamid:"",mapRound:null,mapTick:0,radar:null,radarMap:null};let S={};
+const tabs={analyze:"Анализ",player:"Игрок",map:"Карта",rounds:"Раунды",recurring:"Повторы",plan:"План",history:"История",settings:"Настройки"};
+let state={tab:"analyze",scan:null,result:null,path:"",steamid:"",mapRound:null,mapTick:0,radar:null,radarMap:null,mapPlaying:false,mapTimer:null};let S={};
 async function loadS(){S=await api("/api/settings")}
 async function saveS(p){S=await api("/api/settings",{method:"PUT",body:p})}
 async function checkOllama(){const el=$("#ollama-status");el.textContent="Проверяю подключение…";try{const url=$("#u").value.trim();const r=await api("/api/ollama/models?url="+encodeURIComponent(url),{method:"GET"});if(!r.available){el.textContent="Ollama недоступен: "+r.error;return}const names=r.models||[];el.textContent=names.length?"Подключение работает. Установленные модели: "+names.join(", "):"Ollama запущен, но моделей нет. Установите модель командой ollama pull qwen2.5:7b-instruct.";const chosen=$("#m").value.trim();if(chosen&&!names.includes(chosen))el.textContent+=" Выбранная модель «"+chosen+"» не найдена в списке. Укажите точное имя или установите её через ollama pull."}catch(e){el.textContent="Ошибка проверки: "+e.message}}
@@ -76,14 +76,14 @@ async function startJob(kind,body,onDone){const r=await fetch("/api/jobs",{metho
 async function cancelJob(){if(!JOB)return;await api(`/api/jobs/${JOB.job_id}/cancel`,{});pollJob(JOB.job_id)}
 async function retryJob(){if(!JOB)return;const old=JOB;try{const d=await api(`/api/jobs/${old.job_id}/retry`,{});JOBDONE[d.job_id]=old.kind=="scan"?(r=>{state.scan=r}):(r=>{state.result=r});pollJob(d.job_id);render()}catch(e){alert(e.message)}}
 function nav(){$("#nav").innerHTML=Object.entries(tabs).map(([k,v])=>`<button class="${state.tab==k?"on":""}" onclick="go('${k}')">${v}</button>`).join("")}
-function go(t){state.tab=t;nav();render()}
+function go(t){if(t!=="map")stopMapPlayback();state.tab=t;nav();render()}
 function finding(f){return `<div class="card f"><span class="tag ${f.level}">${{fact:"Факт",conclusion:"Вывод",hypothesis:"Вероятная причина"}[f.level]}</span>
  <span class="mut"> · уверенность: ${f.confidence_label}${f.level=="conclusion"&&f.confidence!=null?" ("+Math.round(f.confidence*100)+"%)":""}${f.side?" · "+f.side:""}</span>
  <h3>${esc(f.title)}</h3><p>${esc(f.summary)}</p>
  ${f.level=="conclusion"&&f.confidence!=null?`<div class="bar"><i style="width:${f.confidence*100}%"></i></div>`:""}
- ${f.evidence.length?`<details><summary>Доказательства (${f.evidence.length})</summary><ul>${f.evidence.map(e=>`<li>${esc(e.text)} <span class="mut">[раунд ${e.round}]</span></li>`).join("")}</ul></details>`:""}
+ ${f.evidence.length?`<details><summary>Почему такой вывод (${f.evidence.length})</summary><ul>${f.evidence.map(e=>`<li>${esc(e.text)} <span class="mut">· раунд ${e.round}</span></li>`).join("")}</ul></details>`:""}
  ${f.alternatives.length?`<details><summary>Альтернативные решения</summary><ul>${f.alternatives.map(a=>`<li>${esc(a)}</li>`).join("")}</ul></details>`:""}
- <details><summary>Метод</summary><p class="mut">${esc(f.method)}</p></details>
+
  ${f.level!="fact"?`<button class="s" style="margin-top:8px" onclick='explain(${JSON.stringify(f).replace(/'/g,"&#39;")},this)'>Объяснить проще</button><div class="mut"></div>`:""}</div>`}
 async function explain(f,btn){const out=btn.nextElementSibling;btn.disabled=true;out.textContent="Генерация…";
  try{const r=await api("/api/explain",{body:{finding:f,url:S.ollama_url,model:S.ollama_model}});out.innerHTML=esc(r.text)+`<br><i>${esc(r.disclaimer)}</i>`}catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`}btn.disabled=false}
@@ -155,7 +155,7 @@ function viewAnalyze(){const sc=state.scan,r=state.result;
  if(r){h+=`<div class="card"><b>${esc(r.player_name)}</b> · ${esc(r.map_name)} · роль: ${r.role_used}${r.role_requested=="auto"?" (определена автоматически)":""} · командный анализ: ${r.team_analysis?"вкл":"выкл"}
  ${r.warnings.map(w=>`<br><span class="warn">⚠ ${esc(w)}</span>`).join("")}
  <br><button class="s" style="margin-top:8px" onclick="saveReport()">Сохранить отчёт (.md)</button> <span id="rp" class="mut"></span></div>`;
- h+=personalStats(r);
+
  const conclusions=r.findings.filter(f=>f.level==="conclusion"),hypotheses=r.findings.filter(f=>f.level==="hypothesis"),facts=r.findings.filter(f=>f.level==="fact");
  if(conclusions.length)h+=`<h2>Главные выводы</h2><div class="grid">${conclusions.map(finding).join("")}</div>`;
  if(hypotheses.length)h+=`<details class="section-fold"><summary>Гипотезы для проверки в VOD (${hypotheses.length})</summary><div class="grid">${hypotheses.map(finding).join("")}</div></details>`;
@@ -170,7 +170,7 @@ function viewMap(){
  const rows=snaps.filter(x=>x.round===Number(state.mapRound));
  const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);
  state.mapTick=Math.max(0,Math.min(Number(state.mapTick)||0,ticks.length-1));
- return '<div class="page-intro"><h1>Карта раунда</h1><p>Положение игроков на настоящей карте CS2. Выберите раунд и перемещайтесь по ходу игры.</p></div><div class="card"><div class="row"><div><label>Раунд</label><select id="map-round" onchange="changeMapRound(this.value)">'+rounds.map(n=>'<option value="'+n+'" '+(n===Number(state.mapRound)?'selected':'')+'>Раунд '+n+'</option>').join('')+'</select></div><div><label>Сейчас на карте</label><div id="map-time" class="mut">Загрузка…</div></div></div><div class="map-frame" id="map-frame"><div class="radar-stage"><img id="radar-bg" alt="Радар карты CS2"><svg id="radar-overlay" viewBox="0 0 1024 1024" preserveAspectRatio="none"></svg></div></div><label style="margin-top:16px">Перемотка раунда</label><input id="map-tick" type="range" min="0" max="'+Math.max(0,ticks.length-1)+'" step="1" value="'+state.mapTick+'" oninput="state.mapTick=Number(this.value);drawMap()"><div class="map-legend"><span>🔵 Защита (CT)</span><span>🟡 Атака (T)</span><span>Белая обводка — выбранный игрок</span><span>Стрелка — куда смотрит игрок</span></div></div>';
+ return '<div class="page-intro"><h1>Карта раунда</h1><p>Игроки двигаются по раунду автоматически. Можно поставить на паузу и перейти к любому моменту.</p></div><div class="card"><div class="row"><div><label>Раунд</label><select id="map-round" onchange="changeMapRound(this.value)">'+rounds.map(n=>'<option value="'+n+'" '+(n===Number(state.mapRound)?'selected':'')+'>Раунд '+n+'</option>').join('')+'</select></div><div><label>На карте</label><div id="map-time" class="mut">Загрузка…</div></div></div><div class="map-frame" id="map-frame"><div class="radar-stage"><img id="radar-bg" alt="Радар карты CS2"><svg id="radar-overlay" viewBox="0 0 1024 1024" preserveAspectRatio="xMidYMid meet"></svg></div></div><div class="map-controls"><button class="p" id="map-play" onclick="toggleMapPlayback()">Пауза</button><span class="mut" id="map-progress">Момент 1</span><input id="map-tick" type="range" min="0" max="'+Math.max(0,ticks.length-1)+'" step="1" value="'+state.mapTick+'" oninput="state.mapTick=Number(this.value);drawMap();if(state.mapPlaying)startMapPlayback(true)"><button class="s" onclick="state.mapTick=0;drawMap();startMapPlayback()">Сначала</button></div><div class="map-legend"><span>🔵 Защита (CT)</span><span>🟡 Атака (T)</span><span>Белая обводка — выбранный игрок</span><span>Стрелка — куда смотрит игрок</span></div></div>';
 }
 async function loadRadar(){
  const map=state.result?.map_name;if(!map)return;
@@ -179,7 +179,7 @@ async function loadRadar(){
  try{state.radar=await api("/api/maps/"+encodeURIComponent(map));state.radarMap=map;if(host){host.src=state.radar.image;host.onload=drawMap;}}
  catch(e){const frame=document.getElementById("map-frame");if(frame)frame.innerHTML='<div class="card"><b>Не удалось загрузить радар карты</b><p class="mut">'+esc(e.message)+'</p></div>';}
 }
-function changeMapRound(value){state.mapRound=Number(value);state.mapTick=0;render()}
+function stopMapPlayback(){if(state.mapTimer){clearInterval(state.mapTimer);state.mapTimer=null}state.mapPlaying=false;const b=document.getElementById("map-play");if(b)b.textContent="Воспроизвести"}\nfunction startMapPlayback(reset=false){if(reset){stopMapPlayback()}if(state.mapTimer)return;state.mapPlaying=true;const b=document.getElementById("map-play");if(b)b.textContent="Пауза";state.mapTimer=setInterval(()=>{const rows=(state.result?.map_snapshots||[]).filter(x=>x.round===Number(state.mapRound));const ticks=[...new Set(rows.map(x=>x.tick))].sort((a,b)=>a-b);if(state.mapTick>=ticks.length-1){stopMapPlayback();return}state.mapTick++;const slider=document.getElementById("map-tick");if(slider)slider.value=state.mapTick;drawMap()},1000)}\nfunction toggleMapPlayback(){if(state.mapPlaying)stopMapPlayback();else startMapPlayback()}\nfunction changeMapRound(value){stopMapPlayback();state.mapRound=Number(value);state.mapTick=0;render();startMapPlayback()}
 function drawMap(){
  const host=document.getElementById("radar-overlay"),r=state.result;
  if(!host||!r)return;
@@ -203,12 +203,12 @@ function drawMap(){
   svg+='<text x="'+(x+17)+'" y="'+(y-14)+'" fill="#fff" stroke="#111820" stroke-width="3" paint-order="stroke" font-size="17" font-weight="700">'+esc((p.name||"Игрок").slice(0,13))+'</text></g>';
  }
  host.innerHTML=svg;
- const timeEl=document.getElementById("map-time");if(timeEl)timeEl.textContent=frame.length+" игроков на карте";
+ const timeEl=document.getElementById("map-time");if(timeEl)timeEl.textContent=frame.length+" игроков на карте";const progress=document.getElementById("map-progress");if(progress)progress.textContent="Момент "+(idx+1)+" из "+ticks.length;const slider=document.getElementById("map-tick");if(slider&&Number(slider.value)!==idx)slider.value=idx;
 }
 function viewRounds(){const r=state.result;if(!r)return`<div class="card mut">Сначала выполните анализ.</div>`;
  return `<div class="card"><table><tr><th>Раунд</th><th>Сторона</th><th>Итог</th><th>Закуп (мы / враг)</th><th>Флаги</th></tr>${r.rounds.map(x=>`<tr><td>${x.round}</td><td>${x.player_side||"?"}</td><td class="${x.won==null?"":x.won?"win":"loss"}">${x.won==null?"?":x.won?"победа":"поражение"}</td>
- <td>${x.own_buy||"?"} ${x.own_equipment??""}$ / ${x.enemy_buy||"?"} ${x.enemy_equipment??""}$</td><td>${x.flags.map(esc).join("<br>")}${x.post_round_kills&&x.post_round_kills.length?`<br><span class="mut">после конца раунда: ${x.post_round_kills.length} убийств(а), в статистику не входят</span>`:""}</td></tr>`).join("")}</table></div>`}
-async function viewRecurring(){if(!state.steamid)return`<div class="card mut">Выберите игрока на вкладке «Анализ».</div>`;const d=await api("/api/recurring/"+state.steamid);
+ <td>${x.own_buy||"?"} ${x.own_equipment??""}$ / ${x.enemy_buy||"?"} ${x.enemy_equipment??""}$</td><td>${x.flags.map(esc).filter(f=>!f.includes("неизвестна")&&!f.includes("после конца раунда")).join("<br>")}</td></tr>`).join("")}</table></div>`}
+async function viewPlayer(){if(!state.result)return `<div class="card mut">Сначала загрузите демку и выберите игрока на вкладке «Анализ».</div>`;return personalStats(state.result)}\nasync function viewRecurring(){if(!state.steamid)return`<div class="card mut">Выберите игрока на вкладке «Анализ».</div>`;const d=await api("/api/recurring/"+state.steamid);
  if(!d.patterns.length)return`<div class="card">Матчей в базе: ${d.matches_total}. Повторяющихся паттернов пока нет (нужно ≥2 матча с одной и той же проблемой).</div>`;
  return d.patterns.map(p=>`<div class="card f"><span class="tag ${p.level}">${p.level=="conclusion"?"Вывод":"Гипотеза"}</span><h3>${esc(p.title)}${p.side?" · "+p.side:""}</h3><p>Отмечено в ${p.matches_with_issue} из ${p.matches_total} матчей (${Math.round(p.share*100)}%).</p>
  <details><summary>По матчам</summary><ul>${p.occurrences.map(o=>`<li>${esc(o.summary)} <span class="mut">[раунды ${o.evidence_rounds.join(", ")}]</span></li>`).join("")}</ul></details><p class="mut">${esc(p.note)}</p></div>`).join("")}
@@ -228,6 +228,6 @@ async function viewSettings(){const sys=await api("/api/system");
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Облачный бэкенд не реализован. Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
  <button class="s" style="flex:0" onclick="bundle('export')">Экспорт</button><button class="s" style="flex:0" onclick="bundle('import')">Импорт</button></div><p id="bm" class="mut"></p></div>`}
 async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").value}});$("#bm").textContent="Готово: "+(r.exported??r.imported)+" анализ(ов)"}catch(e){$("#bm").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
-async function render(){const v={analyze:viewAnalyze,map:viewMap,rounds:viewRounds,recurring:viewRecurring,plan:viewPlan,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="map"){drawMap();loadRadar()}}
+async function render(){const v={analyze:viewAnalyze,player:viewPlayer,map:viewMap,rounds:viewRounds,recurring:viewRecurring,plan:viewPlan,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="map"){drawMap();loadRadar();if(!state.mapPlaying)startMapPlayback()}}
 loadS().then(()=>{state.path=S.last_demo||"";state.steamid=S.last_steamid||"";nav();render();api("/api/jobs/active").then(a=>{if(a)pollJob(a.job_id)})});api("/api/system").then(s=>$("#sys").textContent=s.gpu.nvidia_gpu?"GPU: "+s.gpu.detail.split(",")[0]:"GPU: нет");
 </script></body></html>
