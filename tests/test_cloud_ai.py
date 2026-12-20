@@ -83,3 +83,33 @@ def test_settings_default_to_groq_provider(tmp_path):
     settings = Settings(tmp_path / "settings.json")
     assert settings.get()["ai_provider"] == "groq"
     assert settings.get()["ai_model"] == "openai/gpt-oss-120b"
+
+
+def test_deepseek_uses_openai_compatible_chat_api_and_non_thinking_mode(monkeypatch):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["auth"] = request.get_header("Authorization")
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return Response({"choices": [{"message": {"content": "Разбор DeepSeek готов."}}]})
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    result = llm._cloud_text(
+        {"system": "Ты тренер.", "prompt": "Разбери эпизод.", "options": {"temperature": 0.15}},
+        "sk-test-key", "deepseek-flash", 120, provider="deepseek",
+    )
+    assert result == "Разбор DeepSeek готов."
+    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["auth"] == "Bearer sk-test-key"
+    assert captured["body"]["model"] == "deepseek-flash"
+    assert captured["body"]["messages"][0]["content"] == "Ты тренер."
+    assert captured["body"]["messages"][1]["content"] == "Разбери эпизод."
+    assert captured["body"]["thinking"] == {"type": "disabled"}
+    assert captured["timeout"] == 120
+
+
+def test_deepseek_requires_api_key():
+    with pytest.raises(RuntimeError, match="API-ключ"):
+        llm._cloud_text({"system": "", "prompt": ""}, "", "deepseek-flash", 10, provider="deepseek")
