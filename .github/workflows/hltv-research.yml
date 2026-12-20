@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: "Maximum match pages to inspect (1-2)"
+        description: "Number of new matches to process (1-2)"
         required: false
         default: "2"
   schedule:
@@ -16,17 +16,17 @@ concurrency:
 jobs:
   research:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      - name: Checkout app
+      - name: Checkout application source
         uses: actions/checkout@v4
         with:
-          ref: feature/hltv-research-engine
+          ref: ${{ github.event.repository.default_branch }}
           path: app
-      - name: Checkout shared corpus
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: feature/hltv-research-engine
+          ref: ${{ github.event.repository.default_branch }}
           path: corpus
       - uses: actions/setup-python@v5
         with:
@@ -39,13 +39,35 @@ jobs:
           sudo apt-get install -y unar
           python -m pip install --upgrade pip
           python -m pip install -r app/requirements.txt
-      - name: Inspect recent HLTV matches with available demos
+      - name: Restore or initialize the shared corpus branch
+        working-directory: corpus
+        run: |
+          git fetch origin coach-knowledge:refs/remotes/origin/coach-knowledge || true
+          if git show-ref --verify --quiet refs/remotes/origin/coach-knowledge; then
+            git checkout -B coach-knowledge origin/coach-knowledge
+          else
+            git checkout --orphan coach-knowledge
+            git rm -rf . || true
+          fi
+          mkdir -p research-data
+      - name: Research available HLTV demos and update corpus
         env:
           PYTHONPATH: app
         run: |
-          mkdir -p corpus/research-data
-          LIMIT="\${{ github.event.inputs.limit || '2' }}"
+          LIMIT="${{ github.event.inputs.limit || '2' }}"
           python app/tools/hltv_research.py --limit "$LIMIT" --output corpus/research-data/knowledge.json
+      - name: Validate published corpus
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("corpus/research-data/knowledge.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          assert data.get("schema_version") == 1
+          assert isinstance(data.get("matches"), list)
+          assert len(data["matches"]) <= 500
+          print("validated matches:", len(data["matches"]))
+          PY
       - name: Publish compact knowledge JSON
         working-directory: corpus
         run: |
