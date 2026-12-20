@@ -290,6 +290,44 @@ nav button.on{background:#192637;border-color:#26394f}
 .map-roster-player{background:rgba(13,23,35,.54);border-radius:5px;padding:6px}
 .map-roster-player .status-line,.map-roster-player .buy-line{display:block}
 @media(max-width:760px){.radar-stage{grid-column:1;grid-row:2;aspect-ratio:1/1;height:auto}.map-edge-buy{top:auto;bottom:8px;width:calc(50% - 14px);max-height:42%;font-size:9px;padding:6px}.map-edge-buy#map-own-edge{left:8px;right:auto;grid-column:auto;border:1px solid rgba(151,174,201,.24)}.map-edge-buy#map-enemy-edge{right:8px;left:auto;grid-column:auto;border:1px solid rgba(151,174,201,.24)}}
+
+/* Compact, evidence-first replay layout */
+.map-shell{grid-template-columns:minmax(0,1fr)!important;gap:8px}
+.map-frame{width:100%;max-width:980px;margin:0 auto;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto!important}
+.map-tournament-top{grid-template-columns:1fr 1fr!important;padding:7px 10px;min-height:42px}
+#map-own-label{justify-self:start;text-align:left}
+#map-enemy-label{justify-self:end;text-align:right}
+.map-team-label{font-size:10px;gap:6px}
+.map-team-label small{font-size:8px}
+.radar-stage{height:auto!important;min-height:0!important;max-height:min(62vh,680px);aspect-ratio:1/1;width:100%;margin:0 auto}
+.radar-world{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important}
+.map-edge-buy{top:54px!important;bottom:8px!important;width:clamp(112px,13vw,154px)!important;max-height:none!important;padding:6px!important;background:rgba(5,10,17,.86)!important;backdrop-filter:blur(7px);border-color:#52657b!important}
+.map-edge-buy>small{font-size:8px!important;letter-spacing:.5px}
+.map-roster-player{padding:4px!important;margin:2px 0!important;gap:2px 4px!important}
+.map-roster-player b{font-size:9px!important}
+.map-roster-player .status-line{font-size:8px!important}
+.map-roster-player .buy-line{display:none!important}
+.map-side{width:100%;max-width:980px;margin:0 auto;display:grid!important;grid-template-columns:minmax(160px,1fr) repeat(3,minmax(100px,auto));gap:7px!important;padding:8px!important;align-items:center}
+.map-side-head{display:none!important}
+.map-player-card{grid-column:1/-1;padding:7px 9px!important;font-size:10px!important}
+.map-player-card .player-card-grid{display:flex!important;flex-wrap:wrap;margin:5px 0!important}
+.map-side>label{margin:0!important;font-size:9px!important}
+.map-side>select,.map-side>input[type=range]{min-height:30px!important;padding:4px 7px!important}
+.map-side .map-legend{grid-column:1/-1;margin:0;padding:4px 0 0!important}
+.replay-controls{max-width:980px;margin:0 auto;width:100%;padding:7px 0!important;gap:6px!important}
+.replay-buttons{gap:6px}
+.round-buy-player{grid-template-columns:minmax(0,1fr) auto;gap:4px}
+.round-loadout-visual,.loadout-visual{display:flex;flex-wrap:wrap;gap:4px;grid-column:1/-1;margin-top:3px}
+.gear-chip{display:inline-flex;align-items:center;gap:3px;padding:3px 5px;border:1px solid #30445a;border-radius:5px;background:#172536;color:#e5edf7;font-size:10px;line-height:1.2}
+.gear-chip .gear-count{font-size:9px;color:#a8bed6}
+.gear-chip.armor{border-color:#52677f}.gear-chip.nade{background:#1b2b30;border-color:#41645c}
+.gear-chip.missing{opacity:.55}
+.round-buy-player small{grid-column:1/-1}
+.utility-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px;margin:12px 0}
+.utility-stat{background:#111c29;border:1px solid #2a3c50;border-radius:8px;padding:9px}
+.utility-stat b{display:block;font-size:18px}.utility-stat span{font-size:10px;color:var(--mut)}
+@media(max-width:760px){.map-side{grid-template-columns:1fr 1fr!important}.map-side>label{font-size:8px}.map-edge-buy{width:calc(50% - 12px)!important;top:48px!important;bottom:auto!important;max-height:38%!important}.map-side .map-player-card{grid-column:1/-1}}
+@media(max-width:480px){.map-edge-buy{width:calc(50% - 10px)!important;max-height:34%!important}.map-roster-player .status-line{display:none!important}.radar-stage{max-height:56vh}}
 </style></head><body>
 <header><div class="logo">VOD<b>COACH</b> PRO</div><div class="mut" id="sys"></div></header>
 <div class="app-shell"><aside class="sidebar"><div class="sidebar-label">РАБОЧЕЕ МЕСТО</div><nav id="nav"></nav><div class="side-note">Локальный анализ демок<br>Данные остаются на этом компьютере</div></aside><section class="workspace"><div id="jobbar"></div><main id="main"></main></section></div>
@@ -359,6 +397,24 @@ async function explainDeath(d,btn){
 }
 function weaponIcon(w){const v=String(w||"").toLowerCase();return v.includes("awp")||v.includes("ssg08")?"🎯":v.includes("knife")?"🔪":v.includes("grenade")||v.includes("molotov")||v.includes("flash")||v.includes("smoke")?"💣":"🔫"}
 function weaponName(w){const names={ak47:"AK-47",m4a1:"M4A4",m4a1_silencer:"M4A1-S",awp:"AWP",ssg08:"SSG 08",aug:"AUG",sg556:"SG 553",famas:"FAMAS",galilar:"Galil AR",glock:"Glock-18",usp_silencer:"USP-S",hkp2000:"P2000",deagle:"Desert Eagle",p250:"P250",tec9:"Tec-9",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",elite:"Dual Berettas",mac10:"MAC-10",mp9:"MP9",ump45:"UMP-45",mp5sd:"MP5-SD",p90:"P90",nova:"Nova",xm1014:"XM1014",mag7:"MAG-7",negev:"Negev",m249:"M249"};const k=String(w||"").toLowerCase().replace(/^weapon_/,"");return names[k]||w}
+
+function renderLoadoutVisual(p){
+ const raw=String(p?.inventory||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const isNade=x=>/grenade|molotov|incendiary|flashbang|smoke|decoy|hegrenade/i.test(String(x));
+ const guns=raw.filter(x=>!isNade(x));
+ const primary=p?.primary_weapon||p?.active_weapon||guns[0]||null;
+ const chips=[];
+ if(primary)chips.push('<span class="gear-chip" title="'+esc(weaponName(primary))+'">🔫 '+esc(weaponName(primary))+'</span>');
+ const armor=p?.armor;
+ chips.push('<span class="gear-chip armor" title="Броня">🛡️ '+(armor==null?"—":Math.round(Number(armor)))+'</span>');
+ if(p?.has_helmet===true||p?.helmet===true)chips.push('<span class="gear-chip armor" title="Шлем">🪖</span>');
+ const nades=[["he_grenades","💥"],["flashbangs","⚡"],["smoke_grenades","☁️"],["fire_grenades","🔥"],["decoy_grenades","📡"]];
+ for(const [key,icon] of nades){const n=Math.max(0,Number(p?.[key])||0);if(n)chips.push('<span class="gear-chip nade" title="'+key+'">'+icon+' <b class="gear-count">×'+n+'</b></span>')}
+ if(p?.has_defuser)chips.push('<span class="gear-chip" title="Defuse kit">🧰</span>');
+ if(p?.has_bomb)chips.push('<span class="gear-chip" title="C4">💣</span>');
+ return chips.length?'<div class="loadout-visual">'+chips.join("")+'</div>':'<div class="loadout-visual"><span class="gear-chip missing">Снаряжение не записано</span></div>';
+}
+
 function deathKillerName(d,r){const ev=(r?.rounds||[]).find(x=>x.round===d.round)?.kills?.find(x=>Number(x.tick)===Number(d.tick));return ev?.attacker||d.killer||"Неизвестен"}
 function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const pct=v=>v==null?"—":v+"%";
@@ -401,7 +457,7 @@ async function doAnalyze(){if(busy())return;state.steamid=$("#pl").value;saveS({
 function viewAnalyze(){
  const sc=state.scan,r=state.result;
  if(r){
-  const sections={player:"Игрок",map:"Карта",grenades:"Гранаты",moments:"Лучшие моменты",stats:"Статистика"};
+  const sections={player:"Игрок",map:"Карта",moments:"Лучшие моменты",stats:"Статистика"};
   return `<div class="page-intro"><div><div class="eyebrow">MATCH WORKSPACE</div><h1>${esc(r.map_name)} <span class="mut">/</span> ${esc(r.player_name)}</h1><p>Отдельная рабочая область этой демки.</p></div><button class="s" onclick="stopMapPlayback();state.result=null;state.scan=null;state.section='player';state.mapRound=null;state.mapCursor=0;render()">Открыть другую демку</button></div><div class="match-bar"><div><span class="match-map">${esc(r.map_name)}</span><span class="mut"> · ${esc(r.player_name)} · ${esc(r.personal_stats?.role_profile?.label||"Роль определяется автоматически")}</span></div><button class="s" onclick="saveReport()">Экспорт отчёта</button><span id="rp" class="mut"></span></div><nav class="match-tabs">${Object.entries(sections).map(([k,v])=>`<button class="${state.section===k?"active":""}" onclick="setSection('${k}')">${v}</button>`).join("")}</nav><div class="match-panel">${state.section==="player"?personalStats(r):state.section==="map"?viewMap():state.section==="grenades"?viewGrenades():state.section==="moments"?viewBestMoments():viewMatchStats(r)}</div>`
  }
  let h=`<div class="page-intro"><div><div class="eyebrow">MATCH WORKSPACE</div><h1>Анализ демки</h1><p>Загрузи матч, выбери игрока и создай отдельную рабочую область анализа.</p></div></div><div class="card upload-card"><div class="row"><div style="flex:3"><label>Файл демки (.dem / .dem.gz / .dem.zst)</label><input id="path" value="${esc(state.path)}" placeholder="C:\\demos\\match.dem"></div><button class="s" onclick="pick()" style="flex:0">Обзор</button><button class="p" style="flex:0" onclick="doScan()" ${busy()?"disabled":""}>Загрузить демку</button></div><p id="st" class="mut"></p>`;
@@ -423,7 +479,7 @@ function roundBroadcast(selected,r){
  const buyTick=selected.freeze_end_tick==null?(rows.length?Math.min(...rows.map(x=>Number(x.tick))):null):Number(selected.freeze_end_tick);
  const atBuy=rows.length&&buyTick!=null?rows.reduce((best,p)=>Math.abs(Number(p.tick)-buyTick)<Math.abs(Number(best.tick)-buyTick)?p:best,rows[0]).tick:null;
  const frame=atBuy==null?[]:rows.filter(x=>Number(x.tick)===Number(atBuy));
- const team=(s,label)=>{const players=frame.filter(p=>sideCode(p.side)===s).map(p=>{const bought=(r.item_events||[]).filter(e=>String(e.steamid)===String(p.steamid)&&e.round===selected.round&&Number(e.tick)<=Number(buyTick)&&/purchase|buy/.test(String(e.action||"").toLowerCase())).map(e=>e.item),inv=p.inventory?String(p.inventory).split(",").map(x=>x.trim()).filter(Boolean):(bought.length?bought:[p.primary_weapon,p.secondary_weapon].filter(Boolean)),nades=["he_grenades","flashbangs","smoke_grenades","fire_grenades","decoy_grenades"].reduce((n,k)=>n+Number(p[k]||0),0),armor=p.armor==null?"броня ?":(Number(p.armor)>0?"броня "+p.armor+(p.has_helmet?" + шлем":""):"без брони");return '<div class="round-buy-player"><strong>'+esc(p.name||"Игрок")+'</strong><span>'+((p.health==null)?"HP ?":p.health+" HP")+'</span><small>'+esc(bought.length?"Куплено: "+bought.map(weaponName).join(" · ")+" · Сейчас: "+(inv.length?inv.map(weaponName).join(" · "):"—"):(inv.length?inv.map(weaponName).join(" · "):"оружие не считано"))+' · '+armor+' · гранат '+nades+(p.money==null?"":" · "+Number(p.money).toLocaleString("ru-RU")+"$")+(p.has_defuser?" · kit":"")+(p.has_bomb?" · C4":"")+'</small></div>'}).join("");return '<section class="round-buy-team"><h4>'+label+' · '+(s||"сторона неизвестна")+'</h4>'+(players||'<p class="mut">Персональный бай в этой демке не записан.</p>')+'</section>'};
+ const team=(s,label)=>{const players=frame.filter(p=>sideCode(p.side)===s).map(p=>{const bought=(r.item_events||[]).filter(e=>String(e.steamid)===String(p.steamid)&&e.round===selected.round&&Number(e.tick)<=Number(buyTick)&&/purchase|buy/.test(String(e.action||"").toLowerCase())).map(e=>e.item);return '<div class="round-buy-player"><strong>'+esc(p.name||"Игрок")+'</strong><span>'+((p.health==null)?"HP ?":p.health+" HP")+'</span>'+renderLoadoutVisual(p)+'<small>'+(bought.length?"Покупки: "+bought.map(weaponName).join(" · "):"Снимок экипировки на старте раунда")+'</small></div>'}).join("");return '<section class="round-buy-team"><h4>'+label+' · '+(s||"сторона неизвестна")+'</h4>'+(players||'<p class="mut">Снимки экипировки на старте раунда отсутствуют.</p>')+'</section>'};
  const previous=(r.rounds||[]).filter(x=>x.round<selected.round),ownScore=previous.filter(x=>x.won===true).length,enemyScore=previous.filter(x=>x.won===false).length;
  const events=(selected.kills||[]).map(k=>{const a=sideCode(k.attacker_side),v=sideCode(k.victim_side),same=a&&v&&a===v;return '<div class="round-kill-row"><b class="round-kill-time">'+esc(k.clock_time||(selected.freeze_end_tick!=null?roundClockAt(selected,k.tick,r.tick_rate):k.time)||"--:--")+'</b><span class="round-kill-names"><b>'+esc(k.attacker||"Неизвестно")+'</b> '+(same?"TK":"→")+' <b>'+esc(k.victim||"Неизвестно")+'</b> · '+esc(weaponName(k.weapon)||"")+(k.headshot?" · HS":"")+'</span><span class="round-kill-side">'+(a||"?")+' → '+(v||"?")+(k.traded?" · размен":"")+'</span></div>'}).join("");
  return '<div class="round-broadcast"><div class="round-broadcast-top"><div><div class="eyebrow">ROUND '+selected.round+' · '+esc(selected.won===true?"ПОБЕДА":selected.won===false?"ПОРАЖЕНИЕ":"БЕЗ РЕЗУЛЬТАТА")+'</div><div class="scoreline">'+ownScore+' : '+enemyScore+'</div><small class="mut">Счёт до начала раунда · СВОИ : СОПЕРНИК</small><small class="mut">Закуп: '+(selected.own_equipment==null?"нет данных":Number(selected.own_equipment).toLocaleString("ru-RU")+"$")+' · Соперник: '+(selected.enemy_equipment==null?"нет данных":Number(selected.enemy_equipment).toLocaleString("ru-RU")+"$")+'</small></div><div><div class="eyebrow">СТАРТ РАУНДА</div><div class="clockline">01:55</div><small class="mut">'+(selected.player_side||"Сторона неизвестна")+'</small></div></div><div class="round-buy-grid">'+team(side,"СВОЯ КОМАНДА")+team(enemy,"СОПЕРНИК")+'</div><div class="round-kill-list">'+(events||'<div class="round-kill-row mut">В раунде нет зарегистрированных убийств.</div>')+'</div></div>';
@@ -580,7 +636,7 @@ function drawMap(){
  host.innerHTML=svg;host.style.pointerEvents="all";host.onclick=e=>{const token=e.target.closest("[data-player-id]");if(token)selectMapPlayer(token.getAttribute("data-player-id"))};host.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){const token=e.target.closest("[data-player-id]");if(token){e.preventDefault();selectMapPlayer(token.getAttribute("data-player-id"))}}};
  const sideAtKill=(name,tick)=>{const snap=rows.filter(p=>String(p.name)===String(name)&&Number(p.tick)<=Number(tick)).sort((a,b)=>Number(b.tick)-Number(a.tick))[0];return sideCode(snap?.side)};const killfeed=document.getElementById("map-killfeed");if(killfeed)killfeed.innerHTML=events.slice(-5).reverse().map(k=>{const as=sideCode(k.attacker_side)||sideAtKill(k.attacker,k.tick),vs=sideCode(k.victim_side)||sideAtKill(k.victim,k.tick),same=as&&vs&&as===vs;return '<div><b class="'+(as==="CT"?"killer-ct":"killer-t")+'">'+esc(k.attacker||"Неизвестно")+'</b><span style="color:'+(same?"#ff777f":"#d6e0ec")+'">'+(same?"TK":"✕")+'</span><b class="'+(vs==="CT"?"victim-ct":"victim-t")+'">'+esc(k.victim||"Неизвестно")+'</b><small>'+esc(weaponName(k.weapon)||"")+(k.headshot?" · HS":"")+'</small></div>'}).join("");
  const latest=[...new Map(rows.filter(p=>Number(p.tick)<=currentTick).sort((a,b)=>Number(a.tick)-Number(b.tick)).map(p=>[String(p.steamid),p])).values()],liveById=new Map(frame.map(p=>[String(p.steamid),p]));
- const teamHtml=(side)=>latest.filter(p=>sideCode(p.side)===side).map(p=>{const now=liveById.get(String(p.steamid))||p,dead=deadNames.has(String(p.name)),inv=mapPlayerInventory(now,r,currentTick),purchases=(r.item_events||[]).filter(e=>String(e.steamid)===String(p.steamid)&&e.round===roundNo&&Number(e.tick)<=currentTick&&/purchase|buy/.test(String(e.action||"").toLowerCase())).map(e=>weaponName(e.item)),weapon=inv.length?inv.slice(0,3).map(weaponName).join(" · "):(now.primary_weapon||now.active_weapon?weaponName(now.primary_weapon||now.active_weapon):"снаряжение не считано"),armor=now.armor==null?"броня ?":(Number(now.armor)>0?"броня "+now.armor+(now.has_helmet?" + шлем":""):"без брони"),nades=["he_grenades","flashbangs","smoke_grenades","fire_grenades"].reduce((sum,k)=>sum+Number(now[k]||0),0),hp=dead?"☠":(now.health==null?"HP ?":now.health+" HP");return '<div class="map-roster-player '+(dead?"dead":"")+'" onclick="selectMapPlayer(\''+esc(p.steamid)+'\')"><b>'+esc(p.name||"Игрок")+'</b><span class="status-line">'+hp+' · '+armor+'</span><span class="buy-line">'+esc(purchases.length?"Куплено: "+purchases.join(" · "):"Сейчас: "+weapon)+' · гранат '+nades+(now.money==null?"":" · "+Number(now.money).toLocaleString("ru-RU")+"$")+'</span></div>'}).join("")||'<div class="mut">Нет данных состава</div>';
+ const teamHtml=(side)=>latest.filter(p=>sideCode(p.side)===side).map(p=>{const now=liveById.get(String(p.steamid))||p,dead=deadNames.has(String(p.name)),hp=dead?"☠":(now.health==null?"HP ?":now.health+" HP");return '<div class="map-roster-player '+(dead?"dead":"")+'" onclick="selectMapPlayer(\\''+esc(p.steamid)+'\\')"><b>'+esc(p.name||"Игрок")+'</b><span class="status-line">'+hp+'</span>'+renderLoadoutVisual(now)+'</div>'}).join("")||'<div class="mut">Нет данных состава</div>';
  const reference=latest.find(p=>String(p.steamid)===String(r.steamid))||latest.find(p=>String(p.steamid)===String(state.mapPlayer))||{},ownSide=sideCode(reference.side)||sideCode(roundInfo.player_side),enemySide=ownSide==="CT"?"T":ownSide==="T"?"CT":"";
  const own=document.getElementById("map-own-edge"),enemy=document.getElementById("map-enemy-edge"),ownLabel=document.getElementById("map-own-label"),enemyLabel=document.getElementById("map-enemy-label");
  if(own)own.innerHTML='<small>СВОИ · '+(ownSide||"?")+' · '+latest.filter(p=>sideCode(p.side)===ownSide).length+'/5</small>'+teamHtml(ownSide);
@@ -629,6 +685,6 @@ async function viewSettings(){const sys=await api("/api/system");
  <div class="card"><h3>Синхронизация (файл-бандл)</h3><p class="mut">Экспорт/импорт JSON-файла для переноса между компьютерами.</p><div class="row"><div><input id="bp" placeholder="C:\\vodcoach_backup.json"></div>
  <button class="s" style="flex:0" onclick="bundle('export')">Экспорт</button><button class="s" style="flex:0" onclick="bundle('import')">Импорт</button></div><p id="bm" class="mut"></p></div>`}
 async function bundle(k){try{const r=await api("/api/"+k,{body:{path:$("#bp").value}});$("#bm").textContent="Готово: "+(r.exported??r.imported)+" анализ(ов)"}catch(e){$("#bm").innerHTML=`<span class="err">${esc(e.message)}</span>`}}
-async function render(){const v={analyze:viewAnalyze,recurring:viewRecurring,plan:viewPlan,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="analyze"&&state.result&&state.section==="map"){await loadRadar();drawMap();if(!state.mapPlaying&&!state.pauseMapOnOpen)startMapPlayback();state.pauseMapOnOpen=false}if(state.tab==="analyze"&&state.result&&state.section==="grenades"){if(!state.grenadeLineups&&!state.grenadeLoading)loadGrenadeLibrary();drawGrenadeRadar();loadRadar(state.grenadeMap||state.result.map_name).then(drawGrenadeRadar)}}
+async function render(){const v={analyze:viewAnalyze,recurring:viewRecurring,plan:viewPlan,history:viewHistory,settings:viewSettings}[state.tab];$("#main").innerHTML=await v();if(state.tab==="analyze"&&state.result&&state.section==="map"){await loadRadar();drawMap();if(!state.mapPlaying&&!state.pauseMapOnOpen)startMapPlayback();state.pauseMapOnOpen=false}}
 loadS().then(()=>{state.path=S.last_demo||"";state.steamid=S.last_steamid||"";nav();render();api("/api/jobs/active").then(a=>{if(a)pollJob(a.job_id)})});api("/api/system").then(s=>$("#sys").textContent=s.gpu.nvidia_gpu?"GPU: "+s.gpu.detail.split(",")[0]:"GPU: нет");
 </script></body></html>
