@@ -231,7 +231,7 @@ class ProKnowledge:
                 return {"status": "already_learned", "match_id": match.match_id, "episodes": 0}
             db.execute("INSERT INTO demos VALUES (?,?,?,?,?,?,?,?)", (
                 match.match_id, str(path), match.map_name, time.time(), "",
-                len(match.rounds), len(episodes), _json(match.warnings)))
+                len(match.rounds), len(episodes), _json(getattr(match, "warnings", []))))
             db.executemany("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)", [
                 (e["episode_id"], match.match_id, e.get("map"), e.get("round"),
                  e.get("kind"), e.get("team"), e.get("start_tick"), _json(e))
