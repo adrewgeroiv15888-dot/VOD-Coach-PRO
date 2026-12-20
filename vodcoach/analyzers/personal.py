@@ -282,7 +282,11 @@ def _team_contribution(match, sid: str) -> dict:
         utility_damage_known = official.get("utility_damage") is not None
         utility_damage = float(official.get("utility_damage") or 0)
         player_name = match.players.get(pid, {}).get("name") or pid
-        utility_throws = sum(1 for g in match.grenade_trajectories if str(g.get("player") or "") == str(player_name))
+        utility_throws = sum(
+            1 for g in match.grenade_trajectories
+            if (str(g.get("thrower_steamid") or "") == str(pid)
+                or str(g.get("player") or "").strip().casefold() == str(player_name).strip().casefold())
+        )
         utility_throws_known = bool(match.capabilities.get("grenades"))
         enemies_flashed_known = official.get("enemies_flashed") is not None
         enemies_flashed = int(official.get("enemies_flashed") or 0)
