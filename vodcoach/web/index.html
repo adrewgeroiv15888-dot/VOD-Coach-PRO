@@ -284,7 +284,7 @@ async function openBrowse(p){let d;try{d=await api("/api/browse?path="+encodeURI
 async function doScan(){state.path=$("#path").value.trim();if(!state.path||busy())return;saveS({last_demo:state.path});
  startJob("scan",{path:state.path},r=>{state.scan=r;state.steamid=state.steamid||""})}
 async function doAnalyze(){if(busy())return;state.steamid=$("#pl").value;saveS({last_steamid:state.steamid,role:"auto",team_analysis:$("#team").checked});
- startJob("analyze",{path:state.path,steamid:state.steamid,role:"auto",team:$("#team").checked},r=>{state.result=r})}
+ startJob("analyze",{path:state.path,steamid:state.steamid,role:"auto",team:$("#team").checked},r=>{state.result=r;state.section="player";state.mapRound=null;state.mapCursor=0;state.grenadeMap=r.map_name;state.grenadeSelected=null})}
 function viewAnalyze(){
  const sc=state.scan,r=state.result;
  if(r){
