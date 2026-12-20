@@ -268,6 +268,16 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     items_by_round = {}
     for item in analysis.get("item_events") or []:
         items_by_round.setdefault(int(item.get("round") or 0), []).append(item)
+    def group_round_events(name):
+        grouped = {}
+        for event in analysis.get(name) or []:
+            grouped.setdefault(int(event.get("round") or 0), []).append(event)
+        return grouped
+    damages_by_round = group_round_events("damage_events")
+    bombs_by_round = group_round_events("bomb_events")
+    blinds_by_round = group_round_events("blind_events")
+    chat_by_round = group_round_events("chat_events")
+    raw_events_by_round = group_round_events("raw_events")
 
     personal = analysis.get("personal_stats") or {}
     def clean_death_review(value):
@@ -399,6 +409,11 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "kill_timeline": kills,
             "utility_timeline": nades,
             "item_events": items_by_round.get(rn, []),
+            "damage_timeline": damages_by_round.get(rn, []),
+            "bomb_timeline": bombs_by_round.get(rn, []),
+            "blind_timeline": blinds_by_round.get(rn, []),
+            "chat_timeline": chat_by_round.get(rn, []),
+            "additional_event_timeline": raw_events_by_round.get(rn, []),
             "observed_player_frames": frames,
             "situations": situations,
             "selected_player_death_review": [
@@ -426,6 +441,10 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "selected_player_utility": personal.get("utility") or selected_utility,
         "selected_player_situations": personal.get("situations") or {},
         "team_contribution_context": selected_utility,
+        "event_counts": analysis.get("event_counts") or {},
+        "event_coverage": {key: len(analysis.get(key) or []) for key in (
+            "damage_events", "bomb_events", "blind_events", "chat_events", "raw_events",
+            "item_events", "grenade_trajectories")},
         "utility_telemetry": {
             "available": (analysis.get("capabilities") or {}).get("grenades"),
             "trajectory_count": len(trajectories),
@@ -453,6 +472,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "Не объявляй решение ошибкой только по смерти или проигрышу раунда; оценивай доступную игроку информацию до контакта. "
         "Не выдумывай видимость, звук, коммуникацию, цель выхода, plant/defuse, урон гранат или экономику игрока. "
         "Если данные позволяют только гипотезу, так и маркируй её и объясни, какие данные отсутствуют. "
+        "Damage, flash/blind, bomb plant/defuse/drop, chat и raw game events разбирай по точному tick, участникам и последствиям; пустые датасеты не трактуй как ноль, если capability отсутствует. "
         "Utility анализируй по типу, моменту, траектории, доступным позициям и дальнейшим событиям: какую линию/маршрут она могла закрыть, "
         "какое пространство могла дать, кого могла изолировать и что команда сделала после. Не называй гранату полезной или бесполезной только по урону. "
         "Сравнивай раунды между собой и выдели максимум 3 повторяющихся паттерна с точными номерами раундов. "
@@ -489,6 +509,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "unassigned_kill_events": facts["unassigned_kill_events"] if index == 1 else [],
             "rounds": batch,
             "warnings": facts["warnings"],
+            "event_counts": facts["event_counts"],
             "limitations": facts["limitations"],
         }
         batch_prompt = (
@@ -521,6 +542,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "selected_player_utility": facts["selected_player_utility"],
         "selected_player_situations": facts["selected_player_situations"],
         "team_contribution_context": facts["team_contribution_context"],
+        "event_counts": facts["event_counts"], "event_coverage": facts["event_coverage"],
         "utility_telemetry": facts["utility_telemetry"],
         "shared_reference_cases": facts["shared_reference_cases"],
         "unassigned_kill_events": facts["unassigned_kill_events"],
@@ -550,6 +572,11 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                      "unassigned_kill_events": len(facts["unassigned_kill_events"]),
                      "utility_trajectories": len(trajectories),
                      "item_events": len(analysis.get("item_events") or []),
+                     "damage_events": len(analysis.get("damage_events") or []),
+                     "bomb_events": len(analysis.get("bomb_events") or []),
+                     "blind_events": len(analysis.get("blind_events") or []),
+                     "chat_events": len(analysis.get("chat_events") or []),
+                     "raw_events": len(analysis.get("raw_events") or []),
                      "position_samples": sum(len(item.get("position_samples") or []) for item in rounds)},
         "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
     }
