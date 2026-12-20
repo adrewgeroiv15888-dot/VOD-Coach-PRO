@@ -31,7 +31,7 @@ def death_improvement(review: dict) -> dict:
     elapsed = review.get("time_in_round")
     mates = review.get("teammates_alive")
     enemies = review.get("enemies_alive")
-    category = review.get("review_category") or "Спорный момент"
+    category = review.get("review_category") or "недостаточно данных для вердикта"
     facts, questions = [], []
 
     if review.get("round") is not None:
@@ -47,13 +47,13 @@ def death_improvement(review: dict) -> dict:
     if mates is not None and enemies is not None:
         facts.append(f"До контакта: {int(mates) + 1} игроков своей стороны против {int(enemies)} соперников")
     if review.get("opening_death"):
-        facts.append("Смерть произошла в первом зарегистрированном контакте раунда.")
+        facts.append("Это первая смерть раунда в первом зарегистрированном контакте.")
         questions.append("Какую ценность должен был дать первый контакт: пространство, информация, пик под тайминг или размен?")
     if status == "traded":
         facts.append("После смерти зарегистрирован ответный фраг в окне размена.")
     elif status == "untraded":
         facts.append("Ответный фраг в окне размена не зарегистрирован; это не доказывает, что поддержка была возможна.")
-        questions.append("Кто из союзников мог поддержать контакт по позиции и времени, а кто физически не успевал?")
+        questions.append("Кто из союзников мог поддержать контакт по позиции и времени, а кто физически не успевал? Проверь также контроль другой зоны.")
     elif status == "no_teammates_alive":
         facts.append("На момент смерти живых союзников не осталось.")
         questions.append("Был ли шанс выиграть время, сохранить оружие или изменить позицию вместо повторного контакта?")
@@ -71,6 +71,8 @@ def death_improvement(review: dict) -> dict:
         if pc.get("killer_distance") is not None:
             facts.append(f"Расстояние до убийцы в сохранённом снимке: {pc['killer_distance']} игровых единиц по прямой.")
         questions.append("Как менялась позиция игрока между последним снимком и контактом?")
+        if pc.get("active_weapon") and "awp" in str(pc.get("active_weapon")).lower():
+            questions.append("Это был повторный пик с раскрытой AWP-позиции или первый контакт с линии?")
     else:
         questions.append("Где именно находился игрок и какие углы/маршруты были доступны в момент контакта? Позиционный снимок отсутствует.")
 
@@ -82,7 +84,7 @@ def death_improvement(review: dict) -> dict:
         questions.append("Как оставшееся время меняло ценность ожидания, ротации, utility и сохранения оружия?")
 
     if review.get("opening_death"):
-        action = "Разбери первый контакт как решение о получении пространства/информации: сравни риск с тем, что команда реально получила после него."
+        action = "Разбери первый контакт как решение о получении пространства/информации: сравни риск с тем, что команда реально получила после него. Сам факт первой смерти не делает решение ошибкой."
     elif status == "no_teammates_alive":
         action = "Это уже ситуация последнего выжившего. Оцени ценность времени, сохранения оружия и возможности изолировать дуэль, а не только шанс на фраг."
     elif status == "traded":
