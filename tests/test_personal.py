@@ -41,6 +41,9 @@ def test_engine_includes_personal_stats_in_serialized_result():
     assert result["map_snapshots"] == match.map_snapshots
     assert result["personal_stats"]["kills"] == 1
     assert result["personal_stats"]["by_weapon"]["ak47"]["kills"] == 1
+    assert result["kills"][0]["attacker"] == "1"
+    assert result["kills"][0]["weapon"] == "ak47"
+    assert result["players"]["1"]["name"] == "P1"
     assert result["capabilities"]["weapon"] is True
     assert "grenades" not in result["capabilities"]
 
