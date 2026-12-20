@@ -33,6 +33,7 @@ class AnalysisResult:
     capabilities: dict = field(default_factory=dict)
     kills: list = field(default_factory=list)
     players: dict = field(default_factory=dict)
+    kill_events: list = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {"match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
@@ -40,7 +41,7 @@ class AnalysisResult:
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
                 "rounds": self.rounds, "warnings": self.warnings,
                 "unknown_side_rounds": self.unknown_side_rounds, "personal_stats": self.personal_stats,
-                "map_snapshots": self.map_snapshots, "grenade_trajectories": self.grenade_trajectories, "item_events": self.item_events, "player_stats": self.player_stats, "capabilities": self.capabilities, "kills": self.kills, "players": self.players}
+                "map_snapshots": self.map_snapshots, "grenade_trajectories": self.grenade_trajectories, "item_events": self.item_events, "player_stats": self.player_stats, "capabilities": self.capabilities, "kills": self.kills, "players": self.players, "kill_events": self.kill_events}
 
 
 def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = False) -> AnalysisResult:
@@ -75,4 +76,17 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                                   "penetrated": k.penetrated, "assister": k.assister}
                                  for k in match.kills],
                           players={pid: {"name": info.get("name"), "team": info.get("team")}
-                                   for pid, info in match.players.items()})
+                                   for pid, info in match.players.items()},
+                          kill_events=[
+                              {"phase": phase, "tick": k.tick, "round": k.round,
+                               "attacker": k.attacker, "victim": k.victim,
+                               "attacker_name": match.players.get(k.attacker, {}).get("name", k.attacker),
+                               "victim_name": match.players.get(k.victim, {}).get("name", k.victim),
+                               "attacker_side": k.attacker_side, "victim_side": k.victim_side,
+                               "weapon": k.weapon, "headshot": k.headshot, "thrusmoke": k.thrusmoke,
+                               "attackerblind": k.attackerblind, "noscope": k.noscope,
+                               "penetrated": k.penetrated, "assister": k.assister}
+                              for phase, group in (("round", match.kills),
+                                                   ("post_round", match.post_round_kills),
+                                                   ("unassigned", match.unassigned_kills))
+                              for k in group])
