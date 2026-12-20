@@ -93,6 +93,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "qw
     pc = finding.get("position_context")
     if isinstance(pc, dict):
         facts["position"] = {
+            "killer_distance_m": _friendly_distance(pc.get("killer_distance")),
             "health": pc.get("health"),
             "active_weapon": pc.get("active_weapon"),
             "snapshot_age_seconds": pc.get("snapshot_age_seconds"),
