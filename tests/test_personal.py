@@ -41,6 +41,7 @@ def test_engine_includes_personal_stats_in_serialized_result():
     assert result["map_snapshots"] == match.map_snapshots
     assert result["personal_stats"]["kills"] == 1
     assert result["personal_stats"]["by_weapon"]["ak47"]["kills"] == 1
+    assert result["capabilities"] == {}
 
 
 def test_each_death_gets_its_own_round_context_and_advice():
