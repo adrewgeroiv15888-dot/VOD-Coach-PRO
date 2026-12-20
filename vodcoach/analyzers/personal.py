@@ -30,6 +30,50 @@ def weapon_class(weapon: str) -> str:
     return "other"
 
 
+def _round_death_reviews(match, sid: str) -> list[dict]:
+    """Explain each recorded death separately, using only kill-feed context."""
+    sides = player_side_by_round(match, sid)
+    awp_rounds = set(match.awp_rounds_hint.get(sid, set()))
+    if match.capabilities.get("weapon", True):
+        awp_rounds |= {k.round for k in match.kills if k.attacker == sid and "awp" in (k.weapon or "").lower()}
+    reviews = []
+    for rd in match.rounds:
+        timeline = round_timeline(match, rd.num)
+        for ctx in timeline:
+            k = ctx.kill
+            if not (k.is_duel and k.victim == sid):
+                continue
+            is_opening = ctx is first_duel(timeline)
+            if ctx.traded:
+                advice = ("Смерть была разменяна в пределах 5.25 секунды. Это не автоматически ошибка: "
+                          "проверь по VOD, помог ли размен занять позицию/пространство и не погиб ли второй игрок зря.")
+                trade_status = "traded"
+            elif ctx.teammates_alive_before > 0:
+                advice = (f"На момент смерти оставалось живых тиммейтов: {ctx.teammates_alive_before}, "
+                          "но ответного убийства в окне 5.25 секунды не зафиксировано. "
+                          "Проверь по VOD, был ли напарник достаточно близко для размена; "
+                          "если позиция была изолированной, заранее согласуй отход или поддержку.")
+                trade_status = "untraded"
+            else:
+                advice = ("На момент смерти живых тиммейтов не оставалось — размен уже был невозможен. "
+                          "Проверь, можно ли было раньше отойти, сохранить оружие или изменить решение после потери команды.")
+                trade_status = "no_teammates_alive"
+            if is_opening:
+                advice += " Это также первая смерть раунда: отдельно проверь, был ли первый контакт необходим и была ли у тебя информация/поддержка."
+            awp_context = rd.num in awp_rounds
+            if awp_context:
+                advice += (" Раунд отмечен как AWP-раунд по выстрелам/покупке/убийствам, "
+                           "но оружие именно в момент смерти демка не подтверждает.")
+            reviews.append({
+                "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
+                "side": sides.get(rd.num), "killer": k.attacker, "killer_weapon": k.weapon or None,
+                "opening_death": is_opening, "teammates_alive": ctx.teammates_alive_before,
+                "trade_status": trade_status, "awp_round": awp_context,
+                "victim_weapon_known": False, "advice": advice,
+            })
+    return sorted(reviews, key=lambda x: (x["round"], x["tick"]))
+
+
 def build_personal_stats(match, sid: str) -> dict:
     """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
     sides = player_side_by_round(match, sid)
@@ -93,6 +137,7 @@ def build_personal_stats(match, sid: str) -> dict:
                            "evidence_rounds": sorted({k.round for k in kills if weapon_class(k.weapon) == cls and k.round is not None})})
     return {
         "weapon_advice": advice,
+        "death_reviews": _round_death_reviews(match, sid),
         "kills": len(kills), "deaths": len(deaths),
         "kd": round(len(kills) / len(deaths), 2) if deaths else None,
         "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
