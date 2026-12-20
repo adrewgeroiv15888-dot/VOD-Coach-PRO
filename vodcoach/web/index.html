@@ -315,6 +315,17 @@ function loadGrenadeLibrary(){
  api("/api/grenade-lineups",{method:"GET"}).then(x=>{state.grenadeLineups=x.lineups||[];state.grenadeLoading=false;render()})
  .catch(e=>{state.grenadeLoading=false;state.grenadeLineups=[];state.grenadeLoadError=e.message;render()});
 }
+function lineupControls(x){
+ const note=((x.start_note||"")+" "+(x.aim_note||"")).toLowerCase(),keys=[];
+ if(/strafe right/.test(note))keys.push("D — смещение вправо");
+ if(/strafe left/.test(note))keys.push("A — смещение влево");
+ if(/forward|run forward|walk forward/.test(note))keys.push("W — движение вперёд");
+ if(/walk/.test(note))keys.push("Shift + указанное направление — шаг");
+ if(/crouch/.test(note))keys.push("Ctrl — присесть");
+ if(/jump.?throw/.test(note)||x.jumpThrow)keys.push("Прыжок и отпускание гранаты одновременно");
+ if(/run/.test(note)&&!(/forward/.test(note)))keys.push("Бег — направление смотри в заметке автора");
+ return keys.length?keys.join("; "):"Точные клавиши движения автором не указаны — не подставляем их наугад.";
+}
 function viewGrenades(){
  const demoNades=state.result?.grenade_trajectories||[];
  const matchNades='<section class="player-section"><h3>Гранаты из этой демки · '+demoNades.length+'</h3><p class="mut">Это реальные точки полёта, извлечённые из демки. Нажми на бросок — радар откроет раунд и покажет траекторию по времени.</p>'+(demoNades.length?'<div class="moment-kills">'+demoNades.map(g=>'<button class="moment-kill" onclick="seekRadar('+g.round+','+g.start_tick+')"><b>Раунд '+g.round+' · '+esc(g.type)+'</b><span>'+esc(g.player)+' · '+g.points.length+' точек траектории</span></button>').join("")+'</div>':'<p class="mut">В этой демке траектории не найдены или Awpy не смог их извлечь.</p>')+'</section>';
