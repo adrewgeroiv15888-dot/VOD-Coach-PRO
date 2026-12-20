@@ -1206,8 +1206,8 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	if tick > r.maxTick {
 		r.maxTick = tick
 	}
-	// A 32 Hz state sample is smooth enough for interpolation and halves the
-	// expensive per-frame entity walk. Event handlers still retain exact ticks.
+	// Sampling every other game tick remains smooth with interpolation and halves
+	// the expensive per-frame entity walk. Event handlers still retain exact ticks.
 	if tick%2 != 0 {
 		return
 	}
