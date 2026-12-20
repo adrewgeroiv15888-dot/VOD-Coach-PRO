@@ -18,7 +18,15 @@ export function roundStart(round: RoundData): number {
 }
 
 export function frameAt(frames: PlayerFrame[], tick: number): [PlayerFrame, PlayerFrame, number] | null {
-  if (!frames.length || tick < frames[0].tick || tick > frames[frames.length - 1].tick) return null;
+  if (!frames.length) return null;
+  // Demo recording can start after warmup and a participant can stop emitting
+  // snapshots before the global demo end. Hold the nearest edge frame instead
+  // of hiding that player for the entire gap.
+  if (tick <= frames[0].tick) return [frames[0], frames[0], 0];
+  if (tick >= frames[frames.length - 1].tick) {
+    const last = frames[frames.length - 1];
+    return [last, last, 0];
+  }
   let low = 0;
   let high = frames.length - 1;
   while (low <= high) {
