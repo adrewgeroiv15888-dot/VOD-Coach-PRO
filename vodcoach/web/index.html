@@ -100,7 +100,8 @@ async function explainDeath(d,btn){
    evidence:evidence.map(text=>({text})),round:d.round,tick:d.tick,position_context:pc};
  return explain(finding,btn);
 }
-function weaponName(w){const names={elite:"Dual Berettas",hkp2000:"P2000",usp_silencer:"USP-S",m4a1_silencer:"M4A1-S",ssg08:"SSG 08",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",mac10:"MAC-10",ump45:"UMP-45",mp5sd:"MP5-SD"};return names[String(w||"").toLowerCase().replace(/^weapon_/,"")]||w}\nfunction personalStats(r){const p=r.personal_stats;if(!p)return "";
+function weaponName(w){const names={elite:"Dual Berettas",hkp2000:"P2000",usp_silencer:"USP-S",m4a1_silencer:"M4A1-S",ssg08:"SSG 08",fiveseven:"Five-SeveN",cz75a:"CZ75-Auto",mac10:"MAC-10",ump45:"UMP-45",mp5sd:"MP5-SD"};return names[String(w||"").toLowerCase().replace(/^weapon_/,"")]||w}
+function personalStats(r){const p=r.personal_stats;if(!p)return "";
  const pct=v=>v==null?"—":v+"%";
  const clsNames={sniper:"AWP / снайперские",rifle:"Винтовки",pistol:"Пистолеты",smg:"ПП",heavy:"Тяжёлое оружие",other:"Прочее",melee:"Нож / электрошокер"};
  const cards=Object.entries(p.by_class||{}).map(([k,v])=>`<div class="card"><b>${esc(clsNames[k]||k)}</b><p>${v.kills} убийств · HS ${pct(v.hs_pct)}</p><span class="mut">${Object.entries(v.weapons||{}).map(([w,n])=>esc(weaponName(w))+": "+n).join(" · ")}</span></div>`).join("");
