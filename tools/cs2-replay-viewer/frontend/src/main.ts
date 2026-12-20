@@ -92,17 +92,27 @@ function updateBroadcastHud(force = false) {
     String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
 
   const iconFiles: Record<string, string> = {
-    ak47: 'ak47.svg', awp: 'awp.svg', m4a1: 'm4a1.svg', m4a1_silencer: 'm4a1_silencer.svg',
-    deagle: 'deagle.svg', glock: 'glock.svg', usp_silencer: 'usp_silencer.svg',
-    p250: 'p250.svg', ssg08: 'ssg08.svg', famas: 'famas.svg', galilar: 'galilar.svg',
-    aug: 'aug.svg', sg556: 'sg556.svg', mp9: 'mp9.svg', mac10: 'mac10.svg',
-    ump45: 'ump45.svg', mp7: 'mp7.svg', mp5sd: 'mp5sd.svg', p90: 'p90.svg',
-    bizon: 'bizon.svg', nova: 'nova.svg', xm1014: 'xm1014.svg', mag7: 'mag7.svg',
+    ak47: 'ak47.svg', awp: 'awp.svg', m4a1: 'm4a1.svg', m4a1s: 'm4a1_silencer.svg',
+    m4a1_silencer: 'm4a1_silencer.svg', m4a4: 'm4a1.svg', deagle: 'deagle.svg',
+    glock: 'glock.svg', glock18: 'glock.svg', usp: 'usp_silencer.svg', usp_silencer: 'usp_silencer.svg',
+    p2000: 'p2000.svg', hkp2000: 'p2000.svg', p250: 'p250.svg', ssg08: 'ssg08.svg',
+    famas: 'famas.svg', galilar: 'galilar.svg', aug: 'aug.svg', sg556: 'sg556.svg',
+    mp9: 'mp9.svg', mac10: 'mac10.svg', ump45: 'ump45.svg', mp7: 'mp7.svg',
+    mp5sd: 'mp5sd.svg', p90: 'p90.svg', bizon: 'bizon.svg', nova: 'nova.svg',
+    xm1014: 'xm1014.svg', mag7: 'mag7.svg', negev: 'negev.svg', m249: 'm249.svg',
+    fiveseven: 'fiveseven.svg', tec9: 'tec9.svg', cz75a: 'cz75a.svg',
+    elite: 'elite.svg', revolver: 'revolver.svg', scar20: 'scar20.svg', g3sg1: 'g3sg1.svg',
     hegrenade: 'hegrenade.svg', flashbang: 'flashbang.svg', smokegrenade: 'smokegrenade.svg',
-    molotov: 'inferno.svg', incgrenade: 'inferno.svg', decoy: 'decoy.svg',
-    kevlar: 'armor.svg', vest: 'armor.svg', helmet: 'armor_helmet.svg', defuser: 'defuser.svg'
+    molotov: 'inferno.svg', incgrenade: 'inferno.svg', incendiarygrenade: 'inferno.svg',
+    decoy: 'decoy.svg', decoygrenade: 'decoy.svg', kevlar: 'armor.svg',
+    kevlarvest: 'armor.svg', kevlarhelmet: 'armor_helmet.svg', armor: 'armor.svg',
+    helmet: 'armor_helmet.svg', vest: 'armor.svg', defuser: 'defuser.svg',
+    defusekit: 'defuser.svg', c4: 'c4.svg', knife: 'knife.svg', taser: 'taser.svg',
   };
-  const cleanItem = (item: string) => item.toLowerCase().replace(/^weapon_/, '').replace(/[^a-z0-9_]/g, '');
+  const cleanItem = (item: string) => {
+    const key = item.toLowerCase().replace(/^weapon_/, '').replace(/[^a-z0-9]/g, '');
+    return key;
+  };
   const itemIcon = (item: string, label: string) => {
     const file = iconFiles[cleanItem(item)];
     return file ? '<img class="hud-icon" src="/3d-viewer/equipment-icons/' + file +
@@ -119,10 +129,16 @@ function updateBroadcastHud(force = false) {
       const f = frame!;
       const dead = !f.isAlive;
       const weapon = f.weapon ? f.weapon.replace(/^weapon_/, '').replace(/_/g, ' ') : '';
-      const utilities = (f.utilities || []).filter(x => !/^(Kevlar Vest|Kevlar \\+ Helmet)$/.test(x));
-      const armorKnown = f.armor >= 0;
-      const armorIcon = f.utilities?.some(x => /helmet/i.test(x)) ? 'armor_helmet.svg' : 'armor.svg';
-      const utilityIcons = utilities.slice(0, 5).map(x => itemIcon(x, x.replace(/^weapon_/, '').replace(/_/g, ' '))).join('');
+      const inventory = f.utilities || [];
+      const hasHelmet = inventory.some(x => /helmet|kevlar \\+ helmet|assaultsuit/i.test(x));
+      const armorKnown = Number.isFinite(f.armor) && f.armor >= 0;
+      const armorIcon = hasHelmet ? 'armor_helmet.svg' : 'armor.svg';
+      // PlayerFrame.Utilities also contains carried guns. Only grenades and
+      // tactical equipment belong in the compact utility row.
+      const utilityItems = inventory.filter(x => /flashbang|smoke|hegrenade|he grenade|molotov|incendiary|decoy|defuse.?kit/i.test(x));
+      const utilityIcons = utilityItems.slice(0, 5).map(x => itemIcon(x, x.replace(/^weapon_/, '').replace(/_/g, ' '))).join('') +
+        (f.hasBomb ? itemIcon('c4', 'C4') : '') +
+        (f.hasDefuseKit ? itemIcon('defuser', 'Defuse kit') : '');
       return '<div class="hud-player ' + (dead ? 'dead' : '') + '">' +
         '<div class="hud-player-main"><span class="hud-player-name">' + escapeHtml(player.name) + '</span>' +
         '<span class="hud-vitals">' + (dead ? '<b class="dead-mark">ELIM</b>' :
