@@ -149,6 +149,8 @@ class SharedKnowledge:
             for ep in match["rounds"]:
                 target=context.get("map")
                 score=1.0 if target and str(ep.get("map",match.get("map",""))).lower()==str(target).lower() else 0.0
+                if target and score == 0.0:
+                    continue
                 alive=ep.get("alive") or {}
                 diff=context.get("alive_diff")
                 if diff is not None:
