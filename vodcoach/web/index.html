@@ -613,7 +613,7 @@ async function viewHistory(){const a=await api("/api/analyses");return`<div clas
  <td><button class="s" onclick="openA('${x.match_id}','${x.steamid}')">Открыть</button></td></tr>`).join("")||"<tr><td class='mut'>Пусто</td></tr>"}</table></div>`}
 async function openA(m,s){state.result=await api(`/api/analyses/${m}/${s}`);state.steamid=s;state.section="player";state.mapCursor=0;go("analyze")}
 async function viewSettings(){const sys=await api("/api/system");
- return \`<div class="card"><h3>Система</h3><p>Версия \${sys.version}\${sys.portable?" · портативный режим":""}. Облачный AI: \${sys.ai_configured?"ключ настроен":"ключ не настроен"}.</p>
+ return `<div class="card"><h3>Система</h3><p>Версия \${sys.version}\${sys.portable?" · портативный режим":""}. Облачный AI: \${sys.ai_configured?"ключ настроен":"ключ не настроен"}.</p>
  <p class="mut">Рабочая папка: \${esc(sys.home)}<br>Журнал: \${esc(sys.log)}</p>
  <div class="row"><button class="s" onclick="folder('data')">Папка data</button><button class="s" onclick="folder('reports')">Папка reports</button><button class="s" onclick="folder('logs')">Папка logs</button></div>
  <p class="mut">Разбор демок и статистика работают локально. Облачный AI вызывается только по запросу; Ollama и локальная модель не нужны.</p></div>
