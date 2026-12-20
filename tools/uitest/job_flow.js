@@ -1,6 +1,6 @@
 // Executes the REAL page (HTML+JS) in jsdom against a live VOD Coach server. Not a visual/browser test:
 // it verifies behaviour (DOM state, buttons, job bar, tabs), not pixels. Usage: node job_flow.js <baseUrl> <slow|ok> <demoPath>
-const { JSDOM } = require("jsdom");
+const { JSDOM, VirtualConsole } = require("jsdom");
 const [base, scenario, demo] = process.argv.slice(2);
 const checks = [];
 const check = (name, ok, extra = "") => { checks.push({ name, ok: !!ok, extra }); };
@@ -64,6 +64,6 @@ async function waitFor(fn, ms = 20000, what = "condition") {
     check("settings tab shows system info", d.querySelector("#main").textContent.includes("Журнал"));
   }
   check("no unexpected alerts", alerts.length === 0, alerts.join(" | "));
-  console.log(JSON.stringify({ scenario, checks }));
+  console.log(JSON.stringify({ scenario, checks, jsdomErrors }));
   process.exit(checks.every((c) => c.ok) ? 0 : 1);
-})().catch((e) => { console.log(JSON.stringify({ scenario, checks, fatal: String(e) })); process.exit(2); });
+})().catch((e) => { console.log(JSON.stringify({ scenario, checks, jsdomErrors, fatal: String(e) })); process.exit(2); });
