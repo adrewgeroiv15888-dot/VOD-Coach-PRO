@@ -91,6 +91,24 @@ function updateBroadcastHud(force = false) {
   $('hud-clock').textContent = currentTick < freezeEnd ? 'BUY' :
     String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
 
+  const iconFiles: Record<string, string> = {
+    ak47: 'ak47.svg', awp: 'awp.svg', m4a1: 'm4a1.svg', m4a1_silencer: 'm4a1_silencer.svg',
+    deagle: 'deagle.svg', glock: 'glock.svg', usp_silencer: 'usp_silencer.svg',
+    p250: 'p250.svg', ssg08: 'ssg08.svg', famas: 'famas.svg', galilar: 'galilar.svg',
+    aug: 'aug.svg', sg556: 'sg556.svg', mp9: 'mp9.svg', mac10: 'mac10.svg',
+    ump45: 'ump45.svg', mp7: 'mp7.svg', mp5sd: 'mp5sd.svg', p90: 'p90.svg',
+    bizon: 'bizon.svg', nova: 'nova.svg', xm1014: 'xm1014.svg', mag7: 'mag7.svg',
+    hegrenade: 'hegrenade.svg', flashbang: 'flashbang.svg', smokegrenade: 'smokegrenade.svg',
+    molotov: 'inferno.svg', incgrenade: 'inferno.svg', decoy: 'decoy.svg',
+    kevlar: 'armor.svg', vest: 'armor.svg', helmet: 'armor_helmet.svg', defuser: 'defuser.svg'
+  };
+  const cleanItem = (item: string) => item.toLowerCase().replace(/^weapon_/, '').replace(/[^a-z0-9_]/g, '');
+  const itemIcon = (item: string, label: string) => {
+    const file = iconFiles[cleanItem(item)];
+    return file ? '<img class="hud-icon" src="/3d-viewer/equipment-icons/' + file +
+      '" alt="' + escapeHtml(label) + '" title="' + escapeHtml(label) + '">' :
+      '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
+  };
   const renderTeam = (team: number) => replay!.players
     .filter(p => p.team === team)
     .map(p => ({ player: p, frame: latestFrameAt(framesByPlayer.get(p.steamId) || [], currentTick) }))
@@ -100,19 +118,21 @@ function updateBroadcastHud(force = false) {
     .map(({ player, frame }) => {
       const f = frame!;
       const dead = !f.isAlive;
-      const weapon = f.weapon ? f.weapon.replace(/^weapon_/, '').replace(/_/g, ' ') : '—';
-      const utility = (f.utilities || [])
-        .filter(x => !/^(Kevlar Vest|Kevlar \+ Helmet)$/.test(x))
-        .map(x => x.replace(/^weapon_/, '').replace(/_/g, ' ')).join(' · ');
-      const armor = f.armor > 0 ? String(f.armor) + ' armor' : 'no armor';
+      const weapon = f.weapon ? f.weapon.replace(/^weapon_/, '').replace(/_/g, ' ') : '';
+      const utilities = (f.utilities || []).filter(x => !/^(Kevlar Vest|Kevlar \\+ Helmet)$/.test(x));
+      const armorKnown = f.armor >= 0;
+      const armorIcon = f.utilities?.some(x => /helmet/i.test(x)) ? 'armor_helmet.svg' : 'armor.svg';
+      const utilityIcons = utilities.slice(0, 5).map(x => itemIcon(x, x.replace(/^weapon_/, '').replace(/_/g, ' '))).join('');
       return '<div class="hud-player ' + (dead ? 'dead' : '') + '">' +
-        '<span>' + escapeHtml(player.name) + '</span>' +
-        '<strong>' + (dead ? '☠' : String(Math.max(0, f.health)) + ' HP') + '</strong>' +
-        '<small>' + escapeHtml(weapon) + ' · ' + armor + ' · $' +
-        Math.max(0, f.money).toLocaleString('en-US') +
-        (utility ? '<br><span class="gear">' + escapeHtml(utility) + '</span>' : '') +
-        '</small></div>';
-    }).join('') || '<span class="muted">Нет кадров игроков на этом тике</span>';
+        '<div class="hud-player-main"><span class="hud-player-name">' + escapeHtml(player.name) + '</span>' +
+        '<span class="hud-vitals">' + (dead ? '<b class="dead-mark">ELIM</b>' :
+        '<b class="hp-pill">' + Math.max(0, f.health) + '<small>HP</small></b>' +
+        (armorKnown && f.armor > 0 ? '<b class="armor-pill"><img class="hud-icon" src="/3d-viewer/equipment-icons/' + armorIcon + '" alt="Armor">' + f.armor + '</b>' : '')) +
+        '</span></div>' +
+        '<div class="hud-player-gear">' + (weapon ? itemIcon(weapon, weapon) : '') +
+        '<span class="hud-money">$' + Math.max(0, f.money).toLocaleString('en-US') + '</span>' +
+        '<span class="hud-utility-icons">' + utilityIcons + '</span></div></div>';
+    }).join('') || '<span class="muted">Нет данных игроков</span>';
 
   $('hud-ct-list').innerHTML = renderTeam(3);
   $('hud-t-list').innerHTML = renderTeam(2);
@@ -125,9 +145,9 @@ function updateBroadcastHud(force = false) {
     const killer = playerNames.get(k.killerSteamId) || 'Игрок';
     const victim = playerNames.get(k.victimSteamId) || 'Игрок';
     const weapon = (k.weapon || '').replace(/^weapon_/, '').replace(/_/g, ' ');
-    return '<div class="hud-kill">' + escapeHtml(killer) + ' <b>✕</b> ' +
-      escapeHtml(victim) + ' <small>' + escapeHtml(weapon) +
-      (k.isHeadshot ? ' · HS' : '') + '</small></div>';
+    return '<div class="hud-kill"><span>' + escapeHtml(killer) + '</span>' +
+      itemIcon(k.weapon || '', weapon) + '<span>' + escapeHtml(victim) + '</span>' +
+      (k.isHeadshot ? '<b class="hs-mark">HS</b>' : '') + '</div>';
   }).join('');
 }
 
