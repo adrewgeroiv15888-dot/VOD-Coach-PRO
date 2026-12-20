@@ -441,7 +441,7 @@ function teamMetric(match,player,key){
  const sid=String(player?.steamid||""),official=(match?.player_stats||{})[sid]||{};
  if(player?.[key+"_known"]&&player[key]!=null)return player[key];
  if(official[key]!=null)return official[key];
- if(key==="utility_throws"){
+ if(key==="utility_throws"&&match?.capabilities?.grenades===true){
   const name=match?.players?.[sid]?.name||match?.players?.[sid]?.player_name,rows=match?.grenade_trajectories;
   if(Array.isArray(rows)&&name)return rows.filter(g=>String(g.player||g.thrower||"")===String(name)).length;
  }
