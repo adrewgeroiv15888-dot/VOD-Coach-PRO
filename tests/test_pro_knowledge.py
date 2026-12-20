@@ -60,3 +60,18 @@ def test_import_requires_existing_folder_with_demo_files(tmp_path):
         assert "нет демок" in str(exc)
     else:
         raise AssertionError("empty folder must not start an import")
+
+
+def test_auto_learn_file_is_idempotent(tmp_path, monkeypatch):
+    import vodcoach.pro_knowledge as module
+    monkeypatch.setattr(module, "load_demo", lambda path: fake_match())
+    service = ProKnowledge(tmp_path / "pro.sqlite3", tmp_path / "demos")
+    source = tmp_path / "sample.dem"
+    source.write_bytes(b"demo")
+    first = service.learn_file(str(source))
+    second = service.learn_file(str(source))
+    assert first["status"] == "learned"
+    assert first["episodes"] == 2
+    assert second["status"] == "already_learned"
+    assert service.status()["demos"] == 1
+    assert service.status()["episodes"] == 2
