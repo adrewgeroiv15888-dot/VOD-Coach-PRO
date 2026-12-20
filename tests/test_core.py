@@ -257,7 +257,9 @@ def test_llm_explain_against_mock_server():
     srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
     f = analyze(weak_opening_match(), "1", Role.RIFLER).to_dict()["findings"]
     f = next(x for x in f if x["key"] == "opening_duels_weak:T")
+    f["position_context"] = {"nearest_teammate_distance": 120, "killer_distance": 640, "killer_position_sampled": True}
     out = llm.explain(f, f"http://127.0.0.1:{srv.server_port}", "m")
     srv.shutdown()
     assert out["text"] == "Пересказ." and out["disclaimer"]
     assert "ТОЛЬКО" in seen["body"]["prompt"] and seen["body"]["stream"] is False
+    assert "killer_distance" in seen["body"]["prompt"] and "не доказывают видимость" in seen["body"]["prompt"]
