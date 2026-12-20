@@ -380,8 +380,19 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                                    "attacker": event.get("attacker"), "victim": event.get("victim"),
                                    "weapon": event.get("weapon"), "traded": event.get("traded")})
 
+        # Keep every position sample from this round in compact form. The event-focused
+        # frames above are for readable context; this trace preserves the complete observed
+        # positional dataset for the batch reviewer.
+        position_samples = [
+            [int(row["tick"]), str(row.get("steamid") or ""), round(float(row["x"]), 1),
+             round(float(row["y"]), 1), row.get("yaw"), row.get("side"), row.get("health"),
+             row.get("active_weapon"), row.get("armor")]
+            for row in rows
+            if row.get("tick") is not None and row.get("x") is not None and row.get("y") is not None
+        ]
         rounds.append({
             "round": rn, "side": rd.get("player_side"), "result": rd.get("won"),
+            "position_samples": position_samples,
             "winner_side": rd.get("winner_side"),
             "economy": {"own_buy": rd.get("own_buy"), "own_equipment": rd.get("own_equipment"),
                         "enemy_buy": rd.get("enemy_buy"), "enemy_equipment": rd.get("enemy_equipment")},
