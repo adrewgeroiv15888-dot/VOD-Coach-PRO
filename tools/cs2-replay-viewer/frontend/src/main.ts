@@ -66,7 +66,7 @@ function setCamera(mode: 'free' | 'follow' | 'player') {
 function selectPlayer(id: bigint | null) {
   selectedPlayer = id;
   playerSelect.value = id === null ? '' : id.toString();
-  if (id !== null) setCamera('follow');
+  if (id !== null) setCamera('follow'); else setCamera('free');
 }
 
 function setRound(roundNumber: number) {
