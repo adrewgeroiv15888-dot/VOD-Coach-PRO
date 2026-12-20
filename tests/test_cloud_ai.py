@@ -39,6 +39,8 @@ def test_cloud_text_uses_server_side_bearer_key_and_selected_model(monkeypatch):
     assert captured["url"] == "https://api.openai.com/v1/chat/completions"
     assert captured["authorization"] == "Bearer secret-test-key"
     assert captured["body"]["model"] == "gpt-6-luna"
+    assert captured["body"]["reasoning_effort"] == "none"
+    assert captured["body"]["store"] is False
     assert captured["body"]["messages"][0]["role"] == "system"
     assert captured["timeout"] == 90
 
