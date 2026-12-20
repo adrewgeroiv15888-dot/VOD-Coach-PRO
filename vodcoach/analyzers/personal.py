@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 
 from .context import first_duel, player_side_by_round, round_timeline
-from .coaching import death_improvement, build_coaching_summary
+from .coaching import death_improvement, build_coaching_summary, meta_lessons
 
 
 RIFLES = {"ak47", "m4a1", "m4a1_silencer", "galilar", "famas", "aug", "sg556"}
@@ -211,6 +211,7 @@ def build_personal_stats(match, sid: str) -> dict:
     return {
         "weapon_advice": advice,
         "coaching_summary": build_coaching_summary(death_reviews),
+        "meta_lessons": meta_lessons(),
         "death_reviews": death_reviews,
         "kills": len(kills), "deaths": len(deaths),
         "kd": round(len(kills) / len(deaths), 2) if deaths else None,
