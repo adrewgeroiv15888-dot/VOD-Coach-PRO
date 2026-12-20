@@ -229,21 +229,15 @@ class ProKnowledge:
     def find_similar(self, context: dict, limit: int = 5) -> dict:
         """Transparent weighted matching over known fields; unknown values are not treated as matches."""
         candidates = self.list_episodes(kind="round_context", limit=300)
-        weights = {"map": 4.0, "side": 2.0, "alive_diff": 2.0, "time_bucket": 1.0,
-                   "grenades": 0.5}
+        weights = {"map": 4.0, "alive_diff": 2.0, "grenades": 0.5}
         ranked = []
         for ep in candidates:
             score = 0.0; possible = 0.0; matched = []
-            ep_side = context.get("side")
             for key, weight in weights.items():
                 target = context.get(key)
                 if target is None:
                     continue
                 possible += weight
-                if key == "side":
-                    value = "CT" if ep.get("side_winner") == "CT" else "T" if ep.get("side_winner") == "T" else None
-                    # winner side is not the player's side; don't use as a side match.
-                    continue
                 if key == "map" and str(ep.get("map", "")).lower() == str(target).lower():
                     score += weight; matched.append("та же карта")
                 elif key == "alive_diff":
@@ -251,10 +245,6 @@ class ProKnowledge:
                     diff = int(alive.get("ct_alive_estimate", 0))-int(alive.get("t_alive_estimate", 0))
                     if abs(diff-int(target)) <= 1:
                         score += weight; matched.append("похожее соотношение живых")
-                elif key == "time_bucket":
-                    seconds = ep.get("duration_seconds")
-                    if seconds is not None and abs(float(seconds)-float(target)) <= 20:
-                        score += weight; matched.append("похожая длительность раунда")
                 elif key == "grenades":
                     if abs(int(ep.get("grenades", 0))-int(target)) <= 2:
                         score += weight; matched.append("похожее число гранат")
