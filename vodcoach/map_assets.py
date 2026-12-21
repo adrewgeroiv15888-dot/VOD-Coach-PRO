@@ -1,0 +1,118 @@
+"""Valve-derived CS2 radar assets, cached locally and independent of demo parsers.
+
+Metadata and radar images are maintained from the current CS2 game depot by
+MurkyYT/cs2-map-icons. The cache keeps existing maps usable while offline.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+MANIFEST_URL = "https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/data/available.json"
+CACHE_TTL = 24 * 60 * 60
+
+
+class MapAssetError(RuntimeError):
+    pass
+
+
+def _cache_root(cache_dir: str | Path | None = None) -> Path:
+    if cache_dir is not None:
+        root = Path(cache_dir)
+    elif os.environ.get("VODCOACH_HOME"):
+        root = Path(os.environ["VODCOACH_HOME"]) / "data" / "map_assets"
+    elif os.environ.get("LOCALAPPDATA"):
+        root = Path(os.environ["LOCALAPPDATA"]) / "VOD Coach PRO" / "data" / "map_assets"
+    else:
+        root = Path.home() / ".local" / "share" / "VOD Coach PRO" / "data" / "map_assets"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _read_url(url: str, timeout: int = 20) -> bytes:
+    request = Request(url, headers={"User-Agent": "VODCoachPRO/1.0"})
+    with urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def load_manifest(cache_dir: str | Path | None = None, *, force_refresh: bool = False) -> dict:
+    root = _cache_root(cache_dir)
+    path = root / "available.json"
+    fresh = path.is_file() and time.time() - path.stat().st_mtime < CACHE_TTL
+    if force_refresh or not fresh:
+        try:
+            payload = _read_url(MANIFEST_URL, timeout=15)
+            parsed = json.loads(payload.decode("utf-8"))
+            if not isinstance(parsed.get("maps"), dict):
+                raise ValueError("manifest has no maps dictionary")
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(payload)
+            tmp.replace(path)
+        except Exception as exc:
+            if not path.is_file():
+                raise MapAssetError(f"Не удалось получить каталог радаров CS2: {exc}") from exc
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise MapAssetError(f"Кэш каталога радаров повреждён: {exc}") from exc
+
+
+def get_map_asset(map_name: str, *, lower: bool = False,
+                  cache_dir: str | Path | None = None) -> dict:
+    name = str(map_name or "").strip().lower()
+    if not name or len(name) > 48 or not all(c.isalnum() or c == "_" for c in name):
+        raise MapAssetError("Некорректное имя карты")
+    root = _cache_root(cache_dir)
+    maps = (load_manifest(root).get("maps") or {})
+    item = maps.get(name)
+    if not isinstance(item, dict):
+        raise MapAssetError(f"Карта {name} отсутствует в каталоге CS2")
+    info = item.get("radar_info")
+    if not isinstance(info, dict):
+        raise MapAssetError(f"Для карты {name} нет параметров радара")
+    try:
+        transform = {key: float(info[key]) for key in ("pos_x", "pos_y", "scale")}
+        if transform["scale"] <= 0:
+            raise ValueError("scale must be positive")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise MapAssetError(f"Некорректные координаты радара {name}: {exc}") from exc
+    transform.update({key: info[key] for key in ("rotate", "zoom") if key in info})
+    vertical = info.get("verticalsections") or {}
+    radar_paths = item.get("radar_paths") or []
+    candidates = [url for url in radar_paths if ("_lower_" in url.lower()) == bool(lower)]
+    if not candidates:
+        raise MapAssetError(f"{'Нижний уровень' if lower else 'Основной радар'} карты {name} отсутствует")
+    url = candidates[0]
+    suffix = ".png"
+    target = root / f"{name}{'_lower' if lower else ''}-{item.get('hash', 'latest')}{suffix}"
+    if not target.is_file():
+        try:
+            payload = _read_url(url)
+            if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("downloaded radar is not PNG")
+            tmp = target.with_suffix(".tmp")
+            tmp.write_bytes(payload)
+            tmp.replace(target)
+        except Exception as exc:
+            raise MapAssetError(f"Не удалось загрузить радар {name}: {exc}") from exc
+    return {
+        "map": name, "display_name": item.get("display_name", name),
+        "image_path": target, "transform": transform,
+        "verticalsections": vertical, "has_lower_level": any("_lower_" in u.lower() for u in radar_paths),
+        "source": "cs2-map-icons",
+    }
+
+
+def project_world_to_radar(info: dict, x: float, y: float) -> tuple[float, float]:
+    scale = float(info["scale"])
+    return (float(x) - float(info["pos_x"])) / scale, (float(info["pos_y"]) - float(y)) / scale
+
+
+def radar_level(info: dict, z: float) -> str:
+    for name, section in (info.get("verticalsections") or {}).items():
+        if float(section.get("AltitudeMin", -float("inf"))) <= float(z) < float(section.get("AltitudeMax", float("inf"))):
+            return str(name)
+    return "default"
