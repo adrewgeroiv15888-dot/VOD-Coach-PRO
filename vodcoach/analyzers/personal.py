@@ -467,7 +467,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "rounds": sorted({g.get("round") for g in utility_rows if g.get("round") is not None}),
     }
 
-    # Prefer official Awpy ADR. Fall back only to explicitly attributed damage events.
+    # Prefer official parser ADR. Fall back only to explicitly attributed damage events.
     official_stats = match.player_stats.get(sid, {})
     adr = None
     try:
@@ -538,7 +538,7 @@ def build_personal_stats(match, sid: str) -> dict:
                       for w, v in sorted(by_weapon.items(), key=lambda x: (-x[1]["kills"], x[0]))},
         "by_side": {side: dict(v) for side, v in by_side.items()},
         "limitations": [
-            "ADR берётся из Awpy stats; fallback рассчитывается только по player_hurt с подтверждённым SteamID атакующего и значением урона.",
+            "ADR берётся из статистики Go-парсера; fallback рассчитывается только по player_hurt с подтверждённым SteamID атакующего и значением урона.",
             "KAST и ассисты не рассчитываются: kill-события не содержат полной информации об ассистах и выживании.",
             "Оружие в момент твоей смерти неизвестно; статистика оружия считает только оружие в твоих убийствах.",
             "Раунд считается активным только при зафиксированном убийстве или смерти игрока.",
