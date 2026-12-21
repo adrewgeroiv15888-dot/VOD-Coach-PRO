@@ -427,14 +427,29 @@ def build_personal_stats(match, sid: str) -> dict:
         if my_kills >= 2:
             multikill_rounds += 1
 
+    player_name = str(match.players.get(sid, {}).get("name") or "").strip().casefold()
     utility_rows = [
         g for g in match.grenade_trajectories
-        if str(g.get("thrower_steamid") or "") == str(sid)
-        or str(g.get("player") or "").strip().casefold()
-           == str((match.players.get(sid, {}).get("name") or "")).strip().casefold()
+        if match.capabilities.get("grenades")
+        and (str(g.get("thrower_steamid") or "") == str(sid)
+             or str(g.get("player") or "").strip().casefold() == player_name)
     ]
-    utility_by_type = Counter(str(g.get("type") or "grenade").lower() for g in utility_rows)
-    utility_rounds = len({g.get("round") for g in utility_rows if g.get("round") is not None})
+    utility_throw_events = []
+    for event in match.raw_events:
+        if event.get("event") != "weapon_fire":
+            continue
+        fields = event.get("fields") or {}
+        weapon = str(fields.get("weapon") or fields.get("weapon_name") or "").lower()
+        if not any(token in weapon for token in ("flash", "smoke", "hegrenade", "molotov", "incendiary", "decoy")):
+            continue
+        thrower_id = fields.get("user_steamid") or fields.get("player_steamid") or fields.get("steamid") or fields.get("userid")
+        thrower_name = str(fields.get("user_name") or fields.get("player_name") or fields.get("name") or "").strip().casefold()
+        if str(thrower_id or "") == str(sid) or (player_name and thrower_name == player_name):
+            utility_throw_events.append({"round": event.get("round"), "type": weapon})
+    utility_count_rows = utility_rows if utility_rows else utility_throw_events
+    utility_by_type = Counter(str(g.get("type") or "grenade").lower() for g in utility_count_rows)
+    utility_rounds = len({g.get("round") for g in utility_count_rows if g.get("round") is not None})
+    utility_available = bool(match.capabilities.get("grenades") or utility_throw_events)
     situations = {
         "opening_duels": opening["attempts"], "opening_wins": opening["wins"],
         "trade_kills": trade_kills, "traded_deaths": traded_deaths,
@@ -443,8 +458,10 @@ def build_personal_stats(match, sid: str) -> dict:
         "clutch_round_numbers": sorted(clutch_rounds),
     }
     utility = {
-        "available": bool(match.capabilities.get("grenades")),
-        "throws": len(utility_rows), "rounds_with_throws": utility_rounds,
+        "available": utility_available,
+        "throws": len(utility_count_rows), "rounds_with_throws": utility_rounds,
+        "throws_source": "trajectories" if utility_rows else "weapon_fire" if utility_throw_events else "unavailable",
+        "trajectories_available": bool(match.capabilities.get("grenades")),
         "by_type": dict(utility_by_type),
         "rounds": sorted({g.get("round") for g in utility_rows if g.get("round") is not None}),
     }
