@@ -94,6 +94,7 @@ def normalize_snapshots(frames, rounds, tick_rate):
                 if rd is None:
                     continue
                 row = {"round": rd.num, "tick": tick, "steamid": sid,
+                       "user_id": raw.get("user_id") or raw.get("userid") or raw.get("userID"),
                        "name": str(raw.get("name") or sid),
                        "side": str(raw.get("side") or "").lower() or None,
                        "x": x, "y": y}
