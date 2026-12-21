@@ -195,28 +195,22 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/maps/{map_name}")
     def map_radar(map_name: str, lower: bool = False):
-        """Return the official Awpy radar and its world-coordinate transform for the selected CS2 map."""
+        """Serve Valve-derived CS2 radar assets with their matching world transform."""
         if not re.fullmatch(r"[a-z0-9_]{2,48}", map_name):
             raise HTTPException(400, "Некорректное имя карты")
         try:
-            from awpy import data as awpy_data
-            meta = awpy_data.map_data().get(map_name)
-            has_lower = bool((meta or {}).get("verticalsections", {}).get("lower"))
-            if lower and not has_lower:
-                raise HTTPException(404, f"Нижний уровень для карты {map_name} не определён")
-            radar = awpy_data.radar_path(map_name, lower=lower)
-            if not radar or not radar.exists() or not meta:
-                raise HTTPException(404, f"Радар для карты {map_name} не найден")
-            encoded = base64.b64encode(radar.read_bytes()).decode("ascii")
-            return {"map": map_name, "image": "data:image/png;base64," + encoded,
-                    "lower": lower, "has_lower_level": has_lower,
-                    "verticalsections": meta.get("verticalsections") or {},
-                    "transform": {k: meta.get(k) for k in ("pos_x", "pos_y", "scale", "rotate", "zoom")}}
-        except HTTPException:
-            raise
-        except Exception as e:
-            log.warning("Не удалось загрузить радар карты %s: %s", map_name, e)
-            raise HTTPException(503, "Не удалось получить радар карты. Проверьте подключение к интернету; после загрузки он будет доступен из кэша.") from e
+            from .map_assets import MapAssetError, get_map_asset
+            asset = get_map_asset(map_name, lower=lower, cache_dir=dirs["data"] / "map_assets")
+            encoded = base64.b64encode(asset["image_path"].read_bytes()).decode("ascii")
+            return {"map": asset["map"], "image": "data:image/png;base64," + encoded,
+                    "lower": lower, "has_lower_level": asset["has_lower_level"],
+                    "verticalsections": asset["verticalsections"],
+                    "transform": asset["transform"], "source": asset["source"]}
+        except MapAssetError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except Exception as exc:
+            log.exception("Не удалось загрузить радар карты %s", map_name)
+            raise HTTPException(503, f"Не удалось получить радар карты: {exc}") from exc
 
     def public_settings():
         data = settings.get()
