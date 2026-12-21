@@ -172,8 +172,9 @@ def project_match_to_radar(match: Match, projector=None,
     vertical = (asset or {}).get("verticalsections") or {}
 
     def project(x, y, axis):
+        value = x if axis == "x" else y
         if projector is not None:
-            return float(projector(match.map_name, float(x), axis))
+            return float(projector(match.map_name, float(value), axis))
         px, py = project_world_to_radar(info, x, y)
         return px if axis == "x" else py
 
