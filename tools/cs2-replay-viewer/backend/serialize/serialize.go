@@ -1,8 +1,8 @@
 package serialize
 
 import (
-	"github.com/yourname/cs2-replay-viewer/backend/parser"
-	pb "github.com/yourname/cs2-replay-viewer/backend/protobuf"
+	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/parser"
+	pb "github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/protobuf"
 	"google.golang.org/protobuf/proto"
 )
 
