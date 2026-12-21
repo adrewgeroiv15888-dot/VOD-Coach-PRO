@@ -183,6 +183,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         warnings.append("События убийств не удалось сопоставить с окнами раундов.")
     if not trajectories:
         warnings.append("Траектории гранат в этой демке отсутствуют или не были записаны.")
+    if player_stats:
+        warnings.append("Доступна агрегированная статистика урона/ADR; подробная лента каждого попадания пока не экспортируется Go-парсером.")
 
     return Match(
         match_id=match_id, map_name=str(header.get("MapName") or "unknown"),
@@ -190,7 +192,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         warnings=warnings, source_path=str(source), post_round_kills=post,
         unassigned_kills=outside, capabilities={
             "weapon": bool(raw_kills), "positions": bool(snapshots),
-            "grenades": bool(trajectories), "damage_events": bool(player_stats),
+            "grenades": bool(trajectories), "damage_events": False,
             "player_stats": bool(player_stats), "round_economy": False,
             "radar_projection": False, "flash_events": bool(flash_events),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
