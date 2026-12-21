@@ -48,6 +48,29 @@ def _sha1(path: Path) -> str:
     return h.hexdigest()[:16]
 
 
+def _prepare_demo_file(source: Path, unpacked: Path) -> Path:
+    """Return an unpacked .dem path, using the caller-owned temporary location."""
+    name = source.name.lower()
+    if name.endswith(".dem"):
+        return source
+    if name.endswith(".dem.gz"):
+        import gzip
+        with gzip.open(source, "rb") as src, unpacked.open("wb") as dst:
+            shutil.copyfileobj(src, dst, 1024 * 1024)
+        return unpacked
+    if name.endswith(".dem.bz2"):
+        import bz2
+        with bz2.open(source, "rb") as src, unpacked.open("wb") as dst:
+            shutil.copyfileobj(src, dst, 1024 * 1024)
+        return unpacked
+    if name.endswith((".dem.zst", ".dem.zstd")):
+        import zstandard
+        with source.open("rb") as src, unpacked.open("wb") as dst:
+            zstandard.ZstdDecompressor().copy_stream(src, dst)
+        return unpacked
+    raise GoParserError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
+
+
 def _buy_type(round_num: int, equipment_value: int) -> str:
     """Classify the observed average freeze-end loadout value; thresholds are explicit heuristics."""
     if round_num in (1, 13) and equipment_value <= 1500:
@@ -290,26 +313,7 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
         started = time.perf_counter()
         decompress_started = started
         say("Подготовка демки")
-        name = source.name.lower()
-        if name.endswith(".dem"):
-            demo = source
-        elif name.endswith(".dem.gz"):
-            import gzip
-            with gzip.open(source, "rb") as src, unpacked.open("wb") as dst:
-                shutil.copyfileobj(src, dst, 1024 * 1024)
-            demo = unpacked
-        elif name.endswith(".dem.bz2"):
-            import bz2
-            with bz2.open(source, "rb") as src, unpacked.open("wb") as dst:
-                shutil.copyfileobj(src, dst, 1024 * 1024)
-            demo = unpacked
-        elif name.endswith((".dem.zst", ".dem.zstd")):
-            import zstandard
-            with source.open("rb") as src, unpacked.open("wb") as dst:
-                zstandard.ZstdDecompressor().copy_stream(src, dst)
-            demo = unpacked
-        else:
-            raise GoParserError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
+        demo = _prepare_demo_file(source, unpacked)
         decompress_seconds = time.perf_counter() - decompress_started
         parse_started = time.perf_counter()
         say("Парсинг демки (demoinfocs)")
