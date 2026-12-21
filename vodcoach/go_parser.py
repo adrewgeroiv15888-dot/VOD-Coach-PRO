@@ -129,6 +129,10 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             team = next((_side(f.get("Team")) for f in player_frames if _side(f.get("Team"))), None)
             players[sid] = {"name": sid, "team": team, "user_id": None}
 
+    # Player names are loaded after the positional frames; hydrate snapshots now.
+    for snapshot in snapshots:
+        snapshot["name"] = players.get(snapshot["steamid"], {}).get("name", snapshot["steamid"])
+
     frame_ticks = {}
     for sid, candidates in frame_by_player.items():
         candidates.sort(key=lambda f: int(f.get("Tick") or 0))
