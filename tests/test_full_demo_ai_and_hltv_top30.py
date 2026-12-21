@@ -94,7 +94,7 @@ def test_hltv_ranking_failure_is_written_as_explicit_status(tmp_path, monkeypatc
     assert result["matches"][0]["source_match_id"] == "old"
 
 
-def test_awpy_event_rows_keep_tick_round_and_original_fields():
+def test_parser_event_rows_keep_tick_round_and_original_fields():
     rows = _event_frame_rows(
         [{"tick": 150, "attacker_name": "P1", "victim_name": "P2", "dmg_health": 42}],
         "player_hurt",
@@ -106,7 +106,7 @@ def test_awpy_event_rows_keep_tick_round_and_original_fields():
     }]
 
 
-def test_canonical_awpy_projection_is_applied_to_players_and_utility():
+def test_canonical_radar_projection_is_applied_to_players_and_utility():
     from types import SimpleNamespace
     match = SimpleNamespace(
         map_name="de_mirage",
