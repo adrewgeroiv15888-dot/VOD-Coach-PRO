@@ -42,3 +42,15 @@ def test_grenade_reentry_with_same_entity_handle_starts_new_trajectory():
     assert len(paths) == 2
     assert [path["start_tick"] for path in paths] == [120, 230]
     assert [len(path["points"]) for path in paths] == [2, 1]
+
+
+def test_grenade_rows_without_projectile_id_group_by_thrower_and_type():
+    rounds = [SimpleNamespace(num=1, start_tick=100, end_tick=600)]
+    rows = [
+        {"tick": 128, "grenade_type": "smoke", "thrower_name": "Player", "x": 1, "y": 2},
+        {"tick": 129, "grenade_type": "smoke", "thrower_name": "Player", "x": 2, "y": 3},
+        {"tick": 500, "grenade_type": "smoke", "thrower_name": "Player", "x": 8, "y": 9},
+    ]
+    paths = normalize_grenade_trajectories(rows, rounds)
+    assert len(paths) == 2
+    assert [len(path["points"]) for path in paths] == [2, 1]
