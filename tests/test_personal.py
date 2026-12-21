@@ -129,3 +129,17 @@ def test_personal_stats_fallback_adr_matches_attacker_name_when_steamid_missing(
     assert stats["damage_total"] == 53.0
     assert stats["adr"] == 26.5
     assert stats["adr_source"] == "player_hurt"
+
+
+def test_utility_throws_fall_back_to_player_attributed_weapon_fire_events():
+    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
+    match.raw_events = [
+        {"event": "weapon_fire", "round": 1, "fields": {"user_name": "P1", "weapon": "weapon_smokegrenade"}},
+        {"event": "weapon_fire", "round": 1, "fields": {"user_name": "P1", "weapon": "weapon_flashbang"}},
+        {"event": "weapon_fire", "round": 1, "fields": {"user_name": "P2", "weapon": "weapon_hegrenade"}},
+    ]
+    utility = build_personal_stats(match, "1")["utility"]
+    assert utility["available"] is True
+    assert utility["throws"] == 2
+    assert utility["throws_source"] == "weapon_fire"
+    assert utility["rounds_with_throws"] == 1
