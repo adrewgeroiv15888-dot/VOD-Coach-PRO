@@ -43,9 +43,9 @@ def prepare_demo_file(path: str | Path, workdir: Path | None = None) -> Path:
 
 
 def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0) -> list[dict]:
-    """Normalize grenade projectile rows across Awpy schema variants.
+    """Normalize grenade projectile rows across Go parser schema variants.
 
-    entity_serial is optional in some Awpy releases. Prefer the projectile handle;
+    entity_serial is optional in some parser releases. Prefer the projectile handle;
     when it is absent, use stable throw metadata and a bounded tick window.
     """
     if frame is None:
@@ -79,7 +79,7 @@ def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0)
             elif trajectory_start is not None and (thrower_id or thrower):
                 identity = ("throw", str(trajectory_start), kind, thrower_id or thrower)
             else:
-                # Awpy may omit projectile handles while retaining thrower/type.
+                # Some parser versions may omit projectile handles while retaining thrower/type.
                 # Group samples by player/type, then split on long tick gaps.
                 identity = ("point", str(tick), kind, thrower_id or thrower)
             key = (*identity, trajectory_start)
@@ -171,7 +171,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             asset = project_match_to_radar(match)
             match.capabilities["radar_projection"] = bool(match.map_snapshots)
             match.perf["map_assets_source"] = asset["source"]
-        except MapAssetError as exc:
+        except (MapAssetError, OSError, ValueError, KeyError) as exc:
             match.capabilities["radar_projection"] = False
             match.warnings.append(f"Координаты радара недоступны: {exc}")
         match.perf.update({
