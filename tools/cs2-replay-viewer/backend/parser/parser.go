@@ -23,6 +23,7 @@ type ReplayData struct {
 	Rounds           []RoundData
 	Kills            []KillEvent
 	DamageEvents     []DamageEvent
+	ShotEvents       []ShotEvent
 	Nades            []NadeEvent
 	Flashes          []FlashEvent
 	Noises           []NoiseEvent
@@ -87,6 +88,15 @@ type KillEvent struct {
 	KillerY           float32
 	VictimX           float32
 	VictimY           float32
+}
+
+type ShotEvent struct {
+	Tick          int
+	PlayerSteamID uint64
+	Weapon        string
+	X             float32
+	Y             float32
+	Z             float32
 }
 
 type DamageEvent struct {
@@ -346,6 +356,7 @@ type killRecord struct {
 type frameRecorder struct {
 	kills                     []KillEvent
 	damageEvents              []DamageEvent
+	shotEvents                []ShotEvent
 	nades                     []NadeEvent
 	flashes                   []FlashEvent
 	noises                    []NoiseEvent
@@ -1029,6 +1040,7 @@ func (r *frameRecorder) recordWeaponFire(e events.WeaponFire, p demoinfocs.Parse
 
 	tick := p.CurrentFrame()
 	pos := e.Shooter.Position()
+	r.shotEvents = append(r.shotEvents, ShotEvent{Tick: tick, PlayerSteamID: e.Shooter.SteamID64, Weapon: e.Weapon.String(), X: float32(pos.X), Y: float32(pos.Y), Z: float32(pos.Z)})
 	r.recordNoise(tick, secondsToTicks(0.35, p), e.Shooter.SteamID64, pos.X, pos.Y, pos.Z, 900, "shooting")
 }
 
@@ -1976,6 +1988,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 
 	replay.Kills = r.kills
 	replay.DamageEvents = r.damageEvents
+	replay.ShotEvents = r.shotEvents
 	replay.Nades = r.nades
 	replay.Flashes = r.flashes
 	replay.Noises = r.noises
