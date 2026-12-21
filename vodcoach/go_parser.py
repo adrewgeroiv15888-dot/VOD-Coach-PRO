@@ -169,6 +169,25 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         (kills if rd else post if post_rd else outside).append(kill)
     kills.sort(key=lambda k: k.tick)
 
+    shot_events = []
+    awp_rounds_hint = {}
+    awp_shots = {}
+    for raw in data.get("ShotEvents") or []:
+        tick = int(raw.get("Tick") or 0)
+        sid = str(raw.get("PlayerSteamID") or "")
+        rd = next((r for r in rounds if r.start_tick <= tick <= r.end_tick), None)
+        weapon = str(raw.get("Weapon") or "").removeprefix("weapon_").lower()
+        shot_events.append({
+            "event": "weapon_fire", "tick": tick, "round": rd.num if rd else None,
+            "fields": {"steamid": sid, "player_steamid": sid, "weapon": weapon,
+                       "x": float(raw.get("X") or 0), "y": float(raw.get("Y") or 0),
+                       "z": float(raw.get("Z") or 0)},
+        })
+        if sid and rd and "awp" in weapon:
+            awp_rounds_hint.setdefault(sid, set()).add(rd.num)
+            player_rounds = awp_shots.setdefault(sid, {})
+            player_rounds[rd.num] = player_rounds.get(rd.num, 0) + 1
+
     player_stats = {}
     for raw in data.get("Players") or []:
         sid = str(raw.get("SteamID") or "")
@@ -239,15 +258,16 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     return Match(
         match_id=match_id, map_name=str(header.get("MapName") or "unknown"),
         tick_rate=tick_rate, rounds=rounds, kills=kills, econ=econ, players=players,
+        awp_rounds_hint=awp_rounds_hint, awp_shots=awp_shots,
         warnings=warnings, source_path=str(source), post_round_kills=post,
         unassigned_kills=outside, capabilities={
             "weapon": bool(raw_kills), "positions": bool(snapshots),
             "grenades": bool(trajectories), "damage_events": bool(damage_events),
-            "player_stats": bool(player_stats), "round_economy": bool(econ),
+            "player_stats": bool(player_stats), "round_economy": bool(econ), "shot_events": bool(shot_events),
             "radar_projection": False, "flash_events": bool(flash_events),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
         grenade_trajectories=trajectories, blind_events=flash_events,
-        player_stats=player_stats, damage_events=damage_events,
+        player_stats=player_stats, damage_events=damage_events, shot_events=shot_events,
     )
 
 
