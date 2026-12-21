@@ -413,8 +413,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             has_y = bool(grenade_columns & {"y", "pos_y", "grenade_y"})
             has_thrower_or_type = bool(grenade_columns & {
                 "thrower_steamid", "steamid", "player_steamid", "thrower_id",
-                "thrower_name", "player_name", "player", "thrower",
-                "type", "grenade_type", "weapon", "projectile_type"
+                "thrower_name", "player_name", "player", "thrower"
             })
             has_identity = bool(grenade_columns & {
                 "entity_id", "entityid", "projectile_id", "grenade_id",
