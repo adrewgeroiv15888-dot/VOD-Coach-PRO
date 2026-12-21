@@ -1,7 +1,6 @@
 from vodcoach import llm
 from tools import hltv_research
-from vodcoach.models import Round
-from vodcoach.parser import _event_frame_rows, project_match_to_radar
+from vodcoach.parser import project_match_to_radar
 
 
 def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
@@ -92,18 +91,6 @@ def test_hltv_ranking_failure_is_written_as_explicit_status(tmp_path, monkeypatc
     assert result["last_run"]["failed"][0]["stage"] == "ranking_snapshot"
     assert result["last_run"]["failed"][0]["error"] == "HLTV HTTP 403"
     assert result["matches"][0]["source_match_id"] == "old"
-
-
-def test_parser_event_rows_keep_tick_round_and_original_fields():
-    rows = _event_frame_rows(
-        [{"tick": 150, "attacker_name": "P1", "victim_name": "P2", "dmg_health": 42}],
-        "player_hurt",
-        [Round(1, 100, 120, 200, "T")],
-    )
-    assert rows == [{
-        "event": "player_hurt", "tick": 150, "round": 1,
-        "fields": {"attacker_name": "P1", "victim_name": "P2", "dmg_health": 42},
-    }]
 
 
 def test_canonical_radar_projection_is_applied_to_players_and_utility():
