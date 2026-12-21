@@ -55,7 +55,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "AI Coach" in html
     assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)
     assert 'id="page-training"' in html and 'id="page-goals"' in html
-    assert 'id="page-weapons"' in html and 'id="page-compare"' in html
+    assert 'id="sub-utility"' in html and 'id="sub-compare"' in html
     assert '/3d-viewer/?demo=' in html
     assert 'team_contribution?.players' in html
 
