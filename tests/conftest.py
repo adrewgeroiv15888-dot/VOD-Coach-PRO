@@ -1,5 +1,4 @@
-"""Test fixtures build Match objects through the SAME adapter the real parser uses (schema.build_match),
-from hand-constructed frames in the normalized source-frame layout. They are unit-test scenarios, not demo reports."""
+"""Synthetic Match fixtures for analyzer unit tests; these are not parsed demo data."""
 import sys
 from pathlib import Path
 
