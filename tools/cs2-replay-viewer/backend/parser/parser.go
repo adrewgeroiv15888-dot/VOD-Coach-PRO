@@ -22,6 +22,7 @@ type ReplayData struct {
 	Players          []PlayerInfo
 	Rounds           []RoundData
 	Kills            []KillEvent
+	DamageEvents     []DamageEvent
 	Nades            []NadeEvent
 	Flashes          []FlashEvent
 	Noises           []NoiseEvent
@@ -62,6 +63,11 @@ type RoundData struct {
 	KillCount         int
 	FreezetimeEndTick int
 	KnifeOnly         bool
+	TeamTEquipmentValue  int
+	TeamCTEquipmentValue int
+	TeamTPlayers         int
+	TeamCTPlayers        int
+	EconomyKnown         bool
 }
 
 type KillEvent struct {
@@ -81,6 +87,15 @@ type KillEvent struct {
 	KillerY           float32
 	VictimX           float32
 	VictimY           float32
+}
+
+type DamageEvent struct {
+	Tick              int
+	AttackerSteamID   uint64
+	VictimSteamID     uint64
+	Weapon            string
+	DamageHealth      int
+	DamageArmor       int
 }
 
 type NadeEvent struct {
@@ -330,6 +345,7 @@ type killRecord struct {
 
 type frameRecorder struct {
 	kills                     []KillEvent
+	damageEvents              []DamageEvent
 	nades                     []NadeEvent
 	flashes                   []FlashEvent
 	noises                    []NoiseEvent
@@ -628,9 +644,31 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 }
 
 func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
-	if r.currentRound != nil {
-		r.currentRound.FreezetimeEndTick = p.CurrentFrame()
-		r.observeInitialRoundInventory(p)
+	if r.currentRound == nil {
+		return
+	}
+	r.currentRound.FreezetimeEndTick = p.CurrentFrame()
+	r.observeInitialRoundInventory(p)
+	var tValue, ctValue, tPlayers, ctPlayers int
+	for _, player := range p.GameState().Participants().All() {
+		if player == nil || player.SteamID64 == 0 {
+			continue
+		}
+		switch int(player.Team) {
+		case 2:
+			tValue += player.EquipmentValueFreezeTimeEnd()
+			tPlayers++
+		case 3:
+			ctValue += player.EquipmentValueFreezeTimeEnd()
+			ctPlayers++
+		}
+	}
+	if tPlayers > 0 && ctPlayers > 0 && tValue+ctValue > 0 {
+		r.currentRound.TeamTEquipmentValue = tValue / tPlayers
+		r.currentRound.TeamCTEquipmentValue = ctValue / ctPlayers
+		r.currentRound.TeamTPlayers = tPlayers
+		r.currentRound.TeamCTPlayers = ctPlayers
+		r.currentRound.EconomyKnown = true
 	}
 }
 
@@ -1193,6 +1231,15 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 	if r.damageMap[e.Attacker.SteamID64] == nil {
 		r.damageMap[e.Attacker.SteamID64] = make(map[uint64]int)
 	}
+	weapon := ""
+	if e.Weapon != nil {
+		weapon = e.Weapon.String()
+	}
+	r.damageEvents = append(r.damageEvents, DamageEvent{
+		Tick: p.CurrentFrame(), AttackerSteamID: e.Attacker.SteamID64,
+		VictimSteamID: e.Player.SteamID64, Weapon: weapon,
+		DamageHealth: e.HealthDamage, DamageArmor: e.ArmorDamage,
+	})
 	r.damageMap[e.Attacker.SteamID64][e.Player.SteamID64] += e.HealthDamage
 	r.ensureStats(e.Attacker.SteamID64).totalDamage += e.HealthDamage
 }
@@ -1928,6 +1975,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	}
 
 	replay.Kills = r.kills
+	replay.DamageEvents = r.damageEvents
 	replay.Nades = r.nades
 	replay.Flashes = r.flashes
 	replay.Noises = r.noises
