@@ -53,3 +53,24 @@ def test_small_result_without_telemetry_stays_in_sqlite(tmp_path):
     loaded = store.get("match-1", "76561198000000000")
     assert loaded["map_snapshots"] == []
     assert loaded["player_stats"] == {}
+
+
+
+def test_replacing_or_deleting_analysis_cleans_old_telemetry_sidecars(tmp_path):
+    store = Store(tmp_path / "vodcoach.sqlite")
+    first = _result()
+    store.save(first)
+    old_files = set(store.telemetry_dir.glob("*.json.gz"))
+    assert len(old_files) == 1
+
+    second = _result()
+    second["map_snapshots"] = [{"round": 2, "tick": 200, "steamid": second["steamid"], "x": 9.0, "y": 8.0}]
+    store.save(second)
+    current_files = set(store.telemetry_dir.glob("*.json.gz"))
+    assert len(current_files) == 1
+    assert current_files.isdisjoint(old_files)
+    assert store.get(second["match_id"], second["steamid"])["map_snapshots"] == second["map_snapshots"]
+
+    store.delete(second["match_id"], second["steamid"])
+    assert list(store.telemetry_dir.glob("*.json.gz")) == []
+    assert store.get(second["match_id"], second["steamid"]) is None
