@@ -11,7 +11,7 @@ from vodcoach.engine import analyze
 from vodcoach.analyzers.personal import _derived_clutch_wins
 from vodcoach.models import Level, Role
 from vodcoach.recurring import recurring_patterns
-from vodcoach.schema import SchemaError, norm_side, resolve
+from fixture_schema import SchemaError, norm_side, resolve
 from vodcoach.stats import prob_a_greater_b, prob_rate_below
 from vodcoach.store import Store
 from vodcoach.sync import export_bundle, import_bundle
