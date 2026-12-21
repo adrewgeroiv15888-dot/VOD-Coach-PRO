@@ -199,13 +199,15 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if not re.fullmatch(r"[a-z0-9_]{2,48}", map_name):
             raise HTTPException(400, "Некорректное имя карты")
         try:
-            from .map_assets import MapAssetError, get_map_asset
+            from .map_assets import MapAssetError, MapAssetUnavailable, get_map_asset
             asset = get_map_asset(map_name, lower=lower, cache_dir=dirs["data"] / "map_assets")
             encoded = base64.b64encode(asset["image_path"].read_bytes()).decode("ascii")
             return {"map": asset["map"], "image": "data:image/png;base64," + encoded,
                     "lower": lower, "has_lower_level": asset["has_lower_level"],
                     "verticalsections": asset["verticalsections"],
                     "transform": asset["transform"], "source": asset["source"]}
+        except MapAssetUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
         except MapAssetError as exc:
             raise HTTPException(404, str(exc)) from exc
         except Exception as exc:
