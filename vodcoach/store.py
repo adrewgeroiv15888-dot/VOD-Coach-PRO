@@ -67,7 +67,7 @@ class Store:
         return self.telemetry_dir / f"{key}{suffix}.json.gz"
 
     def _remove_telemetry_file(self, filename: str | None) -> None:
-        if not filename or Path(filename).name != filename:
+        if not filename or Path(filename).name != filename or "/" in filename or "\\" in filename:
             return
         try:
             (self.telemetry_dir / filename).unlink(missing_ok=True)
@@ -133,7 +133,7 @@ class Store:
         filename = result.pop("_telemetry_file", None)
         if filename:
             # Never allow a database value to escape the dedicated telemetry directory.
-            if Path(filename).name != filename:
+            if Path(filename).name != filename or "/" in filename or "\\" in filename:
                 raise ValueError("invalid telemetry sidecar reference")
             path = self.telemetry_dir / filename
             try:
