@@ -515,7 +515,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "adr": adr,
         "damage_total": round(damage_total, 1) if damage_rows else None,
         "damage_events_used": damage_rows,
-        "adr_source": ("awpy_stats" if official_stats.get("adr") is not None else
+        "adr_source": ("parser_stats" if official_stats.get("adr") is not None else
                        "player_hurt" if adr is not None else "unavailable"),
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,
