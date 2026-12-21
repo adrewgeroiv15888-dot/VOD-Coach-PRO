@@ -1,6 +1,6 @@
 syntax = "proto3";
 package replay;
-option go_package = "github.com/yourname/cs2-replay-viewer/backend/protobuf";
+option go_package = "github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/protobuf";
 
 message ReplayData {
   DemoHeader header = 1;
