@@ -440,7 +440,7 @@ def build_personal_stats(match, sid: str) -> dict:
         if event.get("event") != "weapon_fire":
             continue
         fields = event.get("fields") or {}
-        weapon = str(fields.get("weapon") or fields.get("weapon_name") or "").lower()
+        weapon = str(fields.get("weapon") or fields.get("weapon_name") or "").lower().removeprefix("weapon_")
         if not any(token in weapon for token in ("flash", "smoke", "hegrenade", "molotov", "incendiary", "decoy")):
             continue
         thrower_id = fields.get("user_steamid") or fields.get("player_steamid") or fields.get("steamid") or fields.get("userid")
