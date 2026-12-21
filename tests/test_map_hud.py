@@ -27,6 +27,7 @@ def test_round_timeline_has_killer_sides_and_countdown_clock():
 def test_map_hud_and_round_buy_ui_are_present():
     html = (ROOT / "vodcoach" / "web" / "index.html").read_text(encoding="utf-8")
     assert 'id="page-review"' in html
+    assert 'id="page-demo"' in html and 'data-page="demo"' in html
     assert 'id="page-replay"' in html
     assert 'id="page-performance"' in html
     assert 'id="page-3d"' in html and 'id="viewerFrame"' in html
