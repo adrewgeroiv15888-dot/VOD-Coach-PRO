@@ -14,7 +14,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  check("Training, AI Coach and Goals have separate routes",
    d.querySelector('[data-page="training"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page&&
    d.querySelector('[data-page="goals"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page);
- check("Weapons & Utility has its own page",!!d.querySelector('[data-page="weapons"]')&&!!d.querySelector("#page-weapons"));
+ check("Weapons & Utility is grouped under current demo",!!d.querySelector('[data-subnav="utility"]')&&!!d.querySelector("#sub-utility"));
  check("2D Replay exposes playback and round clock",!!d.querySelector("#play2d")&&!!d.querySelector("#tickLabel"));
  d.querySelector("#demoPath").value=demo;
  d.querySelector("#scanBtn").click();
@@ -46,7 +46,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector('[data-sub="rounds"]').click();
   check("round timeline tab opens",!d.querySelector("#sub-rounds").classList.contains("hidden"));
   d.querySelector('[data-page="performance"]').click();
-  check("Performance is a separate page with player analytics",!d.querySelector("#page-performance").classList.contains("hidden")&&!!d.querySelector("#playerStats"));
+  check("Performance is separate from the current demo detail",!d.querySelector("#page-performance").classList.contains("hidden")&&!d.querySelector("#playerStats"));
   check("obsolete Events navigation is removed",!Array.from(d.querySelectorAll("#nav button")).some(b=>b.textContent.includes("Events")||b.textContent.includes("Analytics")));
   d.querySelector('[data-page="review"]:not([data-subnav])').click();
   check("Dashboard navigation returns to the summary",!d.querySelector("#page-review").classList.contains("hidden"));
@@ -65,8 +65,8 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("Training opens its own section",!d.querySelector("#page-training").classList.contains("hidden"));
   d.querySelector('[data-page="goals"]').click();
   check("Goals opens its own section",!d.querySelector("#page-goals").classList.contains("hidden"));
-  d.querySelector('[data-page="weapons"]').click();
-  check("Weapons & Utility opens its own section",!d.querySelector("#page-weapons").classList.contains("hidden"));
+  d.querySelector('[data-subnav="utility"]').click();
+  check("Weapons & Utility opens inside Demo Review",!d.querySelector("#page-demo").classList.contains("hidden")&&!d.querySelector("#sub-utility").classList.contains("hidden"));
   check("Utility panel renders a real state",!!d.querySelector("#utilityBreakdown")&&d.querySelector("#utilityBreakdown").textContent.length>0);
   d.querySelector('[data-page="compare"]').click();
   check("Compare offers the full demo roster",d.querySelectorAll("#compareA option").length===10&&d.querySelectorAll("#compareB option").length===10);
