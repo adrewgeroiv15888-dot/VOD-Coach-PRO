@@ -93,7 +93,7 @@ def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0)
             else:
                 # Awpy may omit projectile handles while retaining thrower/type.
                 # Group samples by player/type, then split on long tick gaps.
-                identity = ("fallback", kind, thrower_id or thrower or "unknown")
+                identity = ("point", str(tick), kind, thrower_id or thrower)
             key = (*identity, trajectory_start)
             group = grouped.setdefault(key, {"meta": row, "points": []})
             x, y = pick(row, "x", "pos_x", "grenade_x"), pick(row, "y", "pos_y", "grenade_y")
@@ -427,7 +427,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                 "entity_id", "entityid", "projectile_id", "grenade_id",
                 "entity_serial", "serial", "entityserial", "start_tick", "throw_tick",
                 "grenade_start_tick"
-            }) or has_thrower_or_type
+            })
             frame_rows = int(getattr(grenade_frame, "height", len(grenade_frame) if isinstance(grenade_frame, list) else 0) or 0)
             match.capabilities["grenades"] = bool(
                 grenade_frame is not None and has_tick and has_x and has_y
