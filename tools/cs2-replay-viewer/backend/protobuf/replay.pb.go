@@ -1720,7 +1720,7 @@ const file_replay_proto_rawDesc = "" +
 	"\x06rotate\x18\x05 \x01(\x01R\x06rotate\x12\x12\n" +
 	"\x04zoom\x18\x06 \x01(\x01R\x04zoom\x12\x14\n" +
 	"\x05width\x18\a \x01(\x05R\x05width\x12\x16\n" +
-	"\x06height\x18\b \x01(\x05R\x06heightB8Z6github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/protobufb\x06proto3"
+	"\x06height\x18\b \x01(\x05R\x06heightBXZVgithub.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/protobufb\x06proto3"
 
 var (
 	file_replay_proto_rawDescOnce sync.Once
