@@ -1,4 +1,4 @@
-"""Adapter between Awpy DataFrames and the normalized Match model.
+"""Adapter between tabular parser output and the normalized Match model.
 
 Column names are resolved from candidate lists and validated: if a REQUIRED logical column cannot be
 found the load fails loudly with the columns that were actually present, instead of guessing."""
@@ -95,7 +95,7 @@ def _b(v: Any) -> bool:
 
 
 def _rows(df: Any) -> tuple[list, list]:
-    """Return (columns, list-of-dict rows) from a polars/pandas frame or list of dicts."""
+    """Return (columns, list-of-dict rows) from a columnar frame or list of dicts."""
     if isinstance(df, list):
         return (list(df[0].keys()) if df else []), df
     if hasattr(df, "to_dicts"):
