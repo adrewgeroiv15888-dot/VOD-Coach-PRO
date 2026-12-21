@@ -91,8 +91,9 @@ def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0)
             elif trajectory_start is not None and (thrower_id or thrower):
                 identity = ("throw", str(trajectory_start), kind, thrower_id or thrower)
             else:
-                # A row without projectile identity cannot safely be joined to another row.
-                identity = ("point", str(tick), kind, thrower_id or thrower)
+                # Awpy may omit projectile handles while retaining thrower/type.
+                # Group samples by player/type, then split on long tick gaps.
+                identity = ("fallback", kind, thrower_id or thrower or "unknown")
             key = (*identity, trajectory_start)
             group = grouped.setdefault(key, {"meta": row, "points": []})
             x, y = pick(row, "x", "pos_x", "grenade_x"), pick(row, "y", "pos_y", "grenade_y")
@@ -406,16 +407,26 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             has_tick = bool(grenade_columns & {"tick", "game_tick", "simulation_tick"})
             has_x = bool(grenade_columns & {"x", "pos_x", "grenade_x"})
             has_y = bool(grenade_columns & {"y", "pos_y", "grenade_y"})
+            has_thrower_or_type = bool(grenade_columns & {
+                "thrower_steamid", "steamid", "player_steamid", "thrower_id",
+                "thrower_name", "player_name", "player", "thrower",
+                "type", "grenade_type", "weapon", "projectile_type"
+            })
             has_identity = bool(grenade_columns & {
                 "entity_id", "entityid", "projectile_id", "grenade_id",
                 "entity_serial", "serial", "entityserial", "start_tick", "throw_tick",
                 "grenade_start_tick"
-            })
-            match.capabilities["grenades"] = grenade_frame is not None and has_tick and has_x and has_y and has_identity
+            }) or has_thrower_or_type
+            frame_rows = int(getattr(grenade_frame, "height", len(grenade_frame) if isinstance(grenade_frame, list) else 0) or 0)
+            match.capabilities["grenades"] = bool(
+                grenade_frame is not None and has_tick and has_x and has_y
+                and (frame_rows == 0 or has_identity)
+            )
             perf["grenade_schema"] = {
                 "columns": sorted(grenade_columns),
                 "rows": int(getattr(grenade_frame, "height", len(grenade_frame) if isinstance(grenade_frame, list) else 0) or 0),
                 "identity_supported": has_identity,
+                "thrower_or_type_supported": has_thrower_or_type,
                 "normalized_trajectories": len(match.grenade_trajectories),
             }
             if grenade_frame is not None and not match.capabilities["grenades"]:
