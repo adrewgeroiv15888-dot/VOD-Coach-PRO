@@ -552,14 +552,6 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         html = (web_dir() / "index.html").read_text(encoding="utf-8")
         return HTMLResponse(html)
 
-    @app.get("/legacy.html", response_class=HTMLResponse)
-    def legacy_index():
-        """Serve the preserved full-featured classic workspace as a compatibility fallback."""
-        legacy = web_dir() / "legacy.html"
-        if not legacy.is_file():
-            raise HTTPException(404, "Классический интерфейс не найден")
-        return HTMLResponse(legacy.read_text(encoding="utf-8"))
-
     @app.get("/api/pro-knowledge")
     def pro_knowledge_status():
         return pro_knowledge.status()
