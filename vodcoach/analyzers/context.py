@@ -7,7 +7,7 @@ from typing import Optional
 
 from ..models import Kill, Match
 
-TRADE_WINDOW_S = 5.25  # same window Awpy uses for is_trade
+TRADE_WINDOW_S = 5.25  # project trade-detection window
 FLIP = {"T": "CT", "CT": "T"}
 
 
