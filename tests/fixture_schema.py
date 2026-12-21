@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Optional
 
-from .models import Econ, Kill, Match, Round
+from vodcoach.models import Econ, Kill, Match, Round
 
 
 class SchemaError(Exception):
