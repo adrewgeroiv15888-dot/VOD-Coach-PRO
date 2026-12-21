@@ -40,9 +40,9 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   first.click();
   check("player selection is interactive",first.classList.contains("active"));
   d.querySelector("#analyzeSelected").click();
-  await waitFor(()=>!d.querySelector("#analysisOverview").classList.contains("hidden"),35000,"analysis completion");
+  await waitFor(()=>!d.querySelector("#analysisOverview").classList.contains("hidden")&&!d.querySelector("#page-demo").classList.contains("hidden"),35000,"analysis completion");
   check("analysis opens the dedicated Demo Review workspace",!d.querySelector("#page-demo").classList.contains("hidden")&&!!d.querySelector("#matchKpis .kpi")&&!!d.querySelector("#matchSummary"));
-  check("analysis renders evidence and data-quality state",!!d.querySelector("#dataQuality"));
+  check("Demo Review hides technical telemetry quality details",!d.querySelector("#dataQuality")&&!!d.querySelector("#matchSummary"));
   d.querySelector('[data-sub="rounds"]').click();
   check("round timeline tab opens",!d.querySelector("#sub-rounds").classList.contains("hidden"));
   d.querySelector('[data-page="performance"]').click();
