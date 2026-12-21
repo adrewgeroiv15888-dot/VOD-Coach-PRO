@@ -379,15 +379,21 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             uid = snapshot.get("user_id")
             if uid not in (None, "", 0, "0"):
                 user_to_steam[str(uid)] = str(snapshot.get("steamid") or "")
-        for event in match.damage_events + match.raw_events:
+        for event in match.damage_events:
             fields = event.get("fields") or {}
             raw_attacker = (fields.get("attacker_userid") or fields.get("attacker_user_id")
                             or fields.get("attackerid") or fields.get("attacker"))
-            raw_user = fields.get("userid") or fields.get("user_id") or fields.get("userID")
-            resolved = user_to_steam.get(str(raw_attacker)) or user_to_steam.get(str(raw_user))
+            resolved = user_to_steam.get(str(raw_attacker))
             if resolved:
                 fields.setdefault("attacker_steamid", resolved)
+            event["fields"] = fields
+        for event in match.raw_events:
+            fields = event.get("fields") or {}
+            raw_user = fields.get("userid") or fields.get("user_id") or fields.get("userID")
+            resolved = user_to_steam.get(str(raw_user))
+            if resolved:
                 fields.setdefault("user_steamid", resolved)
+                fields.setdefault("player_steamid", resolved)
             event["fields"] = fields
         match.capabilities["positions"] = bool(match.map_snapshots)
         armor_samples = sum(row.get("armor") is not None for row in match.map_snapshots)
