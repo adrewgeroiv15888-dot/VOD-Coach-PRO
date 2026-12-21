@@ -6,7 +6,9 @@ def _sample():
     return {
         "Header": {"MapName": "de_mirage", "TickRate": 64, "TotalTicks": 300},
         "Rounds": [{"RoundNumber": 1, "StartTick": 100, "EndTick": 200,
-                    "FreezetimeEndTick": 120, "WinnerTeam": 3}],
+                    "FreezetimeEndTick": 120, "WinnerTeam": 3, "EconomyKnown": True,
+                    "TeamTEquipmentValue": 800, "TeamCTEquipmentValue": 4500,
+                    "TeamTPlayers": 1, "TeamCTPlayers": 1}],
         "Players": [
             {"SteamID": 76561198000000001, "Name": "Alpha", "Team": 2,
              "Kills": 1, "Deaths": 0, "ADR": 87.5, "KAST": 100, "TotalDamage": 175},
@@ -29,6 +31,9 @@ def _sample():
                    "Trajectory3D": [{"Tick": 140, "X": 1, "Y": 2, "Z": 3},
                                     {"Tick": 160, "X": 4, "Y": 5, "Z": 6}]}],
         "Flashes": [],
+        "DamageEvents": [{"Tick": 155, "AttackerSteamID": 76561198000000001,
+                          "VictimSteamID": 76561198000000002, "Weapon": "ak47",
+                          "DamageHealth": 42, "DamageArmor": 10}],
     }
 
 
@@ -43,6 +48,11 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.capabilities["positions"] is True
     assert match.capabilities["grenades"] is True
     assert match.grenade_trajectories[0]["points"][-1]["x"] == 4
+    assert match.capabilities["damage_events"] is True
+    assert match.damage_events[0]["fields"]["dmg_health"] == 42
+    assert match.econ[(1, "T")].buy_type == "pistol"
+    assert match.econ[(1, "CT")].buy_type == "full"
+    assert match.capabilities["round_economy"] is True
 
 
 def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
@@ -54,4 +64,6 @@ def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
     assert loaded is not None
     assert loaded.player_stats == match.player_stats
     assert loaded.grenade_trajectories == match.grenade_trajectories
+    assert loaded.damage_events == match.damage_events
+    assert loaded.econ == match.econ
     assert loaded.map_snapshots == match.map_snapshots
