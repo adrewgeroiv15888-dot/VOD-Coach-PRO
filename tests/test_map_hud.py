@@ -28,7 +28,13 @@ def test_map_hud_and_round_buy_ui_are_present():
     html = (ROOT / "vodcoach" / "web" / "index.html").read_text(encoding="utf-8")
     assert 'id="page-review"' in html
     assert 'id="page-replay"' in html
+    assert 'id="page-performance"' in html
+    assert 'id="page-3d"' in html and 'id="viewerFrame"' in html
     assert 'id="page-coach"' in html
+    assert 'id="mapHud"' in html
+    assert 'async function openDemoPicker' in html
+    assert 'id="playerStats"' in html and 'data-page="performance"' in html
+    assert 'id="sub-events"' not in html
     assert 'id="mapInner"' in html
     assert "preserveAspectRatio" in html
     assert 'id="floorSelect"' in html
