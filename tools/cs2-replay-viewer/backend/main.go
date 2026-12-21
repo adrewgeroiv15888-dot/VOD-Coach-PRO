@@ -8,8 +8,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/yourname/cs2-replay-viewer/backend/parser"
-	"github.com/yourname/cs2-replay-viewer/backend/serialize"
+	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/parser"
+	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/serialize"
 )
 
 type ParseRequest struct {
