@@ -318,6 +318,14 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             match.capabilities["radar_projection"] = False
             extra_warnings.append(f"Координаты радара: используется fallback transform ({e})")
         match.shot_events = _event_frame_rows(shots, "shot", match.rounds)
+        if damages is None:
+            # Some Awpy releases expose player_hurt only through the event registry.
+            try:
+                event_names_for_damage = set(demo.events.names)
+                if "player_hurt" in event_names_for_damage:
+                    damages = demo.events["player_hurt"]
+            except Exception as e:
+                extra_warnings.append(f"События player_hurt не удалось получить для расчёта ADR: {e}")
         match.damage_events = _event_frame_rows(damages, "player_hurt", match.rounds)
         match.bomb_events = _event_frame_rows(bomb, "bomb", match.rounds)
         match.blind_events = _event_frame_rows(blinds, "player_blind", match.rounds)
@@ -337,7 +345,7 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
         except Exception as e:
             extra_warnings.append(f"Дополнительные игровые события не прочитаны: {e}")
         match.capabilities["shot_events"] = shots is not None
-        match.capabilities["damage_events"] = damages is not None
+        match.capabilities["damage_events"] = damages is not None and bool(match.damage_events)
         match.capabilities["bomb_events"] = bomb is not None
         match.capabilities["blind_events"] = blinds is not None
         match.capabilities["chat_events"] = chat is not None
