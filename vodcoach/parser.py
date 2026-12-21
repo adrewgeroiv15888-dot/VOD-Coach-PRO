@@ -349,8 +349,12 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
                                "opening_deaths", "traded_deaths", "headshot_pct", "flash_assists",
                                "utility_damage", "enemies_flashed", "flash_duration_dealt", "clutches_won", "flash_assists")
                 for raw in stat_rows:
-                    sid = str(raw.get("steamid") or "").strip()
+                    sid = str(raw.get("steamid") or raw.get("player_steamid") or "").strip()
                     if not sid or sid in ("0", "None"):
+                        raw_name = str(raw.get("name") or raw.get("player_name") or raw.get("user_name") or "").strip().casefold()
+                        sid = next((pid for pid, info in match.players.items()
+                                    if str(info.get("name") or "").strip().casefold() == raw_name), "")
+                    if not sid:
                         continue
                     match.player_stats[sid] = {key: raw.get(key) for key in stat_fields if key in raw}
             except Exception as e:
