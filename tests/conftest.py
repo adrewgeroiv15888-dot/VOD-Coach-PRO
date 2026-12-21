@@ -1,5 +1,5 @@
 """Test fixtures build Match objects through the SAME adapter the real parser uses (schema.build_match),
-from hand-constructed frames in the Awpy column layout. They are unit-test scenarios, not demo reports."""
+from hand-constructed frames in the normalized source-frame layout. They are unit-test scenarios, not demo reports."""
 import sys
 from pathlib import Path
 
