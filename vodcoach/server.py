@@ -12,6 +12,7 @@ import gzip
 import bz2
 import shutil
 import hashlib
+from importlib.util import find_spec
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -230,7 +231,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             "parser": parser_exe.is_file(),
             "extractor": extractor.is_file(),
             "icons": (web_dir() / "3d-viewer" / "equipment-icons" / "ak47.svg").is_file(),
-            "secondary_parser": __import__("importlib.util").util.find_spec("demoparser2") is not None,
+            "secondary_parser": find_spec("demoparser2") is not None,
         }
 
     @app.post("/api/3d-viewer/parse")
