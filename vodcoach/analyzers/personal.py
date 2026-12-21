@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+import math
 
 from .context import first_duel, player_side_by_round, round_timeline
 from .coaching import death_improvement, build_coaching_summary, meta_lessons
@@ -471,7 +472,8 @@ def build_personal_stats(match, sid: str) -> dict:
     adr = None
     try:
         if official_stats.get("adr") is not None:
-            adr = round(float(official_stats["adr"]), 1)
+            value = float(official_stats["adr"])
+            adr = round(value, 1) if math.isfinite(value) and value >= 0 else None
     except (TypeError, ValueError):
         adr = None
     damage_total = 0.0
@@ -498,7 +500,7 @@ def build_personal_stats(match, sid: str) -> dict:
             value = float(amount)
         except (TypeError, ValueError):
             continue
-        if value > 0:
+        if math.isfinite(value) and value > 0:
             damage_total += value
             damage_rows += 1
     if adr is None and damage_rows and total_rounds:
