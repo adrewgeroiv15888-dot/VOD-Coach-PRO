@@ -31,6 +31,7 @@ def _sample():
                    "Trajectory3D": [{"Tick": 140, "X": 1, "Y": 2, "Z": 3},
                                     {"Tick": 160, "X": 4, "Y": 5, "Z": 6}]}],
         "Flashes": [],
+        "ShotEvents": [{"Tick": 145, "PlayerSteamID": 76561198000000001, "Weapon": "weapon_awp", "X": 1, "Y": 2, "Z": 3}],
         "DamageEvents": [{"Tick": 155, "AttackerSteamID": 76561198000000001,
                           "VictimSteamID": 76561198000000002, "Weapon": "ak47",
                           "DamageHealth": 42, "DamageArmor": 10}],
@@ -53,6 +54,9 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.econ[(1, "T")].buy_type == "pistol"
     assert match.econ[(1, "CT")].buy_type == "full"
     assert match.capabilities["round_economy"] is True
+    assert match.capabilities["shot_events"] is True
+    assert match.awp_rounds_hint["76561198000000001"] == {1}
+    assert match.awp_shots["76561198000000001"][1] == 1
 
 
 def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
@@ -65,5 +69,7 @@ def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
     assert loaded.player_stats == match.player_stats
     assert loaded.grenade_trajectories == match.grenade_trajectories
     assert loaded.damage_events == match.damage_events
+    assert loaded.shot_events == match.shot_events
+    assert loaded.awp_shots == match.awp_shots
     assert loaded.econ == match.econ
     assert loaded.map_snapshots == match.map_snapshots
