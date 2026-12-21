@@ -443,8 +443,8 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "role_estimate": personal.get("role_profile") or analysis.get("role_used"),
         "match_rounds": rounds,
         "selected_player_stats": {k: personal.get(k) for k in (
-            "kills", "deaths", "kd", "headshots", "hs_pct", "opening", "by_class",
-            "impact_score", "role_profile"
+            "kills", "deaths", "kd", "headshots", "hs_pct", "adr", "damage_total", "adr_source",
+            "rounds_total", "opening", "by_class", "impact_score", "role_profile"
         )},
         "death_reviews": death_reviews,
         "selected_player_utility": personal.get("utility") or selected_utility,
