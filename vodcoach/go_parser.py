@@ -233,8 +233,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         warnings.append("События убийств не удалось сопоставить с окнами раундов.")
     if not trajectories:
         warnings.append("Траектории гранат в этой демке отсутствуют или не были записаны.")
-    if player_stats:
-        warnings.append("Доступна агрегированная статистика урона/ADR; подробная лента каждого попадания пока не экспортируется Go-парсером.")
+    if player_stats and not damage_events:
+        warnings.append("Доступна агрегированная статистика урона/ADR, но подробная лента попаданий в этой демке отсутствует.")
 
     return Match(
         match_id=match_id, map_name=str(header.get("MapName") or "unknown"),
