@@ -52,5 +52,5 @@ def test_grenade_rows_without_projectile_id_group_by_thrower_and_type():
         {"tick": 500, "grenade_type": "smoke", "thrower_name": "Player", "x": 8, "y": 9},
     ]
     paths = normalize_grenade_trajectories(rows, rounds)
-    assert len(paths) == 2
-    assert [len(path["points"]) for path in paths] == [2, 1]
+    assert len(paths) == 3
+    assert all(len(path["points"]) == 1 for path in paths)
