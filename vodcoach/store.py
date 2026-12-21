@@ -204,9 +204,3 @@ class Store:
             ).fetchall()
             return [{"result": self._hydrate(r["payload"]), "source_path": r["source_path"]} for r in rows]
 
-    def all_rows(self) -> dict:
-        with self._lock:
-            return self._all_rows()
-
-    def _all_rows(self) -> dict:
-        return {"analyses": [dict(r) for r in self.db.execute("SELECT * FROM analyses")]}
