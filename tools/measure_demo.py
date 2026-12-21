@@ -55,14 +55,14 @@ def main() -> int:
         rec.update(map=first["result"]["map"], rounds=first["result"]["rounds"], players=len(players),
                    kills_raw=first["result"]["kills_raw"], rows=first["perf"].get("rows"), warnings=len(first["result"]["warnings"]))
         rec["runs"].append({"run": "scan (cold, no cache)", **{k: first["perf"].get(k) for k in
-                            ("total_s", "awpy_open_s", "awpy_read_s", "normalize_s", "decompress_s", "peak_rss_mb", "cache_hit")}})
+                            ("total_s", "go_parse_s", "go_parse_s", "normalize_s", "decompress_s", "peak_rss_mb", "cache_hit")}})
     for i in range(a.runs if players else 0):
         shutil.rmtree(dirs["data"] / "cache", ignore_errors=True)       # cold: parse again
         cold = wait(mgr, mgr.submit("analyze", {"path": a.demo, "steamid": players[0]["steamid"], "role": "auto", "team": True}))
         warm = wait(mgr, mgr.submit("analyze", {"path": a.demo, "steamid": players[0]["steamid"], "role": "auto", "team": True}))
         for label, j in (("analyze cold", cold), ("analyze warm (cache hit)", warm)):
             rec["runs"].append({"run": f"{label} #{i + 1}", "status": j["status"], **{k: j["perf"].get(k) for k in
-                                ("total_s", "awpy_open_s", "awpy_read_s", "normalize_s", "analyze_s", "peak_rss_mb", "cache_hit")},
+                                ("total_s", "go_parse_s", "go_parse_s", "normalize_s", "analyze_s", "peak_rss_mb", "cache_hit")},
                                 "parent_rss_mb": round(me.memory_info().rss / 2**20)})
     rec["leftover_child_processes"] = len(me.children(recursive=True))
     rec["leftover_temp_dirs"] = sorted(set(glob.glob(os.path.join(tempfile.gettempdir(), "vodcoach_*"))) - tmp_before)
