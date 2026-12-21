@@ -19,6 +19,10 @@ class MapAssetError(RuntimeError):
     pass
 
 
+class MapAssetUnavailable(MapAssetError):
+    pass
+
+
 def _cache_root(cache_dir: str | Path | None = None) -> Path:
     if cache_dir is not None:
         root = Path(cache_dir)
@@ -53,7 +57,7 @@ def load_manifest(cache_dir: str | Path | None = None, *, force_refresh: bool = 
             tmp.replace(path)
         except Exception as exc:
             if not path.is_file():
-                raise MapAssetError(f"Не удалось получить каталог радаров CS2: {exc}") from exc
+                raise MapAssetUnavailable(f"Не удалось получить каталог радаров CS2: {exc}") from exc
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -97,7 +101,7 @@ def get_map_asset(map_name: str, *, lower: bool = False,
             tmp.write_bytes(payload)
             tmp.replace(target)
         except Exception as exc:
-            raise MapAssetError(f"Не удалось загрузить радар {name}: {exc}") from exc
+            raise MapAssetUnavailable(f"Не удалось загрузить радар {name}: {exc}") from exc
     return {
         "map": name, "display_name": item.get("display_name", name),
         "image_path": target, "transform": transform,
