@@ -30,6 +30,7 @@ jobs:
         run: |
           Push-Location tools/cs2-replay-viewer/backend
           go mod tidy
+          go test ./...
           go build -trimpath -ldflags "-s -w" -o ../cs2-parser.exe .
           Pop-Location
       - name: Provision Valve Source 2 map extractor
