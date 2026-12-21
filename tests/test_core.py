@@ -59,7 +59,7 @@ def test_normalize_grenade_trajectories_groups_real_projectile_points():
     assert [p["tick"] for p in paths[0]["points"]] == [100, 102, 105]
 
 
-def test_parser_rejects_garbage_with_real_awpy(tmp_path):
+def test_parser_rejects_garbage_with_go_parser(tmp_path):
     f = tmp_path / "bad.dem"
     f.write_bytes(b"definitely not a demo" * 50)
     with pytest.raises(parser.DemoParseError) as e:
