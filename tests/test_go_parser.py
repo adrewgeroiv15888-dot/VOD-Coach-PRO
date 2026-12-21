@@ -47,6 +47,8 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert (kill.attacker_side, kill.victim_side, kill.weapon, kill.headshot) == ("T", "CT", "ak47", True)
     assert match.player_stats["76561198000000001"]["adr"] == 87.5
     assert match.capabilities["positions"] is True
+    assert match.map_snapshots[0]["name"] == "Alpha"
+    assert match.map_snapshots[1]["name"] == "Bravo"
     assert match.capabilities["grenades"] is True
     assert match.grenade_trajectories[0]["points"][-1]["x"] == 4
     assert match.capabilities["damage_events"] is True
