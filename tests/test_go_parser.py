@@ -1,0 +1,57 @@
+from vodcoach.go_parser import _to_match
+from vodcoach import cache
+
+
+def _sample():
+    return {
+        "Header": {"MapName": "de_mirage", "TickRate": 64, "TotalTicks": 300},
+        "Rounds": [{"RoundNumber": 1, "StartTick": 100, "EndTick": 200,
+                    "FreezetimeEndTick": 120, "WinnerTeam": 3}],
+        "Players": [
+            {"SteamID": 76561198000000001, "Name": "Alpha", "Team": 2,
+             "Kills": 1, "Deaths": 0, "ADR": 87.5, "KAST": 100, "TotalDamage": 175},
+            {"SteamID": 76561198000000002, "Name": "Bravo", "Team": 3,
+             "Kills": 0, "Deaths": 1, "ADR": 12.5, "KAST": 50, "TotalDamage": 25},
+        ],
+        "PlayerFrames": [
+            {"Tick": 150, "SteamID": 76561198000000001, "X": 10, "Y": 20, "Z": 30,
+             "Yaw": 90, "Health": 100, "Armor": 100, "Weapon": "ak47",
+             "IsAlive": True, "Team": 2, "Utilities": ["smoke"]},
+            {"Tick": 150, "SteamID": 76561198000000002, "X": 40, "Y": 50, "Z": 60,
+             "Yaw": 180, "Health": 0, "Armor": 0, "Weapon": "m4a1",
+             "IsAlive": False, "Team": 3, "Utilities": []},
+        ],
+        "Kills": [{"Tick": 150, "KillerSteamID": 76561198000000001,
+                   "VictimSteamID": 76561198000000002, "Weapon": "ak47",
+                   "IsHeadshot": True, "ThroughSmoke": False}],
+        "Nades": [{"Tick": 140, "ThrowerSteamID": 76561198000000001,
+                   "NadeType": "smoke", "DetonationTick": 160,
+                   "Trajectory3D": [{"Tick": 140, "X": 1, "Y": 2, "Z": 3},
+                                    {"Tick": 160, "X": 4, "Y": 5, "Z": 6}]}],
+        "Flashes": [],
+    }
+
+
+def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
+    match = _to_match(_sample(), tmp_path / "demo.dem", "match-id")
+    assert match.map_name == "de_mirage"
+    assert len(match.rounds) == 1
+    assert len(match.kills) == 1
+    kill = match.kills[0]
+    assert (kill.attacker_side, kill.victim_side, kill.weapon, kill.headshot) == ("T", "CT", "ak47", True)
+    assert match.player_stats["76561198000000001"]["adr"] == 87.5
+    assert match.capabilities["positions"] is True
+    assert match.capabilities["grenades"] is True
+    assert match.grenade_trajectories[0]["points"][-1]["x"] == 4
+
+
+def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
+    demo = tmp_path / "demo.dem"
+    demo.write_bytes(b"fixture")
+    match = _to_match(_sample(), demo, "match-id")
+    cache.save(tmp_path / "cache", str(demo), match)
+    loaded = cache.load(tmp_path / "cache", str(demo))
+    assert loaded is not None
+    assert loaded.player_stats == match.player_stats
+    assert loaded.grenade_trajectories == match.grenade_trajectories
+    assert loaded.map_snapshots == match.map_snapshots

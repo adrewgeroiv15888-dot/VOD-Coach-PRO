@@ -194,7 +194,7 @@ def test_progress_callback_reports_stages(tmp_path):
     bad = tmp_path / "bad.dem"; bad.write_bytes(b"nope" * 50)
     with pytest.raises(parser.DemoParseError):
         parser.load_demo(bad, progress=stages.append)
-    assert stages[:2] == ["Подготовка файла", "Парсинг демки (Awpy)"]
+    assert stages[:2] == ["Подготовка демки", "Парсинг демки (demoinfocs)"]
 
 
 # ---------------------------------------------------------------- SQLite

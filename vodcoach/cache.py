@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.metadata
 import json
 import logging
 import os
@@ -13,16 +12,13 @@ from typing import Optional
 from . import __version__
 from .models import Econ, Kill, Match, Round
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 KEEP = 5
 log = logging.getLogger("vodcoach.cache")
 
 
-def _awpy_version() -> str | None:
-    try:
-        return importlib.metadata.version("awpy")
-    except importlib.metadata.PackageNotFoundError:
-        return None
+def _parser_version() -> str:
+    return "demoinfocs-golang-v5-json"
 
 
 def _key(path: str) -> str:
@@ -32,7 +28,7 @@ def _key(path: str) -> str:
         for chunk in iter(lambda: src.read(1024 * 1024), b""):
             h.update(chunk)
     st = os.stat(path)
-    raw = f"{CACHE_VERSION}|{__version__}|{_awpy_version()}|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{h.hexdigest()}"
+    raw = f"{CACHE_VERSION}|{__version__}|{_parser_version()}|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{h.hexdigest()}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
@@ -49,13 +45,25 @@ def _encode(m: Match) -> dict:
         "unassigned_kills": [asdict(x) for x in m.unassigned_kills],
         "capabilities": m.capabilities, "raw_kill_count": m.raw_kill_count, "perf": m.perf,
         "map_snapshots": m.map_snapshots,
+        "grenade_trajectories": m.grenade_trajectories,
+        "item_events": m.item_events,
+        "player_stats": m.player_stats,
+        "shot_events": m.shot_events,
+        "damage_events": m.damage_events,
+        "bomb_events": m.bomb_events,
+        "blind_events": m.blind_events,
+        "chat_events": m.chat_events,
+        "raw_events": m.raw_events,
+        "event_counts": m.event_counts,
     }
 
 
 def _decode(d: dict) -> Match:
     required = {"match_id", "map_name", "tick_rate", "rounds", "kills", "econ", "players",
                 "awp_rounds_hint", "awp_shots", "warnings", "source_path", "post_round_kills",
-                "unassigned_kills", "capabilities", "raw_kill_count", "perf", "map_snapshots"}
+                "unassigned_kills", "capabilities", "raw_kill_count", "perf", "map_snapshots",
+                "grenade_trajectories", "item_events", "player_stats", "shot_events", "damage_events",
+                "bomb_events", "blind_events", "chat_events", "raw_events", "event_counts"}
     if not isinstance(d, dict) or set(d) != required:
         raise ValueError("invalid Match cache schema")
     return Match(
@@ -70,6 +78,10 @@ def _decode(d: dict) -> Match:
         unassigned_kills=[Kill(**x) for x in d["unassigned_kills"]],
         capabilities=d["capabilities"], raw_kill_count=int(d["raw_kill_count"]), perf=d["perf"],
         map_snapshots=d["map_snapshots"],
+        grenade_trajectories=d["grenade_trajectories"], item_events=d["item_events"],
+        player_stats=d["player_stats"], shot_events=d["shot_events"], damage_events=d["damage_events"],
+        bomb_events=d["bomb_events"], blind_events=d["blind_events"], chat_events=d["chat_events"],
+        raw_events=d["raw_events"], event_counts=d["event_counts"],
     )
 
 
@@ -82,7 +94,7 @@ def load(cache_dir: Path, path: str) -> Optional[Match]:
         return None
     try:
         data = json.loads(f.read_text(encoding="utf-8"))
-        if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "awpy": _awpy_version()}:
+        if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
         return _decode(data["match"])
     except Exception as e:
@@ -96,7 +108,7 @@ def save(cache_dir: Path, path: str, match: Match) -> None:
     cache_dir.mkdir(parents=True, exist_ok=True)
     f = cache_dir / f"{_key(path)}.json"
     tmp = f.with_suffix(f".{os.getpid()}.tmp")
-    data = {"header": {"v": CACHE_VERSION, "app": __version__, "awpy": _awpy_version()},
+    data = {"header": {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()},
             "match": _encode(match)}
     try:
         tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

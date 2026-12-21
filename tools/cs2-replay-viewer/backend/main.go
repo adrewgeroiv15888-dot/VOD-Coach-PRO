@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -25,11 +26,15 @@ type ParseResponse struct {
 func main() {
 	var path string
 	var outputPath string
+	var jsonOutputPath string
 
 	if len(os.Args) > 1 {
 		path = os.Args[1]
 		if len(os.Args) > 3 && os.Args[2] == "--output" {
 			outputPath = os.Args[3]
+		}
+		if len(os.Args) > 3 && os.Args[2] == "--json-output" {
+			jsonOutputPath = os.Args[3]
 		}
 	} else {
 		data, err := io.ReadAll(os.Stdin)
@@ -59,6 +64,16 @@ func main() {
 	replay, err := parser.ParseFile(path)
 	if err != nil {
 		outputError(fmt.Sprintf("Failed to parse demo: %v", err))
+		return
+	}
+
+	if jsonOutputPath != "" {
+		data, err := json.Marshal(replay)
+		if err != nil { outputError(fmt.Sprintf("Failed to encode replay JSON: %v", err)); return }
+		var pretty bytes.Buffer
+		if err := json.Indent(&pretty, data, "", "  "); err != nil { outputError(fmt.Sprintf("Failed to format replay JSON: %v", err)); return }
+		if err := os.WriteFile(jsonOutputPath, pretty.Bytes(), 0600); err != nil { outputError(fmt.Sprintf("Failed to write replay JSON: %v", err)); return }
+		json.NewEncoder(os.Stdout).Encode(ParseResponse{Success:true, Path:jsonOutputPath})
 		return
 	}
 

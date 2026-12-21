@@ -487,3 +487,31 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
     finally:
         if own_tmp is not None:
             shutil.rmtree(own_tmp, ignore_errors=True)
+
+
+# The Source 2 Go parser is the authoritative event source. Awpy's former loader
+# remains above temporarily for migration diagnostics only; production loading
+# goes through the Go bridge below.
+def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
+    from .go_parser import GoParserError, load_demo_go
+    say = progress or (lambda _message: None)
+    try:
+        match = load_demo_go(path, workdir=workdir, progress=say)
+        say("Подготовка координат карты")
+        try:
+            project_match_to_radar(match)
+            match.capabilities["radar_projection"] = bool(match.map_snapshots)
+        except Exception as exc:
+            match.capabilities["radar_projection"] = False
+            match.warnings.append(f"Преобразование координат радара недоступно: {exc}")
+        match.perf = {
+            "parser": "demoinfocs-golang",
+            "rows": {
+                "rounds": len(match.rounds), "kills": match.raw_kill_count,
+                "players": len(match.players), "map_snapshots": len(match.map_snapshots),
+                "grenade_trajectories": len(match.grenade_trajectories),
+            },
+        }
+        return match
+    except GoParserError as exc:
+        raise DemoParseError(f"Демка не прочитана: {exc}") from exc
