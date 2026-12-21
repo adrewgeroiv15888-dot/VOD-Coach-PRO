@@ -26,15 +26,14 @@ class MapAssetUnavailable(MapAssetError):
 def _cache_root(cache_dir: str | Path | None = None) -> Path:
     if cache_dir is not None:
         root = Path(cache_dir)
-    elif os.environ.get("VODCOACH_HOME"):
-        root = Path(os.environ["VODCOACH_HOME"]) / "data" / "map_assets"
-    elif os.environ.get("LOCALAPPDATA"):
-        root = Path(os.environ["LOCALAPPDATA"]) / "VOD Coach PRO" / "data" / "map_assets"
     else:
-        root = Path.home() / ".local" / "share" / "VOD Coach PRO" / "data" / "map_assets"
+        try:
+            from .paths import ensure_dirs
+            root = ensure_dirs()["data"] / "map_assets"
+        except OSError:
+            root = Path.home() / ".local" / "share" / "VOD Coach PRO" / "data" / "map_assets"
     root.mkdir(parents=True, exist_ok=True)
     return root
-
 
 def _read_url(url: str, timeout: int = 20) -> bytes:
     request = Request(url, headers={"User-Agent": "VODCoachPRO/1.0"})
