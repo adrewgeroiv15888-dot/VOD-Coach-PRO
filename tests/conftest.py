@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from vodcoach.schema import build_match  # noqa: E402
+from fixture_schema import build_match  # noqa: E402
 
 TR = 64
 T_TEAM = ["1", "2", "3", "4", "5"]
