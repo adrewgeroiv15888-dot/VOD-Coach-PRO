@@ -80,6 +80,8 @@ class Store:
                 tmp.unlink(missing_ok=True)
             compact["_telemetry_file"] = telemetry_path.name
         else:
+            # Keep explicit empty collections in the compact row for stable API contracts.
+            compact.update(telemetry)
             telemetry_path.unlink(missing_ok=True)
         payload = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
         with self.db:
