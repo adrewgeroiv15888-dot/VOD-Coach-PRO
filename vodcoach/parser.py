@@ -140,23 +140,59 @@ def normalize_grenade_trajectories(frame, rounds: list, tick_rate: float = 64.0)
     return sorted(out, key=lambda x: (x["round"], x["start_tick"]))
 
 
-def project_match_to_radar(match: Match, cache_dir: str | Path | None = None) -> dict:
-    """Project world positions using current CS2 overview metadata, not parser-specific data."""
-    asset = get_map_asset(match.map_name, cache_dir=cache_dir)
-    info = asset["transform"]
-    vertical = asset.get("verticalsections") or {}
+def _event_frame_rows(frame, event_name: str, rounds: list) -> list[dict]:
+    """Normalize parser event rows to a stable, round-aware event contract."""
+    if frame is None:
+        return []
+    if hasattr(frame, "to_dicts"):
+        rows = frame.to_dicts()
+    elif hasattr(frame, "to_dict") and not isinstance(frame, list):
+        rows = frame.to_dict("records")
+    else:
+        rows = list(frame)
+    result = []
+    for raw in rows:
+        try:
+            tick = int(raw.get("tick") or raw.get("game_tick"))
+        except (TypeError, ValueError):
+            continue
+        rd = next((item for item in rounds
+                   if item.start_tick <= tick <= max(item.end_tick, item.official_end_tick or item.end_tick)), None)
+        fields = {str(key): value for key, value in raw.items() if key not in ("tick", "game_tick")}
+        result.append({"event": event_name, "tick": tick,
+                       "round": rd.num if rd else None, "fields": fields})
+    return sorted(result, key=lambda row: (row["round"] or 0, row["tick"]))
+
+
+def project_match_to_radar(match: Match, projector=None,
+                           cache_dir: str | Path | None = None) -> dict:
+    """Project world positions with Valve overview data; projector is a test/dev override."""
+    asset = None if projector is not None else get_map_asset(match.map_name, cache_dir=cache_dir)
+    info = asset["transform"] if asset else {}
+    vertical = (asset or {}).get("verticalsections") or {}
+
+    def project(x, y, axis):
+        if projector is not None:
+            return float(projector(match.map_name, float(x), axis))
+        px, py = project_world_to_radar(info, x, y)
+        return px if axis == "x" else py
+
     for row in match.map_snapshots:
         if row.get("x") is None or row.get("y") is None:
             continue
-        row["radar_x"], row["radar_y"] = project_world_to_radar(info, row["x"], row["y"])
-        row["radar_level"] = radar_level({"verticalsections": vertical}, row.get("z") or 0)
+        row["radar_x"] = project(row["x"], row["y"], "x")
+        row["radar_y"] = project(row["x"], row["y"], "y")
+        if vertical:
+            row["radar_level"] = radar_level({"verticalsections": vertical}, row.get("z") or 0)
     for trajectory in match.grenade_trajectories:
         for point in trajectory.get("points") or []:
             if point.get("x") is None or point.get("y") is None:
                 continue
-            point["radar_x"], point["radar_y"] = project_world_to_radar(info, point["x"], point["y"])
-            point["radar_level"] = radar_level({"verticalsections": vertical}, point.get("z") or 0)
-    return asset
+            point["radar_x"] = project(point["x"], point["y"], "x")
+            point["radar_y"] = project(point["x"], point["y"], "y")
+            if vertical:
+                point["radar_level"] = radar_level({"verticalsections": vertical}, point.get("z") or 0)
+    return asset or {"source": "custom-projector", "transform": {}}
 
 
 def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
