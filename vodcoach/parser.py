@@ -368,6 +368,27 @@ def load_demo(path: str | Path, workdir: Path | None = None, progress=None) -> M
             except Exception as e:
                 extra_warnings.append(f"Турнирная статистика игроков не нормализована: {e}")
         match.map_snapshots = normalize_snapshots(snapshot_frames, match.rounds, match.tick_rate)
+        # Awpy event tables often expose transient user IDs instead of SteamIDs.
+        # Resolve them through the sampled player roster before ADR/utility analysis.
+        user_to_steam = {}
+        for sid, info in match.players.items():
+            uid = info.get("user_id")
+            if uid not in (None, "", 0, "0"):
+                user_to_steam[str(uid)] = str(sid)
+        for snapshot in match.map_snapshots:
+            uid = snapshot.get("user_id")
+            if uid not in (None, "", 0, "0"):
+                user_to_steam[str(uid)] = str(snapshot.get("steamid") or "")
+        for event in match.damage_events + match.raw_events:
+            fields = event.get("fields") or {}
+            raw_attacker = (fields.get("attacker_userid") or fields.get("attacker_user_id")
+                            or fields.get("attackerid") or fields.get("attacker"))
+            raw_user = fields.get("userid") or fields.get("user_id") or fields.get("userID")
+            resolved = user_to_steam.get(str(raw_attacker)) or user_to_steam.get(str(raw_user))
+            if resolved:
+                fields.setdefault("attacker_steamid", resolved)
+                fields.setdefault("user_steamid", resolved)
+            event["fields"] = fields
         match.capabilities["positions"] = bool(match.map_snapshots)
         armor_samples = sum(row.get("armor") is not None for row in match.map_snapshots)
         helmet_samples = sum(row.get("has_helmet") is not None for row in match.map_snapshots)
