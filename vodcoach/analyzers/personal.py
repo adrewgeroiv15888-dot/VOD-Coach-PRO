@@ -461,15 +461,22 @@ def build_personal_stats(match, sid: str) -> dict:
     damage_rows = 0
     for event in match.damage_events:
         fields = event.get("fields") or {}
-        attacker = (fields.get("attacker_steamid") or fields.get("attacker")
-                    or fields.get("attacker_id") or fields.get("attacker_userid"))
-        if str(attacker or "") != str(sid):
+        attacker = (fields.get("attacker_steamid") or fields.get("attackerSteamID")
+                    or fields.get("attacker") or fields.get("attacker_id")
+                    or fields.get("attacker_userid") or fields.get("attacker_user_id")
+                    or fields.get("attackerid") or fields.get("userid"))
+        attacker_name = (fields.get("attacker_name") or fields.get("attackerName")
+                         or fields.get("attacker_player_name") or fields.get("player_name"))
+        expected_name = str(match.players.get(sid, {}).get("name") or "").strip().casefold()
+        attacker_matches = str(attacker or "") == str(sid)
+        if not attacker_matches and attacker_name and expected_name:
+            attacker_matches = str(attacker_name).strip().casefold() == expected_name
+        if not attacker_matches:
             continue
-        amount = fields.get("dmg_health")
-        if amount is None:
-            amount = fields.get("damage_health")
-        if amount is None:
-            amount = fields.get("damage")
+        amount = (fields.get("dmg_health") if fields.get("dmg_health") is not None
+                  else fields.get("damage_health") if fields.get("damage_health") is not None
+                  else fields.get("health_damage") if fields.get("health_damage") is not None
+                  else fields.get("damage"))
         try:
             value = float(amount)
         except (TypeError, ValueError):
@@ -489,6 +496,8 @@ def build_personal_stats(match, sid: str) -> dict:
         "adr": adr,
         "damage_total": round(damage_total, 1) if damage_rows else None,
         "damage_events_used": damage_rows,
+        "adr_source": ("awpy_stats" if official_stats.get("adr") is not None else
+                       "player_hurt" if adr is not None else "unavailable"),
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,
         "utility": utility,
