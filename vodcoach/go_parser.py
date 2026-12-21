@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from .models import Kill, Match, Round
@@ -213,6 +214,8 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
     unpacked = temp_root / "input.dem"
     output = temp_root / "replay.json"
     try:
+        started = time.perf_counter()
+        decompress_started = started
         say("Подготовка демки")
         name = source.name.lower()
         if name.endswith(".dem"):
@@ -234,6 +237,8 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
             demo = unpacked
         else:
             raise GoParserError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
+        decompress_seconds = time.perf_counter() - decompress_started
+        parse_started = time.perf_counter()
         say("Парсинг демки (demoinfocs)")
         completed = subprocess.run(
             [str(executable), str(demo), "--json-output", str(output)],
@@ -249,7 +254,13 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
         if not output.is_file() or output.stat().st_size == 0:
             raise GoParserError("Go-парсер не создал JSON с результатами.")
         say("Нормализация игровых событий")
-        return _to_match(json.loads(output.read_text(encoding="utf-8")), source, _sha1(demo))
+        match = _to_match(json.loads(output.read_text(encoding="utf-8")), source, _sha1(demo))
+        match.perf.update({
+            "decompress_s": round(decompress_seconds, 4),
+            "go_parse_s": round(time.perf_counter() - parse_started, 4),
+            "total_parse_s": round(time.perf_counter() - started, 4),
+        })
+        return match
     except subprocess.TimeoutExpired as exc:
         raise GoParserError("Разбор демки превысил лимит 15 минут.") from exc
     except (OSError, EOFError) as exc:
