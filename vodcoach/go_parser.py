@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .models import Kill, Match, Round
+from .models import Econ, Kill, Match, Round
 
 
 class GoParserError(RuntimeError):
@@ -48,6 +48,17 @@ def _sha1(path: Path) -> str:
     return h.hexdigest()[:16]
 
 
+def _buy_type(round_num: int, equipment_value: int) -> str:
+    """Classify the observed average freeze-end loadout value; thresholds are explicit heuristics."""
+    if round_num in (1, 13) and equipment_value <= 1500:
+        return "pistol"
+    if equipment_value < 1500:
+        return "eco"
+    if equipment_value < 3500:
+        return "force"
+    return "full"
+
+
 def _to_match(data: dict, source: Path, match_id: str) -> Match:
     header = data.get("Header") or {}
     tick_rate = float(header.get("TickRate") or 64)
@@ -62,6 +73,23 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             end_tick=end, winner_side=_side(raw.get("WinnerTeam")),
         ))
     rounds.sort(key=lambda item: item.num)
+
+    econ = {}
+    for raw in data.get("Rounds") or []:
+        if not raw.get("EconomyKnown"):
+            continue
+        round_num = int(raw.get("RoundNumber") or 0)
+        for side, value_key, count_key in (
+            ("T", "TeamTEquipmentValue", "TeamTPlayers"),
+            ("CT", "TeamCTEquipmentValue", "TeamCTPlayers"),
+        ):
+            value = int(raw.get(value_key) or 0)
+            count = int(raw.get(count_key) or 0)
+            if round_num and count > 0 and value > 0:
+                econ[(round_num, side)] = Econ(
+                    round=round_num, side=side, equipment_value=value,
+                    buy_type=_buy_type(round_num, value), n_players=count,
+                )
 
     frames = data.get("PlayerFrames") or []
     players = {}
@@ -176,8 +204,29 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                        "duration": float(raw.get("DurationSeconds") or 0)}})
 
     warnings = []
+    damage_events = []
+    for raw in data.get("DamageEvents") or []:
+        tick = int(raw.get("Tick") or 0)
+        rd = next((r for r in rounds if r.start_tick <= tick <= r.end_tick), None)
+        damage_events.append({
+            "event": "player_hurt", "tick": tick, "round": rd.num if rd else None,
+            "fields": {
+                "attacker_steamid": str(raw.get("AttackerSteamID") or ""),
+                "victim_steamid": str(raw.get("VictimSteamID") or ""),
+                "weapon": str(raw.get("Weapon") or ""),
+                "dmg_health": int(raw.get("DamageHealth") or 0),
+                "dmg_armor": int(raw.get("DamageArmor") or 0),
+            },
+        })
+
     if not snapshots:
         warnings.append("Парсер не вернул позиционные кадры игроков; 2D Replay недоступен для этой демки.")
+    if not econ:
+        warnings.append("Экономика раундов отсутствует в этой демке или парсер не получил экипировку в конце freeze time.")
+    else:
+        warnings.append("Тип закупки определяется по средней стоимости экипировки в конце freeze time; границы eco/force/full являются эвристикой.")
+    if not damage_events:
+        warnings.append("Подробные события урона не найдены в демке.")
     if not rounds:
         raise GoParserError("В демке не обнаружены игровые раунды.")
     if not kills and raw_kills:
@@ -189,16 +238,16 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
 
     return Match(
         match_id=match_id, map_name=str(header.get("MapName") or "unknown"),
-        tick_rate=tick_rate, rounds=rounds, kills=kills, econ={}, players=players,
+        tick_rate=tick_rate, rounds=rounds, kills=kills, econ=econ, players=players,
         warnings=warnings, source_path=str(source), post_round_kills=post,
         unassigned_kills=outside, capabilities={
             "weapon": bool(raw_kills), "positions": bool(snapshots),
-            "grenades": bool(trajectories), "damage_events": False,
-            "player_stats": bool(player_stats), "round_economy": False,
+            "grenades": bool(trajectories), "damage_events": bool(damage_events),
+            "player_stats": bool(player_stats), "round_economy": bool(econ),
             "radar_projection": False, "flash_events": bool(flash_events),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
         grenade_trajectories=trajectories, blind_events=flash_events,
-        player_stats=player_stats,
+        player_stats=player_stats, damage_events=damage_events,
     )
 
 
