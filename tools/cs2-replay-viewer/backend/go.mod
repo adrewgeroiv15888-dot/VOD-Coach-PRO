@@ -1,4 +1,4 @@
-module github.com/yourname/cs2-replay-viewer/backend
+module github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend
 
 go 1.26.3
 
