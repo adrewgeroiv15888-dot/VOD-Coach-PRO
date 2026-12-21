@@ -46,7 +46,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector('[data-sub="rounds"]').click();
   check("round timeline tab opens",!d.querySelector("#sub-rounds").classList.contains("hidden"));
   d.querySelector('[data-page="performance"]').click();
-  check("Performance is separate from the current demo detail",!d.querySelector("#page-performance").classList.contains("hidden")&&!d.querySelector("#playerStats"));
+  check("Performance is separate from the current demo detail",!d.querySelector("#page-performance").classList.contains("hidden")&&!d.querySelector("#page-performance #playerStats"));
   check("obsolete Events navigation is removed",!Array.from(d.querySelectorAll("#nav button")).some(b=>b.textContent.includes("Events")||b.textContent.includes("Analytics")));
   d.querySelector('[data-page="review"]:not([data-subnav])').click();
   check("Dashboard navigation returns to the summary",!d.querySelector("#page-review").classList.contains("hidden"));
