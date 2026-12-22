@@ -690,7 +690,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")
     def serve_3d_map_asset(map_name: str, cache_key: str, asset_path: str):
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"[0-9]+-[0-9]+", cache_key):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"v2-[0-9]+-[0-9]+", cache_key):
             raise HTTPException(400, "Некорректный путь к ресурсу карты")
         root = (dirs["data"] / "3d_maps" / map_name / cache_key).resolve()
         target = (root / asset_path).resolve()
