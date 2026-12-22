@@ -20,6 +20,8 @@ def _valid_result(match_id="m1"):
         "map_name": "de_mirage",
         "player_name": "Player",
         "role_used": "rifler",
+        "team_analysis": False,
+        "findings": [],
     }
 
 
