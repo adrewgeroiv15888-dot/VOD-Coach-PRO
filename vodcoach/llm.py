@@ -157,6 +157,8 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gp
     facts = {k: finding[k] for k in required}
     if finding.get("shared_reference_cases"):
         facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
+    if finding.get("coach_method_references"):
+        facts["coach_method_references"] = finding["coach_method_references"][:4]
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
     if finding.get("round") is not None:
         facts["round"] = finding["round"]
@@ -247,6 +249,8 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     facts = {k: finding[k] for k in required}
     if finding.get("shared_reference_cases"):
         facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
+    if finding.get("coach_method_references"):
+        facts["coach_method_references"] = finding["coach_method_references"][:4]
     for key in ("round", "time_in_round", "side", "map_name", "position_context", "position_samples",
                 "grenade_events", "round_kills"):
         if finding.get(key) is not None:
