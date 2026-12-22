@@ -82,7 +82,7 @@ def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatc
 def test_settings_default_to_openai_provider(tmp_path):
     settings = Settings(tmp_path / "settings.json")
     assert settings.get()["ai_provider"] == "openai"
-    assert settings.get()["ai_model"] == "gpt-6.3-astra"
+    assert settings.get()["ai_model"] == "gpt-6.2-sol"
 
 
 def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
