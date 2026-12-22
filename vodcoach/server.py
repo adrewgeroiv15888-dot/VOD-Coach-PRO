@@ -180,6 +180,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     faceit_cache: dict[str, tuple[float, dict | None]] = {}
     faceit_cache_lock = threading.Lock()
     map_preparation_lock = threading.Lock()
+    source2viewer_lock = threading.Lock()
+    replay_parse_lock = threading.Lock()
     map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
     app.state.coach_library = coach_library
@@ -346,6 +348,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         output = out_dir / f"replay-{token}.pb"
         unpacked = out_dir / f"demo-{token}.dem"
         demo_to_parse = source_demo
+        if not replay_parse_lock.acquire(blocking=False):
+            raise HTTPException(409, "3D-парсер уже обрабатывает другую демку. Дождись завершения текущего разбора.")
         try:
             demo_to_parse = prepare_demo_file(source_demo, unpacked)
             completed = subprocess.run(
@@ -374,6 +378,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         finally:
             output.unlink(missing_ok=True)
             unpacked.unlink(missing_ok=True)
+            replay_parse_lock.release()
 
     @app.post("/api/3d-viewer/diagnostics")
     def diagnose_3d_demo(req: PathReq):
@@ -385,6 +390,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         temporary = dirs["data"] / "3d_replay" / f"crosscheck-{uuid.uuid4().hex}.dem"
         temporary.parent.mkdir(parents=True, exist_ok=True)
         demo_to_check = source_demo
+        if not replay_parse_lock.acquire(blocking=False):
+            raise HTTPException(409, "3D-парсер уже обрабатывает другую демку. Дождись завершения текущего разбора.")
         try:
             demo_to_check = prepare_demo_file(source_demo, temporary)
             try:
@@ -400,6 +407,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(422, f"Не удалось распаковать демку: {exc}") from exc
         finally:
             temporary.unlink(missing_ok=True)
+            replay_parse_lock.release()
 
     def _steam_cs2_candidates() -> list[Path]:
         roots: list[Path] = []
@@ -523,10 +531,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 "--gltf_export_format", "gltf", "--gltf_export_materials",
                 "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
             ]
-            completed = subprocess.run(
-                args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=1800,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            with source2viewer_lock:
+                completed = subprocess.run(
+                    args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=1800,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
             if completed.returncode != 0 or not scene.is_file():
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
@@ -666,10 +675,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                             if mesh_filter:
                                 args.extend(["--gltf_mesh_list", mesh_filter])
                             try:
-                                completed = subprocess.run(
-                                    args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                                )
+                                with source2viewer_lock:
+                                    completed = subprocess.run(
+                                        args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                    )
                             except subprocess.TimeoutExpired:
                                 last_error = "Экспорт модели превысил лимит времени"
                                 continue
