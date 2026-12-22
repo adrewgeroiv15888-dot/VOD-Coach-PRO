@@ -68,3 +68,26 @@ def test_sync_rejects_non_raw_or_non_https_urls(tmp_path):
     service = SharedKnowledge(tmp_path / "shared.sqlite3")
     with pytest.raises(ValueError):
         service.sync_from_url("http://example.com/knowledge.json")
+
+
+def test_contribution_recursively_scrubs_nested_player_identifiers(tmp_path):
+    service = SharedKnowledge(tmp_path / "shared.sqlite3")
+    episode = {
+        "kind": "round_context",
+        "victim_last_snapshot": {"steam_id": "76561198000000000", "x": 10, "y": 20},
+        "facts": {
+            "kill_events": [{
+                "attacker_steamid": "76561198000000001",
+                "victim_steam_id": "76561198000000002",
+                "weapon": "awp",
+                "note": "player 76561198000000003",
+            }],
+            "owner": {"user_id": "private-user", "email": "private@example.com"},
+        },
+    }
+
+    safe = service.contribute("local-match", [episode], consent=True)["rounds"][0]
+
+    assert safe["victim_last_snapshot"] == {"x": 10, "y": 20}
+    assert safe["facts"]["kill_events"] == [{"weapon": "awp", "note": "player [redacted-id]"}]
+    assert safe["facts"]["owner"] == {}
