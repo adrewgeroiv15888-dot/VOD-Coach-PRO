@@ -457,6 +457,8 @@ def build_personal_stats(match, sid: str) -> dict:
     utility_count_rows = utility_rows if utility_rows else utility_throw_events
     utility_by_type = Counter(str(g.get("type") or "grenade").lower() for g in utility_count_rows)
     utility_rounds = len({g.get("round") for g in utility_count_rows if g.get("round") is not None})
+    if official_stats.get("utility_rounds_with_throws") is not None:
+        utility_rounds = int(official_stats.get("utility_rounds_with_throws") or 0)
     utility_throws_known = official_stats.get("utility_throws") is not None or bool(match.capabilities.get("grenades") or utility_throw_events)
     utility_throws = int(official_stats.get("utility_throws") or 0) if official_stats.get("utility_throws") is not None else len(utility_count_rows)
     utility_damage_known = official_stats.get("utility_damage") is not None
