@@ -151,7 +151,7 @@ def _configured_ai_model(config: dict, task: str = "demo") -> str:
     if config.get("ai_provider") == "ollama":
         return str(config.get("ollama_model") or "qwen2.5:7b-instruct")
     if config.get("ai_provider") == "deepseek":
-        return str(config.get("ai_model") or "deepseek-chat")
+        return str(config.get("ai_model") or "deepseek-flash")
     selected = str(config.get("ai_model") or "gpt-6.2-sol")
     # Use Luna for a short single-finding explanation when Sol is the default.
     if selected == "gpt-6.2-sol" and task == "finding":
