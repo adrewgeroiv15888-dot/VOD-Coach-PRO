@@ -7,7 +7,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();while(Date.now()-start<ms){try{if(fn())return true}catch{}await sleep(100)}throw Error("timeout waiting for "+what)}
 (async()=>{
  const vc=new VirtualConsole();vc.on("jsdomError",e=>errors.push(e.stack||e.message));
- const dom=await JSDOM.fromURL(base,{runScripts:"dangerously",resources:"usable",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){w.fetch=(u,o)=>fetch(new URL(u,base),o)}});
+ const dom=await JSDOM.fromURL(base,{runScripts:"dangerously",resources:"usable",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){w.fetch=(u,o={})=>{const controller=new AbortController();if(o.signal){if(o.signal.aborted)controller.abort();else o.signal.addEventListener("abort",()=>controller.abort(),{once:true})}return fetch(new URL(u,base),{...o,signal:controller.signal})}}});
  const w=dom.window,d=w.document;
  await waitFor(()=>d.querySelector("#demoPath")&&d.querySelector("#scanBtn"),15000,"new workspace");
  check("modern workspace and primary navigation render",d.querySelectorAll("#nav button").length>=5&&!!d.querySelector("#page-review"));
