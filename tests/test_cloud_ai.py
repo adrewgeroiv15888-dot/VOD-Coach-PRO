@@ -79,9 +79,11 @@ def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatc
     assert captured["timeout"] == 120
 
 
-def test_settings_default_to_openai_provider(tmp_path):
+def test_settings_default_to_local_ollama_provider_and_manual_knowledge_sync(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    assert settings.get()["ai_provider"] == "openai"
+    assert settings.get()["ai_provider"] == "ollama"
+    assert settings.get()["ollama_model"] == "qwen2.5:7b-instruct"
+    assert settings.get()["shared_knowledge_auto_sync"] is False
     assert settings.get()["ai_model"] == "gpt-6.2-sol"
 
 
