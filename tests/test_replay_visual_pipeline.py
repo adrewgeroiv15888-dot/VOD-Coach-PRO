@@ -78,3 +78,14 @@ def test_source2_asset_cache_is_versioned_after_export_pipeline_change():
     server = SERVER.read_text(encoding="utf-8")
     assert 'cache_key = f"v2-{stat.st_size}-{int(stat.st_mtime)}"' in server
     assert 'r"v2-[0-9]+-[0-9]+"' in server
+
+
+def test_clean_visual_mode_hides_tactical_labels_until_enabled():
+    source = SCENE.read_text(encoding="utf-8")
+    html = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "index.html").read_text(encoding="utf-8")
+    frontend = FRONTEND.read_text(encoding="utf-8")
+    assert "private showAnalysisOverlays = false;" in source
+    assert "setAnalysisOverlays(enabled: boolean)" in source
+    assert "alive && this.showAnalysisOverlays" in source
+    assert 'id="analysis-overlays"' in html
+    assert "scene.setAnalysisOverlays((e.target as HTMLInputElement).checked);" in frontend
