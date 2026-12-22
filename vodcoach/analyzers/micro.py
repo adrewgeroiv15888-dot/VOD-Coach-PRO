@@ -75,16 +75,17 @@ def build_micro_analysis(match, steamid: str) -> dict:
         previous_gap = tick - int(previous_frame.get("tick") or 0) if previous_frame else None
         max_speed = WEAPON_MAX_SPEED.get(weapon)
         threshold = max_speed * 0.34 if max_speed else None
-        moving = speed is not None and threshold is not None and speed > threshold
+        sample_fresh = age is not None and age <= max(4, int(match.tick_rate / 8))
+        moving = speed is not None and threshold is not None and speed > threshold and sample_fresh
         row = {
             "round": rnd, "tick": tick, "weapon": weapon or None,
             "view_yaw": shot_fields.get("yaw"), "view_pitch": shot_fields.get("pitch"),
             "eye_position_available": bool(shot_fields.get("has_eye_position")),
             "horizontal_speed": round(speed, 1) if speed is not None else None,
             "movement_threshold": round(threshold, 1) if threshold is not None else None,
-            "moving_at_shot": moving if speed is not None and threshold is not None else None,
+            "moving_at_shot": moving if speed is not None and threshold is not None and sample_fresh else None,
             "speed_before_shot": round(previous_speed, 1) if previous_speed is not None else None,
-            "braking_before_shot": (previous_speed > threshold and speed <= threshold and previous_gap is not None and previous_gap <= int(match.tick_rate * 0.2)) if previous_speed is not None and speed is not None and threshold is not None else None,
+            "braking_before_shot": (previous_speed > threshold and speed <= threshold and previous_gap is not None and previous_gap <= int(match.tick_rate * 0.2)) if previous_speed is not None and speed is not None and threshold is not None and sample_fresh else None,
             "sample_age_ticks": age,
             "sample_quality": "nearby" if age is not None and age <= max(4, int(match.tick_rate / 8)) else "stale_or_missing",
             "evidence": "measured player velocity from demo frame" if speed is not None else "velocity unavailable",
