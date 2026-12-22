@@ -2029,18 +2029,17 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 		replay.Players = append(replay.Players, info)
 	}
 
-	roundCount := len(replay.Rounds)
-	if roundCount > 0 {
-		for i := range replay.Players {
+	for i := range replay.Players {
+		steamID := replay.Players[i].SteamID
+		totalRounds := r.playerTotalRounds[steamID]
+		contributions := r.playerRoundContributions[steamID]
+		// ADR is damage per round actually played by this player, not per map round.
+		// This matters for substitutions, reconnects and partial participation.
+		if totalRounds > 0 {
 			if replay.Players[i].TotalDamage > 0 {
-				replay.Players[i].ADR = float64(replay.Players[i].TotalDamage) / float64(roundCount)
+				replay.Players[i].ADR = float64(replay.Players[i].TotalDamage) / float64(totalRounds)
 			}
-			steamID := replay.Players[i].SteamID
-			totalRounds := r.playerTotalRounds[steamID]
-			contributions := r.playerRoundContributions[steamID]
-			if totalRounds > 0 {
-				replay.Players[i].KAST = int(float64(contributions) / float64(totalRounds) * 100)
-			}
+			replay.Players[i].KAST = int(float64(contributions) / float64(totalRounds) * 100)
 		}
 	}
 
