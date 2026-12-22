@@ -407,19 +407,28 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                                    "attacker": event.get("attacker"), "victim": event.get("victim"),
                                    "weapon": event.get("weapon"), "traded": event.get("traded")})
 
-        # Keep every position sample from this round in compact form. The event-focused
-        # frames above are for readable context; this trace preserves the complete observed
-        # positional dataset for the batch reviewer.
-        position_samples = [
+        # Keep all event-adjacent ticks plus up to 24 evenly spaced background ticks.
+        # Event-focused frames above retain the selected player and nearby opponents;
+        # this compact roster trace avoids resending hundreds of near-identical frames.
+        position_rows = [
             [int(row["tick"]), (roster.get(str(row.get("steamid") or ""), {}) or {}).get("name") or row.get("name") or "Игрок", round(float(row["x"]), 1),
              round(float(row["y"]), 1), row.get("yaw"), row.get("side"), row.get("health"),
              row.get("active_weapon"), row.get("armor")]
             for row in rows
             if row.get("tick") is not None and row.get("x") is not None and row.get("y") is not None
         ]
+        important_ticks = set(event_ticks)
+        background_ticks = sorted({row[0] for row in position_rows if row[0] not in important_ticks})
+        if len(background_ticks) > 24:
+            indexes = sorted({round(i * (len(background_ticks) - 1) / 23) for i in range(24)})
+            background_ticks = [background_ticks[i] for i in indexes]
+        kept_ticks = important_ticks | set(background_ticks)
+        position_samples = [row for row in position_rows if row[0] in kept_ticks]
+        position_samples_total = len(position_rows)
         rounds.append({
             "round": rn, "side": rd.get("player_side"), "result": rd.get("won"),
             "position_samples": position_samples,
+            "position_samples_total": position_samples_total,
             "winner_side": rd.get("winner_side"),
             "economy": {"own_buy": rd.get("own_buy"), "own_equipment": rd.get("own_equipment"),
                         "enemy_buy": rd.get("enemy_buy"), "enemy_equipment": rd.get("enemy_equipment")},
@@ -604,6 +613,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                      "blind_events": len(analysis.get("blind_events") or []),
                      "chat_events": len(analysis.get("chat_events") or []),
                      "raw_events": len(analysis.get("raw_events") or []),
-                     "position_samples": sum(len(item.get("position_samples") or []) for item in rounds)},
+                     "position_samples": sum(int(item.get("position_samples_total", len(item.get("position_samples") or []))) for item in rounds),
+                      "position_samples_sent": sum(len(item.get("position_samples") or []) for item in rounds)},
         "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
     }
