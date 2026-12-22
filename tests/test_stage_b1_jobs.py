@@ -61,6 +61,7 @@ def test_process_job_scan_then_analyze_saves_to_db_and_reports_perf(env):
     assert s["status"] == "done" and len(s["result"]["players"]) == 10 and s["perf"]["peak_rss_mb"] > 0
     a = wait(m, m.submit("analyze", {"path": str(demo), "steamid": "1", "role": "rifler", "team": True}))
     assert a["status"] == "done" and a["perf"]["cache_hit"] is True      # scan already parsed it
+    assert a["result"] == {"match_id": a["result"]["match_id"], "steamid": "1", "stored": True}
     assert a["perf"]["total_s"] > 0 and a["perf"]["analyze_s"] >= 0 and a["stage_index"] == 4
     assert store.get(a["result"]["match_id"], "1")["perf"]["peak_rss_mb"] == a["perf"]["peak_rss_mb"]
     assert workers() == []                                                # worker process is gone
