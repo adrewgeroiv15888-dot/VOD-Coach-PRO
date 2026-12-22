@@ -430,6 +430,54 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 return root
         raise HTTPException(404, "Не найдена установленная карта CS2. Укажи папку steamapps\\common\\Counter-Strike Global Offensive.")
 
+    def _inspect_cs2_root(root: Path) -> dict:
+        root = root.expanduser().resolve()
+        gameinfo = root / "game" / "csgo" / "gameinfo.gi"
+        windows_engine = root / "game" / "bin" / "win64" / "cs2.exe"
+        linux_engine = root / "game" / "cs2.sh"
+        pak = root / "game" / "csgo" / "pak01_dir.vpk"
+        tools_launcher = root / "game" / "bin" / "win64" / "csgocfg.exe"
+        engine = windows_engine if windows_engine.is_file() else linux_engine
+        valid = gameinfo.is_file() and engine.is_file()
+        return {"root": str(root), "valid": valid,
+                "gameinfo": str(gameinfo) if gameinfo.is_file() else None,
+                "engine": str(engine) if engine.is_file() else None,
+                "base_vpk": str(pak) if pak.is_file() else None,
+                "workshop_tools_launcher": str(tools_launcher) if tools_launcher.is_file() else None,
+                "workshop_tools_installed": tools_launcher.is_file(),
+                "missing": [x for x, ok in (("game/csgo/gameinfo.gi", gameinfo.is_file()),
+                    ("game/bin/win64/cs2.exe or game/cs2.sh", engine.is_file())) if not ok]}
+
+    @app.get("/api/cs2/installations")
+    def cs2_installations():
+        saved = settings.get().get("cs2_game_path", "")
+        candidates = ([Path(saved)] if saved else []) + _steam_cs2_candidates()
+        found, seen = [], set()
+        for candidate in candidates:
+            try:
+                key = str(candidate.resolve()).lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                info = _inspect_cs2_root(candidate)
+                if info["valid"]:
+                    found.append(info)
+            except OSError:
+                continue
+        return {"installations": found, "saved_path": saved, "steam_detected": bool(found),
+                "message": None if found else "CS2 не найден автоматически. Укажи корневую папку игры."}
+
+    @app.post("/api/cs2/installation")
+    def set_cs2_installation(req: PathReq):
+        root = Path(req.path).expanduser()
+        if not root.is_dir():
+            raise HTTPException(404, "Папка игры не найдена")
+        info = _inspect_cs2_root(root)
+        if not info["valid"]:
+            raise HTTPException(400, "Не найдены game/csgo/gameinfo.gi и исполняемый файл CS2.")
+        settings.update({"cs2_game_path": info["root"]})
+        return {"saved": True, **info}
+
     def _map_result(map_name: str, cache_key: str) -> dict:
         return {"status": "ready", "map_name": map_name,
                 "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
