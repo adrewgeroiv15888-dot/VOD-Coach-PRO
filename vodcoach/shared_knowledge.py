@@ -15,7 +15,8 @@ def _dump(value):
 _PRIVATE_EPISODE_KEYS = {
     "sourcefile", "sourcepath", "demopath", "demofile", "filepath", "filename",
     "steamid", "steamid64", "steamid2", "playersteamid", "attackersteamid",
-    "victimsteamid", "assistersteamid", "userid", "accountid", "playerid",
+    "victimsteamid", "assistersteamid", "playersteamid64", "attackersteamid64",
+    "victimsteamid64", "assistersteamid64", "userid", "accountid", "playerid",
     "playername", "displayname", "name", "attacker", "victim", "assister",
     "player", "team", "teamname", "teamid", "profileurl", "faceitid",
     "faceiturl", "useremail", "email", "discordid", "ipaddress",
