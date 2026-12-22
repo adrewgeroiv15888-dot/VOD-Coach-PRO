@@ -283,9 +283,10 @@ async function loadReplay(demoPath: string) {
     analysisView = false;
     renderModeButton.classList.add('active');
     renderModeButton.textContent = 'Режим CS2';
+    scene.setAnalysisOverlays(false);
     scene.setSightSettings(false, 650, 5, 0.5);
     scene.setPlayerEquipmentSettings(true, true, true);
-    scene.setDroppedEquipmentSettings(true, true, true, true);
+    scene.setDroppedEquipmentSettings(false, false, false, false);
 
     roundSelect.innerHTML = replay.rounds.map(r =>
       '<option value="' + r.roundNumber + '">Раунд ' + r.roundNumber + '</option>'
@@ -441,6 +442,9 @@ playerSelect.addEventListener('change', () => {
 $('free').addEventListener('click', () => setCamera('free'));
 $('follow').addEventListener('click', () => setCamera('follow'));
 $('pov').addEventListener('click', () => setCamera('player'));
+$('analysis-overlays').addEventListener('change', e => {
+  scene.setAnalysisOverlays((e.target as HTMLInputElement).checked);
+});
 $('sight').addEventListener('change', e => {
   sightVisible = (e.target as HTMLInputElement).checked;
   scene.setSightSettings(sightVisible, 650, 5, 0.5);
