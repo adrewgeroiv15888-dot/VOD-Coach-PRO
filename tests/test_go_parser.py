@@ -36,7 +36,7 @@ def _sample():
                    "Trajectory3D": [{"Tick": 140, "X": 1, "Y": 2, "Z": 3},
                                     {"Tick": 160, "X": 4, "Y": 5, "Z": 6}]}],
         "Flashes": [],
-        "ShotEvents": [{"Tick": 145, "PlayerSteamID": 76561198000000001, "Weapon": "weapon_awp", "X": 1, "Y": 2, "Z": 3}],
+        "ShotEvents": [{"Tick": 145, "PlayerSteamID": 76561198000000001, "Weapon": "weapon_awp", "X": 1, "Y": 2, "Z": 3, "Yaw": 15, "Pitch": -2, "EyeX": 1, "EyeY": 2, "EyeZ": 4, "HasEyePosition": True}],
         "DamageEvents": [{"Tick": 155, "AttackerSteamID": 76561198000000001,
                           "VictimSteamID": 76561198000000002, "Weapon": "ak47",
                           "DamageHealth": 42, "DamageHealthTaken": 35, "DamageArmor": 10}],
@@ -73,6 +73,9 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.econ[(1, "CT")].buy_type == "full"
     assert match.capabilities["round_economy"] is True
     assert match.capabilities["shot_events"] is True
+    assert match.shot_events[0]["fields"]["yaw"] == 15
+    assert match.shot_events[0]["fields"]["pitch"] == -2
+    assert match.shot_events[0]["fields"]["has_eye_position"] is True
     assert match.awp_rounds_hint["76561198000000001"] == {1}
     assert match.awp_shots["76561198000000001"][1] == 1
 
