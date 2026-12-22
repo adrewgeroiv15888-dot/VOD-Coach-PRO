@@ -79,9 +79,10 @@ def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatc
     assert captured["timeout"] == 120
 
 
-def test_settings_default_to_local_ollama_provider_and_manual_knowledge_sync(tmp_path):
+def test_settings_default_to_claude_and_manual_knowledge_sync(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    assert settings.get()["ai_provider"] == "ollama"
+    assert settings.get()["ai_provider"] == "anthropic"
+    assert settings.get()["ai_model"] == "claude-sonnet-4-5"
     assert settings.get()["ollama_model"] == "qwen2.5:7b-instruct"
     assert settings.get()["shared_knowledge_auto_sync"] is False
     assert settings.get()["ai_model"] == "gpt-6.2-sol"
@@ -134,3 +135,23 @@ def test_explain_includes_shared_cases_as_reference_only(monkeypatch):
 def test_shared_knowledge_default_url_uses_existing_corpus_ref(tmp_path):
     settings = Settings(tmp_path / "settings.json")
     assert "/feature/cs2-replay-final-check/research-data/knowledge.json" in settings.get()["shared_knowledge_url"]
+
+def test_anthropic_messages_api_uses_server_side_key_and_model(monkeypatch):
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["key"] = request.get_header("X-api-key")
+        captured["version"] = request.get_header("Anthropic-version")
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return Response({"content": [{"type": "text", "text": "Разбор капитана готов."}]})
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    result = llm._cloud_text({"system": "Ты тренер.", "prompt": "Разбери Mirage."},
+        "sk-ant-test", "claude-sonnet-4-5", 60, provider="anthropic")
+    assert result == "Разбор капитана готов."
+    assert captured["url"] == "https://api.anthropic.com/v1/messages"
+    assert captured["key"] == "sk-ant-test"
+    assert captured["version"] == "2023-06-01"
+    assert captured["body"]["model"] == "claude-sonnet-4-5"
+    assert captured["body"]["system"] == "Ты тренер."
