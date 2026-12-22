@@ -384,6 +384,7 @@ type frameRecorder struct {
 	maxTick                   int
 	infernoNadeIndices        map[int64]int
 	grenadeTrajectories       map[int64][]TrajectoryPoint
+	utilityThrowIDs           map[int64]struct{}
 	activeDroppedEquipment    map[int]activeDroppedEquipment
 	activeDroppedDefuseKits   []int
 	lastDefuseKitDropTick     map[uint64]int
@@ -705,6 +706,14 @@ func (r *frameRecorder) recordGrenadeProjectileThrow(e events.GrenadeProjectileT
 	if proj == nil || proj.WeaponInstance == nil || proj.Thrower == nil {
 		return
 	}
+	if r.utilityThrowIDs == nil {
+		r.utilityThrowIDs = make(map[int64]struct{})
+	}
+	projectileID := proj.UniqueID()
+	if _, seen := r.utilityThrowIDs[projectileID]; seen {
+		return
+	}
+	r.utilityThrowIDs[projectileID] = struct{}{}
 	r.ensureStats(proj.Thrower.SteamID64).utilityThrows++
 }
 
