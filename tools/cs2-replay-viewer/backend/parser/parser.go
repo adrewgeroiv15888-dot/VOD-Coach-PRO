@@ -1271,10 +1271,14 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 	})
 	r.damageMap[e.Attacker.SteamID64][e.Player.SteamID64] += e.HealthDamage
 	stats := r.ensureStats(e.Attacker.SteamID64)
-	stats.totalDamage += e.HealthDamage
-	if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
-		e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
-		stats.utilityDamage += e.HealthDamage
+	// ADR and utility damage are enemy-impact metrics; friendly fire is retained
+	// in the raw damage event stream but excluded from these aggregates.
+	if e.Attacker.Team != e.Player.Team {
+		stats.totalDamage += e.HealthDamage
+		if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
+			e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
+			stats.utilityDamage += e.HealthDamage
+		}
 	}
 }
 
