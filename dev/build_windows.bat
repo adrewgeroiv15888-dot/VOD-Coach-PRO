@@ -14,6 +14,7 @@ python -m pip install --upgrade pip || exit /b 1
 pip install -r requirements-dev.txt || exit /b 1
 python -m pip install pip-audit || exit /b 1
 pip-audit -r requirements-dev.txt -r requirements-media.txt || exit /b 1
+ruff check vodcoach run_app.py || exit /b 1
 
 pushd tools\cs2-replay-viewer\backend
 go test ./... || exit /b 1
