@@ -344,8 +344,8 @@ async function loadReplay(demoPath: string) {
         models: { ct?: string; t?: string };
         warnings: string[];
       }>('/api/3d-viewer/agents', { map_name: replay.header.mapName });
-      if (agents.available && agents.models.ct && agents.models.t) {
-        const loaded = await scene.loadPlayerModels(agents.models.ct, agents.models.t);
+      if (agents.available && (agents.models.ct || agents.models.t)) {
+        const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null);
         status.textContent = loaded
           ? 'CS2 agent models loaded · map, animation and replay ready'
           : 'Для этих агентов не найдены подходящие idle/walk/run клипы; используется тактическая модель.';
