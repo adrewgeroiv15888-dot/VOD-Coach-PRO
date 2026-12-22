@@ -166,6 +166,7 @@ type PlayerFrame struct {
 	VelocityX      float32
 	VelocityY      float32
 	VelocityZ      float32
+	HasVelocity    bool
 	Team           int
 	HasDefuseKit   bool
 	Money          int
@@ -1377,6 +1378,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 				frame.VelocityX = (frame.X - previous.X) / seconds
 				frame.VelocityY = (frame.Y - previous.Y) / seconds
 				frame.VelocityZ = (frame.Z - previous.Z) / seconds
+				frame.HasVelocity = true
 			}
 		}
 		if wep := player.ActiveWeapon(); wep != nil {
