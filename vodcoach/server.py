@@ -152,7 +152,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def attach_shared_examples(payload: dict) -> dict:
         enriched = dict(payload)
         cfg = settings.get()
-        if cfg.get("shared_knowledge_auto_sync", True):
+        if cfg.get("shared_knowledge_auto_sync", False):
             shared_knowledge.sync_if_due(cfg.get("shared_knowledge_url"))
         map_name = enriched.get("map_name") or enriched.get("map")
         context = {"map": map_name}
