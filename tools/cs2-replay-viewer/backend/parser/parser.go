@@ -44,16 +44,20 @@ type DemoHeader struct {
 }
 
 type PlayerInfo struct {
-	SteamID     uint64
-	Name        string
-	Team        int
-	Kills       int
-	Deaths      int
-	Assists     int
-	ADR         float64
-	KAST        int
-	Score       int
-	TotalDamage int
+	SteamID        uint64
+	Name           string
+	Team           int
+	Kills          int
+	Deaths         int
+	Assists        int
+	ADR            float64
+	KAST           int
+	Score          int
+	TotalDamage    int
+	UtilityDamage  int
+	UtilityThrows  int
+	EnemiesFlashed int
+	FlashAssists   int
 }
 
 type RoundData struct {
@@ -413,10 +417,14 @@ type pendingEquipmentDrop struct {
 }
 
 type playerStatTracker struct {
-	kills       int
-	deaths      int
-	assists     int
-	totalDamage int
+	kills          int
+	deaths         int
+	assists        int
+	totalDamage    int
+	utilityDamage  int
+	utilityThrows  int
+	enemiesFlashed int
+	flashAssists   int
 }
 
 func (r *frameRecorder) recordServerInfo(msg *msg.CSVCMsg_ServerInfo) {
@@ -512,6 +520,9 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 	if e.Assister != nil {
 		kill.AssisterSteamID = e.Assister.SteamID64
 		r.ensureStats(e.Assister.SteamID64).assists++
+		if e.AssistedFlash {
+			r.ensureStats(e.Assister.SteamID64).flashAssists++
+		}
 		if _, ok := r.roundStats[roundNum]; !ok {
 			r.roundStats[roundNum] = &roundStats{
 				kills:   make(map[uint64]bool),
@@ -746,6 +757,7 @@ func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p
 	if proj.Thrower != nil {
 		nade.ThrowerSteamID = proj.Thrower.SteamID64
 		nade.ThrowerTeam = int(proj.Thrower.Team)
+		r.ensureStats(proj.Thrower.SteamID64).utilityThrows++
 	}
 
 	if len(nade.Trajectory) > 0 {
@@ -986,6 +998,9 @@ func (r *frameRecorder) recordPlayerFlashed(e events.PlayerFlashed, p demoinfocs
 		}
 	}
 
+	if e.Attacker != nil && e.Attacker.Team != e.Player.Team {
+		r.ensureStats(e.Attacker.SteamID64).enemiesFlashed++
+	}
 	r.flashes = append(r.flashes, FlashEvent{
 		Tick:            tick,
 		PlayerSteamID:   e.Player.SteamID64,
@@ -1254,7 +1269,12 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 		DamageHealth: e.HealthDamage, DamageArmor: e.ArmorDamage,
 	})
 	r.damageMap[e.Attacker.SteamID64][e.Player.SteamID64] += e.HealthDamage
-	r.ensureStats(e.Attacker.SteamID64).totalDamage += e.HealthDamage
+	stats := r.ensureStats(e.Attacker.SteamID64)
+	stats.totalDamage += e.HealthDamage
+	if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
+		e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
+		stats.utilityDamage += e.HealthDamage
+	}
 }
 
 func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
@@ -2025,6 +2045,10 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 			info.Kills = stats.kills
 			info.Deaths = stats.deaths
 			info.TotalDamage = stats.totalDamage
+			info.UtilityDamage = stats.utilityDamage
+			info.UtilityThrows = stats.utilityThrows
+			info.EnemiesFlashed = stats.enemiesFlashed
+			info.FlashAssists = stats.flashAssists
 		}
 		replay.Players = append(replay.Players, info)
 	}
