@@ -90,7 +90,93 @@ class CoachLibrary:
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._jobs: dict[str, dict] = {}
+        self._shutdown_event = threading.Event()
+        self._workers: set[threading.Thread] = set()
+        self._processes: set[subprocess.Popen] = set()
         self._init_db()
+
+    def _worker_entry(self, target, args):
+        try:
+            target(*args)
+        finally:
+            with self._lock:
+                self._workers.discard(threading.current_thread())
+
+    def _start_worker(self, target, args, name: str) -> None:
+        if self._shutdown_event.is_set():
+            raise RuntimeError("Библиотека завершается; новые задания не принимаются")
+        worker = threading.Thread(target=self._worker_entry, args=(target, args), daemon=True, name=name)
+        with self._lock:
+            if self._shutdown_event.is_set():
+                raise RuntimeError("Библиотека завершается; новые задания не принимаются")
+            self._workers.add(worker)
+        try:
+            worker.start()
+        except RuntimeError:
+            with self._lock:
+                self._workers.discard(worker)
+            raise
+
+    def _run_process(self, args: list[str], *, timeout: int) -> subprocess.CompletedProcess:
+        if self._shutdown_event.is_set():
+            raise RuntimeError("Приложение завершает работу; внешний процесс отменён")
+        process = subprocess.Popen(
+            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        with self._lock:
+            if self._shutdown_event.is_set():
+                process.terminate()
+            else:
+                self._processes.add(process)
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+            return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+        except subprocess.TimeoutExpired as exc:
+            if process.poll() is None:
+                process.terminate()
+            try:
+                stdout, stderr = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
+            raise subprocess.TimeoutExpired(args, timeout, output=stdout, stderr=stderr) from exc
+        except BaseException:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+            raise
+        finally:
+            with self._lock:
+                self._processes.discard(process)
+
+    def shutdown(self) -> None:
+        self._shutdown_event.set()
+        with self._lock:
+            processes = list(self._processes)
+            workers = list(self._workers)
+        for process in processes:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                except OSError:
+                    pass
+        for process in processes:
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+            except OSError:
+                pass
+        for worker in workers:
+            if worker is not threading.current_thread():
+                worker.join(timeout=5)
 
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=30)
@@ -167,7 +253,7 @@ class CoachLibrary:
                "created_at": time.time(), "message": "Ожидает обработки"}
         self._reserve_job(job)
         try:
-            threading.Thread(target=self._process_youtube, args=(job_id, safe_url), daemon=True).start()
+            self._start_worker(self._process_youtube, (job_id, safe_url), f"coach-youtube-{job_id}")
         except RuntimeError as exc:
             self._set_job(job_id, status="failed", error=str(exc), message="Не удалось запустить обработку")
             raise ValueError("Не удалось запустить обработку YouTube-источника.") from exc
@@ -187,7 +273,7 @@ class CoachLibrary:
                "created_at": time.time(), "message": "Ожидает обработки"}
         self._reserve_job(job)
         try:
-            threading.Thread(target=self._process_video, args=(job_id, source, target), daemon=True).start()
+            self._start_worker(self._process_video, (job_id, source, target), f"coach-video-{job_id}")
         except RuntimeError as exc:
             self._set_job(job_id, status="failed", error=str(exc), message="Не удалось запустить обработку")
             raise ValueError("Не удалось запустить обработку видео.") from exc
@@ -209,13 +295,13 @@ class CoachLibrary:
             cmd = ["yt-dlp", "--no-playlist", "--max-filesize", str(MAX_MEDIA_BYTES),
                    "--extract-audio", "--audio-format", "wav", "--audio-quality", "5",
                    "--no-warnings", "-o", str(output), url]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, check=False)
+            proc = self._run_process(cmd, timeout=3600)
             if proc.returncode:
                 raise RuntimeError((proc.stderr or proc.stdout or "yt-dlp failed")[-1200:])
             audio = self.media_dir / (job_id + ".wav")
             self._transcribe_audio(job_id, audio, "YouTube video", url, "youtube")
         except Exception as exc:
-            self._set_job(job_id, status="failed", error=str(exc)[:1200], message="Ошибка обработки")
+            self._set_job(job_id, status="cancelled" if self._shutdown_event.is_set() else "failed", error=str(exc)[:1200], message="Обработка отменена" if self._shutdown_event.is_set() else "Ошибка обработки")
             log.exception("YouTube ingest failed")
         finally:
             for p in self.media_dir.glob(job_id + ".*"):
@@ -232,9 +318,8 @@ class CoachLibrary:
             if not shutil.which("ffmpeg"):
                 raise RuntimeError("Для извлечения аудио установите FFmpeg и добавьте его в PATH.")
             audio = self.media_dir / (job_id + ".wav")
-            proc = subprocess.run(["ffmpeg", "-nostdin", "-y", "-i", str(video), "-vn", "-ac", "1",
-                                   "-ar", "16000", "-t", "14400", str(audio)],
-                                  capture_output=True, text=True, timeout=3600, check=False)
+            proc = self._run_process(["ffmpeg", "-nostdin", "-y", "-i", str(video), "-vn", "-ac", "1",
+                                      "-ar", "16000", "-t", "14400", str(audio)], timeout=3600)
             if proc.returncode:
                 raise RuntimeError((proc.stderr or "ffmpeg failed")[-1200:])
             self._transcribe_audio(job_id, audio, source.name, "", "video")
