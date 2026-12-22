@@ -348,6 +348,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if not source_demo.is_file() or not name.endswith(DEMO_SUFFIXES):
             raise HTTPException(400, "Выбери файл демки CS2")
         temporary = dirs["data"] / "3d_replay" / f"crosscheck-{uuid.uuid4().hex}.dem"
+        temporary.parent.mkdir(parents=True, exist_ok=True)
         demo_to_check = source_demo
         try:
             demo_to_check = prepare_demo_file(source_demo, temporary)
