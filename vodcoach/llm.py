@@ -12,10 +12,10 @@ import urllib.error
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 
-def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "openai", ollama_url: str = "http://127.0.0.1:11434") -> str:
+def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "deepseek", ollama_url: str = "http://127.0.0.1:11434") -> str:
     """Call selected cloud provider; API keys stay on the local app server."""
     key = (api_key or "").strip()
-    provider = (provider or "groq").strip().lower()
+    provider = (provider or "deepseek").strip().lower()
     if provider != "ollama" and not key:
         raise RuntimeError("Добавьте API-ключ выбранного AI-провайдера в Настройки.")
     system, user_prompt = payload.get("system", ""), payload.get("prompt", "")
@@ -33,7 +33,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         body = {"systemInstruction":{"parts":[{"text":system}]},"contents":[{"role":"user","parts":[{"text":user_prompt}]}],"generationConfig":generation}
         headers = {"Content-Type":"application/json","x-goog-api-key":key}
     elif provider == "deepseek":
-        model_id = (model or "deepseek-chat").strip()
+        model_id = (model or "deepseek-flash").strip()
         url = "https://api.deepseek.com/chat/completions"
         body = {"model": model_id, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}], "temperature": float((payload.get("options") or {}).get("temperature", 0.2)), "max_tokens": int(payload.get("max_output_tokens", 3072)), "stream": False}
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
