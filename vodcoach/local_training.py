@@ -88,6 +88,11 @@ class LocalTrainingData:
             return {"database": self.path, "total": sum(counts.values()), "labels": counts,
                     "training_ready": counts.get("good", 0), "note": "Это локальный набор размеченных примеров для retrieval/оценки. Он не меняет веса LLM автоматически."}
 
+    def close(self) -> None:
+        """Close the shared SQLite connection during application shutdown."""
+        with self._lock:
+            self.db.close()
+
     def export_jsonl(self) -> str:
         with self._lock:
             rows = self.db.execute("SELECT * FROM coaching_examples WHERE reviewer_label='good' ORDER BY created_at").fetchall()
