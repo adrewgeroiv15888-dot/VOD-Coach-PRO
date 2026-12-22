@@ -169,6 +169,12 @@ interface NoiseVisual {
   circle: Mesh<CircleGeometry, MeshBasicMaterial>;
 }
 
+interface MuzzleFlashVisual {
+  startTick: number;
+  endTick: number;
+  mesh: Mesh<SphereGeometry, MeshBasicMaterial>;
+}
+
 interface FlashVisibility {
   initialIntensity: number;
   remainingRatio: number;
@@ -184,6 +190,8 @@ export class ReplayScene {
   private readonly utilities = new Group();
   private readonly droppedEquipment = new Group();
   private readonly noises = new Group();
+  private readonly muzzleFlashes = new Group();
+  private readonly muzzleFlashVisuals: MuzzleFlashVisual[] = [];
   private readonly playerVisuals = new Map<bigint, PlayerVisual>();
   private readonly agentTemplates = new Map<number, { scene: Object3D; animations: AnimationClip[] }>();
   private readonly utilityVisuals: UtilityVisual[] = [];
@@ -273,7 +281,7 @@ export class ReplayScene {
     this.sunLight.shadow.normalBias = 0.025;
     this.sunLight.shadow.camera.near = 1;
     this.sunLight.shadow.camera.far = 6000;
-    this.scene.add(this.sunLight, this.players, this.utilities, this.droppedEquipment, this.noises, this.camera);
+    this.scene.add(this.sunLight, this.players, this.utilities, this.droppedEquipment, this.noises, this.muzzleFlashes, this.camera);
 
     this.firstPersonFlashOverlay = new Mesh(
       new PlaneGeometry(1, 1),
@@ -329,6 +337,7 @@ export class ReplayScene {
     this.disposeObject(this.utilities);
     this.disposeObject(this.droppedEquipment);
     this.disposeObject(this.noises);
+    this.disposeObject(this.muzzleFlashes);
     this.disposeObject(this.firstPersonFlashOverlay);
     if (this.physicsRoot) this.disposeObject(this.physicsRoot);
     this.analysisMaterials.forEach((material) => material.dispose());
@@ -346,6 +355,8 @@ export class ReplayScene {
     this.clearGroup(this.utilities);
     this.clearGroup(this.droppedEquipment);
     this.clearGroup(this.noises);
+    this.clearGroup(this.muzzleFlashes);
+    this.muzzleFlashVisuals.length = 0;
     this.playerVisuals.clear();
     this.utilityVisuals.length = 0;
     this.droppedEquipmentVisuals.length = 0;
@@ -367,6 +378,7 @@ export class ReplayScene {
       events.sort((left, right) => left.tick - right.tick);
     }
     this.droppedEquipmentCarryovers = this.buildDroppedEquipmentCarryoverSet(replay);
+    this.createMuzzleFlashVisuals(replay.noises);
     this.bombMarker = null;
     this.bombPrimaryLabel = null;
     this.bombSecondaryLabel = null;
@@ -941,6 +953,7 @@ export class ReplayScene {
     }
     this.updateFlashVisuals();
     this.updateNoises();
+    this.updateMuzzleFlashes();
     this.updateUtilities();
     this.updateDroppedEquipment();
     this.updateBombMarker();
@@ -1411,6 +1424,48 @@ export class ReplayScene {
       lerpAngleDegrees(a.pitch, b.pitch, alpha)
     );
     this.camera.lookAt(this.camera.position.clone().add(direction));
+  }
+
+  private createMuzzleFlashVisuals(noises: NoiseEvent[]): void {
+    for (const noise of noises) {
+      if (noise.noiseType !== 'shooting') continue;
+      const frame = frameAt(this.frames.get(noise.steamId) ?? [], noise.tick);
+      if (!frame) continue;
+      const [a, b, alpha] = frame;
+      const useEyes = a.hasEyePosition && b.hasEyePosition;
+      const eyeX = useEyes ? a.eyeX + (b.eyeX - a.eyeX) * alpha : noise.x;
+      const eyeY = useEyes ? a.eyeY + (b.eyeY - a.eyeY) * alpha : noise.y;
+      const eyeZ = useEyes ? a.eyeZ + (b.eyeZ - a.eyeZ) * alpha : noise.z + (a.isDucking ? 46 : 64);
+      const direction = sourceViewDirection(
+        lerpAngleDegrees(a.yaw, b.yaw, alpha),
+        lerpAngleDegrees(a.pitch, b.pitch, alpha)
+      );
+      const mesh = new Mesh(
+        new SphereGeometry(0.075, 10, 8),
+        new MeshBasicMaterial({ color: 0xffc36a, transparent: true, opacity: 0.95, depthWrite: false })
+      );
+      sourceToThree(eyeX, eyeY, eyeZ, mesh.position);
+      mesh.position.addScaledVector(direction, 0.42);
+      mesh.renderOrder = 8;
+      mesh.visible = false;
+      this.muzzleFlashes.add(mesh);
+      this.muzzleFlashVisuals.push({
+        startTick: noise.tick,
+        endTick: Math.min(noise.endTick, noise.tick + 5),
+        mesh
+      });
+    }
+  }
+
+  private updateMuzzleFlashes(): void {
+    for (const flash of this.muzzleFlashVisuals) {
+      const active = this.tick >= flash.startTick && this.tick <= flash.endTick;
+      flash.mesh.visible = active;
+      if (!active) continue;
+      const progress = (this.tick - flash.startTick) / Math.max(1, flash.endTick - flash.startTick);
+      flash.mesh.material.opacity = 0.95 * (1 - progress);
+      flash.mesh.scale.setScalar(0.75 + (1 - progress) * 0.55);
+    }
   }
 
   private updateUtilities(): void {
