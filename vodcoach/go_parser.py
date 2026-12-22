@@ -161,6 +161,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "x": float(frame.get("X") or 0), "y": float(frame.get("Y") or 0),
             "z": float(frame.get("Z") or 0), "yaw": float(frame.get("Yaw") or 0),
             "pitch": float(frame.get("Pitch") or 0),
+            "eye_x": float(frame.get("EyeX") or 0), "eye_y": float(frame.get("EyeY") or 0),
+            "eye_z": float(frame.get("EyeZ") or 0), "has_eye_position": bool(frame.get("HasEyePosition")),
             "velocity_x": float(frame.get("VelocityX") or 0),
             "velocity_y": float(frame.get("VelocityY") or 0),
             "velocity_z": float(frame.get("VelocityZ") or 0),
@@ -264,7 +266,11 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "event": "weapon_fire", "tick": tick, "round": rd.num if rd else None,
             "fields": {"steamid": sid, "player_steamid": sid, "weapon": weapon,
                        "x": float(raw.get("X") or 0), "y": float(raw.get("Y") or 0),
-                       "z": float(raw.get("Z") or 0)},
+                       "z": float(raw.get("Z") or 0), "yaw": float(raw.get("Yaw") or 0),
+                       "pitch": float(raw.get("Pitch") or 0),
+                       "eye_x": float(raw.get("EyeX") or 0), "eye_y": float(raw.get("EyeY") or 0),
+                       "eye_z": float(raw.get("EyeZ") or 0),
+                       "has_eye_position": bool(raw.get("HasEyePosition"))},
         })
         if sid and rd and "awp" in weapon:
             awp_rounds_hint.setdefault(sid, set()).add(rd.num)
