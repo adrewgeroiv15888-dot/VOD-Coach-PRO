@@ -70,6 +70,9 @@ def build_micro_analysis(match, steamid: str) -> dict:
         frame = candidates[index] if index >= 0 else None
         age = tick - ticks[index] if index >= 0 else None
         speed = _sample_speed(frame)
+        previous_frame = candidates[index - 2] if index >= 2 else None
+        previous_speed = _sample_speed(previous_frame)
+        previous_gap = tick - int(previous_frame.get("tick") or 0) if previous_frame else None
         max_speed = WEAPON_MAX_SPEED.get(weapon)
         threshold = max_speed * 0.34 if max_speed else None
         moving = speed is not None and threshold is not None and speed > threshold
@@ -77,7 +80,7 @@ def build_micro_analysis(match, steamid: str) -> dict:
             "round": rnd, "tick": tick, "weapon": weapon or None,
             "horizontal_speed": round(speed, 1) if speed is not None else None,
             "movement_threshold": round(threshold, 1) if threshold is not None else None,
-            "moving_at_shot": moving if speed is not None and threshold is not None else None,
+            "moving_at_shot": moving if speed is not None and threshold is not None else None,\n            "speed_before_shot": round(previous_speed, 1) if previous_speed is not None else None,\n            "braking_before_shot": (previous_speed > threshold and speed <= threshold and previous_gap is not None and previous_gap <= int(match.tick_rate * 0.2)) if previous_speed is not None and speed is not None and threshold is not None else None,
             "sample_age_ticks": age,
             "sample_quality": "nearby" if age is not None and age <= max(4, int(match.tick_rate / 8)) else "stale_or_missing",
             "evidence": "measured player velocity from demo frame" if speed is not None else "velocity unavailable",
@@ -114,7 +117,7 @@ def build_micro_analysis(match, steamid: str) -> dict:
             "shots": len(measured),
             "shots_with_speed": known_shots,
             "shots_without_speed": unknown_speed,
-            "moving_shots": moving_shots,
+            "moving_shots": moving_shots,\n            "shots_with_observed_braking": sum(1 for row in measured if row.get("braking_before_shot") is True),\n            "shots_without_braking_evidence": sum(1 for row in measured if row.get("braking_before_shot") is False),
             "moving_shot_pct": round(100 * moving_shots / known_shots, 1) if known_shots else None,
             "firing_sequences": len(sequences),
             "tap_sequences": sum(1 for row in sequences if row["mode_observed"] == "tap"),
