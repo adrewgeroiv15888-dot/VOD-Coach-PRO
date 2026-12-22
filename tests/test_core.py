@@ -415,7 +415,7 @@ def test_ai_provider_uses_its_own_model_setting():
     from vodcoach.server import _configured_ai_model
 
     assert _configured_ai_model({"ai_provider": "openai", "ai_model": "gpt-6.2-sol",
-                                 "ollama_model": "qwen3:14b"}) == "gpt-6.3-astra"
+                                 "ollama_model": "qwen3:14b"}) == "gpt-6.2-sol"
     assert _configured_ai_model({"ai_provider": "ollama", "ai_model": "gpt-6.2-sol",
                                  "ollama_model": "qwen3:14b"}) == "qwen3:14b"
 
