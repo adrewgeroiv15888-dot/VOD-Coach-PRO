@@ -19,3 +19,10 @@ The embedded viewer now opens in **CS2 visual mode** by default. This mode prese
 The map and agent assets are exported locally from the user's installed CS2 content by the Source 2 asset pipeline. The viewer does not launch the CS2 executable or display a separate game window.
 
 This is a higher-fidelity WebGL reconstruction, not Valve's Source 2 renderer: exact shader parity, volumetric smoke/fire, particles, decals, weapon viewmodels, and all map-specific post-processing are not guaranteed. Visual fidelity depends on the assets and material channels available from the local export.
+
+
+## Replay scene effects and fidelity notes
+
+The visual renderer uses the map GLTF's exported PBR materials, lighting textures and alpha channels. The embedded scene adds tone mapping, hemisphere/directional illumination and soft shadows. CS2 agent models are exported from the user's local `pak01_dir.vpk`; CT and T exports are loaded independently, so one missing model does not block the other side.
+
+Grenade effects are reconstructed on the replay timeline: smoke uses a soft layered alpha volume, incendiary grenades use a procedural fire decal, and HE/flash events use short-lived impact visuals. Recorded weapon-fire events produce tick-synchronized muzzle flashes. These are replay approximations, not Valve's original particle systems or shader implementations. The DEM parser does not expose a complete per-bullet world trajectory, so the viewer deliberately does not invent bullet tracers or impact paths.
