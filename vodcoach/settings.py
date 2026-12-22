@@ -114,10 +114,10 @@ class Settings:
                         cleaned[secret_name] = ""
             self.data.update(cleaned)
             # Migrate plaintext keys from earlier builds to Windows DPAPI.
-            if os.name == "nt" and any(
+            if (os.name == "nt" and any(
                 raw.get(name) and not str(raw.get(name)).startswith("dpapi:v1:")
                 for name in ("ai_api_key", "faceit_api_key")
-            ):
+            )) or raw.get("cloud_database_url"):
                 self._write()
         except Exception as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
@@ -146,6 +146,11 @@ class Settings:
             out["ai_model"] = "gpt-6.2-sol"
         elif "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "deepseek"
+
+        # Cloud database storage has no adapter yet. Discard legacy URLs rather than
+        # retaining unused connection strings (which may contain credentials).
+        out["database_mode"] = "local"
+        out["cloud_database_url"] = ""
 
         provider = out.get("ai_provider", DEFAULTS["ai_provider"])
         # New installs and all DeepSeek settings use the selected Flash API ID.
