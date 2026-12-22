@@ -569,7 +569,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if not pak.is_file():
             raise HTTPException(404, "Не найден локальный pak01_dir.vpk CS2")
         stat = pak.stat()
-        cache_key = f"{stat.st_size}-{int(stat.st_mtime)}"
+        cache_key = f"v2-{stat.st_size}-{int(stat.st_mtime)}"
         cache = dirs["data"] / "3d_agents" / cache_key
         cache.mkdir(parents=True, exist_ok=True)
         extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
