@@ -56,8 +56,9 @@ type PlayerInfo struct {
 	TotalDamage    int
 	RoundsPlayed   int
 	UtilityDamage  int
-	UtilityThrows  int
-	EnemiesFlashed int
+	UtilityThrows            int
+	UtilityRoundsWithThrows  int
+	EnemiesFlashed           int
 	FlashAssists   int
 }
 
@@ -428,8 +429,10 @@ type playerStatTracker struct {
 	assists        int
 	totalDamage    int
 	utilityDamage  int
-	utilityThrows  int
-	enemiesFlashed int
+	utilityThrows            int
+	utilityRoundsWithThrows  int
+	lastUtilityRound         int
+	enemiesFlashed           int
 	flashAssists   int
 }
 
@@ -714,7 +717,12 @@ func (r *frameRecorder) recordGrenadeProjectileThrow(e events.GrenadeProjectileT
 		return
 	}
 	r.utilityThrowIDs[projectileID] = struct{}{}
-	r.ensureStats(proj.Thrower.SteamID64).utilityThrows++
+	stats := r.ensureStats(proj.Thrower.SteamID64)
+	stats.utilityThrows++
+	if r.currentRound != nil && stats.lastUtilityRound != r.currentRound.RoundNumber {
+		stats.utilityRoundsWithThrows++
+		stats.lastUtilityRound = r.currentRound.RoundNumber
+	}
 }
 
 func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p demoinfocs.Parser) {
@@ -2075,6 +2083,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 			info.TotalDamage = stats.totalDamage
 			info.UtilityDamage = stats.utilityDamage
 			info.UtilityThrows = stats.utilityThrows
+			info.UtilityRoundsWithThrows = stats.utilityRoundsWithThrows
 			info.EnemiesFlashed = stats.enemiesFlashed
 			info.FlashAssists = stats.flashAssists
 		}
