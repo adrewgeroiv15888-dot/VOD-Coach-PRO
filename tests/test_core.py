@@ -440,3 +440,13 @@ def test_ai_cache_reuses_successful_response_and_expires(tmp_path, monkeypatch):
     assert hit1 is False and hit2 is True and len(calls) == 1
     third, hit3 = cache.get_or_compute("demo", {"match": "different"}, compute)
     assert hit3 is False and len(calls) == 2
+
+
+def test_ai_model_routing_uses_cheap_luna_for_single_findings_only():
+    from vodcoach.server import _configured_ai_model
+    config = {"ai_provider": "openai", "ai_model": "gpt-6.2-sol"}
+    assert _configured_ai_model(config, "finding") == "gpt-6-luna"
+    assert _configured_ai_model(config, "moment") == "gpt-6.2-sol"
+    assert _configured_ai_model(config, "demo") == "gpt-6.2-sol"
+    config["ai_model"] = "gpt-6.3-astra"
+    assert _configured_ai_model(config, "finding") == "gpt-6.3-astra"
