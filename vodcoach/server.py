@@ -730,6 +730,12 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "job not found")
         if j["status"] != "done":
             raise HTTPException(409, "Результат задачи ещё не готов")
+        if j["kind"] == "analyze":
+            meta = j.get("result") or {}
+            result = store.get(meta.get("match_id", ""), meta.get("steamid", ""))
+            if result is None:
+                raise HTTPException(500, "Сохранённый результат анализа не найден в локальном хранилище")
+            return {"result": result}
         return {"result": j["result"]}
 
     @app.post("/api/jobs/{job_id}/cancel")
