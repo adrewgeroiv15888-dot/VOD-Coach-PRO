@@ -35,3 +35,35 @@ def test_local_training_does_not_export_unreviewed_examples(tmp_path):
     store.add({"category": "aim", "evidence": {}, "coach_output": "Нужна проверка."})
     assert store.status()["total"] == 1
     assert store.export_jsonl() == ""
+
+
+def test_local_training_serializes_concurrent_sqlite_access(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = LocalTrainingData(tmp_path / "training.sqlite3")
+
+    def add(index):
+        return store.add({
+            "category": "movement",
+            "evidence": {"sample": index},
+            "coach_output": f"Reviewed example {index}",
+            "reviewer_label": "good",
+        })
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        saved = list(pool.map(add, range(60)))
+
+    assert len(saved) == 60
+    assert store.status()["total"] == 60
+    assert len(store.export_jsonl().splitlines()) == 60
+
+
+def test_local_training_rejects_non_integer_rating_and_oversized_evidence(tmp_path):
+    store = LocalTrainingData(tmp_path / "training.sqlite3")
+    base = {"category": "aim", "evidence": {}, "coach_output": "Проверено."}
+
+    with pytest.raises(ValueError, match="целым числом"):
+        store.add({**base, "rating": 2.5})
+
+    with pytest.raises(ValueError, match="1 MiB"):
+        store.add({**base, "evidence": {"payload": "x" * (1024 * 1024)}})
