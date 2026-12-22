@@ -35,6 +35,7 @@ from .recurring import recurring_patterns
 from .store import Store
 from .sync import export_bundle, import_bundle
 from .training import build_plan
+from .local_training import LocalTrainingData
 from .pro_knowledge import ProKnowledge
 from .shared_knowledge import SharedKnowledge
 from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
@@ -109,6 +110,10 @@ class ProSearchReq(BaseModel):
     limit: int = 5
 
 
+class TrainingExampleReq(BaseModel):
+    example: dict
+
+
 log = logging.getLogger('vodcoach.server')
 DEMO_SUFFIXES = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
 
@@ -154,6 +159,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     map_preparation_lock = threading.Lock()
     map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
+    local_training = LocalTrainingData(dirs['data'] / 'local_training.sqlite3')
+    app.state.local_training = local_training
     shared_knowledge = SharedKnowledge(dirs["data"] / "shared_knowledge.sqlite3")
     ai_cache = AICache(dirs["data"] / "ai_cache.sqlite3")
     app.state.ai_cache = ai_cache
@@ -241,6 +248,26 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         except Exception as exc:
             log.exception("Не удалось загрузить радар карты %s", map_name)
             raise HTTPException(503, f"Не удалось получить радар карты: {exc}") from exc
+
+    @app.get("/api/local-training/status")
+    def local_training_status():
+        return local_training.status()
+
+    @app.get("/api/local-training/examples")
+    def local_training_examples(limit: int = 100):
+        return local_training.list(limit)
+
+    @app.post("/api/local-training/examples")
+    def local_training_add(req: TrainingExampleReq):
+        try:
+            return local_training.add(req.example)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/local-training/export.jsonl")
+    def local_training_export():
+        return Response(local_training.export_jsonl(), media_type="application/x-ndjson",
+                        headers={"Content-Disposition": "attachment; filename=vodcoach-reviewed-examples.jsonl"})
 
     def public_settings():
         data = settings.get()
@@ -687,7 +714,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/system")
     def system():
-        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(settings.get().get("ai_api_key")), "db": store.path,
+        cfg = settings.get()
+        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(cfg.get("ai_api_key")), "db": store.path,
+                "database_mode": cfg.get("database_mode", "local"), "cloud_database_configured": bool(cfg.get("cloud_database_url")),
+                "cloud_backend_ready": False, "local_training_db": local_training.path,
                 "home": str(dirs["home"]), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
 
     def submit(kind: str, spec: dict):
