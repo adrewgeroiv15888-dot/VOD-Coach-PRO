@@ -102,7 +102,7 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
     side = (player.get("side") or "").lower()
     allies, enemies = [], []
     for other in frame:
-        if other.get("steamid") == sid:
+        if other.get("steamid") == sid or other.get("is_alive") is False:
             continue
         item = {"name": other.get("name") or other.get("steamid"),
                 "steamid": other.get("steamid"), "distance": distance(player, other)}
@@ -111,7 +111,8 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
             allies.append(item)
         elif side and other_side and other_side != side:
             enemies.append(item)
-    killer_row = next((row for row in frame if row.get("steamid") == killer), None)
+    killer_row = next((row for row in frame
+                        if row.get("steamid") == killer and row.get("is_alive") is not False), None)
     return {
         "snapshot_tick": snap_tick,
         "snapshot_age_seconds": round((tick - snap_tick) / (match.tick_rate or 64), 2),
