@@ -1266,19 +1266,18 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	if tick > r.maxTick {
 		r.maxTick = tick
 	}
-	// Capture every demo tick (normally 64 Hz) so the 3D replay has dense,
-	// timestamp-accurate player positions. The renderer interpolates between ticks.
+	// Discrete game events are handled by event callbacks at their exact ticks.
+	// Polling the complete world entity lists on all 64 ticks is expensive and
+	// adds little visual value: player and world snapshots share a 16 Hz cadence.
+	// The renderer interpolates between these timestamped samples.
+	if tick%playerFrameSampleInterval != 0 {
+		return
+	}
+
 	r.observeInitialRoundInventory(p)
 	r.recordDroppedEquipment(p, tick)
 	r.recordGrenadeProjectiles(p, tick)
 	r.extendDroppedDefuseKits(tick)
-
-	// World/equipment events are still tracked every tick, but player snapshots
-	// are sampled at 16 Hz. Capturing all 64 ticks per second multiplies replay
-	// payload size and memory use by four without a meaningful visual gain.
-	if tick%playerFrameSampleInterval != 0 {
-		return
-	}
 
 	defuseKitDrops := make([]PlayerFrame, 0)
 	defuseKitPickups := make([]PlayerFrame, 0)
