@@ -163,7 +163,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "pitch": float(frame.get("Pitch") or 0),
             "velocity_x": float(frame.get("VelocityX") or 0),
             "velocity_y": float(frame.get("VelocityY") or 0),
-            "velocity_z": float(frame.get("VelocityZ") or 0),
+            "velocity_z": float(frame.get("VelocityZ") or 0),\n            "velocity_known": bool(frame.get("HasVelocity")),
             "on_ground": bool(frame.get("OnGround")),
             "is_ducking": bool(frame.get("IsDucking")),
             "is_alive": bool(frame.get("IsAlive")),
