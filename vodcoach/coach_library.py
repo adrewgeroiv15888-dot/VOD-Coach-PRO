@@ -175,20 +175,18 @@ class CoachLibrary:
             raise ValueError("Укажите существующий видеофайл MP4/MOV/MKV/WebM.")
         if source.stat().st_size > MAX_MEDIA_BYTES:
             raise ValueError("Видео превышает лимит 8 GiB.")
-        # Reserve the single heavy ingest slot before copying a potentially large file.
+        # Reserve the single heavy ingest slot and copy large files in the worker,
+        # so the HTTP request returns immediately instead of blocking on disk I/O.
         target = self.media_dir / (hashlib.sha256(str(source).encode()).hexdigest()[:16] + source.suffix.lower())
         job_id = uuid.uuid4().hex[:12]
         job = {"job_id": job_id, "kind": "video", "status": "queued", "source_path": str(target),
                "created_at": time.time(), "message": "Ожидает обработки"}
         self._reserve_job(job)
         try:
-            if source != target.resolve():
-                shutil.copy2(source, target)
-        except OSError as exc:
-            target.unlink(missing_ok=True)
-            self._set_job(job_id, status="error", message="Не удалось скопировать видео в локальную библиотеку.")
-            raise ValueError("Не удалось скопировать видео в локальную библиотеку.") from exc
-        threading.Thread(target=self._process_video, args=(job_id, target), daemon=True).start()
+            threading.Thread(target=self._process_video, args=(job_id, source, target), daemon=True).start()
+        except RuntimeError as exc:
+            self._set_job(job_id, status="failed", error=str(exc), message="Не удалось запустить обработку")
+            raise ValueError("Не удалось запустить обработку видео.") from exc
         return dict(job)
 
     def _set_job(self, job_id, **patch):
@@ -220,9 +218,12 @@ class CoachLibrary:
                 try: p.unlink()
                 except OSError: pass
 
-    def _process_video(self, job_id, video):
-        self._set_job(job_id, status="running", message="Извлечение аудио из видео")
+    def _process_video(self, job_id, source, video):
         try:
+            self._set_job(job_id, status="running", message="Копирование видео в локальную библиотеку")
+            if source.resolve() != video.resolve():
+                shutil.copy2(source, video)
+            self._set_job(job_id, message="Извлечение аудио из видео")
             if not shutil.which("ffmpeg"):
                 raise RuntimeError("Для извлечения аудио установите FFmpeg и добавьте его в PATH.")
             audio = self.media_dir / (job_id + ".wav")
@@ -231,7 +232,7 @@ class CoachLibrary:
                                   capture_output=True, text=True, timeout=3600, check=False)
             if proc.returncode:
                 raise RuntimeError((proc.stderr or "ffmpeg failed")[-1200:])
-            self._transcribe_audio(job_id, audio, video.name, "", "video")
+            self._transcribe_audio(job_id, audio, source.name, "", "video")
         except Exception as exc:
             self._set_job(job_id, status="failed", error=str(exc)[:1200], message="Ошибка обработки")
             log.exception("Video ingest failed")
