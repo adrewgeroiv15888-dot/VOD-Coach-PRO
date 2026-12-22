@@ -219,9 +219,10 @@ class CoachLibrary:
                 except OSError: pass
 
     def _process_video(self, job_id, source, video):
+        owns_video_copy = source.resolve() != video.resolve()
         try:
             self._set_job(job_id, status="running", message="Копирование видео в локальную библиотеку")
-            if source.resolve() != video.resolve():
+            if owns_video_copy:
                 shutil.copy2(source, video)
             self._set_job(job_id, message="Извлечение аудио из видео")
             if not shutil.which("ffmpeg"):
@@ -237,8 +238,9 @@ class CoachLibrary:
             self._set_job(job_id, status="failed", error=str(exc)[:1200], message="Ошибка обработки")
             log.exception("Video ingest failed")
         finally:
-            try: video.unlink()
-            except OSError: pass
+            if owns_video_copy:
+                try: video.unlink()
+                except OSError: pass
             try: (self.media_dir / (job_id + ".wav")).unlink()
             except OSError: pass
 
