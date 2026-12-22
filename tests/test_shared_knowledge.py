@@ -86,8 +86,11 @@ def test_contribution_recursively_scrubs_nested_player_identifiers(tmp_path):
         },
     }
 
-    safe = service.contribute("local-match", [episode], consent=True)["rounds"][0]
+    bundle = service.contribute("76561198000000000", [episode], consent=True)
+    safe = bundle["rounds"][0]
 
+    assert bundle["source_match_id"] != "76561198000000000"
+    assert len(bundle["source_match_id"]) == 64
     assert safe["victim_last_snapshot"] == {"x": 10, "y": 20}
     assert safe["facts"]["kill_events"] == [{"weapon": "awp", "note": "player [redacted-id]"}]
     assert safe["facts"]["owner"] == {}
