@@ -12,10 +12,10 @@ import urllib.error
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 
-def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "deepseek", ollama_url: str = "http://127.0.0.1:11434") -> str:
+def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "openai", ollama_url: str = "http://127.0.0.1:11434") -> str:
     """Call selected cloud provider; API keys stay on the local app server."""
     key = (api_key or "").strip()
-    provider = (provider or "deepseek").strip().lower()
+    provider = (provider or "openai").strip().lower()
     if provider != "ollama" and not key:
         raise RuntimeError("Добавьте API-ключ выбранного AI-провайдера в Настройки.")
     system, user_prompt = payload.get("system", ""), payload.get("prompt", "")
@@ -46,7 +46,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
                 "reasoning": {"effort": payload.get("reasoning_effort", "low")}, "max_output_tokens": int(payload.get("max_output_tokens", 3072))}
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     else:
-        raise RuntimeError("Неизвестный AI-провайдер. Выберите DeepSeek или Ollama.")
+        raise RuntimeError("Неизвестный AI-провайдер. Выберите DeepSeek, OpenAI или Ollama.")
     req = urllib.request.Request(url, method="POST", headers=headers, data=json.dumps(body,ensure_ascii=False).encode("utf-8"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response: data = json.loads(response.read().decode("utf-8"))
@@ -57,7 +57,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         if provider == "google":
             candidates = data.get("candidates") or []
             parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-            answer = "\\n".join(p.get("text","") for p in parts if isinstance(p.get("text"),str)).strip()
+            answer = "\n".join(p.get("text","") for p in parts if isinstance(p.get("text"),str)).strip()
             if not answer: raise RuntimeError("Google Gemini не вернул текст ответа.")
             return answer
         if provider == "deepseek":
