@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from vodcoach.engine import analyze
 from vodcoach.models import Level, Role
-from vodcoach.schema import build_match
+from fixture_schema import build_match
 from vodcoach.server import create_app
 from vodcoach.stats import prob_rate_below
 from vodcoach.store import Store

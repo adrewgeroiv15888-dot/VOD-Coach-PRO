@@ -30,6 +30,17 @@ class AnalysisResult:
     grenade_trajectories: list = field(default_factory=list)
     item_events: list = field(default_factory=list)
     player_stats: dict = field(default_factory=dict)
+    capabilities: dict = field(default_factory=dict)
+    kills: list = field(default_factory=list)
+    players: dict = field(default_factory=dict)
+    kill_events: list = field(default_factory=list)
+    shot_events: list = field(default_factory=list)
+    damage_events: list = field(default_factory=list)
+    bomb_events: list = field(default_factory=list)
+    blind_events: list = field(default_factory=list)
+    chat_events: list = field(default_factory=list)
+    raw_events: list = field(default_factory=list)
+    event_counts: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {"match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
@@ -37,7 +48,10 @@ class AnalysisResult:
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
                 "rounds": self.rounds, "warnings": self.warnings,
                 "unknown_side_rounds": self.unknown_side_rounds, "personal_stats": self.personal_stats,
-                "map_snapshots": self.map_snapshots, "grenade_trajectories": self.grenade_trajectories, "item_events": self.item_events, "player_stats": self.player_stats}
+                "map_snapshots": self.map_snapshots, "grenade_trajectories": self.grenade_trajectories, "item_events": self.item_events, "player_stats": self.player_stats, "capabilities": self.capabilities, "kills": self.kills, "players": self.players, "kill_events": self.kill_events,
+                "shot_events": self.shot_events, "damage_events": self.damage_events, "bomb_events": self.bomb_events,
+                "blind_events": self.blind_events, "chat_events": self.chat_events,
+                "raw_events": self.raw_events, "event_counts": self.event_counts}
 
 
 def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = False) -> AnalysisResult:
@@ -63,4 +77,29 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                           team_analysis=team, findings=findings, rounds=review_rounds(match, steamid),
                           warnings=warnings, unknown_side_rounds=info.unknown_rounds,
                           personal_stats=build_personal_stats(match, steamid),
-                          map_snapshots=match.map_snapshots, grenade_trajectories=match.grenade_trajectories, item_events=match.item_events, player_stats=match.player_stats)
+                          map_snapshots=match.map_snapshots, grenade_trajectories=match.grenade_trajectories, item_events=match.item_events, player_stats=match.player_stats,
+                          capabilities=match.capabilities,
+                          kills=[{"tick": k.tick, "round": k.round, "attacker": k.attacker, "victim": k.victim,
+                                  "attacker_side": k.attacker_side, "victim_side": k.victim_side,
+                                  "weapon": k.weapon, "headshot": k.headshot, "thrusmoke": k.thrusmoke,
+                                  "attackerblind": k.attackerblind, "noscope": k.noscope,
+                                  "penetrated": k.penetrated, "assister": k.assister, "is_duel": k.is_duel}
+                                 for k in match.kills],
+                          players={pid: {"name": info.get("name"), "team": info.get("team")}
+                                   for pid, info in match.players.items()},
+                          kill_events=[
+                              {"phase": phase, "tick": k.tick, "round": k.round,
+                               "attacker": k.attacker, "victim": k.victim,
+                               "attacker_name": match.players.get(k.attacker, {}).get("name", k.attacker),
+                               "victim_name": match.players.get(k.victim, {}).get("name", k.victim),
+                               "attacker_side": k.attacker_side, "victim_side": k.victim_side,
+                               "weapon": k.weapon, "headshot": k.headshot, "thrusmoke": k.thrusmoke,
+                               "attackerblind": k.attackerblind, "noscope": k.noscope,
+                               "penetrated": k.penetrated, "assister": k.assister, "is_duel": k.is_duel}
+                              for phase, group in (("round", match.kills),
+                                                   ("post_round", match.post_round_kills),
+                                                   ("unassigned", match.unassigned_kills))
+                              for k in group],
+                          shot_events=match.shot_events, damage_events=match.damage_events, bomb_events=match.bomb_events,
+                          blind_events=match.blind_events, chat_events=match.chat_events,
+                          raw_events=match.raw_events, event_counts=match.event_counts)

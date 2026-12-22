@@ -1,0 +1,410 @@
+"""Go/demoinfocs adapter: converts the authoritative Source 2 replay output to Match."""
+from __future__ import annotations
+
+import hashlib
+from bisect import bisect_left, bisect_right
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from .models import Econ, Kill, Match, Round
+
+
+class GoParserError(RuntimeError):
+    pass
+
+
+def _parser_executable() -> Path:
+    roots = []
+    frozen = getattr(sys, "_MEIPASS", None)
+    if frozen:
+        roots.append(Path(frozen))
+    roots.append(Path(__file__).resolve().parent.parent)
+    for root in roots:
+        candidate = root / "tools" / "cs2-replay-viewer" / ("cs2-parser.exe" if os.name == "nt" else "cs2-parser")
+        if candidate.is_file():
+            return candidate
+    raise GoParserError("Не найден основной CS2-парсер demoinfocs. Переустановите приложение или соберите tools/cs2-replay-viewer/backend.")
+
+
+def _side(team):
+    try:
+        value = int(team)
+    except (TypeError, ValueError):
+        return None
+    return "T" if value == 2 else "CT" if value == 3 else None
+
+
+def _sha1(path: Path) -> str:
+    h = hashlib.sha1()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()[:16]
+
+
+def _prepare_demo_file(source: Path, unpacked: Path) -> Path:
+    """Return an unpacked .dem path, using the caller-owned temporary location."""
+    name = source.name.lower()
+    if name.endswith(".dem"):
+        return source
+    if name.endswith(".dem.gz"):
+        import gzip
+        with gzip.open(source, "rb") as src, unpacked.open("wb") as dst:
+            shutil.copyfileobj(src, dst, 1024 * 1024)
+        return unpacked
+    if name.endswith(".dem.bz2"):
+        import bz2
+        with bz2.open(source, "rb") as src, unpacked.open("wb") as dst:
+            shutil.copyfileobj(src, dst, 1024 * 1024)
+        return unpacked
+    if name.endswith((".dem.zst", ".dem.zstd")):
+        import zstandard
+        with source.open("rb") as src, unpacked.open("wb") as dst:
+            zstandard.ZstdDecompressor().copy_stream(src, dst)
+        return unpacked
+    raise GoParserError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
+
+
+def _buy_type(round_num: int, equipment_value: int) -> str:
+    """Classify the observed average freeze-end loadout value; thresholds are explicit heuristics."""
+    if round_num in (1, 13) and equipment_value <= 1500:
+        return "pistol"
+    if equipment_value < 1500:
+        return "eco"
+    if equipment_value < 3500:
+        return "force"
+    return "full"
+
+
+def _to_match(data: dict, source: Path, match_id: str) -> Match:
+    header = data.get("Header") or {}
+    tick_rate = float(header.get("TickRate") or 64)
+    rounds = []
+    for raw in data.get("Rounds") or []:
+        start = int(raw.get("StartTick") or 0)
+        end = int(raw.get("EndTick") or start)
+        freeze = int(raw.get("FreezetimeEndTick") or 0)
+        rounds.append(Round(
+            num=int(raw.get("RoundNumber") or len(rounds) + 1),
+            start_tick=start, freeze_end_tick=freeze if freeze > 0 else None,
+            end_tick=end, winner_side=_side(raw.get("WinnerTeam")),
+        ))
+    rounds.sort(key=lambda item: item.num)
+    # Frame streams can contain millions of samples. A linear scan through every
+    # round for every player frame made normalization O(frames × rounds), which
+    # was a major avoidable delay on full FACEIT demos.
+    chronological_rounds = sorted(rounds, key=lambda item: item.start_tick)
+    round_starts = [item.start_tick for item in chronological_rounds]
+
+    def round_for_tick(tick: int):
+        index = bisect_right(round_starts, tick) - 1
+        if index < 0:
+            return None
+        candidate = chronological_rounds[index]
+        return candidate if tick <= candidate.end_tick else None
+
+    def post_round_for_tick(tick: int):
+        index = bisect_right(round_starts, tick) - 1
+        if index < 0:
+            return None
+        candidate = chronological_rounds[index]
+        return candidate if candidate.end_tick < tick <= candidate.end_tick + int(tick_rate * 8) else None
+
+    def round_num_for_tick(tick: int):
+        candidate = round_for_tick(tick)
+        return candidate.num if candidate else None
+
+    econ = {}
+    for raw in data.get("Rounds") or []:
+        if not raw.get("EconomyKnown"):
+            continue
+        round_num = int(raw.get("RoundNumber") or 0)
+        for side, value_key, count_key in (
+            ("T", "TeamTEquipmentValue", "TeamTPlayers"),
+            ("CT", "TeamCTEquipmentValue", "TeamCTPlayers"),
+        ):
+            value = int(raw.get(value_key) or 0)
+            count = int(raw.get(count_key) or 0)
+            if round_num and count > 0 and value > 0:
+                econ[(round_num, side)] = Econ(
+                    round=round_num, side=side, equipment_value=value,
+                    buy_type=_buy_type(round_num, value), n_players=count,
+                )
+
+    frames = data.get("PlayerFrames") or []
+    players = {}
+    frame_by_player = {}
+    snapshots = []
+    # The Go replay keeps 16 Hz frames for 3D. The 2D analysis payload only
+    # needs 8 Hz snapshots: this halves retained JSON/IPC/store data on long demos.
+    snapshot_interval = max(1, int(round(tick_rate / 8)))
+    last_snapshot_tick_by_round = {}
+    sampled_ticks_by_round = {}
+    for frame in frames:
+        sid = str(frame.get("SteamID") or "")
+        if not sid or sid == "0":
+            continue
+        tick = int(frame.get("Tick") or 0)
+        frame_by_player.setdefault(sid, []).append(frame)
+        rd = round_for_tick(tick)
+        if rd is None:
+            continue
+        sampled_ticks = sampled_ticks_by_round.setdefault(rd.num, set())
+        if tick not in sampled_ticks:
+            last_tick = last_snapshot_tick_by_round.get(rd.num)
+            if last_tick is None or tick - last_tick >= snapshot_interval:
+                sampled_ticks.add(tick)
+                last_snapshot_tick_by_round[rd.num] = tick
+        if tick not in sampled_ticks:
+            continue
+        team = _side(frame.get("Team"))
+        snapshots.append({
+            "round": rd.num, "tick": tick, "steamid": sid,
+            "name": players.get(sid, {}).get("name", sid), "side": team,
+            "x": float(frame.get("X") or 0), "y": float(frame.get("Y") or 0),
+            "z": float(frame.get("Z") or 0), "yaw": float(frame.get("Yaw") or 0),
+            "pitch": float(frame.get("Pitch") or 0), "health": int(frame.get("Health") or 0),
+            "armor": int(frame.get("Armor") or 0), "active_weapon": frame.get("Weapon") or None,
+            "has_bomb": bool(frame.get("HasBomb")), "has_defuser": bool(frame.get("HasDefuseKit")),
+            "money": int(frame.get("Money") or 0), "inventory": ", ".join(frame.get("Utilities") or []),
+            "is_alive": bool(frame.get("IsAlive")),
+        })
+
+    for raw in data.get("Players") or []:
+        sid = str(raw.get("SteamID") or "")
+        if not sid or sid == "0":
+            continue
+        team = _side(raw.get("Team"))
+        players[sid] = {"name": str(raw.get("Name") or sid), "team": team,
+                        "user_id": None}
+    for sid, player_frames in frame_by_player.items():
+        # Some demos leave disconnected participants unassigned in the final
+        # scoreboard. Recover their stable team identity from their last
+        # recorded in-game side so opponent contribution is not silently lost.
+        observed_team = next((_side(f.get("Team")) for f in reversed(player_frames) if _side(f.get("Team"))), None)
+        if sid not in players:
+            players[sid] = {"name": sid, "team": observed_team, "user_id": None}
+        elif not players[sid].get("team") and observed_team:
+            players[sid]["team"] = observed_team
+
+    # Player names are loaded after the positional frames; hydrate snapshots now.
+    for snapshot in snapshots:
+        snapshot["name"] = players.get(snapshot["steamid"], {}).get("name", snapshot["steamid"])
+
+    frame_ticks = {}
+    for sid, candidates in frame_by_player.items():
+        candidates.sort(key=lambda f: int(f.get("Tick") or 0))
+        frame_ticks[sid] = [int(f.get("Tick") or 0) for f in candidates]
+
+    def side_at(sid, tick):
+        candidates = frame_by_player.get(str(sid), [])
+        if not candidates:
+            return players.get(str(sid), {}).get("team")
+        ticks = frame_ticks[str(sid)]
+        index = bisect_left(ticks, tick)
+        if index <= 0:
+            frame = candidates[0]
+        elif index >= len(candidates):
+            frame = candidates[-1]
+        else:
+            before, after = candidates[index - 1], candidates[index]
+            frame = before if tick - ticks[index - 1] <= ticks[index] - tick else after
+        return _side(frame.get("Team")) or players.get(str(sid), {}).get("team")
+
+    kills, post, outside = [], [], []
+    raw_kills = data.get("Kills") or []
+    for raw in raw_kills:
+        tick = int(raw.get("Tick") or 0)
+        rd = round_for_tick(tick)
+        post_rd = post_round_for_tick(tick)
+        attacker, victim = str(raw.get("KillerSteamID") or ""), str(raw.get("VictimSteamID") or "")
+        kill = Kill(
+            tick=tick, round=rd.num if rd else (post_rd.num if post_rd else None),
+            attacker=attacker or None, victim=victim or None,
+            attacker_side=side_at(attacker, tick), victim_side=side_at(victim, tick),
+            weapon=str(raw.get("Weapon") or "").removeprefix("weapon_").lower(),
+            headshot=bool(raw.get("IsHeadshot")), thrusmoke=bool(raw.get("ThroughSmoke")),
+            attackerblind=bool(raw.get("AttackerBlind")), noscope=bool(raw.get("NoScope")),
+            penetrated=int(raw.get("PenetratedObjects") or 0),
+            assister=str(raw.get("AssisterSteamID") or "") or None,
+        )
+        (kills if rd else post if post_rd else outside).append(kill)
+    kills.sort(key=lambda k: k.tick)
+
+    shot_events = []
+    awp_rounds_hint = {}
+    awp_shots = {}
+    for raw in data.get("ShotEvents") or []:
+        tick = int(raw.get("Tick") or 0)
+        sid = str(raw.get("PlayerSteamID") or "")
+        rd = round_for_tick(tick)
+        weapon = str(raw.get("Weapon") or "").removeprefix("weapon_").lower()
+        shot_events.append({
+            "event": "weapon_fire", "tick": tick, "round": rd.num if rd else None,
+            "fields": {"steamid": sid, "player_steamid": sid, "weapon": weapon,
+                       "x": float(raw.get("X") or 0), "y": float(raw.get("Y") or 0),
+                       "z": float(raw.get("Z") or 0)},
+        })
+        if sid and rd and "awp" in weapon:
+            awp_rounds_hint.setdefault(sid, set()).add(rd.num)
+            player_rounds = awp_shots.setdefault(sid, {})
+            player_rounds[rd.num] = player_rounds.get(rd.num, 0) + 1
+
+    player_stats = {}
+    for raw in data.get("Players") or []:
+        sid = str(raw.get("SteamID") or "")
+        if sid:
+            player_stats[sid] = {
+                "kills": int(raw.get("Kills") or 0), "deaths": int(raw.get("Deaths") or 0),
+                "assists": int(raw.get("Assists") or 0), "adr": float(raw.get("ADR") or 0),
+                "kast": float(raw.get("KAST") or 0), "total_damage": int(raw.get("TotalDamage") or 0),
+                "rounds_played": int(raw.get("RoundsPlayed") or 0),
+                "utility_damage": int(raw.get("UtilityDamage") or 0),
+                "utility_damage_taken": int(raw.get("UtilityDamageTaken") or 0),
+                "utility_throws": int(raw.get("UtilityThrows") or 0),
+                "utility_rounds_with_throws": int(raw.get("UtilityRoundsWithThrows") or 0),
+                "enemies_flashed": int(raw.get("EnemiesFlashed") or 0),
+                "flash_assists": int(raw.get("FlashAssists") or 0),
+            }
+
+    trajectories = []
+    for raw in data.get("Nades") or []:
+        sid = str(raw.get("ThrowerSteamID") or "")
+        start_tick = int(raw.get("Tick") or 0)
+        rd = round_for_tick(start_tick)
+        if rd is None:
+            continue
+        points = [{"tick": int(p.get("Tick") or 0), "x": float(p.get("X") or 0),
+                   "y": float(p.get("Y") or 0), "z": float(p.get("Z") or 0)}
+                  for p in (raw.get("Trajectory3D") or raw.get("Trajectory") or [])]
+        trajectories.append({
+            "round": rd.num, "thrower_steamid": sid, "player": players.get(sid, {}).get("name", sid),
+            "type": str(raw.get("NadeType") or "unknown"), "start_tick": start_tick,
+            "end_tick": int(raw.get("DetonationTick") or start_tick), "points": points,
+        })
+
+    flash_events = []
+    for raw in data.get("Flashes") or []:
+        flash_events.append({"event": "player_blind", "tick": int(raw.get("Tick") or 0),
+            "round": round_num_for_tick(int(raw.get("Tick") or 0)),
+            "fields": {"victim_steamid": str(raw.get("PlayerSteamID") or ""),
+                       "attacker_steamid": str(raw.get("AttackerSteamID") or ""),
+                       "duration": float(raw.get("DurationSeconds") or 0)}})
+
+    warnings = []
+    damage_events = []
+    for raw in data.get("DamageEvents") or []:
+        tick = int(raw.get("Tick") or 0)
+        rd = round_for_tick(tick)
+        damage_events.append({
+            "event": "player_hurt", "tick": tick, "round": rd.num if rd else None,
+            "fields": {
+                "attacker_steamid": str(raw.get("AttackerSteamID") or ""),
+                "victim_steamid": str(raw.get("VictimSteamID") or ""),
+                "weapon": str(raw.get("Weapon") or ""),
+                "dmg_health": int(raw.get("DamageHealth") or 0),
+                "dmg_health_taken": int(raw.get("DamageHealthTaken") or 0),
+                "dmg_armor": int(raw.get("DamageArmor") or 0),
+                "attacker_side": side_at(str(raw.get("AttackerSteamID") or ""), tick),
+                "victim_side": side_at(str(raw.get("VictimSteamID") or ""), tick),
+            },
+        })
+
+    if not snapshots:
+        warnings.append("Парсер не вернул позиционные кадры игроков; 2D Replay недоступен для этой демки.")
+    if not econ:
+        warnings.append("Экономика раундов отсутствует в этой демке или парсер не получил экипировку в конце freeze time.")
+    else:
+        warnings.append("Тип закупки определяется по средней стоимости экипировки в конце freeze time; границы eco/force/full являются эвристикой.")
+    if not damage_events:
+        warnings.append("Подробные события урона не найдены в демке.")
+    if not rounds:
+        raise GoParserError("В демке не обнаружены игровые раунды.")
+    if not kills and raw_kills:
+        warnings.append("События убийств не удалось сопоставить с окнами раундов.")
+    if not trajectories:
+        warnings.append("Траектории гранат в этой демке отсутствуют или не были записаны.")
+    if player_stats and not damage_events:
+        warnings.append("Доступна агрегированная статистика урона/ADR, но подробная лента попаданий в этой демке отсутствует.")
+
+    return Match(
+        match_id=match_id, map_name=str(header.get("MapName") or "unknown"),
+        tick_rate=tick_rate, rounds=rounds, kills=kills, econ=econ, players=players,
+        awp_rounds_hint=awp_rounds_hint, awp_shots=awp_shots,
+        warnings=warnings, source_path=str(source), post_round_kills=post,
+        unassigned_kills=outside, capabilities={
+            "weapon": bool(raw_kills), "positions": bool(snapshots),
+            "grenades": bool(trajectories), "damage_events": bool(damage_events),
+            "player_stats": bool(player_stats), "round_economy": bool(econ), "shot_events": bool(shot_events),
+            "radar_projection": False, "flash_events": bool(flash_events),
+        }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
+        grenade_trajectories=trajectories, blind_events=flash_events,
+        bomb_events=[{
+            "tick": int(raw.get("Tick") or 0),
+            "round": round_num_for_tick(int(raw.get("Tick") or 0)),
+            "event_type": str(raw.get("EventType") or "").lower(),
+            "player_steamid": str(raw.get("PlayerSteamID") or ""),
+            "site": str(raw.get("Site") or ""),
+            "has_kit": bool(raw.get("HasKit")),
+            "x": float(raw.get("X") or 0), "y": float(raw.get("Y") or 0), "z": float(raw.get("Z") or 0),
+        } for raw in (data.get("Bombs") or [])],
+        bomb_time_seconds=float(header.get("BombTimeSeconds") or 40),
+        player_stats=player_stats, damage_events=damage_events, shot_events=shot_events,
+    )
+
+
+def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
+    source = Path(path).expanduser().resolve()
+    if not source.is_file():
+        raise GoParserError(f"Файл демки не найден: {source}")
+    say = progress or (lambda _message: None)
+    executable = _parser_executable()
+    temp_root = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="vodcoach_go_"))
+    temp_root.mkdir(parents=True, exist_ok=True)
+    owned = workdir is None
+    unpacked = temp_root / "input.dem"
+    output = temp_root / "replay.json"
+    try:
+        started = time.perf_counter()
+        decompress_started = started
+        say("Подготовка демки")
+        demo = _prepare_demo_file(source, unpacked)
+        decompress_seconds = time.perf_counter() - decompress_started
+        parse_started = time.perf_counter()
+        say("Парсинг демки (demoinfocs)")
+        completed = subprocess.run(
+            [str(executable), str(demo), "--json-output", str(output)],
+            cwd=str(executable.parent), capture_output=True, text=True, timeout=900,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if completed.returncode:
+            try:
+                detail = json.loads(completed.stdout).get("error") or completed.stderr
+            except (ValueError, AttributeError):
+                detail = completed.stderr or completed.stdout
+            raise GoParserError(f"Go-парсер не смог прочитать демку: {str(detail).strip()[:1400]}")
+        if not output.is_file() or output.stat().st_size == 0:
+            raise GoParserError("Go-парсер не создал JSON с результатами.")
+        say("Нормализация игровых событий")
+        with output.open("r", encoding="utf-8") as stream:
+            parsed_replay = json.load(stream)
+        match = _to_match(parsed_replay, source, _sha1(demo))
+        match.perf.update({
+            "decompress_s": round(decompress_seconds, 4),
+            "go_parse_s": round(time.perf_counter() - parse_started, 4),
+            "total_parse_s": round(time.perf_counter() - started, 4),
+        })
+        return match
+    except subprocess.TimeoutExpired as exc:
+        raise GoParserError("Разбор демки превысил лимит 15 минут.") from exc
+    except (OSError, EOFError) as exc:
+        raise GoParserError(f"Ошибка чтения демки: {exc}") from exc
+    finally:
+        if owned:
+            shutil.rmtree(temp_root, ignore_errors=True)

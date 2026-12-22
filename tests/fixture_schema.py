@@ -1,4 +1,4 @@
-"""Adapter between Awpy DataFrames and the normalized Match model.
+"""Synthetic tabular fixture adapter used only by analyzer unit tests.
 
 Column names are resolved from candidate lists and validated: if a REQUIRED logical column cannot be
 found the load fails loudly with the columns that were actually present, instead of guessing."""
@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Optional
 
-from .models import Econ, Kill, Match, Round
+from vodcoach.models import Econ, Kill, Match, Round
 
 
 class SchemaError(Exception):
@@ -95,7 +95,7 @@ def _b(v: Any) -> bool:
 
 
 def _rows(df: Any) -> tuple[list, list]:
-    """Return (columns, list-of-dict rows) from a polars/pandas frame or list of dicts."""
+    """Return (columns, list-of-dict rows) from a columnar frame or list of dicts."""
     if isinstance(df, list):
         return (list(df[0].keys()) if df else []), df
     if hasattr(df, "to_dicts"):
@@ -188,7 +188,7 @@ def build_match(*, match_id: str, map_name: str, tick_rate: float, rounds_df, ki
         for r in rows:
             sid = _sid(r.get("steamid"))
             if sid:
-                players[sid] = {"name": str(r.get("name") or sid), "team": r.get("team_clan_name")}
+                players[sid] = {"name": str(r.get("name") or sid), "team": r.get("team_clan_name"), "user_id": r.get("user_id") or r.get("userid") or r.get("userID")}
     for k in kills:  # fallback roster
         for sid in (k.attacker, k.victim):
             if sid and sid not in players:

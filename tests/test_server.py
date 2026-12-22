@@ -11,6 +11,13 @@ from vodcoach.store import Store
 def wait(c, jid):
     for _ in range(100):
         j = c.get(f"/api/jobs/{jid}").json()
+        if j["status"] == "done":
+            # Status polling intentionally omits the potentially large result payload.
+            # Fetch it once, after completion, through the dedicated result endpoint.
+            result = c.get(f"/api/jobs/{jid}/result")
+            assert result.status_code == 200
+            j["result"] = result.json()["result"]
+            return j
         if j["status"] != "running":
             return j
         time.sleep(0.05)
@@ -50,3 +57,74 @@ def test_errors_are_reported_not_swallowed(tmp_path):
     j = wait(c, c.post("/api/analyze", json={"path": str(f), "steamid": "nope"}).json()["job_id"])
     assert j["status"] == "error" and "nope" in j["error"]
     assert c.post("/api/explain", json={"finding": {}, "url": "http://127.0.0.1:9"}).status_code == 503
+
+
+
+def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    bundle = tmp_path / "bundle"
+    extractor = bundle / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+    extractor.parent.mkdir(parents=True)
+    extractor.write_bytes(b"test executable")
+    monkeypatch.setattr(server.sys, "_MEIPASS", str(bundle), raising=False)
+
+    game_root = tmp_path / "Counter-Strike Global Offensive"
+    vpk = game_root / "game" / "csgo" / "maps" / "de_mirage.vpk"
+    vpk.parent.mkdir(parents=True)
+    vpk.write_bytes(b"map-vpk")
+
+    calls = []
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        cache = Path(args[args.index("-o") + 1])
+        scene = cache / "maps" / "de_mirage.gltf"
+        scene.parent.mkdir(parents=True, exist_ok=True)
+        scene.write_text('{"asset":{"version":"2.0"}}', encoding="utf-8")
+        return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    c = TestClient(server.create_app(Store(tmp_path / "s.sqlite"), loader=lambda p: weak_opening_match()))
+    response = c.post("/api/3d-viewer/map", json={
+        "map_name": "de_mirage", "game_path": str(game_root)
+    })
+    assert response.status_code == 200
+    started = response.json()
+    assert started["status"] == "preparing"
+    cache_key = started["job_id"]
+
+    status = {}
+    for _ in range(100):
+        status = c.get(f"/api/3d-viewer/map/de_mirage/{cache_key}").json()
+        if status["status"] in {"ready", "error"}:
+            break
+        time.sleep(0.02)
+    assert status["status"] == "ready"
+    assert status["url"].endswith(f"/maps/de_mirage.gltf")
+    assert len(calls) == 1
+
+    cached = c.post("/api/3d-viewer/map", json={
+        "map_name": "de_mirage", "game_path": str(game_root)
+    })
+    assert cached.status_code == 200
+    assert cached.json()["status"] == "ready"
+    assert len(calls) == 1
+
+
+
+def test_3d_map_status_reports_missing_job_instead_of_stalling(tmp_path):
+    c = client(tmp_path, weak_opening_match())
+    response = c.get("/api/3d-viewer/map/de_mirage/123-456")
+    assert response.status_code == 200
+    assert response.json()["status"] == "error"
+    assert "Запросите карту повторно" in response.json()["error"]
+
+
+def test_faceit_lookup_without_key_is_optional(tmp_path):
+    c = client(tmp_path, weak_opening_match())
+    response = c.post("/api/faceit/resolve", json={"steamids": ["76561198000000000"]})
+    assert response.status_code == 200
+    assert response.json() == {"configured": False, "players": {}}

@@ -1,0 +1,438 @@
+import { fromBinary } from '@bufbuild/protobuf';
+import { ReplayScene } from '$lib/renderer/ReplayScene';
+import { ReplayDataSchema, type PlayerFrame, type ReplayData } from '$lib/types/replay/replay_pb';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $('scene') as HTMLCanvasElement;
+const loading = $('loading');
+const status = $('status');
+const tickInput = $('tick') as HTMLInputElement;
+const roundSelect = $('round') as HTMLSelectElement;
+const playerSelect = $('player') as HTMLSelectElement;
+const clockLabel = $('clock');
+const scene = new ReplayScene(canvas);
+
+let replay: ReplayData | null = null;
+let currentTick = 0;
+let maxTick = 0;
+let tickRate = 64;
+let playing = false;
+let speed = 1;
+let lastFrame = 0;
+let selectedPlayer: bigint | null = null;
+let activeRound = 1;
+let firstTeamStartsCT = true;
+let sightVisible = false;
+let activeDemoPath = '';
+let lastHudUpdate = 0;
+const framesByPlayer = new Map<bigint, PlayerFrame[]>();
+const playerNames = new Map<bigint, string>();
+
+function escapeHtml(value: unknown): string {
+  const entities: Record<string, string> = {
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  };
+  return String(value ?? '').replace(/[&<>"']/g, ch => entities[ch] ?? ch);
+}
+
+function showError(message: string) {
+  loading.hidden = false;
+  loading.innerHTML = '<div class="error"></div>';
+  loading.querySelector('.error')!.textContent = message;
+  status.textContent = 'Ошибка загрузки';
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    let detail = response.statusText;
+    try { const payload = await response.json(); detail = payload.detail || detail; } catch {}
+    throw new Error(detail);
+  }
+  return response.json() as Promise<T>;
+}
+
+function latestFrameAt(frames: PlayerFrame[], tick: number): PlayerFrame | null {
+  if (!frames.length) return null;
+  let low = 0, high = frames.length - 1, found = -1;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    if (frames[mid].tick <= tick) { found = mid; low = mid + 1; }
+    else high = mid - 1;
+  }
+  return found >= 0 ? frames[found] : null;
+}
+
+function updateBroadcastHud(force = false) {
+  if (!replay) return;
+  const now = performance.now();
+  if (!force && now - lastHudUpdate < 80) return;
+  lastHudUpdate = now;
+
+  const rounds = [...replay.rounds].sort((a, b) => a.startTick - b.startTick);
+  const round = rounds.find(r => currentTick >= r.startTick && currentTick <= r.endTick) ||
+    [...rounds].reverse().find(r => currentTick >= r.startTick) || rounds[0];
+  if (!round) return;
+
+  activeRound = round.roundNumber;
+  if (roundSelect.value !== String(activeRound)) roundSelect.value = String(activeRound);
+  const firstSideOrientation = (roundNumber: number) => roundNumber <= 12 ||
+    (roundNumber >= 25 && Math.floor((roundNumber - 25) / 3) % 2 === 0);
+  const teamAIsCTAtRound = (roundNumber: number) => firstSideOrientation(roundNumber) === firstTeamStartsCT;
+  let firstTeamScore = 0, secondTeamScore = 0;
+  for (const item of rounds.filter(r => r.roundNumber <= activeRound)) {
+    const teamAIsCT = teamAIsCTAtRound(item.roundNumber);
+    if ((teamAIsCT && item.winnerTeam === 3) || (!teamAIsCT && item.winnerTeam === 2)) firstTeamScore++;
+    else if ((teamAIsCT && item.winnerTeam === 2) || (!teamAIsCT && item.winnerTeam === 3)) secondTeamScore++;
+  }
+  const activeTeamAIsCT = teamAIsCTAtRound(activeRound);
+  const ctScore = activeTeamAIsCT ? firstTeamScore : secondTeamScore;
+  const tScore = activeTeamAIsCT ? secondTeamScore : firstTeamScore;
+  $('hud-ct-score').textContent = String(ctScore);
+  $('hud-t-score').textContent = String(tScore);
+  $('hud-round').textContent = 'ROUND ' + String(activeRound).padStart(2, '0');
+
+  const freezeEnd = round.freezetimeEndTick || round.startTick;
+  const elapsed = Math.max(0, (currentTick - freezeEnd) / tickRate);
+  const remaining = Math.max(0, 115 - Math.floor(elapsed));
+  $('hud-clock').textContent = currentTick < freezeEnd ? 'BUY' :
+    String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
+
+  const iconFiles: Record<string, string> = {
+    ak47: 'ak47.svg', awp: 'awp.svg', m4a1: 'm4a1.svg', m4a1s: 'm4a1_silencer.svg',
+    m4a1_silencer: 'm4a1_silencer.svg', m4a4: 'm4a1.svg', deagle: 'deagle.svg',
+    glock: 'glock.svg', glock18: 'glock.svg', usp: 'usp_silencer.svg', usp_silencer: 'usp_silencer.svg',
+    p2000: 'p2000.svg', hkp2000: 'p2000.svg', p250: 'p250.svg', ssg08: 'ssg08.svg',
+    famas: 'famas.svg', galilar: 'galilar.svg', aug: 'aug.svg', sg556: 'sg556.svg',
+    mp9: 'mp9.svg', mac10: 'mac10.svg', ump45: 'ump45.svg', mp7: 'mp7.svg',
+    mp5sd: 'mp5sd.svg', p90: 'p90.svg', bizon: 'bizon.svg', nova: 'nova.svg',
+    xm1014: 'xm1014.svg', mag7: 'mag7.svg', negev: 'negev.svg', m249: 'm249.svg',
+    fiveseven: 'fiveseven.svg', tec9: 'tec9.svg', cz75a: 'cz75a.svg',
+    elite: 'elite.svg', revolver: 'revolver.svg', scar20: 'scar20.svg', g3sg1: 'g3sg1.svg',
+    hegrenade: 'hegrenade.svg', flashbang: 'flashbang.svg', smokegrenade: 'smokegrenade.svg',
+    molotov: 'inferno.svg', incgrenade: 'inferno.svg', incendiarygrenade: 'inferno.svg',
+    decoy: 'decoy.svg', decoygrenade: 'decoy.svg', kevlar: 'armor.svg',
+    kevlarvest: 'armor.svg', kevlarhelmet: 'armor_helmet.svg', armor: 'armor.svg',
+    helmet: 'armor_helmet.svg', vest: 'armor.svg', defuser: 'defuser.svg',
+    defusekit: 'defuser.svg', c4: 'c4.svg', knife: 'knife.svg', taser: 'taser.svg',
+  };
+  const cleanItem = (item: string) => {
+    const key = item.toLowerCase().replace(/^weapon_/, '').replace(/[^a-z0-9]/g, '');
+    return key;
+  };
+  const itemIcon = (item: string, label: string) => {
+    const file = iconFiles[cleanItem(item)];
+    return file ? '<img class="hud-icon" src="/3d-viewer/equipment-icons/' + file +
+      '" alt="' + escapeHtml(label) + '" title="' + escapeHtml(label) + '">' :
+      '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
+  };
+  const renderTeam = (team: number) => replay!.players
+    .map(p => ({ player: p, frame: latestFrameAt(framesByPlayer.get(p.steamId) || [], currentTick) }))
+    .filter(x => x.frame !== null && x.frame.team === team &&
+      Math.abs(currentTick - x.frame.tick) <= tickRate * 3)
+    .sort((a, b) => Number(b.frame!.isAlive) - Number(a.frame!.isAlive) ||
+      a.player.name.localeCompare(b.player.name))
+    .map(({ player, frame }) => {
+      const f = frame!;
+      const dead = !f.isAlive;
+      const weapon = f.weapon ? f.weapon.replace(/^weapon_/, '').replace(/_/g, ' ') : '';
+      const inventory = f.utilities || [];
+      const hasHelmet = inventory.some(x => /helmet|kevlar \\+ helmet|assaultsuit/i.test(x));
+      const armorKnown = Number.isFinite(f.armor) && f.armor >= 0;
+      const armorIcon = hasHelmet ? 'armor_helmet.svg' : 'armor.svg';
+      // PlayerFrame.Utilities also contains carried guns. Only grenades and
+      // tactical equipment belong in the compact utility row.
+      const utilityItems = inventory.filter(x => /flashbang|smoke|hegrenade|he grenade|molotov|incendiary|decoy|defuse.?kit/i.test(x));
+      const utilityIcons = utilityItems.slice(0, 5).map(x => itemIcon(x, x.replace(/^weapon_/, '').replace(/_/g, ' '))).join('') +
+        (f.hasBomb ? itemIcon('c4', 'C4') : '') +
+        (f.hasDefuseKit ? itemIcon('defuser', 'Defuse kit') : '');
+      return '<div class="hud-player ' + (dead ? 'dead' : '') + '">' +
+        '<div class="hud-player-main"><span class="hud-player-name">' + escapeHtml(player.name) + '</span>' +
+        '<span class="hud-vitals">' + (dead ? '<b class="dead-mark">ELIM</b>' :
+        '<b class="hp-pill">' + Math.max(0, f.health) + '<small>HP</small></b>' +
+        (armorKnown && f.armor > 0 ? '<b class="armor-pill"><img class="hud-icon" src="/3d-viewer/equipment-icons/' + armorIcon + '" alt="Armor">' + f.armor + '</b>' : '')) +
+        '</span></div>' +
+        '<div class="hud-player-gear">' + (weapon ? itemIcon(f.weapon || weapon, weapon) : '') +
+        '<span class="hud-money">$' + Math.max(0, f.money).toLocaleString('en-US') + '</span>' +
+        '<span class="hud-utility-icons">' + utilityIcons + '</span></div></div>';
+    }).join('') || '<span class="muted">Нет данных игроков</span>';
+
+  $('hud-ct-list').innerHTML = renderTeam(3);
+  $('hud-t-list').innerHTML = renderTeam(2);
+
+  const killWindow = Math.floor(tickRate * 7);
+  const feed = replay.kills
+    .filter(k => k.tick <= currentTick && currentTick - k.tick <= killWindow)
+    .slice(-5).reverse();
+  $('hud-killfeed').innerHTML = feed.map(k => {
+    const killer = playerNames.get(k.killerSteamId) || 'Игрок';
+    const victim = playerNames.get(k.victimSteamId) || 'Игрок';
+    const weapon = (k.weapon || '').replace(/^weapon_/, '').replace(/_/g, ' ');
+    return '<div class="hud-kill"><span>' + escapeHtml(killer) + '</span>' +
+      itemIcon(k.weapon || '', weapon) + '<span>' + escapeHtml(victim) + '</span>' +
+      (k.isHeadshot ? '<b class="hs-mark">HS</b>' : '') + '</div>';
+  }).join('');
+}
+
+function setTick(value: number) {
+  currentTick = Math.max(0, Math.min(maxTick, value));
+  scene.setTick(currentTick);
+  tickInput.value = String(Math.floor(currentTick));
+  const seconds = currentTick / Math.max(1, tickRate);
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  clockLabel.textContent = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+  updateBroadcastHud();
+}
+
+function setCamera(mode: 'free' | 'follow' | 'player') {
+  if (!selectedPlayer && mode !== 'free') return;
+  scene.setCamera(mode, mode === 'free' ? null : selectedPlayer);
+  $('free').classList.toggle('active', mode === 'free');
+  $('follow').classList.toggle('active', mode === 'follow');
+  $('pov').classList.toggle('active', mode === 'player');
+  canvas.focus();
+}
+
+function selectPlayer(id: bigint | null) {
+  selectedPlayer = id;
+  playerSelect.value = id === null ? '' : id.toString();
+  if (id !== null) setCamera('follow'); else setCamera('free');
+}
+
+function setRound(roundNumber: number) {
+  const round = replay?.rounds.find(r => r.roundNumber === roundNumber);
+  if (!round) return;
+  activeRound = roundNumber;
+  setTick(round.startTick);
+}
+
+async function loadReplay(demoPath: string) {
+  activeDemoPath = demoPath;
+  try {
+    status.textContent = 'Подготовка демки…';
+    loading.hidden = false;
+    loading.textContent = 'Первый раз разбираю демку. Готовый разбор будет сохранён — следующие открытия быстрее.';
+    const parseStartedAt = Date.now();
+    const parseController = new AbortController();
+    const parseTimeout = window.setTimeout(() => parseController.abort(), 930_000);
+    const parseStatusTimer = window.setInterval(() => {
+      const elapsed = Math.floor((Date.now() - parseStartedAt) / 1000);
+      const minutes = Math.floor(elapsed / 60);
+      const seconds = String(elapsed % 60).padStart(2, '0');
+      loading.textContent = 'Разбираю демку локально… ' + minutes + ':' + seconds +
+        '. Большие матчи могут обрабатываться несколько минут; не закрывай окно.';
+      status.textContent = 'Парсинг 3D Replay · ' + minutes + ':' + seconds;
+    }, 1000);
+    let response: Response;
+    try {
+      response = await fetch('/api/3d-viewer/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: demoPath }),
+        signal: parseController.signal,
+      });
+    } catch (error) {
+      if (parseController.signal.aborted) {
+        throw new Error('Разбор 3D Replay превысил 15 минут. Проверь файл демки и свободную память, затем попробуй ещё раз.');
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(parseTimeout);
+      window.clearInterval(parseStatusTimer);
+    }
+    if (!response.ok) {
+      let detail = response.statusText;
+      try { detail = (await response.json()).detail || detail; } catch {}
+      throw new Error(detail);
+    }
+    const cacheHit = response.headers.get('X-VOD-Replay-Cache') === 'HIT';
+    loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' :
+      'Разбор завершён. Загружаю данные игроков…';
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    replay = fromBinary(ReplayDataSchema, bytes);
+    if (!replay.header?.mapName || !replay.players.length || !replay.frames.length) {
+      throw new Error('В демке не найдены полные данные игроков и карты.');
+    }
+
+    tickRate = replay.header.tickRate || 64;
+    maxTick = Math.max(replay.header.totalTicks || 0, replay.rounds.at(-1)?.endTick || 0, 1);
+    tickInput.max = String(maxTick);
+    framesByPlayer.clear();
+    playerNames.clear();
+    for (const player of replay.players) playerNames.set(player.steamId, player.name);
+    for (const frame of replay.frames) {
+      const list = framesByPlayer.get(frame.steamId);
+      if (list) list.push(frame);
+      else framesByPlayer.set(frame.steamId, [frame]);
+    }
+    for (const list of framesByPlayer.values()) list.sort((a, b) => a.tick - b.tick);
+    const firstRound = [...replay.rounds].sort((a, b) => a.startTick - b.startTick)[0];
+    const orientationPlayer = replay.players.find(p => p.team === 2 || p.team === 3);
+    const orientationFrames = orientationPlayer ? framesByPlayer.get(orientationPlayer.steamId) || [] : [];
+    const firstRoundFrame = firstRound ? orientationFrames.find(f =>
+      f.tick >= firstRound.startTick && f.tick <= firstRound.endTick && (f.team === 2 || f.team === 3)) : null;
+    firstTeamStartsCT = firstRoundFrame ? firstRoundFrame.team === 3 : orientationPlayer?.team === 3;
+
+    scene.setReplay(replay);
+    scene.setAnalysisMode(true);
+    scene.setSightSettings(false, 650, 5, 0.5);
+    scene.setPlayerEquipmentSettings(true, true, true);
+    scene.setDroppedEquipmentSettings(true, true, true, true);
+
+    roundSelect.innerHTML = replay.rounds.map(r =>
+      '<option value="' + r.roundNumber + '">Раунд ' + r.roundNumber + '</option>'
+    ).join('');
+    playerSelect.innerHTML = '<option value="">Выбрать игрока</option>' + replay.players
+      .filter(p => p.team === 2 || p.team === 3)
+      .map(p => '<option value="' + p.steamId.toString() + '">' +
+        (p.team === 3 ? 'CT · ' : 'T · ') + escapeHtml(p.name) + '</option>').join('');
+    roundSelect.value = String(replay.rounds[0]?.roundNumber || 1);
+    $('map-name').textContent = replay.header.mapName.toUpperCase();
+    setTick(replay.rounds[0]?.startTick || 0);
+    updateBroadcastHud(true);
+    status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
+
+    let map: { status: string; url?: string; map_name: string; job_id?: string; error?: string };
+    try {
+      map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
+    } catch (firstError) {
+      const gamePath = window.prompt(
+        'Не удалось автоматически найти CS2. Укажи папку установки "Counter-Strike Global Offensive":'
+      );
+      if (!gamePath) throw firstError;
+      map = await postJson('/api/3d-viewer/map', {
+        map_name: replay.header.mapName, game_path: gamePath
+      });
+    }
+    if (map.status !== 'ready') {
+      const started = Date.now();
+      while (Date.now() - started < 1_800_000) {
+        status.textContent = 'Подготавливаю карту ' + replay.header.mapName +
+          ' в фоне… ' + Math.floor((Date.now() - started) / 1000) + ' сек.';
+        await new Promise(resolve => window.setTimeout(resolve, 1500));
+        const response = await fetch('/api/3d-viewer/map/' +
+          encodeURIComponent(replay.header.mapName) + '/' + encodeURIComponent(map.job_id || ''));
+        if (!response.ok) throw new Error('Не удалось получить статус подготовки 3D-карты.');
+        map = await response.json() as typeof map;
+        if (map.status === 'ready') break;
+        if (map.status === 'error') throw new Error(map.error || 'Не удалось подготовить 3D-карту.');
+      }
+    }
+    if (map.status !== 'ready' || !map.url) {
+      throw new Error('Подготовка 3D-карты заняла слишком много времени. Готовый разбор демки сохранён — повторный запуск не будет парсить её заново.');
+    }
+    status.textContent = 'Загружаю геометрию и текстуры ' + replay.header.mapName + '…';
+    await scene.loadMap(map.url);
+    loading.hidden = true;
+    canvas.focus();
+
+    // Player-agent models are exported from the user's own CS2 pak01 VPK.
+    // If the local build lacks suitable idle/walk/run clips, keep the animated
+    // tactical fallback rather than showing frozen or incorrectly rigged meshes.
+    try {
+      status.textContent = 'Проверяю локальные модели агентов CS2…';
+      const agents = await postJson<{
+        available: boolean;
+        models: { ct?: string; t?: string };
+        warnings: string[];
+      }>('/api/3d-viewer/agents', { map_name: replay.header.mapName });
+      if (agents.available && agents.models.ct && agents.models.t) {
+        const loaded = await scene.loadPlayerModels(agents.models.ct, agents.models.t);
+        status.textContent = loaded
+          ? 'CS2 agent models loaded · map, animation and replay ready'
+          : 'Для этих агентов не найдены подходящие idle/walk/run клипы; используется тактическая модель.';
+      } else {
+        status.textContent = 'Оригинальные агенты недоступны: ' +
+          (agents.warnings || []).join(' · ') + ' · используется тактическая модель.';
+      }
+    } catch (modelError) {
+      status.textContent = 'Модели агентов не загружены; используется тактическая модель. ' +
+        (modelError instanceof Error ? modelError.message : String(modelError));
+    }
+  } catch (error) {
+    showError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function animationFrame(now: number) {
+  if (playing && replay) {
+    if (lastFrame) {
+      const deltaSeconds = Math.max(0, (now - lastFrame) / 1000);
+      const nextTick = currentTick + deltaSeconds * tickRate * speed;
+      if (nextTick >= maxTick) {
+        setTick(maxTick);
+        playing = false;
+        $('play').textContent = '▶';
+      } else {
+        setTick(nextTick);
+      }
+    }
+    lastFrame = now;
+  } else {
+    lastFrame = 0;
+  }
+  requestAnimationFrame(animationFrame);
+}
+
+$('crosscheck').addEventListener('click', async () => {
+  if (!activeDemoPath) return;
+  const button = $('crosscheck') as HTMLButtonElement;
+  button.disabled = true;
+  const previous = status.textContent;
+  status.textContent = 'Сверяю координаты вторым Rust-парсером…';
+  try {
+    const report = await postJson<{
+      engine: string; version: string; frames: number; players: number;
+      moving_players: number; tick_min: number | null; tick_max: number | null;
+      median_tick_gap: number | null; warning: string | null;
+    }>('/api/3d-viewer/diagnostics', { path: activeDemoPath });
+    status.textContent = report.warning ||
+      'Rust ' + report.version + ' · ' + report.frames.toLocaleString('ru-RU') +
+      ' кадров · ' + report.players + ' игроков · движутся: ' +
+      report.moving_players + ' · шаг тиков: ' + (report.median_tick_gap ?? '—');
+  } catch (error) {
+    status.textContent = 'Проверка второго парсера: ' +
+      (error instanceof Error ? error.message : String(error));
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('play').addEventListener('click', () => {
+  if (!replay) return;
+  playing = !playing;
+  $('play').textContent = playing ? 'Ⅱ' : '▶';
+  lastFrame = 0;
+});
+$('back').addEventListener('click', () => setTick(currentTick - tickRate));
+$('forward').addEventListener('click', () => setTick(currentTick + tickRate));
+$('speed').addEventListener('change', e => {
+  speed = Number((e.target as HTMLSelectElement).value) || 1;
+});
+tickInput.addEventListener('input', () => setTick(Number(tickInput.value)));
+roundSelect.addEventListener('change', () => setRound(Number(roundSelect.value)));
+playerSelect.addEventListener('change', () => {
+  const value = playerSelect.value;
+  selectPlayer(value ? BigInt(value) : null);
+});
+$('free').addEventListener('click', () => setCamera('free'));
+$('follow').addEventListener('click', () => setCamera('follow'));
+$('pov').addEventListener('click', () => setCamera('player'));
+$('sight').addEventListener('change', e => {
+  sightVisible = (e.target as HTMLInputElement).checked;
+  scene.setSightSettings(sightVisible, 650, 5, 0.5);
+});
+scene.setPlayerSelectHandler(selectPlayer);
+requestAnimationFrame(animationFrame);
+document.addEventListener('visibilitychange', () => { lastFrame = 0; });
+
+const params = new URLSearchParams(window.location.search);
+const demoPath = params.get('demo') || '';
+if (demoPath) void loadReplay(demoPath);
+else showError('Сначала открой демку в VOD Coach PRO, затем выбери «3D Replay».');
+window.addEventListener('beforeunload', () => scene.dispose());

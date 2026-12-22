@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 32" role="img" aria-label="AUG">
+  <g fill="#fff">
+    <path d="M4 13h11l4-3h13l5-2h17l5 3h10l4 2h12l5-3h11l5 3h13v6h-13l-4 3h-8l-4-3H78l-4 3h-9l-4-3H48l-4 3H31l-4-3h-9l-2-4H4z"/>
+    <path d="M34 8h19V5h8v6H34zM69 9h12v3H69zM93 8h9v3h-9zM22 18h10l-2 8H18zM55 19h8l2 5h-8zM78 19h8l2 5h-8z"/>
+  </g>
+</svg>

@@ -1,11 +1,15 @@
 """Local SQLite storage. All data stays on the machine."""
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
+import logging
 import os
 import sqlite3
 import threading
 import time
+import uuid
 from pathlib import Path
 
 
@@ -25,9 +29,23 @@ CREATE INDEX IF NOT EXISTS ix_f ON findings(steamid, key);
 """
 
 
+# High-volume replay telemetry is stored as a compressed sidecar, not one SQLite TEXT value.
+# SQLite remains the index and source of truth for compact analysis metadata/findings.
+log = logging.getLogger("vodcoach.store")
+
+
+TELEMETRY_FIELDS = (
+    "map_snapshots", "grenade_trajectories", "item_events", "player_stats",
+    "shot_events", "damage_events", "bomb_events", "blind_events",
+    "chat_events", "raw_events", "event_counts", "kill_events",
+)
+
+
 class Store:
     def __init__(self, path: str | Path | None = None):
         self.path = str(path or default_db_path())
+        self.telemetry_dir = Path(self.path).resolve().parent / (Path(self.path).name + ".telemetry")
+        self.telemetry_dir.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, check_same_thread=False, timeout=10)
         self.db.row_factory = sqlite3.Row
         self._lock = threading.RLock()   # one connection shared by server threads: serialize all access
@@ -43,17 +61,90 @@ class Store:
         with self._lock:
             return self._save(result, source_path)
 
+    def _telemetry_path(self, match_id: str, steamid: str, token: str | None = None) -> Path:
+        key = hashlib.sha256(f"{match_id}|{steamid}".encode("utf-8")).hexdigest()
+        suffix = f"-{token}" if token else ""
+        return self.telemetry_dir / f"{key}{suffix}.json.gz"
+
+    def _remove_telemetry_file(self, filename: str | None) -> None:
+        if not filename or Path(filename).name != filename or "/" in filename or "\\" in filename:
+            return
+        try:
+            (self.telemetry_dir / filename).unlink(missing_ok=True)
+        except OSError:
+            log.warning("Не удалось удалить файл телеметрии %s", filename, exc_info=True)
+
     def _save(self, result: dict, source_path: str = "") -> None:
         mid, sid = result["match_id"], result["steamid"]
-        with self.db:
-            self.db.execute("DELETE FROM findings WHERE match_id=? AND steamid=?", (mid, sid))
-            self.db.execute("INSERT OR REPLACE INTO analyses VALUES(?,?,?,?,?,?,?,?,?)",
-                            (mid, sid, time.time(), result["map_name"], result["player_name"], result["role_used"],
-                             int(result["team_analysis"]), source_path, json.dumps(result, ensure_ascii=False)))
-            for f in result["findings"]:
-                self.db.execute("INSERT INTO findings VALUES(?,?,?,?,?,?,?,?)",
-                                (mid, sid, f["key"], f["level"], f["confidence"], int(f["is_issue"]), f["severity"],
-                                 json.dumps(f, ensure_ascii=False)))
+        existing = self.db.execute(
+            "SELECT payload FROM analyses WHERE match_id=? AND steamid=?", (mid, sid)
+        ).fetchone()
+        old_filename = None
+        if existing:
+            try:
+                old_filename = json.loads(existing["payload"]).get("_telemetry_file")
+            except (TypeError, ValueError):
+                pass
+
+        compact = dict(result)
+        telemetry = {key: compact.pop(key) for key in TELEMETRY_FIELDS if key in compact}
+        new_path = None
+        if any(value for value in telemetry.values()):
+            new_path = self._telemetry_path(mid, sid, uuid.uuid4().hex)
+            tmp = new_path.with_suffix(new_path.suffix + f".{os.getpid()}.tmp")
+            try:
+                # Stream JSON directly into gzip: do not create a second giant string in RAM.
+                with tmp.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6) as zipped:
+                    import io
+                    text_stream = io.TextIOWrapper(zipped, encoding="utf-8")
+                    json.dump(telemetry, text_stream, ensure_ascii=False, separators=(",", ":"))
+                    text_stream.flush()
+                    text_stream.detach()
+                os.replace(tmp, new_path)
+            finally:
+                tmp.unlink(missing_ok=True)
+            compact["_telemetry_file"] = new_path.name
+        else:
+            # Keep explicit empty collections in the compact row for stable API contracts.
+            compact.update(telemetry)
+
+        payload = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+        try:
+            with self.db:
+                self.db.execute("DELETE FROM findings WHERE match_id=? AND steamid=?", (mid, sid))
+                self.db.execute("INSERT OR REPLACE INTO analyses VALUES(?,?,?,?,?,?,?,?,?)",
+                                (mid, sid, time.time(), result["map_name"], result["player_name"], result["role_used"],
+                                 int(result["team_analysis"]), source_path, payload))
+                for finding in result["findings"]:
+                    self.db.execute("INSERT INTO findings VALUES(?,?,?,?,?,?,?,?)",
+                                    (mid, sid, finding["key"], finding["level"], finding["confidence"],
+                                     int(finding["is_issue"]), finding["severity"],
+                                     json.dumps(finding, ensure_ascii=False, separators=(",", ":"))))
+        except Exception:
+            if new_path is not None:
+                self._remove_telemetry_file(new_path.name)
+            raise
+
+        if old_filename and old_filename != (new_path.name if new_path else None):
+            self._remove_telemetry_file(old_filename)
+
+    def _hydrate(self, payload: str) -> dict:
+        result = json.loads(payload)
+        filename = result.pop("_telemetry_file", None)
+        if filename:
+            # Never allow a database value to escape the dedicated telemetry directory.
+            if Path(filename).name != filename or "/" in filename or "\\" in filename:
+                raise ValueError("invalid telemetry sidecar reference")
+            path = self.telemetry_dir / filename
+            try:
+                with gzip.open(path, "rt", encoding="utf-8") as stream:
+                    telemetry = json.load(stream)
+                result.update(telemetry)
+            except (OSError, EOFError, json.JSONDecodeError) as exc:
+                result.setdefault("warnings", []).append(f"Не удалось загрузить телеметрию результата: {exc}")
+                for key in TELEMETRY_FIELDS:
+                    result.setdefault(key, {} if key in ("player_stats", "event_counts") else [])
+        return result
 
     def list_analyses(self) -> list[dict]:
         with self._lock:
@@ -70,16 +161,26 @@ class Store:
 
     def _get(self, match_id: str, steamid: str) -> dict | None:
         r = self.db.execute("SELECT payload FROM analyses WHERE match_id=? AND steamid=?", (match_id, steamid)).fetchone()
-        return json.loads(r["payload"]) if r else None
+        return self._hydrate(r["payload"]) if r else None
 
     def delete(self, match_id: str, steamid: str) -> None:
         with self._lock:
             return self._delete(match_id, steamid)
 
     def _delete(self, match_id: str, steamid: str) -> None:
+        row = self.db.execute(
+            "SELECT payload FROM analyses WHERE match_id=? AND steamid=?", (match_id, steamid)
+        ).fetchone()
+        filename = None
+        if row:
+            try:
+                filename = json.loads(row["payload"]).get("_telemetry_file")
+            except (TypeError, ValueError):
+                pass
         with self.db:
             self.db.execute("DELETE FROM analyses WHERE match_id=? AND steamid=?", (match_id, steamid))
             self.db.execute("DELETE FROM findings WHERE match_id=? AND steamid=?", (match_id, steamid))
+        self._remove_telemetry_file(filename)
 
     def issue_findings(self, steamid: str, last_n: int = 20) -> tuple[int, list[dict]]:
         with self._lock:
@@ -101,11 +202,5 @@ class Store:
             rows = self.db.execute(
                 "SELECT payload, source_path FROM analyses ORDER BY analyzed_at, match_id, steamid"
             ).fetchall()
-            return [{"result": json.loads(r["payload"]), "source_path": r["source_path"]} for r in rows]
+            return [{"result": self._hydrate(r["payload"]), "source_path": r["source_path"]} for r in rows]
 
-    def all_rows(self) -> dict:
-        with self._lock:
-            return self._all_rows()
-
-    def _all_rows(self) -> dict:
-        return {"analyses": [dict(r) for r in self.db.execute("SELECT * FROM analyses")]}

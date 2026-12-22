@@ -8,7 +8,8 @@ def test_pro_knowledge_api_and_dashboard(tmp_path):
     client = TestClient(create_app(Store(tmp_path / "store.sqlite")))
     page = client.get("/")
     assert page.status_code == 200
-    assert "/pro-knowledge.js" in page.text
+    assert 'id="page-knowledge"' in page.text
+    assert "/pro-knowledge.js" not in page.text
     script = client.get("/pro-knowledge.js")
     assert script.status_code == 200
     assert "Импортировать демки" in script.text

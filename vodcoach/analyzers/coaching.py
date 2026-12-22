@@ -24,44 +24,89 @@ CS2_SOURCES = [
 
 
 def death_improvement(review: dict) -> dict:
-    """Prepare neutral, evidence-led context; a death or missing trade is not proof of a mistake."""
+    """Build an episode-specific evidence card; never recycle a generic coaching verdict."""
     pc = review.get("position_context") or {}
+    side = str(review.get("side") or "").upper()
     status = review.get("trade_status")
-    weapon = str(pc.get("active_weapon") or "").lower()
-    snapshot_age = pc.get("snapshot_age_seconds")
-    facts = []
-    questions = [
-        "Какую задачу решал игрок: забрать пространство, проверить тайминг, получить информацию, удержать позицию или поддержать выход?",
-        "Что игрок мог знать в тот момент, а что стало видно только при просмотре демки?",
-        "Был ли пик оправдан таймингом, преимуществом по информации, гранатой или давлением команды?",
-    ]
-    if review.get("opening_death"):
-        facts.append("Это первая смерть раунда. Сам по себе первый проигранный контакт не означает ошибку: важно, что команда получила или потеряла из-за этого выхода.")
-    if status == "traded":
-        facts.append("После смерти был зафиксирован ответный фраг. Это факт результата размена, но не автоматическое доказательство правильности исходного решения.")
-    elif status == "untraded":
-        facts.append("Ответный фраг сразу после смерти не зафиксирован. Это описание результата, а не доказательство, что игрок обязан был играть ближе к союзнику.")
-    elif status == "no_teammates_alive":
-        facts.append("На момент смерти живых союзников не осталось. Решение о продолжении раунда нужно оценивать с учётом времени, бомбы, позиции и ценности сохранения оружия.")
-    if pc:
-        questions.append("Было ли одиночное действие намеренным: например, контроль другой зоны, ловля ротации или тайминг под командное давление?")
-        questions.append("Была ли у союзника реальная линия поддержки и мог ли он помочь с учётом геометрии карты?")
-    if "awp" in weapon and snapshot_age is not None and snapshot_age <= 1.0:
-        facts.append("В свежем снимке перед смертью активной указана AWP. Сам снимок не подтверждает, что игрок держал её в момент смерти или уже раскрыл позицию.")
-        questions.append("Был ли повторный пик из уже раскрытого угла, или игрок впервые проверял важную линию?")
-    if pc.get("health") is not None:
-        facts.append(f"В ближайшем снимке перед смертью было {pc['health']} HP.")
-    if pc.get("enemies_nearby") is not None:
-        facts.append(f"В сохранённом снимке рядом учитывалось соперников: {pc['enemies_nearby']}. Это не доказывает, что они были видны игроку.")
+    elapsed = review.get("time_in_round")
+    mates = review.get("teammates_alive")
+    enemies = review.get("enemies_alive")
+    category = review.get("review_category") or "недостаточно данных для вердикта"
+    facts, questions = [], []
 
+    if review.get("round") is not None:
+        facts.append(f"Раунд {review['round']} · сторона {side or 'не определена'}")
+    if elapsed is not None:
+        try:
+            remaining = max(0, 115 - float(elapsed))
+            facts.append(f"До конца стандартного таймера оставалось около {int(remaining // 60):02d}:{int(remaining % 60):02d}")
+        except (TypeError, ValueError):
+            remaining = None
+    else:
+        remaining = None
+    if mates is not None and enemies is not None:
+        facts.append(f"До контакта: {int(mates) + 1} игроков своей стороны против {int(enemies)} соперников")
+    if review.get("opening_death"):
+        facts.append("Это первая смерть раунда в первом зарегистрированном контакте.")
+        questions.append("Какую ценность должен был дать первый контакт: пространство, информация, пик под тайминг или размен?")
+    if status == "traded":
+        facts.append("После смерти зарегистрирован ответный фраг в окне размена.")
+    elif status == "untraded":
+        facts.append("Ответный фраг в окне размена не зафиксирован; это не доказывает, что поддержка была возможна.")
+        questions.append("Кто из союзников мог поддержать контакт по позиции и времени, а кто физически не успевал? Проверь также контроль другой зоны.")
+    elif status == "no_teammates_alive":
+        facts.append("На момент смерти живых союзников не осталось.")
+        questions.append("Был ли шанс выиграть время, сохранить оружие или изменить позицию вместо повторного контакта?")
+
+    if pc:
+        if pc.get("health") is not None:
+            facts.append(f"Ближайший позиционный снимок: {pc['health']} HP")
+        if pc.get("active_weapon"):
+            facts.append(f"В снимке указано оружие: {pc['active_weapon']}")
+        if pc.get("snapshot_age_seconds") is not None:
+            facts.append(f"Снимок сделан за {pc['snapshot_age_seconds']} с до события; он не показывает непрерывное движение.")
+        if pc.get("nearest_teammate_distance") is not None:
+            facts.append(f"Ближайший союзник находился в {pc['nearest_teammate_distance']} игровых единицах по прямой; это не подтверждает линию видимости.")
+            questions.append("Была ли между игроками реальная линия поддержки или мешали стены, высота и угол?")
+        if pc.get("killer_distance") is not None:
+            facts.append(f"Расстояние до убийцы в сохранённом снимке: {pc['killer_distance']} игровых единиц по прямой.")
+        questions.append("Как менялась позиция игрока между последним снимком и контактом?")
+        if pc.get("active_weapon") and "awp" in str(pc.get("active_weapon")).lower():
+            questions.append("Это был повторный пик с раскрытой AWP-позиции или первый контакт с линии?")
+    else:
+        questions.append("Где именно находился игрок и какие углы/маршруты были доступны в момент контакта? Позиционный снимок отсутствует.")
+
+    if side == "CT":
+        questions.append("Была ли задача удержать пространство и дождаться ротации или нужно было активно оспорить участок?")
+    elif side == "T":
+        questions.append("Был ли контакт частью синхронного выхода, сплита, позднего lurk или самостоятельного контроля пространства?")
+    if remaining is not None and remaining <= 35:
+        questions.append("Как оставшееся время меняло ценность ожидания, ротации, utility и сохранения оружия?")
+
+    if review.get("opening_death"):
+        action = "Разбери первый контакт как решение о получении пространства/информации: сравни риск с тем, что команда реально получила после него. Сам факт первой смерти не делает решение ошибкой."
+    elif status == "no_teammates_alive":
+        action = "Это уже ситуация последнего выжившего. Оцени ценность времени, сохранения оружия и возможности изолировать дуэль, а не только шанс на фраг."
+    elif status == "traded":
+        action = "Размен состоялся. Проверь, был ли исходный контакт выгоден по пространству и численности, а не считай сам размен автоматическим оправданием."
+    elif status == "untraded":
+        action = "Ответного фрага не было. Проверь конкретную геометрию и тайминг поддержки; не делай вывод «надо было держаться ближе» без подтверждения."
+    else:
+        action = "По текущим событиям можно зафиксировать исход эпизода, но для вердикта о решении нужно восстановить позицию, задачу и доступную информацию."
+
+    if pc and pc.get("active_weapon") and "awp" in str(pc.get("active_weapon")).lower():
+        action += " Отдельно проверь, был ли это повторный пик с уже раскрытой AWP-позиции или первый контакт с линии."
+    if remaining is not None and remaining <= 20:
+        action += " При таком остатке времени сравни риск контакта с ценностью задержки/сохранения."
+    why = "Основание оценки: " + (" ".join(facts) if facts else "в демке мало подтверждённых данных.") + " Killfeed не показывает намерение, видимость и коммуникацию."
     return {
-        "assessment": "недостаточно данных для вердикта",
-        "action": "Не объявляем этот пик ошибкой только потому, что он закончился смертью. Сначала нужно понять его цель, тайминг и пользу для команды.",
-        "why": "Событие смерти и статус размена описывают результат, но не объясняют качество решения. В этой демке не всегда записаны намерение игрока, его информация и видимость.",
-        "principle": "Оцениваем решение по информации, доступной игроку до контакта, а не по тому, что зритель узнал после смерти.",
+        "assessment": category,
+        "action": action,
+        "why": why,
+        "principle": "Оценивай решение по задаче и информации до контакта; результат дуэли — только один из факторов.",
         "facts": facts,
         "questions": questions,
-        "confidence": "нейтральная оценка; требуется разбор контекста",
+        "confidence": "подтверждены только перечисленные события и позиционные снимки",
         "sources": [],
         "tactical_scenarios": tactical_scenarios_for_death(review),
     }

@@ -41,6 +41,16 @@ def test_engine_includes_personal_stats_in_serialized_result():
     assert result["map_snapshots"] == match.map_snapshots
     assert result["personal_stats"]["kills"] == 1
     assert result["personal_stats"]["by_weapon"]["ak47"]["kills"] == 1
+    assert result["kills"][0]["attacker"] == "1"
+    assert result["kills"][0]["is_duel"] is True
+    assert result["kills"][0]["weapon"] == "ak47"
+    assert result["kill_events"][0]["phase"] == "round"
+    assert result["damage_events"] == []
+    assert result["bomb_events"] == []
+    assert result["event_counts"] == {}
+    assert result["players"]["1"]["name"] == "P1"
+    assert result["capabilities"]["weapon"] is True
+    assert "grenades" not in result["capabilities"]
 
 
 def test_each_death_gets_its_own_round_context_and_advice():
@@ -87,3 +97,67 @@ def test_weapon_labels_are_readable_for_new_players():
     assert weapon_label("Elite") == "Dual Berettas"
     assert weapon_label("weapon_elite") == "Dual Berettas"
     assert weapon_label("weapon_awp") == "AWP"
+
+
+def test_personal_stats_use_official_adr_when_available():
+    match = make(1, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T"})
+    match.player_stats["1"] = {"adr": 87.5}
+    stats = build_personal_stats(match, "1")
+    assert stats["adr"] == 87.5
+    assert stats["damage_total"] is None
+
+
+def test_personal_stats_fallback_adr_requires_attributed_damage_events():
+    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
+    match.damage_events = [
+        {"round": 1, "tick": 100, "fields": {"attacker_steamid": "1", "dmg_health": 42}},
+        {"round": 1, "tick": 101, "fields": {"attacker_steamid": "2", "dmg_health": 99}},
+        {"round": 1, "tick": 102, "fields": {"dmg_health": 80}},
+    ]
+    stats = build_personal_stats(match, "1")
+    assert stats["damage_total"] == 42.0
+    assert stats["damage_events_used"] == 1
+    assert stats["adr"] == 21.0
+
+
+def test_personal_stats_fallback_adr_matches_attacker_name_when_steamid_missing():
+    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
+    match.damage_events = [
+        {"round": 1, "tick": 100, "fields": {"attacker_name": "P1", "dmg_health": 53}},
+        {"round": 1, "tick": 101, "fields": {"attacker_name": "P2", "dmg_health": 99}},
+    ]
+    stats = build_personal_stats(match, "1")
+    assert stats["damage_total"] == 53.0
+    assert stats["adr"] == 26.5
+    assert stats["adr_source"] == "player_hurt"
+
+
+def test_utility_throws_fall_back_to_player_attributed_weapon_fire_events():
+    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
+    match.raw_events = [
+        {"event": "weapon_fire", "round": 1, "fields": {"user_name": "P1", "weapon": "weapon_smokegrenade"}},
+        {"event": "weapon_fire", "round": 1, "fields": {"user_name": "P1", "weapon": "weapon_flashbang"}},
+        {"event": "weapon_fire", "round": 1, "fields": {"user_name": "P2", "weapon": "weapon_hegrenade"}},
+    ]
+    utility = build_personal_stats(match, "1")["utility"]
+    assert utility["available"] is True
+    assert utility["throws"] == 2
+    assert utility["throws_source"] == "weapon_fire"
+    assert utility["rounds_with_throws"] == 1
+
+
+def test_position_context_index_is_reused_and_returns_nearest_prior_frame():
+    match = make(1, [kill(1, 5, "7", "1", side_att="CT", weapon="awp")], {1: "T"})
+    death_tick = match.kills[0].tick
+    match.map_snapshots = [
+        {"round": 1, "tick": death_tick - 24, "steamid": "1", "name": "P1", "side": "T", "x": 0.0, "y": 0.0},
+        {"round": 1, "tick": death_tick - 24, "steamid": "7", "name": "P7", "side": "CT", "x": 300.0, "y": 0.0},
+        {"round": 1, "tick": death_tick - 8, "steamid": "1", "name": "P1", "side": "T", "x": 10.0, "y": 0.0},
+        {"round": 1, "tick": death_tick - 8, "steamid": "7", "name": "P7", "side": "CT", "x": 310.0, "y": 0.0},
+    ]
+    first = build_personal_stats(match, "1")["death_reviews"][0]["position_context"]
+    index = match._position_context_index
+    second = build_personal_stats(match, "1")["death_reviews"][0]["position_context"]
+    assert match._position_context_index is index
+    assert first["snapshot_tick"] == death_tick - 8
+    assert second["nearest_enemy_distance"] == 300

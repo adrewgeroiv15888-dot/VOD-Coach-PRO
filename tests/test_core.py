@@ -1,4 +1,3 @@
-import gzip
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -12,7 +11,7 @@ from vodcoach.engine import analyze
 from vodcoach.analyzers.personal import _derived_clutch_wins
 from vodcoach.models import Level, Role
 from vodcoach.recurring import recurring_patterns
-from vodcoach.schema import SchemaError, norm_side, resolve
+from fixture_schema import SchemaError, norm_side, resolve
 from vodcoach.stats import prob_a_greater_b, prob_rate_below
 from vodcoach.store import Store
 from vodcoach.sync import export_bundle, import_bundle
@@ -43,23 +42,7 @@ def test_side_normalisation():
     assert norm_side(2) == "T" and norm_side("ct") == "CT" and norm_side("spec") is None and norm_side(None) is None
 
 
-def test_normalize_grenade_trajectories_groups_real_projectile_points():
-    match = make(1, [kill(1, 5, "1", "6")], {1: "T"})
-    rows = [
-        {"tick": 100, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
-         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 1, "y": 2, "z": 3},
-        {"tick": 102, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
-         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 4, "y": 5, "z": 6},
-        {"tick": 105, "start_tick": 100, "end_tick": 105, "entity_id": 7, "entity_serial": 2,
-         "type": "smoke", "thrower_name": "P1", "thrower_side": "T", "x": 7, "y": 8, "z": 9},
-    ]
-    paths = parser.normalize_grenade_trajectories(rows, match.rounds)
-    assert len(paths) == 1
-    assert paths[0]["round"] == 1 and paths[0]["player"] == "P1"
-    assert [p["tick"] for p in paths[0]["points"]] == [100, 102, 105]
-
-
-def test_parser_rejects_garbage_with_real_awpy(tmp_path):
+def test_parser_rejects_garbage_with_go_parser(tmp_path):
     f = tmp_path / "bad.dem"
     f.write_bytes(b"definitely not a demo" * 50)
     with pytest.raises(parser.DemoParseError) as e:
@@ -68,16 +51,16 @@ def test_parser_rejects_garbage_with_real_awpy(tmp_path):
 
 
 def test_parser_gz_roundtrip_and_errors(tmp_path):
+    import gzip
+    from vodcoach.go_parser import GoParserError, _prepare_demo_file
+
     raw = tmp_path / "x.dem.gz"
-    with gzip.open(raw, "wb") as g:
-        g.write(b"payload")
-    out = parser.prepare_demo_file(raw, tmp_path / "out") if (tmp_path / "out").mkdir() is None else None
+    with gzip.open(raw, "wb") as stream:
+        stream.write(b"payload")
+    out = _prepare_demo_file(raw, tmp_path / "unpacked.dem")
     assert out.read_bytes() == b"payload" and out.suffix == ".dem"
-    with pytest.raises(parser.DemoParseError):
-        parser.prepare_demo_file(tmp_path / "nope.dem")
-    other = tmp_path / "a.txt"; other.write_text("x")
-    with pytest.raises(parser.DemoParseError):
-        parser.prepare_demo_file(other)
+    with pytest.raises(GoParserError, match="Поддерживаются"):
+        _prepare_demo_file(tmp_path / "a.txt", tmp_path / "unpacked.dem")
 
 
 # ---------- scenario builders ----------
@@ -282,9 +265,9 @@ def test_sync_roundtrip(tmp_path):
 
 # ---------- Cloud AI (mocked transport; no real API key or network) ----------
 def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypatch):
-    seen = {}
+    seen = {"payloads": []}
     def fake_cloud(payload, api_key, model, timeout, provider="groq", ollama_url="http://127.0.0.1:11434"):
-        seen["payload"] = payload
+        seen["payloads"].append(payload)
         seen["api_key"] = api_key
         seen["model"] = model
         return "Полный разбор."
@@ -311,12 +294,13 @@ def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypat
                 "improvement": {"facts": ["Ближайший союзник находился примерно в 2,5 м"], "action": "Проверь тайминг."}}]},
     }
     out = llm.explain_demo(analysis, model="m", api_key="test-key")
-    prompt = seen["payload"]["prompt"]
+    prompts = "\\n".join(item["prompt"] for item in seen["payloads"])
     assert out["text"] == "Полный разбор."
+    assert out["coverage"]["rounds_reviewed"] == 1
     assert seen["api_key"] == "test-key" and seen["model"] == "m"
-    assert "P1" in prompt and "Enemy" in prompt and "full" in prompt and "Star" in prompt
-    assert "Ближайший союзник находился примерно" not in prompt
-    assert "76561198000000001" not in prompt
+    assert "P1" in prompts and "Enemy" in prompts and "full" in prompts and "Star" in prompts
+    assert "Ближайший союзник находился примерно" not in prompts
+    assert "76561198000000001" not in prompts
 
 
 def test_llm_explain_moment_uses_positive_decision_system_prompt(monkeypatch):
@@ -347,3 +331,125 @@ def test_llm_explain_against_mock_cloud_transport(monkeypatch):
     assert out["text"] == "Пересказ." and out["disclaimer"]
     assert "ТОЛЬКО" in seen["payload"]["prompt"]
     assert "killer_distance_m" in seen["payload"]["prompt"] and "не доказывают" in seen["payload"]["system"]
+
+
+def test_openai_responses_transport_uses_responses_api(monkeypatch):
+    captured = {}
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return json.dumps({
+                "output": [{
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": "Проверь тайминг выхода."}],
+                }]
+            }).encode("utf-8")
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["headers"] = dict(request.header_items())
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    answer = llm._cloud_text(
+        {"system": "Ты тренер.", "prompt": "Разбери эпизод."},
+        api_key="test-secret",
+        model="gpt-6-luna",
+        timeout=30,
+        provider="openai",
+    )
+    assert answer == "Проверь тайминг выхода."
+    assert captured["url"] == "https://api.openai.com/v1/responses"
+    assert captured["headers"]["Authorization"] == "Bearer test-secret"
+    assert captured["body"]["model"] == "gpt-6-luna"
+    assert captured["body"]["reasoning"]["effort"] == "low"
+    assert captured["body"]["instructions"] == "Ты тренер."
+    assert captured["body"]["input"] == "Разбери эпизод."
+
+
+
+def test_settings_migrate_retired_ai_providers_to_openai(tmp_path):
+    from vodcoach.settings import Settings
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ai_provider": "groq", "ai_model": "openai/gpt-oss-120b", "role": "rifler"}), encoding="utf-8")
+    settings = Settings(path)
+    assert settings.get()["ai_provider"] == "openai"
+    assert settings.get()["ai_model"] == "gpt-6.2-sol"
+    assert settings.get()["role"] == "rifler"
+
+
+def test_settings_protect_api_key_at_rest_on_windows(tmp_path):
+    import os
+    from vodcoach.settings import Settings
+
+    path = tmp_path / "settings.json"
+    settings = Settings(path)
+    settings.update({"ai_api_key": "release-test-secret"})
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if os.name == "nt":
+        assert saved["ai_api_key"].startswith("dpapi:v1:")
+    else:
+        assert saved["ai_api_key"] == "release-test-secret"
+    assert Settings(path).get()["ai_api_key"] == "release-test-secret"
+
+
+
+def test_legacy_ollama_model_is_migrated_to_ollama_setting(tmp_path):
+    from vodcoach.settings import Settings
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ai_provider": "ollama", "ai_model": "qwen3:14b"}), encoding="utf-8")
+    settings = Settings(path).get()
+    assert settings["ai_provider"] == "ollama"
+    assert settings["ollama_model"] == "qwen3:14b"
+    assert settings["ai_model"] == "gpt-6.2-sol"
+
+
+def test_ai_provider_uses_its_own_model_setting():
+    from vodcoach.server import _configured_ai_model
+
+    assert _configured_ai_model({"ai_provider": "openai", "ai_model": "gpt-6.2-sol",
+                                 "ollama_model": "qwen3:14b"}) == "gpt-6.2-sol"
+    assert _configured_ai_model({"ai_provider": "ollama", "ai_model": "gpt-6.2-sol",
+                                 "ollama_model": "qwen3:14b"}) == "qwen3:14b"
+
+
+
+def test_previous_default_cloud_model_moves_to_cost_efficient_sol(tmp_path):
+    from vodcoach.settings import Settings
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ai_provider": "openai", "ai_model": "gpt-6-luna"}), encoding="utf-8")
+    assert Settings(path).get()["ai_model"] == "gpt-6.2-sol"
+
+
+def test_ai_cache_reuses_successful_response_and_expires(tmp_path, monkeypatch):
+    from vodcoach.ai_cache import AICache
+    import vodcoach.ai_cache as cache_module
+    now = [1_000_000]
+    monkeypatch.setattr(cache_module.time, "time", lambda: now[0])
+    cache = AICache(tmp_path / "ai.sqlite3", ttl_seconds=60)
+    calls = []
+    compute = lambda: calls.append(1) or {"text": "cached"}
+    first, hit1 = cache.get_or_compute("demo", {"match": "abc"}, compute)
+    second, hit2 = cache.get_or_compute("demo", {"match": "abc"}, compute)
+    assert first == second == {"text": "cached"}
+    assert hit1 is False and hit2 is True and len(calls) == 1
+    now[0] += 61
+    third, hit3 = cache.get_or_compute("demo", {"match": "abc"}, compute)
+    assert third == {"text": "cached"} and hit3 is False and len(calls) == 2
+
+def test_ai_model_routing_uses_cheap_luna_for_single_findings_only():
+    from vodcoach.server import _configured_ai_model
+    config = {"ai_provider": "openai", "ai_model": "gpt-6.2-sol"}
+    assert _configured_ai_model(config, "finding") == "gpt-6-luna"
+    assert _configured_ai_model(config, "moment") == "gpt-6.2-sol"
+    assert _configured_ai_model(config, "demo") == "gpt-6.2-sol"
+    config["ai_model"] = "gpt-6.3-astra"
+    assert _configured_ai_model(config, "finding") == "gpt-6.3-astra"

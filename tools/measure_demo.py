@@ -32,6 +32,8 @@ def wait(mgr, job, limit=600):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("demo"); ap.add_argument("--runs", type=int, default=5); ap.add_argument("--out", default="qa/perf")
+    ap.add_argument("--crosscheck", action="store_true",
+                    help="also benchmark the independent Rust demoparser2 position-data path")
     a = ap.parse_args()
     home = Path(tempfile.mkdtemp(prefix="vc_measure_"))
     os.environ["VODCOACH_HOME"] = str(home)
@@ -55,15 +57,33 @@ def main() -> int:
         rec.update(map=first["result"]["map"], rounds=first["result"]["rounds"], players=len(players),
                    kills_raw=first["result"]["kills_raw"], rows=first["perf"].get("rows"), warnings=len(first["result"]["warnings"]))
         rec["runs"].append({"run": "scan (cold, no cache)", **{k: first["perf"].get(k) for k in
-                            ("total_s", "awpy_open_s", "awpy_read_s", "normalize_s", "decompress_s", "peak_rss_mb", "cache_hit")}})
+                            ("total_s", "go_parse_s", "normalize_s", "decompress_s", "peak_rss_mb", "cache_hit")}})
     for i in range(a.runs if players else 0):
         shutil.rmtree(dirs["data"] / "cache", ignore_errors=True)       # cold: parse again
         cold = wait(mgr, mgr.submit("analyze", {"path": a.demo, "steamid": players[0]["steamid"], "role": "auto", "team": True}))
         warm = wait(mgr, mgr.submit("analyze", {"path": a.demo, "steamid": players[0]["steamid"], "role": "auto", "team": True}))
         for label, j in (("analyze cold", cold), ("analyze warm (cache hit)", warm)):
             rec["runs"].append({"run": f"{label} #{i + 1}", "status": j["status"], **{k: j["perf"].get(k) for k in
-                                ("total_s", "awpy_open_s", "awpy_read_s", "normalize_s", "analyze_s", "peak_rss_mb", "cache_hit")},
+                                ("total_s", "go_parse_s", "normalize_s", "analyze_s", "peak_rss_mb", "cache_hit")},
                                 "parent_rss_mb": round(me.memory_info().rss / 2**20)})
+    if a.crosscheck:
+        if Path(a.demo).suffix.lower() != ".dem":
+            rec["rust_crosscheck"] = {"status": "skipped", "reason": "demoparser2 diagnostics currently require an unpacked .dem"}
+        else:
+            try:
+                from vodcoach.replay_crosscheck import diagnose_demo
+                started = time.perf_counter()
+                rust = diagnose_demo(a.demo)
+                rust["wall_s"] = round(time.perf_counter() - started, 4)
+                rust["status"] = "ok"
+                rec["rust_crosscheck"] = rust
+                rec["parser_comparison"] = {
+                    "go_rows": rec.get("runs", [{}])[0].get("rows"),
+                    "rust_coordinate_rows": rust.get("coordinate_rows"),
+                    "note": "The engines expose different row cadences and schemas; row counts are diagnostic, not a parity verdict.",
+                }
+            except Exception as exc:
+                rec["rust_crosscheck"] = {"status": "error", "error": str(exc)}
     rec["leftover_child_processes"] = len(me.children(recursive=True))
     rec["leftover_temp_dirs"] = sorted(set(glob.glob(os.path.join(tempfile.gettempdir(), "vodcoach_*"))) - tmp_before)
     rec["db_integrity"] = store.integrity_check()

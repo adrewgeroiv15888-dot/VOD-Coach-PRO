@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import atexit
 import importlib
+import json
 import inspect
 import logging
 import multiprocessing
@@ -108,7 +109,16 @@ def worker_main(q, kind, spec, loader_spec, workdir, cache_dir):
         loader = resolve(loader_spec)
         result, perf = run_job_payload(kind, spec, loader, Path(cache_dir) if cache_dir else None, Path(workdir),
                                        lambda name, idx: q.put(("stage", name, idx)))
-        q.put(("done", result, perf))
+        if kind == "analyze":
+            # Avoid pickling a multi-hundred-megabyte telemetry object through
+            # multiprocessing.Queue. The worker writes a streamed JSON file;
+            # only its small path and timings cross the process boundary.
+            result_path = Path(workdir) / "analysis-result.json"
+            with result_path.open("w", encoding="utf-8") as stream:
+                json.dump(result, stream, ensure_ascii=False, separators=(",", ":"))
+            q.put(("done_file", str(result_path), perf))
+        else:
+            q.put(("done", result, perf))
     except BaseException as e:  # noqa: BLE001 - everything must be reported to the parent
         q.put(("error", describe_error(e), traceback.format_exc()))
 
@@ -236,6 +246,11 @@ class JobManager:
                 proc.start()
                 sampler = PeakMemory(proc.pid).start()
                 terminal = self._supervise(job, proc, q)
+                if terminal[0] == "done_file":
+                    proc.join(timeout=5)  # release the worker's result object before parent deserialization
+                    with Path(terminal[1]).open("r", encoding="utf-8") as stream:
+                        result = json.load(stream)
+                    terminal = ("done", result, terminal[2])
         except BaseException as e:  # noqa: BLE001
             terminal = ("error", describe_error(e), traceback.format_exc())
         finally:
@@ -313,7 +328,13 @@ class JobManager:
             try:
                 if job.kind == "analyze":
                     result["perf"] = job.perf
+                    job.stage, job.stage_idx = "Сохранение результата", 4
+                    save_started = time.monotonic()
                     self.store.save(result, job.spec["path"])
+                    job.perf["store_save_s"] = round(time.monotonic() - save_started, 3)
+                    # The compressed telemetry sidecar is authoritative. Do not retain
+                    # hundreds of thousands of map snapshots in each completed Job.
+                    job.result = {"match_id": result["match_id"], "steamid": result["steamid"], "stored": True}
                     if self.on_analysis_saved:
                         def learn_in_background(path=job.spec["path"]):
                             try:
@@ -324,7 +345,9 @@ class JobManager:
                                 log.exception("Pro Knowledge не смог обучиться на демке %s", path)
                         threading.Thread(target=learn_in_background, daemon=True,
                                          name=f"pro-knowledge-learn-{job.id[:8]}").start()
-                job.result, status = result, "done"
+                if job.kind != "analyze":
+                    job.result = result
+                job.status = status = "done"
             except Exception as e:  # noqa: BLE001
                 log.exception("Задача %s: не удалось сохранить результат", job.id[:8])
                 error = f"Анализ выполнен, но результат не сохранён в базу: {e}"

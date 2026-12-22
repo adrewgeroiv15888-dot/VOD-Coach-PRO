@@ -41,7 +41,11 @@ def run(tmp_path, loader_spec, scenario):
     if p.returncode:
         out["stderr"] = p.stderr[-8000:]
     failed = [c for c in out["checks"] if not c["ok"]]
-    assert p.returncode == 0 and not failed and "fatal" not in out, out
+    if p.returncode != 0 or failed or "fatal" in out:
+        pytest.fail(
+            f"UI runner failed; failed_checks={failed!r}; "
+            f"fatal={out.get('fatal')!r}; stderr={out.get('stderr', '')!r}"
+        )
     return out
 
 

@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import json
+
+from vodcoach.store import Store
+
+
+def _result():
+    return {
+        "match_id": "match-1", "steamid": "76561198000000000",
+        "map_name": "de_mirage", "player_name": "Player", "role_used": "rifler",
+        "team_analysis": False, "findings": [], "warnings": [],
+        "map_snapshots": [{"round": 1, "tick": tick, "steamid": "76561198000000000",
+                           "x": float(tick), "y": 2.0} for tick in range(12000)],
+        "grenade_trajectories": [{"round": 1, "points": [{"tick": i, "x": i * 1.0, "y": 0.0, "z": 0.0}
+                                                              for i in range(1000)]}],
+        "item_events": [], "player_stats": {"76561198000000000": {"adr": 84.2}},
+        "shot_events": [], "damage_events": [], "bomb_events": [], "blind_events": [],
+        "chat_events": [], "raw_events": [], "event_counts": {}, "kill_events": [],
+        "rounds": [], "kills": [], "players": {}, "personal_stats": {}, "capabilities": {},
+    }
+
+
+def test_large_telemetry_is_offloaded_and_hydrated(tmp_path):
+    store = Store(tmp_path / "vodcoach.sqlite")
+    result = _result()
+    store.save(result, "match.dem")
+
+    stored = store.db.execute("SELECT payload FROM analyses").fetchone()[0]
+    compact = json.loads(stored)
+    assert "_telemetry_file" in compact
+    assert "map_snapshots" not in compact
+    assert len(stored) < 20_000
+
+    loaded = store.get("match-1", "76561198000000000")
+    assert loaded["map_snapshots"] == result["map_snapshots"]
+    assert loaded["grenade_trajectories"] == result["grenade_trajectories"]
+    assert loaded["player_stats"] == result["player_stats"]
+
+    exported = store.export_rows()
+    assert exported[0]["result"]["map_snapshots"] == result["map_snapshots"]
+    assert store.integrity_check() == ["ok"]
+
+
+def test_small_result_without_telemetry_stays_in_sqlite(tmp_path):
+    store = Store(tmp_path / "vodcoach.sqlite")
+    result = _result()
+    for key in ("map_snapshots", "grenade_trajectories", "item_events", "player_stats",
+                "shot_events", "damage_events", "bomb_events", "blind_events",
+                "chat_events", "raw_events", "event_counts", "kill_events"):
+        result[key] = {} if key in ("player_stats", "event_counts") else []
+    store.save(result)
+    loaded = store.get("match-1", "76561198000000000")
+    assert loaded["map_snapshots"] == []
+    assert loaded["player_stats"] == {}
+
+
+
+def test_replacing_or_deleting_analysis_cleans_old_telemetry_sidecars(tmp_path):
+    store = Store(tmp_path / "vodcoach.sqlite")
+    first = _result()
+    store.save(first)
+    old_files = set(store.telemetry_dir.glob("*.json.gz"))
+    assert len(old_files) == 1
+
+    second = _result()
+    second["map_snapshots"] = [{"round": 2, "tick": 200, "steamid": second["steamid"], "x": 9.0, "y": 8.0}]
+    store.save(second)
+    current_files = set(store.telemetry_dir.glob("*.json.gz"))
+    assert len(current_files) == 1
+    assert current_files.isdisjoint(old_files)
+    assert store.get(second["match_id"], second["steamid"])["map_snapshots"] == second["map_snapshots"]
+
+    store.delete(second["match_id"], second["steamid"])
+    assert list(store.telemetry_dir.glob("*.json.gz")) == []
+    assert store.get(second["match_id"], second["steamid"]) is None

@@ -61,6 +61,7 @@ def test_process_job_scan_then_analyze_saves_to_db_and_reports_perf(env):
     assert s["status"] == "done" and len(s["result"]["players"]) == 10 and s["perf"]["peak_rss_mb"] > 0
     a = wait(m, m.submit("analyze", {"path": str(demo), "steamid": "1", "role": "rifler", "team": True}))
     assert a["status"] == "done" and a["perf"]["cache_hit"] is True      # scan already parsed it
+    assert a["result"] == {"match_id": a["result"]["match_id"], "steamid": "1", "stored": True}
     assert a["perf"]["total_s"] > 0 and a["perf"]["analyze_s"] >= 0 and a["stage_index"] == 4
     assert store.get(a["result"]["match_id"], "1")["perf"]["peak_rss_mb"] == a["perf"]["peak_rss_mb"]
     assert workers() == []                                                # worker process is gone
@@ -194,7 +195,7 @@ def test_progress_callback_reports_stages(tmp_path):
     bad = tmp_path / "bad.dem"; bad.write_bytes(b"nope" * 50)
     with pytest.raises(parser.DemoParseError):
         parser.load_demo(bad, progress=stages.append)
-    assert stages[:2] == ["Подготовка файла", "Парсинг демки (Awpy)"]
+    assert stages[:2] == ["Подготовка демки", "Парсинг демки (demoinfocs)"]
 
 
 # ---------------------------------------------------------------- SQLite

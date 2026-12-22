@@ -1,8 +1,7 @@
-awpy>=3.7
-polars
 fastapi
 uvicorn
 pydantic
 pywebview
 zstandard
 psutil
+demoparser2>=0.42.2,<0.43

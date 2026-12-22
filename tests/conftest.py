@@ -1,10 +1,9 @@
-"""Test fixtures build Match objects through the SAME adapter the real parser uses (schema.build_match),
-from hand-constructed frames in the Awpy column layout. They are unit-test scenarios, not demo reports."""
+"""Synthetic Match fixtures for analyzer unit tests; these are not parsed demo data."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from vodcoach.schema import build_match  # noqa: E402
+from fixture_schema import build_match  # noqa: E402
 
 TR = 64
 T_TEAM = ["1", "2", "3", "4", "5"]

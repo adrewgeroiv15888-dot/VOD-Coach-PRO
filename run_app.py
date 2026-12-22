@@ -28,12 +28,11 @@ def selftest(out: str, expect_frozen: bool) -> int:
         r["log_written"] = logp.exists() and "selftest" in logp.read_text(encoding="utf-8")
         st = Settings(dirs["home"] / "settings.json"); st.update({"role": "awper", "team_analysis": True})
         r["settings_persist"] = Settings(dirs["home"] / "settings.json").get()["role"] == "awper"
-        import awpy
         bad = home / "bad.dem"; bad.write_bytes(b"not a demo" * 20)
         try:
-            parser.load_demo(bad); r["awpy_rejects_garbage"] = False
+            parser.load_demo(bad); r["go_parser_rejects_garbage"] = False
         except parser.DemoParseError as e:
-            r["awpy_rejects_garbage"] = "magic bytes" in str(e)
+            r["go_parser_rejects_garbage"] = "демка не прочитана" in str(e).lower()
         import urllib.request, socket, uvicorn
         from vodcoach.server import create_app
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
@@ -55,11 +54,11 @@ def selftest(out: str, expect_frozen: bool) -> int:
             time.sleep(0.2)
         jr = mgr.get(job.id)
         r["worker_job_status"], r["worker_job_error"] = jr["status"], (jr["error"] or "")[:120]
-        r["worker_process_job"] = jr["status"] == "error" and "magic bytes" in (jr["error"] or "")
+        r["worker_process_job"] = jr["status"] == "error" and "демка не прочитана" in (jr["error"] or "").lower()
     except Exception as e:
         import traceback
         r["error"] = f"{type(e).__name__}: {e}"; r["trace"] = traceback.format_exc()
-    checks = ["dirs_created", "log_written", "settings_persist", "awpy_rejects_garbage", "ui_served", "api_settings",
+    checks = ["dirs_created", "log_written", "settings_persist", "go_parser_rejects_garbage", "ui_served", "api_settings",
               "worker_process_job"]
     r["ok"] = all(r.get(k) for k in checks) and "error" not in r and (r["frozen"] or not expect_frozen)
     Path(out).write_text(json.dumps(r, indent=2), encoding="utf-8")

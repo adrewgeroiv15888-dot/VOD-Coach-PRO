@@ -5,10 +5,23 @@ import base64
 import re
 import os
 import sys
+import json
+import subprocess
+import uuid
+import gzip
+import bz2
+import shutil
+import hashlib
+import threading
+from importlib.util import find_spec
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from . import __version__, llm, parser
@@ -17,6 +30,7 @@ from .perf import machine_info
 from .paths import ensure_dirs, is_portable
 from .report import save_report
 from .settings import Settings
+from .ai_cache import AICache
 from .recurring import recurring_patterns
 from .store import Store
 from .sync import export_bundle, import_bundle
@@ -24,6 +38,7 @@ from .training import build_plan
 from .pro_knowledge import ProKnowledge
 from .shared_knowledge import SharedKnowledge
 from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
+from .replay_crosscheck import diagnose_demo
 
 
 def web_dir() -> Path:
@@ -67,6 +82,15 @@ class PathReq(BaseModel):
     path: str
 
 
+class Map3DReq(BaseModel):
+    map_name: str
+    game_path: str = ""
+
+
+class FaceitResolveReq(BaseModel):
+    steamids: list[str]
+
+
 class ReportReq(BaseModel):
     match_id: str
     steamid: str
@@ -98,9 +122,20 @@ def _drives() -> list:
     return [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
 
 
+def _configured_ai_model(config: dict, task: str = "demo") -> str:
+    if config.get("ai_provider") == "ollama":
+        return str(config.get("ollama_model") or "qwen2.5:7b-instruct")
+    selected = str(config.get("ai_model") or "gpt-6.2-sol")
+    # Use Luna for a short single-finding explanation when Sol is the default.
+    if selected == "gpt-6.2-sol" and task == "finding":
+        return "gpt-6-luna"
+    return selected
+
+
 def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
                max_job_seconds: float | None = None) -> FastAPI:
     app = FastAPI(title="VOD Coach PRO", version=__version__)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
     dirs = ensure_dirs()
     settings = Settings(dirs["home"] / "settings.json")
     store = store or Store()
@@ -114,15 +149,21 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                              loader_spec=loader_spec or "vodcoach.parser:load_demo",
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
     app.state.jobs = manager
+    faceit_cache: dict[str, tuple[float, dict | None]] = {}
+    faceit_cache_lock = threading.Lock()
+    map_preparation_lock = threading.Lock()
+    map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
     shared_knowledge = SharedKnowledge(dirs["data"] / "shared_knowledge.sqlite3")
+    ai_cache = AICache(dirs["data"] / "ai_cache.sqlite3")
+    app.state.ai_cache = ai_cache
     app.state.shared_knowledge = shared_knowledge
     register_shared_knowledge_routes(app, shared_knowledge)
 
     def attach_shared_examples(payload: dict) -> dict:
         enriched = dict(payload)
         cfg = settings.get()
-        if cfg.get("shared_knowledge_auto_sync", True):
+        if cfg.get("shared_knowledge_auto_sync", False):
             shared_knowledge.sync_if_due(cfg.get("shared_knowledge_url"))
         map_name = enriched.get("map_name") or enriched.get("map")
         context = {"map": map_name}
@@ -181,29 +222,407 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         return FileResponse(path, media_type="application/json")
 
     @app.get("/api/maps/{map_name}")
-    def map_radar(map_name: str):
-        """Return the official Awpy radar and its world-coordinate transform for the selected CS2 map."""
+    def map_radar(map_name: str, lower: bool = False):
+        """Serve Valve-derived CS2 radar assets with their matching world transform."""
         if not re.fullmatch(r"[a-z0-9_]{2,48}", map_name):
             raise HTTPException(400, "Некорректное имя карты")
         try:
-            from awpy import data as awpy_data
-            radar = awpy_data.radar_path(map_name)
-            meta = awpy_data.map_data().get(map_name)
-            if not radar or not radar.exists() or not meta:
-                raise HTTPException(404, f"Радар для карты {map_name} не найден")
-            encoded = base64.b64encode(radar.read_bytes()).decode("ascii")
-            return {"map": map_name, "image": "data:image/png;base64," + encoded,
-                    "transform": {k: meta.get(k) for k in ("pos_x", "pos_y", "scale", "rotate", "zoom")}}
-        except HTTPException:
-            raise
-        except Exception as e:
-            log.warning("Не удалось загрузить радар карты %s: %s", map_name, e)
-            raise HTTPException(503, "Не удалось получить радар карты. Проверьте подключение к интернету; после загрузки он будет доступен из кэша.") from e
+            from .map_assets import MapAssetError, MapAssetUnavailable, get_map_asset
+            asset = get_map_asset(map_name, lower=lower, cache_dir=dirs["data"] / "map_assets")
+            encoded = base64.b64encode(asset["image_path"].read_bytes()).decode("ascii")
+            return {"map": asset["map"], "image": "data:image/png;base64," + encoded,
+                    "lower": lower, "has_lower_level": asset["has_lower_level"],
+                    "verticalsections": asset["verticalsections"],
+                    "transform": asset["transform"], "source": asset["source"]}
+        except MapAssetUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except MapAssetError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except Exception as exc:
+            log.exception("Не удалось загрузить радар карты %s", map_name)
+            raise HTTPException(503, f"Не удалось получить радар карты: {exc}") from exc
 
     def public_settings():
         data = settings.get()
         data["ai_key_configured"] = bool(data.pop("ai_api_key", ""))
+        data["faceit_key_configured"] = bool(data.pop("faceit_api_key", ""))
         return data
+
+    @app.get("/api/3d-viewer/status")
+    def three_d_viewer_status():
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+        frontend = web_dir() / "3d-viewer" / "index.html"
+        parser_exe = base / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+        extractor = base / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+        return {
+            "frontend": frontend.is_file(),
+            "parser": parser_exe.is_file(),
+            "extractor": extractor.is_file(),
+            "icons": (web_dir() / "3d-viewer" / "equipment-icons" / "ak47.svg").is_file(),
+            "secondary_parser": find_spec("demoparser2") is not None,
+        }
+
+    @app.post("/api/3d-viewer/parse")
+    def parse_3d_demo(req: PathReq):
+        source_demo = Path(req.path).expanduser().resolve()
+        name = source_demo.name.lower()
+        supported = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
+        if not source_demo.is_file() or not name.endswith(supported):
+            raise HTTPException(400, "Для 3D Replay выбери файл .dem, .dem.gz, .dem.bz2 или .dem.zst")
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+        parser_exe = base / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+        if not parser_exe.is_file():
+            raise HTTPException(503, "Компонент 3D-парсера не установлен в этой сборке")
+        out_dir = dirs["data"] / "3d_replay"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stat = source_demo.stat()
+        cache_identity = f"cs2-replay-parser-v3-world-sampling-16hz|{source_demo}|{stat.st_size}|{stat.st_mtime_ns}"
+        cache_key = hashlib.sha256(cache_identity.encode("utf-8")).hexdigest()
+        cached = out_dir / f"replay-{cache_key}.pb"
+        if cached.is_file() and cached.stat().st_size > 0:
+            return FileResponse(cached, media_type="application/octet-stream",
+                                headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT"})
+        token = uuid.uuid4().hex
+        output = out_dir / f"replay-{token}.pb"
+        unpacked = out_dir / f"demo-{token}.dem"
+        demo_to_parse = source_demo
+        try:
+            if name.endswith(".dem.gz"):
+                with gzip.open(source_demo, "rb") as src, unpacked.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_parse = unpacked
+            elif name.endswith(".dem.bz2"):
+                with bz2.open(source_demo, "rb") as src, unpacked.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_parse = unpacked
+            elif name.endswith((".dem.zst", ".dem.zstd")):
+                import zstandard
+                with source_demo.open("rb") as compressed, unpacked.open("wb") as dst:
+                    with zstandard.ZstdDecompressor().stream_reader(compressed) as src:
+                        shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_parse = unpacked
+            completed = subprocess.run(
+                [str(parser_exe), str(demo_to_parse), "--output", str(output)],
+                cwd=str(parser_exe.parent), capture_output=True, text=True, timeout=900,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if completed.returncode != 0:
+                detail = completed.stderr.strip() or completed.stdout.strip() or "3D parser failed"
+                try:
+                    detail = json.loads(completed.stdout).get("error") or detail
+                except (ValueError, AttributeError):
+                    pass
+                raise HTTPException(422, f"Не удалось разобрать демку для 3D: {detail[:1200]}")
+            if not output.is_file() or output.stat().st_size == 0:
+                raise HTTPException(500, "3D-парсер не создал replay-файл")
+            output.replace(cached)
+            return FileResponse(cached, media_type="application/octet-stream",
+                                headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS"})
+        except subprocess.TimeoutExpired as e:
+            raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
+        except (OSError, EOFError) as e:
+            raise HTTPException(422, f"Не удалось распаковать демку: {e}") from e
+        finally:
+            output.unlink(missing_ok=True)
+            unpacked.unlink(missing_ok=True)
+
+    @app.post("/api/3d-viewer/diagnostics")
+    def diagnose_3d_demo(req: PathReq):
+        """Run the independent Rust parser and report tick/position coverage."""
+        source_demo = Path(req.path).expanduser().resolve()
+        name = source_demo.name.lower()
+        if not source_demo.is_file() or not name.endswith(DEMO_SUFFIXES):
+            raise HTTPException(400, "Выбери файл демки CS2")
+        temporary = dirs["data"] / "3d_replay" / f"crosscheck-{uuid.uuid4().hex}.dem"
+        demo_to_check = source_demo
+        try:
+            if name.endswith(".dem.gz"):
+                with gzip.open(source_demo, "rb") as src, temporary.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_check = temporary
+            elif name.endswith(".dem.bz2"):
+                with bz2.open(source_demo, "rb") as src, temporary.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_check = temporary
+            elif name.endswith((".dem.zst", ".dem.zstd")):
+                import zstandard
+                with source_demo.open("rb") as compressed, temporary.open("wb") as dst:
+                    with zstandard.ZstdDecompressor().stream_reader(compressed) as src:
+                        shutil.copyfileobj(src, dst, length=1024 * 1024)
+                demo_to_check = temporary
+            try:
+                return diagnose_demo(demo_to_check)
+            except ImportError as exc:
+                raise HTTPException(503, "Rust demoparser2 не установлен в этой сборке") from exc
+            except Exception as exc:
+                log.exception("demoparser2 cross-check failed")
+                raise HTTPException(422, f"Независимая проверка демки не удалась: {exc}") from exc
+        except (OSError, EOFError) as exc:
+            raise HTTPException(422, f"Не удалось распаковать демку: {exc}") from exc
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _steam_cs2_candidates() -> list[Path]:
+        roots: list[Path] = []
+        if sys.platform == "win32":
+            for env_name in ("PROGRAMFILES(X86)", "PROGRAMFILES"):
+                value = os.environ.get(env_name)
+                if value:
+                    roots.append(Path(value) / "Steam")
+            local = os.environ.get("LOCALAPPDATA")
+            if local:
+                roots.append(Path(local) / "Steam")
+        roots.append(Path.home() / ".steam" / "steam")
+        roots.append(Path.home() / ".local" / "share" / "Steam")
+        libraries: list[Path] = []
+        for root in roots:
+            if root not in libraries:
+                libraries.append(root)
+            vdf = root / "steamapps" / "libraryfolders.vdf"
+            try:
+                raw = vdf.read_text(encoding="utf-8", errors="ignore")
+                for value in re.findall(r'"path"\s+"([^"]+)"', raw):
+                    candidate = Path(value.replace("\\\\", "\\"))
+                    if candidate not in libraries:
+                        libraries.append(candidate)
+            except OSError:
+                continue
+        return [lib / "steamapps" / "common" / "Counter-Strike Global Offensive" for lib in libraries]
+
+    def _resolve_cs2_root(game_path: str, map_name: str) -> Path:
+        candidates = [Path(game_path).expanduser()] if game_path.strip() else []
+        saved = settings.get().get("cs2_game_path", "")
+        if saved:
+            candidates.append(Path(saved))
+        candidates.extend(_steam_cs2_candidates())
+        for candidate in candidates:
+            root = candidate.resolve()
+            vpk = root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
+            if root.name.lower() == "counter-strike global offensive" and vpk.is_file():
+                settings.update({"cs2_game_path": str(root)})
+                return root
+        raise HTTPException(404, "Не найдена установленная карта CS2. Укажи папку steamapps\\common\\Counter-Strike Global Offensive.")
+
+    def _map_result(map_name: str, cache_key: str) -> dict:
+        return {"status": "ready", "map_name": map_name,
+                "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
+
+    def _extract_3d_map(map_name: str, vpk: Path, cache: Path, scene: Path, marker: Path) -> None:
+        try:
+            extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+            if not extractor.is_file():
+                raise RuntimeError("Не установлен Source 2 map extractor")
+            cache.mkdir(parents=True, exist_ok=True)
+            marker.unlink(missing_ok=True)
+            args = [
+                str(extractor), "-i", str(vpk), "-o", str(cache), "-d",
+                "--vpk_filepath", f"maps/{map_name}.vmap_c",
+                "--gltf_export_format", "gltf", "--gltf_export_materials",
+                "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
+            ]
+            completed = subprocess.run(
+                args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=1800,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if completed.returncode != 0 or not scene.is_file():
+                detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
+                raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
+            marker.write_text(map_name, encoding="utf-8")
+            with map_preparation_lock:
+                map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "ready"}
+        except subprocess.TimeoutExpired:
+            with map_preparation_lock:
+                map_preparation_jobs[f"{map_name}:{cache.name}"] = {
+                    "status": "error", "error": "Извлечение геометрии карты превысило лимит времени"}
+        except Exception as exc:
+            log.exception("Не удалось подготовить 3D-карту %s", map_name)
+            with map_preparation_lock:
+                map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "error", "error": str(exc)}
+
+    @app.post("/api/3d-viewer/map")
+    def prepare_3d_map(req: Map3DReq):
+        map_name = req.map_name.strip().lower()
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
+            raise HTTPException(400, "Неподдерживаемое имя карты CS2")
+        game_root = _resolve_cs2_root(req.game_path, map_name)
+        vpk = game_root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
+        stat = vpk.stat()
+        cache_key = f"{stat.st_size}-{int(stat.st_mtime)}"
+        cache = dirs["data"] / "3d_maps" / map_name / cache_key
+        scene = cache / "maps" / f"{map_name}.gltf"
+        marker = cache / ".extraction-complete"
+        if scene.is_file() and marker.is_file():
+            return _map_result(map_name, cache_key)
+        job_key = f"{map_name}:{cache_key}"
+        with map_preparation_lock:
+            job = map_preparation_jobs.get(job_key)
+            if job is None or job.get("status") == "error":
+                map_preparation_jobs[job_key] = {"status": "preparing"}
+                worker = threading.Thread(
+                    target=_extract_3d_map, args=(map_name, vpk, cache, scene, marker),
+                    name=f"cs2-map-{map_name}", daemon=True)
+                worker.start()
+        return {"status": "preparing", "map_name": map_name, "job_id": cache_key}
+
+    @app.get("/api/3d-viewer/map/{map_name}/{cache_key}")
+    def three_d_map_status(map_name: str, cache_key: str):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"[0-9]+-[0-9]+", cache_key):
+            raise HTTPException(400, "Некорректный идентификатор подготовки карты")
+        job_key = f"{map_name}:{cache_key}"
+        cache = dirs["data"] / "3d_maps" / map_name / cache_key
+        scene = cache / "maps" / f"{map_name}.gltf"
+        marker = cache / ".extraction-complete"
+        if scene.is_file() and marker.is_file():
+            return _map_result(map_name, cache_key)
+        with map_preparation_lock:
+            job = map_preparation_jobs.get(job_key)
+            if job is None:
+                return {"status": "error", "map_name": map_name,
+                        "error": "Подготовка карты не найдена или была прервана. Запросите карту повторно."}
+            return {"status": job.get("status", "preparing"), "map_name": map_name,
+                    "error": job.get("error", "")}
+
+    @app.post("/api/3d-viewer/agents")
+    def prepare_3d_agents(req: Map3DReq):
+        """Export default CT/T agent models from the user's local CS2 VPK; never redistribute game assets."""
+        map_name = req.map_name.strip().lower()
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
+            raise HTTPException(400, "Неподдерживаемое имя карты CS2")
+        game_root = _resolve_cs2_root(req.game_path, map_name)
+        pak = game_root / "game" / "csgo" / "pak01_dir.vpk"
+        if not pak.is_file():
+            raise HTTPException(404, "Не найден локальный pak01_dir.vpk CS2")
+        stat = pak.stat()
+        cache_key = f"{stat.st_size}-{int(stat.st_mtime)}"
+        cache = dirs["data"] / "3d_agents" / cache_key
+        cache.mkdir(parents=True, exist_ok=True)
+        extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+        if not extractor.is_file():
+            raise HTTPException(503, "Не установлен Source 2 model extractor")
+        model_paths = {
+            "ct": ("agents/models/ctm_sas/ctm_sas_variantf.vmdl_c",
+                   "agents/models/ctm_sas/ctm_sas.vmdl_c"),
+            "t": ("agents/models/tm_leet/tm_leet_varianta.vmdl_c",
+                  "agents/models/tm_phoenix/tm_phoenix.vmdl_c"),
+        }
+        available = {}
+        warnings = []
+        for side, candidates in model_paths.items():
+            output = cache / f"{side}.glb"
+            if not output.is_file() or output.stat().st_size == 0:
+                output.unlink(missing_ok=True)
+                last_error = "Модель не найдена в VPK"
+                for model_path in candidates:
+                    args = [
+                        str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
+                        "--gltf_export_format", "glb", "--gltf_export_materials",
+                        "--gltf_textures_adapt", "--gltf_animation_list", "idle,walk,run",
+                    ]
+                    try:
+                        completed = subprocess.run(
+                            args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                    except subprocess.TimeoutExpired:
+                        last_error = "Экспорт модели превысил лимит времени"
+                        continue
+                    if completed.returncode == 0 and output.is_file() and 0 < output.stat().st_size <= 100 * 1024 * 1024:
+                        last_error = ""
+                        break
+                    output.unlink(missing_ok=True)
+                    last_error = (completed.stderr or completed.stdout or "Source 2 model export failed").strip()[-500:]
+                if last_error:
+                    warnings.append(f"{side.upper()}: {last_error}")
+                    continue
+            if output.stat().st_size > 100 * 1024 * 1024:
+                output.unlink(missing_ok=True)
+                warnings.append(f"{side.upper()}: экспорт превышает лимит 100 MiB")
+                continue
+            available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
+        return {"available": len(available) == 2, "models": available, "warnings": warnings,
+                "source": "local_cs2_install"}
+
+    @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
+    def serve_3d_agent_asset(cache_key: str, asset_name: str):
+        if not re.fullmatch(r"[0-9]+-[0-9]+", cache_key) or asset_name not in ("ct.glb", "t.glb"):
+            raise HTTPException(400, "Некорректный путь к модели агента")
+        root = (dirs["data"] / "3d_agents" / cache_key).resolve()
+        target = (root / asset_name).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise HTTPException(404, "Модель агента не найдена")
+        return FileResponse(target, media_type="model/gltf-binary",
+                            headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")
+    def serve_3d_map_asset(map_name: str, cache_key: str, asset_path: str):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"[0-9]+-[0-9]+", cache_key):
+            raise HTTPException(400, "Некорректный путь к ресурсу карты")
+        root = (dirs["data"] / "3d_maps" / map_name / cache_key).resolve()
+        target = (root / asset_path).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise HTTPException(404, "Ресурс карты не найден")
+        return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    @app.get("/3d-viewer", include_in_schema=False)
+    @app.get("/3d-viewer/", include_in_schema=False)
+    def three_d_viewer_index():
+        path = web_dir() / "3d-viewer" / "index.html"
+        if not path.is_file():
+            raise HTTPException(503, "3D Replay frontend ещё не собран")
+        return FileResponse(path, media_type="text/html")
+
+    @app.get("/3d-viewer/{asset_path:path}", include_in_schema=False)
+    def three_d_viewer_asset(asset_path: str):
+        root = (web_dir() / "3d-viewer").resolve()
+        target = (root / asset_path).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise HTTPException(404, "3D Replay asset not found")
+        return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    @app.post("/api/faceit/resolve")
+    def faceit_resolve(req: FaceitResolveReq):
+        """Resolve demo SteamID64 values to FACEIT nicknames; never substitutes guessed names."""
+        key = settings.get().get("faceit_api_key", "")
+        if not key:
+            return {"configured": False, "players": {}}
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        def resolve_one(raw_sid):
+            sid = str(raw_sid).strip()
+            if not sid.isdigit() or len(sid) != 17:
+                return sid, None
+            with faceit_cache_lock:
+                cached = faceit_cache.get(sid)
+            if cached and cached[0] > time.time():
+                return sid, cached[1]
+            profile = None
+            for game in ("cs2", "csgo"):
+                url = "https://open.faceit.com/data/v4/players?" + urlencode({"game": game, "game_player_id": sid})
+                request = Request(url, headers={"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": "VODCoachPRO"})
+                try:
+                    with urlopen(request, timeout=7) as response:
+                        payload = json.loads(response.read().decode("utf-8"))
+                    nickname = str(payload.get("nickname") or "").strip()
+                    if nickname:
+                        profile = {"nickname": nickname, "url": payload.get("faceit_url") or "", "player_id": payload.get("player_id") or ""}
+                        break
+                except HTTPError as exc:
+                    if exc.code == 404:
+                        continue
+                    if exc.code in (401, 403):
+                        raise HTTPException(503, "FACEIT API отклонил ключ. Проверь API key в настройках.") from exc
+                    if exc.code == 429:
+                        raise HTTPException(503, "FACEIT API временно ограничил запросы. Повтори позже.") from exc
+                    raise HTTPException(502, f"FACEIT API вернул HTTP {exc.code}") from exc
+                except (URLError, TimeoutError, ValueError, OSError) as exc:
+                    raise HTTPException(503, f"FACEIT API временно недоступен: {exc}") from exc
+            with faceit_cache_lock:
+                faceit_cache[sid] = (time.time() + 86400, profile)
+            return sid, profile
+        steamids = list(dict.fromkeys(req.steamids[:20]))
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            rows = list(pool.map(resolve_one, steamids))
+        return {"configured": True, "players": {sid: profile for sid, profile in rows if profile}}
 
     @app.get("/api/settings")
     def get_settings():
@@ -241,11 +660,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/", response_class=HTMLResponse)
     def index():
+        # The rebuilt frontend is self-contained; do not inject the legacy overlay UI.
         html = (web_dir() / "index.html").read_text(encoding="utf-8")
-        marker = "</body>"
-        script = '<script src="/pro-knowledge.js" defer></script>'
-        if marker in html and script not in html:
-            html = html.replace(marker, script + marker)
         return HTMLResponse(html)
 
     @app.get("/api/pro-knowledge")
@@ -303,7 +719,24 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         j = manager.get(job_id)
         if j is None:
             raise HTTPException(404, "job not found")
+        # Keep frequent status polling lightweight; replay telemetry is fetched separately.
+        j["result"] = None
         return j
+
+    @app.get("/api/jobs/{job_id}/result")
+    def job_result(job_id: str):
+        j = manager.get(job_id)
+        if j is None:
+            raise HTTPException(404, "job not found")
+        if j["status"] != "done":
+            raise HTTPException(409, "Результат задачи ещё не готов")
+        if j["kind"] == "analyze":
+            meta = j.get("result") or {}
+            result = store.get(meta.get("match_id", ""), meta.get("steamid", ""))
+            if result is None:
+                raise HTTPException(500, "Сохранённый результат анализа не найден в локальном хранилище")
+            return {"result": result}
+        return {"result": j["result"]}
 
     @app.post("/api/jobs/{job_id}/cancel")
     def cancel_job(job_id: str):
@@ -354,7 +787,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result["cache_hit"] = cached
+            return result
         except Exception as e:
             raise HTTPException(503, f"Облачный AI недоступен: {e}")
 
@@ -362,7 +798,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_moment(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result["cache_hit"] = cached
+            return result
         except Exception as e:
             raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
 
@@ -370,7 +809,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_demo(attach_shared_examples(req.analysis), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "groq"))
+            payload = {"analysis": attach_shared_examples(req.analysis), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            result, cached = ai_cache.get_or_compute("demo", payload, lambda: llm.explain_demo(payload["analysis"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result["cache_hit"] = cached
+            return result
         except Exception as e:
             raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 

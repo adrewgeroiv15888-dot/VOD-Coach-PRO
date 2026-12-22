@@ -3,11 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: "Number of new matches to process (1-2)"
+        description: "Number of new Top-30 matches to process (1-20)"
         required: false
-        default: "2"
-  schedule:
-    - cron: "23 4 * * *"
+        default: "10"
 permissions:
   contents: write
 concurrency:
@@ -19,16 +17,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout application source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           path: app
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           path: corpus
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -54,7 +52,7 @@ jobs:
         env:
           PYTHONPATH: app
         run: |
-          LIMIT="${{ github.event.inputs.limit || '2' }}"
+          LIMIT="${{ github.event.inputs.limit || '10' }}"
           python app/tools/hltv_research.py --limit "$LIMIT" --output corpus/research-data/knowledge.json
       - name: Validate published corpus
         run: |

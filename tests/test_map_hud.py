@@ -26,17 +26,74 @@ def test_round_timeline_has_killer_sides_and_countdown_clock():
 
 def test_map_hud_and_round_buy_ui_are_present():
     html = (ROOT / "vodcoach" / "web" / "index.html").read_text(encoding="utf-8")
-    assert 'id="map-tournament-top"' in html or 'class="map-tournament-top"' in html
-    assert 'id="map-killfeed"' in html
-    assert 'data-player-id="' in html
-    assert "function roundBroadcast(selected,r)" in html
-    assert "round-buy-team" in html
-    assert "roundClockAt" in html
-    assert "function renderLoadoutVisual(p)" in html
-    assert "grenades:\"Гранаты\"" not in html
-    assert "Compact, evidence-first replay layout" in html
-    assert "function explainImpact" in html and 'level:"hypothesis"' in html
-    assert "Replay · HUD" not in html
+    assert 'id="page-review"' in html
+    assert 'id="page-demo"' in html and 'data-page="demo"' in html
+    assert 'id="page-replay"' in html
+    assert 'id="page-performance"' in html
+    assert 'id="page-3d"' in html and 'id="viewerFrame"' in html
+    assert 'id="page-coach"' in html
+    assert 'id="mapHud"' in html
+    assert 'async function openDemoPicker' in html
+    assert 'id="playerStats"' in html and 'data-page="performance"' in html
+    assert 'id="sub-events"' not in html
+    assert 'id="mapInner"' in html
+    assert "preserveAspectRatio" in html
+    assert 'id="floorSelect"' in html
+    assert "onFloor" in html and "radar_level" in html
+    assert "frameTicks" in html
+    assert "function currentFrame()" in html
+    assert "const idx=Math.max(0,Math.min(frameTick" in html
+    assert '"radar_x","radar_y"' in html
+    assert 'style.aspectRatio=width+"/"+height' in html
+    assert 'id="play2d"' in html
+    assert 'data-trend="kd"' in html and 'data-trend="adr"' in html
+    assert 'data-trend="win"' in html and 'data-trend="impact"' in html
+    assert 'textContent=(snap<freeze?"BUY · ":"")+clock' in html
+    assert 'data-speed="2"' in html and 'data-speed="4"' in html and 'data-speed="8"' in html
+    assert 'function startReplay2D()' in html and 'frameTick+0.12*replay2dSpeed' in html
+    assert 'setupReplay().then(()=>startReplay2D())' in html
+    # Desktop shell uses the viewport as its containing block; the workspace scrolls internally.
+    assert "body { height:100dvh; }" in html
+    assert "body > .layout" in html and "height:100%;" in html
+    assert "min-height:0 !important;" in html
+    assert "overflow-y:auto !important;" in html
+    assert "height:clamp(280px, calc(100dvh - 470px), 520px) !important;" in html
+    assert "function drawMap()" in html
+    assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
+    assert "rounds.map((r,i)" in html
+    assert "AI Coach" in html
+    assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)
+    assert 'id="page-training"' in html and 'id="page-goals"' in html
+    assert '@media(max-width:560px)' in html
+    assert '@media(max-width:1100px){.layout{grid-template-columns:1fr}' not in html
+    assert 'grid-template-areas:"sidebar workspace" !important' in html
+    assert 'grid-template-columns:clamp(190px, 19vw, 244px) minmax(0,1fr) !important' in html
+    assert 'grid-area:sidebar !important' in html
+    assert 'grid-area:workspace !important' in html
+    assert 'map-hud-rosters' in html
+    assert 'map-hud-clock' in html
+    # Regression: unavailable K/D must not be coerced from None to 0.
+    assert "ps.kd!=null&&ps.kd!==\"\"" in html
+    # 3D HUD must not show a future player sample before the first observed frame.
+    replay_ui = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "src" / "main.ts").read_text(encoding="utf-8")
+    assert "return found >= 0 ? frames[found] : null;" in replay_ui
+    assert "grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)" in html
+    assert 'skull.textContent="☠"' in html
+    assert 'is_alive===false' in html
+
+    assert "snapshotsByTick.get(t0)" in html and "snapshotsByRound.get(Number(x.round))" in html
+    assert "replaySnapshots.filter(x=>Number(x.tick)===t0)" not in html
+    assert 'id="sub-utility"' in html and 'id="page-compare"' in html and 'data-page="compare"' in html
+    # Match-centre regression: separate player cards, round score and complete kill feed.
+    assert 'data-sub="player"' in html and 'data-sub="rounds"' in html and 'data-sub="kills"' in html
+    assert 'id="matchRoundHistory"' in html and 'id="matchKillFeed"' in html
+    assert "function renderMatchCenter()" in html and "function normMatchSide(value)" in html
+    assert "function buildMatchTeamContext()" in html and "sideAByRound" in html
+    assert "function renderPerformancePage()" in html and 'id="performanceMetrics"' in html
+    assert 'data-player-id="' in html and "match-player-kda" in html
+    assert "winner_side" in html and "attacker_side" in html and "victim_side" in html
+    assert '/3d-viewer/?demo=' in html
+    assert 'function buildMatchTeamContext()' in html
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")

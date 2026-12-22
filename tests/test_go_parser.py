@@ -1,0 +1,203 @@
+from vodcoach.go_parser import _to_match
+from vodcoach import cache
+
+
+def _sample():
+    return {
+        "Header": {"MapName": "de_mirage", "TickRate": 64, "TotalTicks": 300},
+        "Rounds": [{"RoundNumber": 1, "StartTick": 100, "EndTick": 200,
+                    "FreezetimeEndTick": 120, "WinnerTeam": 3, "EconomyKnown": True,
+                    "TeamTEquipmentValue": 800, "TeamCTEquipmentValue": 4500,
+                    "TeamTPlayers": 1, "TeamCTPlayers": 1}],
+        "Players": [
+            {"SteamID": 76561198000000001, "Name": "Alpha", "Team": 2,
+             "Kills": 1, "Deaths": 0, "ADR": 87.5, "KAST": 100, "TotalDamage": 175,
+             "UtilityDamage": 24, "UtilityDamageTaken": 18,
+             "UtilityThrows": 3, "UtilityRoundsWithThrows": 2,
+             "EnemiesFlashed": 2, "FlashAssists": 1,
+             "RoundsPlayed": 1},
+            {"SteamID": 76561198000000002, "Name": "Bravo", "Team": 3,
+             "Kills": 0, "Deaths": 1, "ADR": 12.5, "KAST": 50, "TotalDamage": 25},
+        ],
+        "PlayerFrames": [
+            {"Tick": 150, "SteamID": 76561198000000001, "X": 10, "Y": 20, "Z": 30,
+             "Yaw": 90, "Health": 100, "Armor": 100, "Weapon": "ak47",
+             "IsAlive": True, "Team": 2, "Utilities": ["smoke"]},
+            {"Tick": 150, "SteamID": 76561198000000002, "X": 40, "Y": 50, "Z": 60,
+             "Yaw": 180, "Health": 0, "Armor": 0, "Weapon": "m4a1",
+             "IsAlive": False, "Team": 3, "Utilities": []},
+        ],
+        "Kills": [{"Tick": 150, "KillerSteamID": 76561198000000001,
+                   "VictimSteamID": 76561198000000002, "Weapon": "ak47",
+                   "IsHeadshot": True, "ThroughSmoke": False}],
+        "Nades": [{"Tick": 140, "ThrowerSteamID": 76561198000000001,
+                   "NadeType": "smoke", "DetonationTick": 160,
+                   "Trajectory3D": [{"Tick": 140, "X": 1, "Y": 2, "Z": 3},
+                                    {"Tick": 160, "X": 4, "Y": 5, "Z": 6}]}],
+        "Flashes": [],
+        "ShotEvents": [{"Tick": 145, "PlayerSteamID": 76561198000000001, "Weapon": "weapon_awp", "X": 1, "Y": 2, "Z": 3}],
+        "DamageEvents": [{"Tick": 155, "AttackerSteamID": 76561198000000001,
+                          "VictimSteamID": 76561198000000002, "Weapon": "ak47",
+                          "DamageHealth": 42, "DamageHealthTaken": 35, "DamageArmor": 10}],
+    }
+
+
+def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
+    match = _to_match(_sample(), tmp_path / "demo.dem", "match-id")
+    assert match.map_name == "de_mirage"
+    assert len(match.rounds) == 1
+    assert len(match.kills) == 1
+    kill = match.kills[0]
+    assert (kill.attacker_side, kill.victim_side, kill.weapon, kill.headshot) == ("T", "CT", "ak47", True)
+    assert match.player_stats["76561198000000001"]["adr"] == 87.5
+    assert match.player_stats["76561198000000001"]["utility_damage"] == 24
+    assert match.player_stats["76561198000000001"]["utility_damage_taken"] == 18
+    assert match.player_stats["76561198000000001"]["utility_throws"] == 3
+    assert match.player_stats["76561198000000001"]["utility_rounds_with_throws"] == 2
+    assert match.player_stats["76561198000000001"]["enemies_flashed"] == 2
+    assert match.player_stats["76561198000000001"]["flash_assists"] == 1
+    assert match.player_stats["76561198000000001"]["rounds_played"] == 1
+    assert match.capabilities["positions"] is True
+    assert match.map_snapshots[0]["name"] == "Alpha"
+    assert match.map_snapshots[1]["name"] == "Bravo"
+    assert match.capabilities["grenades"] is True
+    assert match.grenade_trajectories[0]["points"][-1]["x"] == 4
+    assert match.capabilities["damage_events"] is True
+    assert match.damage_events[0]["fields"]["dmg_health"] == 42
+    assert match.damage_events[0]["fields"]["dmg_health_taken"] == 35
+    assert match.econ[(1, "T")].buy_type == "pistol"
+    assert match.econ[(1, "CT")].buy_type == "full"
+    assert match.capabilities["round_economy"] is True
+    assert match.capabilities["shot_events"] is True
+    assert match.awp_rounds_hint["76561198000000001"] == {1}
+    assert match.awp_shots["76561198000000001"][1] == 1
+
+
+def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
+    demo = tmp_path / "demo.dem"
+    demo.write_bytes(b"fixture")
+    match = _to_match(_sample(), demo, "match-id")
+    cache.save(tmp_path / "cache", str(demo), match)
+    loaded = cache.load(tmp_path / "cache", str(demo))
+    assert loaded is not None
+    assert loaded.player_stats == match.player_stats
+    assert loaded.grenade_trajectories == match.grenade_trajectories
+    assert loaded.damage_events == match.damage_events
+    assert loaded.shot_events == match.shot_events
+    assert loaded.awp_shots == match.awp_shots
+    assert loaded.econ == match.econ
+    assert loaded.map_snapshots == match.map_snapshots
+
+
+def test_round_lookup_handles_boundaries_and_gaps():
+    from pathlib import Path
+    from vodcoach.go_parser import _to_match
+
+    data = _sample()
+    data["Rounds"] = [
+        {"RoundNumber": 1, "StartTick": 100, "EndTick": 200, "FreezetimeEndTick": 120, "WinnerTeam": 3},
+        {"RoundNumber": 2, "StartTick": 300, "EndTick": 400, "FreezetimeEndTick": 320, "WinnerTeam": 2},
+    ]
+    data["PlayerFrames"] = [
+        {"Tick": 100, "SteamID": 76561198000000001, "X": 1, "Y": 2, "Z": 3, "Team": 2},
+        {"Tick": 200, "SteamID": 76561198000000001, "X": 2, "Y": 3, "Z": 4, "Team": 2},
+        {"Tick": 250, "SteamID": 76561198000000001, "X": 3, "Y": 4, "Z": 5, "Team": 2},
+        {"Tick": 300, "SteamID": 76561198000000001, "X": 4, "Y": 5, "Z": 6, "Team": 2},
+        {"Tick": 400, "SteamID": 76561198000000001, "X": 5, "Y": 6, "Z": 7, "Team": 2},
+    ]
+    match = _to_match(data, Path("sample.dem"), "round-lookup")
+    assert [row["round"] for row in match.map_snapshots] == [1, 1, 2, 2]
+    assert [row["tick"] for row in match.map_snapshots] == [100, 200, 300, 400]
+
+
+
+def test_all_event_families_use_indexed_round_lookup():
+    data = _sample()
+    data["Rounds"] = [
+        {"RoundNumber": 1, "StartTick": 100, "EndTick": 200, "FreezetimeEndTick": 120, "WinnerTeam": 3},
+        {"RoundNumber": 2, "StartTick": 300, "EndTick": 400, "FreezetimeEndTick": 320, "WinnerTeam": 2},
+    ]
+    data["Kills"] = [
+        {"Tick": 150, "KillerSteamID": 76561198000000001, "VictimSteamID": 76561198000000002, "Weapon": "ak47"},
+        {"Tick": 250, "KillerSteamID": 76561198000000001, "VictimSteamID": 76561198000000002, "Weapon": "ak47"},
+        {"Tick": 350, "KillerSteamID": 76561198000000001, "VictimSteamID": 76561198000000002, "Weapon": "ak47"},
+    ]
+    data["ShotEvents"].append({"Tick": 350, "PlayerSteamID": 76561198000000001, "Weapon": "ak47"})
+    data["Nades"].append({"Tick": 340, "ThrowerSteamID": 76561198000000001, "NadeType": "smoke", "DetonationTick": 360})
+    data["Flashes"] = [{"Tick": 355, "PlayerSteamID": 76561198000000002,
+                        "AttackerSteamID": 76561198000000001, "DurationSeconds": 1.2}]
+    data["DamageEvents"].append({"Tick": 360, "AttackerSteamID": 76561198000000001,
+                                 "VictimSteamID": 76561198000000002, "Weapon": "hegrenade",
+                                 "DamageHealth": 25, "DamageArmor": 0})
+
+    match = _to_match(data, "sample.dem", "event-rounds")
+    assert [item.round for item in match.kills] == [1, 2]
+    assert [item.round for item in match.post_round_kills] == [1]
+    assert match.shot_events[-1]["round"] == 2
+    assert match.grenade_trajectories[-1]["round"] == 2
+    assert match.blind_events[-1]["round"] == 2
+    assert match.damage_events[-1]["round"] == 2
+
+
+def test_player_utility_metrics_are_exposed_to_analysis():
+    from vodcoach.analyzers.personal import build_personal_stats
+
+    match = _to_match(_sample(), "sample.dem", "utility-stats")
+    result = build_personal_stats(match, "76561198000000001")
+    utility = result["utility"]
+    assert utility["available"] is True
+    assert utility["throws"] == 3
+    assert utility["rounds_with_throws"] == 2
+    assert utility["utility_damage"] == 24
+    assert utility["utility_damage_known"] is True
+    assert utility["utility_damage_taken"] == 18
+    assert utility["utility_damage_taken_known"] is True
+    assert utility["enemies_flashed"] == 2
+    assert utility["flash_assists"] == 1
+    contribution = next(x for x in result["team_contribution"]["players"]
+                        if x["steamid"] == "76561198000000001")
+    assert contribution["utility_throws"] == 3
+    assert contribution["utility_throws_known"] is True
+    assert contribution["utility_damage_taken"] == 18
+    assert contribution["utility_damage_taken_known"] is True
+
+
+
+def test_fallback_adr_uses_player_rounds_and_excludes_friendly_fire():
+    from vodcoach.analyzers.personal import build_personal_stats
+    from vodcoach.models import Round
+
+    match = _to_match(_sample(), "sample.dem", "adr-fallback")
+    sid = "76561198000000001"
+    match.player_stats[sid].pop("adr")
+    match.rounds.append(Round(num=2, start_tick=300, freeze_end_tick=320,
+                              end_tick=400, winner_side="T"))
+    match.damage_events.append({
+        "event": "player_hurt", "tick": 160, "round": 1,
+        "fields": {"attacker_steamid": sid, "victim_steamid": "76561198000000002",
+                   "dmg_health": 100, "dmg_health_taken": 100,
+                   "attacker_side": "T", "victim_side": "T"},
+    })
+    result = build_personal_stats(match, sid)
+    assert result["adr"] == 42.0
+    assert result["damage_total"] == 42.0
+    assert result["adr_source"] == "player_hurt"
+
+
+def test_analysis_snapshots_are_sampled_at_eight_hz_without_losing_side_lookup():
+    data = _sample()
+    data["PlayerFrames"] = [
+        {"Tick": tick, "SteamID": 76561198000000001, "X": tick, "Y": 20, "Z": 30, "Team": 2}
+        for tick in range(100, 145, 4)
+    ]
+    match = _to_match(data, "sample.dem", "sampled-snapshots")
+    assert [row["tick"] for row in match.map_snapshots] == [100, 108, 116, 124, 132, 140]
+    # Side attribution still has access to the full 16 Hz parser frame stream.
+    assert match.kills[0].attacker_side == "T"
+
+
+def test_player_team_falls_back_to_last_observed_frame_when_final_scoreboard_is_unassigned():
+    data = _sample()
+    data["Players"][0]["Team"] = 0
+    match = _to_match(data, "sample.dem", "team-fallback")
+    assert match.players["76561198000000001"]["team"] == "T"
