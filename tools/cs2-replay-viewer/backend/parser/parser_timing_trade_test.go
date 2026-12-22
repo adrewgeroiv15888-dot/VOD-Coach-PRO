@@ -42,19 +42,19 @@ func TestPlayerFrameSampleIntervalMaintainsTargetRate(t *testing.T) {
 
 func TestIsTradeKillRequiresAvengingThePreviousKiller(t *testing.T) {
 	previous := killRecord{tick: 100, killer: 11, victim: 22}
-	if !isTradeKill(previous, 33, 11, 120, 256, true) {
+	if !isTradeKill(previous, 11, 120, 256, true) {
 		t.Fatal("expected teammate's kill of the previous killer to count as a trade")
 	}
-	if isTradeKill(previous, 33, 22, 120, 256, true) {
+	if isTradeKill(previous, 22, 120, 256, true) {
 		t.Fatal("a kill of someone other than the previous killer must not count as a trade")
 	}
-	if isTradeKill(previous, 33, 11, 400, 256, true) {
+	if isTradeKill(previous, 11, 400, 256, true) {
 		t.Fatal("a kill outside the trade window must not count as a trade")
 	}
-	if isTradeKill(previous, 33, 11, 120, 256, false) {
+	if isTradeKill(previous, 11, 120, 256, false) {
 		t.Fatal("a trade requires the previous victim to be the current killer's teammate")
 	}
-	if isTradeKill(previous, 33, 11, 99, 256, true) {
+	if isTradeKill(previous, 11, 99, 256, true) {
 		t.Fatal("an event before the previous kill must not count as a trade")
 	}
 }
