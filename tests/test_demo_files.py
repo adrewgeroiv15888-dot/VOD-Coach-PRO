@@ -1,0 +1,40 @@
+import gzip
+
+import pytest
+
+from vodcoach import demo_files
+
+
+def test_prepare_demo_file_streams_gzip_to_destination(tmp_path):
+    source = tmp_path / "match.dem.gz"
+    destination = tmp_path / "unpacked.dem"
+    payload = b"CS2 demo payload" * 100
+    with gzip.open(source, "wb") as stream:
+        stream.write(payload)
+
+    result = demo_files.prepare_demo_file(source, destination)
+
+    assert result == destination
+    assert destination.read_bytes() == payload
+
+
+def test_prepare_demo_file_rejects_decompression_bomb_and_removes_partial_output(tmp_path, monkeypatch):
+    source = tmp_path / "large.dem.gz"
+    destination = tmp_path / "partial.dem"
+    with gzip.open(source, "wb") as stream:
+        stream.write(b"x" * 4096)
+    monkeypatch.setattr(demo_files, "MAX_DEMO_UNPACKED_BYTES", 128)
+
+    with pytest.raises(demo_files.DemoSizeLimitError):
+        demo_files.prepare_demo_file(source, destination)
+
+    assert not destination.exists()
+
+
+def test_prepare_demo_file_rejects_oversized_raw_demo(tmp_path, monkeypatch):
+    source = tmp_path / "large.dem"
+    source.write_bytes(b"x" * 256)
+    monkeypatch.setattr(demo_files, "MAX_DEMO_UNPACKED_BYTES", 128)
+
+    with pytest.raises(demo_files.DemoSizeLimitError):
+        demo_files.prepare_demo_file(source, tmp_path / "unused.dem")
