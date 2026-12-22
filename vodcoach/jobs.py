@@ -314,6 +314,9 @@ class JobManager:
                 if job.kind == "analyze":
                     result["perf"] = job.perf
                     self.store.save(result, job.spec["path"])
+                    # The compressed telemetry sidecar is authoritative. Do not retain
+                    # hundreds of thousands of map snapshots in each completed Job.
+                    job.result = {"match_id": result["match_id"], "steamid": result["steamid"], "stored": True}
                     if self.on_analysis_saved:
                         def learn_in_background(path=job.spec["path"]):
                             try:
@@ -324,7 +327,9 @@ class JobManager:
                                 log.exception("Pro Knowledge не смог обучиться на демке %s", path)
                         threading.Thread(target=learn_in_background, daemon=True,
                                          name=f"pro-knowledge-learn-{job.id[:8]}").start()
-                job.result, status = result, "done"
+                if job.kind != "analyze":
+                    job.result = result
+                job.status = status = "done"
             except Exception as e:  # noqa: BLE001
                 log.exception("Задача %s: не удалось сохранить результат", job.id[:8])
                 error = f"Анализ выполнен, но результат не сохранён в базу: {e}"
