@@ -81,7 +81,7 @@ def _decode_secret(value: str) -> str:
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
-    "ai_provider": "deepseek", "ai_api_key": "", "faceit_api_key": "", "ai_model": "deepseek-chat",
+    "ai_provider": "deepseek", "ai_api_key": "", "faceit_api_key": "", "ai_model": "deepseek-flash",
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": False,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json",
@@ -142,7 +142,10 @@ class Settings:
         # Migrate provider choices removed from the release UI.
         if "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "deepseek"
-            out["ai_model"] = "deepseek-chat"
+            out["ai_model"] = "deepseek-flash"
+        # Normalize retired DeepSeek model IDs to the selected Flash API model.
+        if out.get("ai_provider") == "deepseek" and out.get("ai_model") in {"deepseek-chat", "deepseek-reasoner", "deepseek-flash"}:
+            out["ai_model"] = "deepseek-flash"
         # Older builds stored the Ollama model in ai_model. Preserve custom local
         # model names while keeping the cloud model independently configured.
         if raw.get("ai_provider") == "ollama" and "ollama_model" not in raw:
