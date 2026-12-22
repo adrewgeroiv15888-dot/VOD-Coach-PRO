@@ -663,6 +663,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         available = {}
         warnings = []
         for side, candidates in model_paths.items():
+            export_deadline = time.monotonic() + 900
             output = cache / f"{side}.glb"
             if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output) or not glb_has_agent_animations(output)):
                 output.unlink(missing_ok=True)
@@ -672,6 +673,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 for model_path in candidates:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
                         for animation_filter in ("idle,walk,run", None):
+                            remaining = export_deadline - time.monotonic()
+                            if remaining <= 0:
+                                last_error = "Экспорт модели превысил общий лимит 15 минут"
+                                break
                             output.unlink(missing_ok=True)
                             args = [
                                 str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
@@ -686,7 +691,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                             try:
                                 with source2viewer_lock:
                                     completed = subprocess.run(
-                                        args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
+                                        args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=min(600, max(1, int(remaining))),
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                                     )
                             except subprocess.TimeoutExpired:
@@ -705,9 +710,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                                 completed.stderr or completed.stdout or
                                 "Source 2 export did not produce a GLB with mesh geometry and idle/walk/run clips"
                             ).strip()[-500:]
-                        if exported:
+                        if exported or time.monotonic() >= export_deadline:
                             break
-                    if exported:
+                    if exported or time.monotonic() >= export_deadline:
                         break
                 if last_error:
                     warnings.append(f"{side.upper()}: {last_error}")
