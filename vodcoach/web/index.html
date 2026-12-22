@@ -136,9 +136,9 @@ iframe.viewer{max-width:100%;display:block}
 .aim-connect{flex:0 0 auto;min-width:0;overflow-wrap:anywhere}
 .map-viewport{position:relative;isolation:isolate;min-height:340px}
 .map-inner{flex:0 0 auto;min-width:0}
-.map-hud{position:absolute!important;top:14px!important;bottom:auto!important;left:14px!important;right:auto!important;z-index:10!important;max-width:min(360px,calc(100% - 28px));width:max-content}
+.map-hud{position:absolute!important;top:14px!important;bottom:auto!important;right:14px!important;left:auto!important;z-index:10!important;max-width:min(360px,calc(100% - 28px));width:max-content;margin:0!important;align-self:auto!important}
 @media(max-width:1100px){.aim-sidebar{min-height:0;overflow:visible}.aim-sidebar .nav{flex:0 1 auto;min-height:0;overflow-x:auto;overflow-y:hidden}.aim-profile,.aim-connect{display:none}}
-@media(max-width:700px){.map-viewport{min-height:280px}.map-hud{top:8px!important;left:8px!important;max-width:calc(100% - 16px)}}
+@media(max-width:700px){.map-viewport{min-height:280px}.map-hud{top:8px!important;right:8px!important;left:auto!important;max-width:calc(100% - 16px)}}
 </style>
 </head>
 <body>
