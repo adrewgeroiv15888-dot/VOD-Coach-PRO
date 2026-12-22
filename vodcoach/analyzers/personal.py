@@ -463,11 +463,13 @@ def build_personal_stats(match, sid: str) -> dict:
     utility_throws = int(official_stats.get("utility_throws") or 0) if official_stats.get("utility_throws") is not None else len(utility_count_rows)
     utility_damage_known = official_stats.get("utility_damage") is not None
     utility_damage = int(official_stats.get("utility_damage") or 0)
+    utility_damage_taken_known = official_stats.get("utility_damage_taken") is not None
+    utility_damage_taken = int(official_stats.get("utility_damage_taken") or 0)
     enemies_flashed_known = official_stats.get("enemies_flashed") is not None
     enemies_flashed = int(official_stats.get("enemies_flashed") or 0)
     flash_assists_known = official_stats.get("flash_assists") is not None
     flash_assists = int(official_stats.get("flash_assists") or 0)
-    utility_available = bool(utility_throws_known or utility_damage_known or enemies_flashed_known or flash_assists_known)
+    utility_available = bool(utility_throws_known or utility_damage_known or utility_damage_taken_known or enemies_flashed_known or flash_assists_known)
     situations = {
         "opening_duels": opening["attempts"], "opening_wins": opening["wins"],
         "trade_kills": trade_kills, "traded_deaths": traded_deaths,
@@ -480,6 +482,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "throws": utility_throws, "rounds_with_throws": utility_rounds,
         "throws_source": "parser_stats" if official_stats.get("utility_throws") is not None else "trajectories" if utility_rows else "weapon_fire" if utility_throw_events else "unavailable",
         "utility_damage": utility_damage, "utility_damage_known": utility_damage_known,
+        "utility_damage_taken": utility_damage_taken, "utility_damage_taken_known": utility_damage_taken_known,
         "enemies_flashed": enemies_flashed, "enemies_flashed_known": enemies_flashed_known,
         "flash_assists": flash_assists, "flash_assists_known": flash_assists_known,
         "trajectories_available": bool(match.capabilities.get("grenades")),
