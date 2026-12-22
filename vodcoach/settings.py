@@ -81,7 +81,7 @@ def _decode_secret(value: str) -> str:
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
-    "ai_provider": "openai", "ai_api_key": "", "ai_model": "gpt-6.3-astra",
+    "ai_provider": "openai", "ai_api_key": "", "ai_model": "gpt-6.2-sol",
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": True,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
@@ -138,7 +138,7 @@ class Settings:
         # Migrate provider choices removed from the release UI.
         if "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "openai"
-            out["ai_model"] = "gpt-6.3-astra"
+            out["ai_model"] = "gpt-6.2-sol"
         # Older builds stored the Ollama model in ai_model. Preserve custom local
         # model names while keeping the cloud model independently configured.
         if raw.get("ai_provider") == "ollama" and "ollama_model" not in raw:
@@ -148,8 +148,8 @@ class Settings:
                 out["ollama_model"] = legacy_model
                 out["ai_model"] = "gpt-6.3-astra"
         elif raw.get("ai_provider") == "openai" and raw.get("ai_model") == "gpt-6-luna":
-            # Upgrade the previous default to the current quality-first model.
-            out["ai_model"] = "gpt-6.3-astra"
+            # Move the former default to the cost-efficient general-purpose model.
+            out["ai_model"] = "gpt-6.2-sol"
         return out
 
     def get(self) -> dict:
