@@ -12,6 +12,9 @@ import {
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
+  HemisphereLight,
+  ACESFilmicToneMapping,
+  PCFSoftShadowMap,
   Euler,
   Group,
   Line,
@@ -175,6 +178,7 @@ export class ReplayScene {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(73.74, 1, 0.01, 10_000);
   private readonly renderer: WebGLRenderer;
+  private readonly sunLight: DirectionalLight;
   private readonly clock = new Clock();
   private readonly players = new Group();
   private readonly utilities = new Group();
@@ -218,7 +222,7 @@ export class ReplayScene {
   private resizeObserver: ResizeObserver;
   private mapRoot: Group | null = null;
   private physicsRoot: Group | null = null;
-  private analysisMode = true;
+  private analysisMode = false;
   private readonly analysisMaterials = new Map<Material, MeshBasicMaterial>();
   private looking = false;
   private sightCursor = 0;
@@ -252,12 +256,23 @@ export class ReplayScene {
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
     this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.scene.background = new Color(0x090d12);
-    this.scene.add(new AmbientLight(0xffffff, 1.8));
-    const sun = new DirectionalLight(0xfff2dc, 2.2);
-    sun.position.set(1000, 2200, 600);
-    this.scene.add(sun, this.players, this.utilities, this.droppedEquipment, this.noises, this.camera);
+    this.scene.add(new AmbientLight(0xffffff, 0.42));
+    this.scene.add(new HemisphereLight(0xdce9ff, 0x655747, 1.05));
+    this.sunLight = new DirectionalLight(0xfff2dc, 2.1);
+    this.sunLight.position.set(1000, 2200, 600);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.bias = -0.00015;
+    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 6000;
+    this.scene.add(this.sunLight, this.players, this.utilities, this.droppedEquipment, this.noises, this.camera);
 
     this.firstPersonFlashOverlay = new Mesh(
       new PlaneGeometry(1, 1),
@@ -646,7 +661,11 @@ export class ReplayScene {
 
     this.mapColliders.length = 0;
     gltf.scene.traverse((object) => {
-      if (object instanceof Mesh && this.isRaycastableMapMesh(object.name)) this.mapColliders.push(object);
+      if (object instanceof Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+        if (this.isRaycastableMapMesh(object.name)) this.mapColliders.push(object);
+      }
     });
     await this.loadPhysicsColliders(url);
     this.buildColliderIndex();
@@ -654,6 +673,16 @@ export class ReplayScene {
     const bounds = new Box3().setFromObject(gltf.scene);
     const size = bounds.getSize(new Vector3()).length();
     bounds.getCenter(this.mapCenter);
+    const shadowExtent = Math.max(256, size * 0.55);
+    this.sunLight.position.copy(this.mapCenter).add(new Vector3(shadowExtent, shadowExtent * 1.8, shadowExtent));
+    this.sunLight.target.position.copy(this.mapCenter);
+    this.sunLight.shadow.camera.left = -shadowExtent;
+    this.sunLight.shadow.camera.right = shadowExtent;
+    this.sunLight.shadow.camera.top = shadowExtent;
+    this.sunLight.shadow.camera.bottom = -shadowExtent;
+    this.sunLight.shadow.camera.far = Math.max(3000, size * 2.5);
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+    this.sunLight.target.updateMatrixWorld();
     this.camera.far = Math.max(10_000, size * 4);
     this.camera.updateProjectionMatrix();
     if (this.cameraMode === 'free') {
