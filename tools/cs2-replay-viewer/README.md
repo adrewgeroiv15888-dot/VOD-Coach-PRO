@@ -29,3 +29,6 @@ Grenade effects are reconstructed on the replay timeline: smoke uses a soft laye
 
 
 Agent exports now explicitly resolve dependencies against the local `game/csgo` search path. The exporter first requests the documented third-person body/glove mesh groups, validates that the result is a real GLB containing mesh geometry, and falls back to a complete model export if the filtered export is empty. This avoids shipping a broken/empty agent asset and reduces the chance of including first-person-only geometry.
+
+
+The default scene is kept visually clean: floating names, health bars, weapon labels and dropped-equipment markers are hidden. Enable **Метки анализа** in the toolbar to show those tactical overlays; sight lines remain a separate toggle.
