@@ -116,6 +116,10 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         candidate = chronological_rounds[index]
         return candidate if candidate.end_tick < tick <= candidate.end_tick + int(tick_rate * 8) else None
 
+    def round_num_for_tick(tick: int):
+        candidate = round_for_tick(tick)
+        return candidate.num if candidate else None
+
     econ = {}
     for raw in data.get("Rounds") or []:
         if not raw.get("EconomyKnown"):
@@ -253,7 +257,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     for raw in data.get("Nades") or []:
         sid = str(raw.get("ThrowerSteamID") or "")
         start_tick = int(raw.get("Tick") or 0)
-        rd = next((r for r in rounds if r.start_tick <= start_tick <= r.end_tick), None)
+        rd = round_for_tick(start_tick)
         if rd is None:
             continue
         points = [{"tick": int(p.get("Tick") or 0), "x": float(p.get("X") or 0),
@@ -268,7 +272,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     flash_events = []
     for raw in data.get("Flashes") or []:
         flash_events.append({"event": "player_blind", "tick": int(raw.get("Tick") or 0),
-            "round": (round_for_tick(int(raw.get("Tick") or 0)).num if round_for_tick(int(raw.get("Tick") or 0)) else None),
+            "round": round_num_for_tick(int(raw.get("Tick") or 0)),
             "fields": {"victim_steamid": str(raw.get("PlayerSteamID") or ""),
                        "attacker_steamid": str(raw.get("AttackerSteamID") or ""),
                        "duration": float(raw.get("DurationSeconds") or 0)}})
@@ -277,7 +281,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     damage_events = []
     for raw in data.get("DamageEvents") or []:
         tick = int(raw.get("Tick") or 0)
-        rd = next((r for r in rounds if r.start_tick <= tick <= r.end_tick), None)
+        rd = round_for_tick(tick)
         damage_events.append({
             "event": "player_hurt", "tick": tick, "round": rd.num if rd else None,
             "fields": {
