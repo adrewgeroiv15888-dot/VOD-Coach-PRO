@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 import json
 import socket
 import sys
@@ -111,4 +112,8 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    # Required for multiprocessing workers in the packaged Windows executable.
+    # Without this, a spawned worker may re-enter the GUI entry point instead of
+    # running multiprocessing.spawn_main, leaving analysis jobs and polling stuck.
+    multiprocessing.freeze_support()
     sys.exit(main())
