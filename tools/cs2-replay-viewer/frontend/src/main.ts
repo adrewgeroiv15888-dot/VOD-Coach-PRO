@@ -279,7 +279,7 @@ async function loadReplay(demoPath: string) {
     firstTeamStartsCT = firstRoundFrame ? firstRoundFrame.team === 3 : orientationPlayer?.team === 3;
 
     scene.setReplay(replay);
-    scene.setAnalysisMode(true);
+    scene.setAnalysisMode(false);
     scene.setSightSettings(false, 650, 5, 0.5);
     scene.setPlayerEquipmentSettings(true, true, true);
     scene.setDroppedEquipmentSettings(true, true, true, true);
@@ -378,6 +378,19 @@ function animationFrame(now: number) {
   }
   requestAnimationFrame(animationFrame);
 }
+
+let analysisView = false;
+const renderModeButton = $('render-mode') as HTMLButtonElement;
+renderModeButton.classList.add('active');
+renderModeButton.addEventListener('click', () => {
+  analysisView = !analysisView;
+  scene.setAnalysisMode(analysisView);
+  renderModeButton.classList.toggle('active', !analysisView);
+  renderModeButton.textContent = analysisView ? 'Аналитический режим' : 'Режим CS2';
+  status.textContent = analysisView
+    ? 'Аналитический режим: упрощённые материалы для читаемости'
+    : 'Визуальный режим: PBR-материалы, освещение и тени';
+});
 
 $('crosscheck').addEventListener('click', async () => {
   if (!activeDemoPath) return;
