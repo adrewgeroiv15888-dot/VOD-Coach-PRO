@@ -6,6 +6,8 @@ from vodcoach.pro_knowledge import ProKnowledge
 def test_local_knowledge_retrieval_prefers_recent_same_map_episodes(tmp_path):
     knowledge = ProKnowledge(tmp_path / "knowledge.sqlite3", tmp_path / "demos")
     with knowledge._connect() as db:
+        assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert db.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         for match_id, map_name, parsed_at, grenades in (
             ("old", "de_mirage", 10.0, 1),
             ("new", "de_mirage", 20.0, 3),
