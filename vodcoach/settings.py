@@ -81,9 +81,9 @@ def _decode_secret(value: str) -> str:
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
-    "ai_provider": "openai", "ai_api_key": "", "ai_model": "gpt-6.2-sol",
+    "ai_provider": "ollama", "ai_api_key": "", "ai_model": "gpt-6.2-sol",
     "window_width": 1280, "window_height": 820,
-    "shared_knowledge_auto_sync": True,
+    "shared_knowledge_auto_sync": False,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
     "cs2_game_path": "",
 }
