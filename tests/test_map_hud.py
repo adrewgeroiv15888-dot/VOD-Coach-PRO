@@ -78,6 +78,12 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "snapshotsByTick.get(t0)" in html and "snapshotsByRound.get(Number(x.round))" in html
     assert "replaySnapshots.filter(x=>Number(x.tick)===t0)" not in html
     assert 'id="sub-utility"' in html and 'id="page-compare"' in html and 'data-page="compare"' in html
+    # Match-centre regression: separate player cards, round score and complete kill feed.
+    assert 'data-sub="player"' in html and 'data-sub="rounds"' in html and 'data-sub="kills"' in html
+    assert 'id="matchRoundHistory"' in html and 'id="matchKillFeed"' in html
+    assert "function renderMatchCenter()" in html and "function normMatchSide(value)" in html
+    assert 'data-player-id="' in html and "match-player-kda" in html
+    assert "winner_side" in html and "attacker_side" in html and "victim_side" in html
     assert '/3d-viewer/?demo=' in html
     assert 'team_contribution?.players' in html
 
