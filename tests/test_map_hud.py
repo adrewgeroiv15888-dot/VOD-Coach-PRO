@@ -82,6 +82,8 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'data-sub="player"' in html and 'data-sub="rounds"' in html and 'data-sub="kills"' in html
     assert 'id="matchRoundHistory"' in html and 'id="matchKillFeed"' in html
     assert "function renderMatchCenter()" in html and "function normMatchSide(value)" in html
+    assert "function buildMatchTeamContext()" in html and "sideAByRound" in html
+    assert "function renderPerformancePage()" in html and 'id="performanceMetrics"' in html
     assert 'data-player-id="' in html and "match-player-kda" in html
     assert "winner_side" in html and "attacker_side" in html and "victim_side" in html
     assert '/3d-viewer/?demo=' in html
