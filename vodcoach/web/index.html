@@ -72,34 +72,90 @@ main .evidence{background:#101710;border-color:#344332}
 .map-inner img{object-fit:contain!important}
 .rounds{gap:7px}
 .round{min-width:42px;padding:8px 10px}
-@media(max-width:900px){.aim-sidebar .nav-subhead{display:none!important}.aim-sidebar .nav{gap:3px}}</style>
+@media(max-width:900px){.aim-sidebar .nav-subhead{display:none!important}.aim-sidebar .nav{gap:3px}}
+/* HUD CONCEPT 01 — navy tactical workspace, content structure from concept 02 */
+:root{color-scheme:dark;--bg:#08111f;--surface:#101d2d;--surface2:#14253a;--line:#263c56;--text:#edf5ff;--muted:#91a7c0;--accent:#278cff;--green:#42d99a;--red:#ff7587;--blue:#61baff;--gold:#f2c46f}
+html,body{width:100%;min-height:100%;margin:0;overflow-x:hidden;background:#08111f!important;color:var(--text)}
+body{font-family:Inter,"Segoe UI",system-ui,sans-serif;background:radial-gradient(ellipse at 68% -18%,#173b62 0,transparent 42%),#08111f!important}
+.layout{display:grid;grid-template-columns:244px minmax(0,1fr);width:100%;max-width:100%;min-height:100vh;overflow:clip}
+.aim-sidebar{position:sticky;top:0;height:100vh;min-width:0;max-width:100%;overflow-x:hidden;overflow-y:auto;background:#091523;border-right:1px solid #213852;padding:18px 12px;z-index:25}
+.aim-brand{padding:4px 9px 23px;gap:11px;font-size:15px;letter-spacing:.5px}
+.aim-mark{font-size:32px;color:#55adff;text-shadow:0 0 18px #278cff66}
+.aim-brand small{color:#65baff;letter-spacing:1.6px}
+.aim-sidebar .nav-label{padding:11px 10px 7px;color:#6f87a2;font-size:9px;letter-spacing:1.3px}
+.aim-sidebar .nav{display:grid;gap:4px}
+.aim-sidebar .nav button{display:flex;align-items:center;gap:10px;width:100%;min-width:0;border:1px solid transparent;border-radius:8px;padding:10px 9px;color:#a8bad0;font-size:12px;line-height:1.3;text-align:left;background:transparent}
+.aim-sidebar .nav button:before{display:none!important}
+.aim-sidebar .nav button .nav-icon{display:inline-grid;place-items:center;flex:0 0 20px;width:20px;color:#8daac8;font-size:15px}
+.aim-sidebar .nav button span:last-child{white-space:normal;overflow-wrap:anywhere}
+.aim-sidebar .nav button.active,.aim-sidebar .nav button:hover{background:#122b47;border-color:#24517d;color:#f4f9ff}
+.aim-sidebar .nav button.active{box-shadow:inset 3px 0 #278cff}
+.aim-sidebar .nav button.active .nav-icon{color:#6fc2ff}
+.aim-sidebar .nav-subhead{border-top:1px solid #20344a;margin-top:8px;padding-top:16px!important}
+.aim-profile,.aim-connect{background:#0e1c2d;border-color:#29435e}
+.aim-avatar{background:radial-gradient(circle,#244a70,#0a1522);border-color:#367dbb;color:#78c7ff}
+.aim-level-track{background:#263b53}.aim-level-track i{background:#278cff}
+main{width:100%;max-width:1840px;min-width:0;margin:0 auto;padding:0 clamp(14px,2.2vw,38px) 50px;overflow-x:clip}
+.hud-topbar{height:62px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #203650;margin:0 0 22px;min-width:0}
+.hud-topbrand{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:900;letter-spacing:.8px}.hud-topbrand b{color:#58b5ff}.hud-topbrand small{display:block;color:#7892ad;font-size:8px;letter-spacing:1.7px;margin-top:2px}.hud-brandmark{font-size:25px;color:#55adff}
+.hud-topmeta{display:flex;align-items:center;gap:9px;color:#91a7c0;font-size:10px}.hud-live-dot{width:7px;height:7px;border-radius:50%;background:#42d99a;box-shadow:0 0 9px #42d99a}.hud-version{border:1px solid #2b4662;background:#102239;padding:5px 8px;border-radius:5px;font-size:8px;letter-spacing:1px}
+.aim-main-head{align-items:flex-start}.aim-main-head h1{color:#f0f6ff}.aim-main-head p{color:#9aadc3}
+.aim-import{background:linear-gradient(145deg,#102138,#0c1929);border-color:#294563}
+.aim-import .field input,.aim-import .field select{background:#091626;border-color:#2b4662;color:#edf5ff}
+.aim-stat-strip{background:#0d1a2a;border-color:#29415b}
+.aim-stat{border-color:#263e58}.aim-stat strong{color:#69baff}.aim-stat-icon{color:#6e9bc5}
+.aim-dashboard-grid{gap:14px}.aim-panel,main .card{background:linear-gradient(145deg,#102035,#0c1827)!important;border-color:#263f5a!important;color:#eaf3ff;border-radius:11px}
+.aim-panel-head h2,main .card h2,main .card h3{color:#e1edfa}
+.aim-radar svg{max-width:400px}.aim-trend-tabs button.active{background:#143454;color:#75c5ff}
+.aim-round-bar{background:#278cff}.aim-round-bar.loss{background:#566a80}.aim-round-bar.unknown{background:#35485d}
+.aim-match-row,.aim-recommendation,.aim-plan{background:#0c1a2a;border-color:#29425e}
+.aim-rec-impact{background:#123d32;color:#72e4b1}
+.btn{background:#142a42;border-color:#345371;color:#e4f1ff}.btn:hover{background:#1b3a5b}
+.btn.primary{background:linear-gradient(135deg,#339bff,#176bd0);border:0;color:white}.btn.primary:hover{filter:brightness(1.1)}
+.pill,.tag{background:#142b45;border-color:#2d4d6c;color:#b9d9f7}
+main .tabs{border-color:#29425d}main .tabs button{color:#9bb0c8}main .tabs button.active{color:#72c4ff;border-color:#278cff}
+main .kpi{background:#0b1929;border-color:#29415b}main .kpi strong{color:#71c2ff}
+main .evidence{background:#10233a;border-left-color:#58b5ff}main .evidence.fact{border-left-color:#42d99a}main .evidence.hypothesis{border-left-color:#f2c46f}
+main .status{background:#112941;border-color:#2a4d6d;color:#c4def7}main .status.ok{background:#103329;border-color:#28624d;color:#a4f0cf}main .status.error{background:#351e2a;border-color:#6b3b4a;color:#ffbdc7}
+main .empty{border-color:#314a65;color:#94aac2}
+#page-demo .demo-subnav{border-color:#29425d}#page-demo .demo-subnav button{color:#9bb0c8}#page-demo .demo-subnav button.active{color:#72c4ff;border-color:#278cff}
+.map-viewport{background:#07111d!important;border-color:#2b4560!important}.map-inner img{object-fit:contain!important}
+.round{background:#102139;color:#b6cbe1;border-color:#304b68}.round.active{background:#174a78;border-color:#4caeff;color:#fff}.round.win{background:#123b30;border-color:#3e9b77;color:#9cf0cb}.round.loss{background:#3a202a;border-color:#925063;color:#ffc0ca}
+iframe.viewer{max-width:100%;display:block}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}.aim-sidebar{height:auto;position:sticky;top:0;padding:7px 10px;border-right:0;border-bottom:1px solid #263f5a}.aim-brand,.aim-profile,.aim-connect,.aim-sidebar .nav-label{display:none}.aim-sidebar .nav{display:flex;overflow-x:auto;overflow-y:hidden;gap:4px}.aim-sidebar .nav button{flex:0 0 auto;width:auto;white-space:nowrap;padding:9px 11px}.aim-sidebar .nav button span:last-child{white-space:nowrap}.aim-sidebar .nav-subhead{display:none!important}}
+@media(max-width:700px){main{padding:0 12px 35px}.hud-topbar{height:52px;margin-bottom:15px}.hud-topmeta{font-size:9px}.aim-main-head{display:block}.aim-filters{margin-top:12px;justify-content:space-between}.aim-stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.aim-stat:nth-child(2n){border-right:0}.aim-stat:last-child{grid-column:span 2}.aim-dashboard-grid{grid-template-columns:minmax(0,1fr)}.aim-two-col{grid-template-columns:minmax(0,1fr)}.aim-right{display:grid;grid-template-columns:minmax(0,1fr)}.aim-plan{flex-wrap:wrap}.aim-plan .btn{margin-left:0}.intro{display:block}.intro .pill{display:inline-block;margin-top:10px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.field{min-width:100%}.map-viewport{max-height:62vh}iframe.viewer{height:65vh}}
+</style>
 </head>
 <body>
 <header class="top"><div class="brand">VOD<b>COACH</b> PRO</div><div class="top-meta" id="topSystemState">Локальная аналитика · CS2</div></header>
 <div class="layout">
 <aside class="aim-sidebar">
   <div class="aim-brand"><span class="aim-mark">✦</span><span>VOD COACH<small>PRO · CS2 INTELLIGENCE</small></span></div>
-  <div class="nav-label">CURRENT DEMO</div>
-  <nav class="nav" id="nav">
-    <button data-page="review" class="active">▦ <span>Dashboard</span></button>
-    <button data-page="demo">▤ <span>Demo Review</span></button>
-    <button data-page="replay">▣ <span>2D Replay</span></button>
-    <button data-page="coach">✧ <span>AI Coach</span></button>
-    <button data-page="demo" data-subnav="utility">⌖ <span>Weapons & Utility</span></button>
-    <button data-page="demo" data-subnav="compare">⇄ <span>Compare</span></button>
-    <div class="nav-label nav-subhead">PLAYER DEVELOPMENT</div>
-    <button data-page="performance">⌁ <span>Performance</span></button>
-    <button data-page="training">◎ <span>Training</span></button>
-    <button data-page="goals">⚑ <span>Goals</span></button>
-    <div class="nav-label nav-subhead">LIBRARY & SETTINGS</div>
-    <button data-page="history">▣ <span>Matches</span></button>
-    <button data-page="knowledge">✦ <span>Pro Knowledge</span></button>
-    <button data-page="settings">⚙ <span>Settings</span></button>
+  <div class="nav-label">АНАЛИЗ МАТЧА</div>
+  <nav class="nav" id="nav" aria-label="Основная навигация">
+    <button data-page="review" class="active"><span class="nav-icon">▦</span><span>Обзор</span></button>
+    <button data-page="demo" data-subnav="player"><span class="nav-icon">♙</span><span>Статистика игроков</span></button>
+    <button data-page="demo" data-subnav="rounds"><span class="nav-icon">⌖</span><span>Тактический анализ</span></button>
+    <button data-page="replay"><span class="nav-icon">◫</span><span>2D Replay</span></button>
+    <button data-page="3d"><span class="nav-icon">◇</span><span>3D Replay</span></button>
+    <button data-page="coach"><span class="nav-icon">✧</span><span>AI-тренер</span></button>
+    <button data-page="demo" data-subnav="utility"><span class="nav-icon">⌁</span><span>Оружие и Utility</span></button>
+    <button data-page="demo" data-subnav="episodes"><span class="nav-icon">◉</span><span>Ключевые моменты</span></button>
+    <button data-page="demo" data-subnav="compare"><span class="nav-icon">⇄</span><span>Сравнение игроков</span></button>
+    <div class="nav-label nav-subhead">РАЗВИТИЕ ИГРОКА</div>
+    <button data-page="performance"><span class="nav-icon">⌁</span><span>Прогресс</span></button>
+    <button data-page="training"><span class="nav-icon">◎</span><span>Тренировки</span></button>
+    <button data-page="goals"><span class="nav-icon">⚑</span><span>Цели</span></button>
+    <div class="nav-label nav-subhead">БИБЛИОТЕКА И СИСТЕМА</div>
+    <button data-page="history"><span class="nav-icon">▣</span><span>История матчей</span></button>
+    <button data-page="knowledge"><span class="nav-icon">✦</span><span>База знаний</span></button>
+    <button data-page="settings"><span class="nav-icon">⚙</span><span>Настройки</span></button>
   </nav>
   <div class="aim-profile"><div class="aim-avatar">◈</div><div class="aim-profile-name" id="hudPlayerName">Локальный профиль</div><div class="aim-profile-rank" id="hudPlayerMeta">CS2 · игрок не выбран</div><div class="aim-level"><span id="hudLevelLabel">Демки не загружены</span><span id="hudXpLabel">—</span></div><div class="aim-level-track"><i id="hudXpBar"></i></div></div>
   <div class="aim-connect"><i></i><span>Локальный анализ активен</span></div>
 </aside>
 <main>
+<div class="hud-topbar"><div class="hud-topbrand"><span class="hud-brandmark">✦</span><span>VOD COACH <b>PRO</b><small>CS2 MATCH INTELLIGENCE</small></span></div><div class="hud-topmeta"><span class="hud-live-dot"></span><span id="hudTopStatus">Локальный анализ</span><span class="hud-version">WORKSPACE</span></div></div>
 <section id="page-review">
 <div class="aim-main-head"><div><div class="eyebrow">MATCH INTELLIGENCE / PERSONAL DASHBOARD</div><h1 id="hudWelcome">Твой CS2 прогресс</h1><p id="hudSubtitle">Загрузи демку, чтобы увидеть статистику, игровые тенденции и персональные рекомендации.</p></div><div class="aim-filters"><span class="pill" id="matchBadge">Демка не выбрана</span><button class="btn" id="hudLoadDemo">＋ Добавить демку</button></div></div>
 <div class="card aim-import"><div class="aim-import-label"><span>DEMO WORKSPACE</span><span id="systemState">Локальная аналитика</span></div><div class="row"><div class="field"><label>Путь к .dem / .dem.zst / .dem.gz</label><input id="demoPath" placeholder="C:\CS2\game\csgo\replays\match.dem"></div><button class="btn" id="browseBtn">Обзор</button><button class="btn primary" id="scanBtn">Сканировать демку</button></div><div id="jobStatus" class="status hidden"></div><div id="players" class="player-list"></div></div>
@@ -153,8 +209,8 @@ async function pollApi(url){const controller=new AbortController(),timeout=setTi
 let scan=null,analysis=null,selected=null,jobId=null,jobTimer=null,mapInfo=null,mapLower=false,roundNum=null,frameTick=0,frameTicks=[],allSnapshots=[],replaySnapshots=[],settingsSnapshot={};
 function renderWeaponsPage(){const ps=analysis?.personal_stats||{},weapons=ps.by_weapon||{},utility=ps.utility||{},name=analysis?.players?.[selected]?.name||"",nades=(analysis?.grenade_trajectories||[]).filter(g=>String(g.thrower_steamid||"")===String(selected)||String(g.player||"").trim().toLowerCase()===String(name).trim().toLowerCase()),labels={smoke:"Дымовая",smokegrenade:"Дымовая",flash:"Световая",flashbang:"Световая",he:"Осколочная",hegrenade:"Осколочная",molotov:"Молотов",incendiary:"Зажигательная",decoy:"Дезориентир"};$("#weaponBreakdown").innerHTML=Object.keys(weapons).length?'<div class="table-wrap"><table><thead><tr><th>Оружие</th><th>Убийства</th><th>HS%</th></tr></thead><tbody>'+Object.entries(weapons).sort((a,b)=>(b[1].kills||0)-(a[1].kills||0)).map(([w,v])=>'<tr><td>'+esc(w)+'</td><td>'+esc(v.kills??0)+'</td><td>'+esc(v.hs_pct==null?"—":v.hs_pct+"%")+'</td></tr>').join("")+'</tbody></table></div>':'<div class="empty">В этой демке нет подтверждённых убийств с разбивкой по оружию.</div>';if(!utility.available){$("#utilityBreakdown").innerHTML='<div class="empty">Парсер этой демки не получил совместимую телеметрию траекторий гранат. Броски не подменяются нулями.</div>';return}$("#utilityBreakdown").innerHTML='<div class="kpis"><div class="kpi"><label>Броски</label><strong>'+esc(utility.throws??nades.length)+'</strong></div><div class="kpi"><label>Раунды с utility</label><strong>'+esc(utility.rounds_with_throws??new Set(nades.map(g=>g.round)).size)+'</strong></div><div class="kpi"><label>Типов гранат</label><strong>'+Object.keys(utility.by_type||{}).length+'</strong></div><div class="kpi"><label>Урон utility</label><strong>'+esc(utility.utility_damage_known?utility.utility_damage:"—")+'</strong></div><div class="kpi"><label>HP снято utility</label><strong>'+esc(utility.utility_damage_taken_known?utility.utility_damage_taken:"—")+'</strong></div><div class="kpi"><label>Противников ослеплено</label><strong>'+esc(utility.enemies_flashed_known?utility.enemies_flashed:"—")+'</strong></div><div class="kpi"><label>Flash assists</label><strong>'+esc(utility.flash_assists_known?utility.flash_assists:"—")+'</strong></div></div><div class="divider"></div>'+(Object.entries(utility.by_type||{}).length?Object.entries(utility.by_type||{}).map(([k,v])=>'<span class="tag">'+esc(labels[k.toLowerCase()]||k)+': '+esc(v)+'</span> ').join(""):'<p class="muted small">Траектории не сохранены; количество бросков рассчитано по событиям использования гранат.</p>')+(nades.length?'<div class="table-wrap"><table><thead><tr><th>Раунд</th><th>Граната</th><th>Время раунда</th><th>Точек траектории</th></tr></thead><tbody>'+nades.map(g=>{const rd=(analysis.rounds||[]).find(x=>Number(x.round)===Number(g.round))||{},sec=Math.max(0,115-(Number(g.start_tick)-Number(rd.freeze_end_tick??rd.start_tick??0))/(Number(analysis.tick_rate)||64));return '<tr><td>'+esc(g.round)+'</td><td>'+esc(labels[String(g.type||"").toLowerCase()]||g.type||"Граната")+'</td><td>'+String(Math.floor(sec/60)).padStart(2,"0")+":"+String(Math.floor(sec%60)).padStart(2,"0")+'</td><td>'+((g.points||[]).length)+'</td></tr>'}).join("")+'</tbody></table></div>':'<p class="muted small">В этой демке у выбранного игрока не зафиксировано бросков utility.</p>')}function renderTrainingPages(){const ps=analysis?.personal_stats||{},opening=ps.opening||{},situ=ps.situations||{},util=ps.utility||{},priorities=[];if(!analysis){$("#trainingPlan").innerHTML='<div class="empty">Сначала проанализируй демку.</div>';$("#trainingFocus").innerHTML='<div class="empty">Нет данных.</div>';$("#goalContent").innerHTML='<div class="empty">Цели появятся после анализа демки.</div>';return}if(Number(situ.untraded_deaths)>0)priorities.push(["Размены","Есть "+Number(situ.untraded_deaths)+" смертей без зарегистрированного ответного фрага.","Kill timeline"]);if(Number(opening.attempts)>0)priorities.push(["Первые дуэли","Победы: "+Number(opening.wins||0)+" из "+Number(opening.attempts)+" первых дуэлей.","Opening duels"]);if(ps.adr!=null)priorities.push(["Урон за раунд","ADR: "+ps.adr+". Сравни урон по раундам и его конвертацию в размены.","ADR telemetry"]);if(util.available)priorities.push(["Использование utility","Зафиксировано "+Number(util.throws||0)+" бросков в "+Number(util.rounds_with_throws||0)+" раундах.","Grenade telemetry"]);if(!priorities.length)priorities.push(["Недостаточно телеметрии","В этой демке не хватает подтверждённых событий для персональных приоритетов. Пропуски не считаются нулём.","Data availability"]);const item=(x,i)=>'<div class="priority-item"><span class="priority-number">'+(i+1)+'</span><div><b>'+esc(x[0])+'</b><p>'+esc(x[1])+'</p></div></div>';$("#trainingPlan").innerHTML='<div class="priority-list">'+priorities.map(item).join("")+'</div><p class="muted small">Приоритеты — проверяемые темы для VOD, не автоматический вердикт о причине ошибки.</p>';$("#trainingFocus").innerHTML=priorities.slice(0,3).map((x,i)=>'<div class="priority-item"><span class="priority-number">'+(i+1)+'</span><div><b>'+esc(x[0])+'</b><p>'+esc(x[2])+'</p></div></div>').join("");$("#goalContent").innerHTML='<div class="priority-list">'+[["Первые дуэли","Текущий результат: "+(opening.wins??0)+" / "+(opening.attempts??0)],["Размены","Смерти без размена: "+(situ.untraded_deaths??"нет данных")],["ADR","Текущее значение: "+(ps.adr??"нет подтверждённых данных")]].map(item).join("")+'</div>'}
 function renderComparePage(){const players=analysis?.players||{},kills=analysis?.kills||[],contrib=analysis?.personal_stats?.team_contribution?.players||[],rows=Object.entries(players).map(([id,p])=>{const mine=kills.filter(k=>String(k.attacker)===String(id)&&k.is_duel!==false),lost=kills.filter(k=>String(k.victim)===String(id)&&k.is_duel!==false),assists=kills.filter(k=>String(k.assister)===String(id));const c=contrib.find(x=>String(x.steamid)===String(id));return{steamid:id,name:p.name||id,kills:mine.length,deaths:lost.length,assists:assists.length,kd:lost.length?Number((mine.length/lost.length).toFixed(2)):null,points:c?.points??null}});if(rows.length<2){$("#compareResult").innerHTML='<div class="empty">Для сравнения нужны данные минимум двух игроков.</div>';return}$("#compareA").innerHTML=rows.map((r,i)=>'<option value="'+i+'">'+esc(r.name)+'</option>').join("");$("#compareB").innerHTML=rows.map((r,i)=>'<option value="'+i+'">'+esc(r.name)+'</option>').join("");$("#compareA").value="0";$("#compareB").value="1";const draw=()=>{const x=rows[Number($("#compareA").value)],y=rows[Number($("#compareB").value)];if(!x||!y||x===y){$("#compareResult").textContent="Выбери двух разных игроков.";return}const metrics=[["Убийства","kills"],["Смерти","deaths"],["K/D","kd"],["Ассисты","assists"],["Вклад в команду","points"]];$("#compareResult").innerHTML='<div class="table-wrap"><table><thead><tr><th>Метрика</th><th>'+esc(x.name)+'</th><th>'+esc(y.name)+'</th></tr></thead><tbody>'+metrics.map(([label,key])=>'<tr><td>'+label+'</td><td>'+esc(x[key]??"—")+(key==="points"?"%":"")+'</td><td>'+esc(y[key]??"—")+(key==="points"?"%":"")+'</td></tr>').join("")+'</tbody></table></div>'};$("#compareA").onchange=draw;$("#compareB").onchange=draw;draw()}
-function page(name){$$("[id^=page-]").forEach(x=>x.classList.toggle("hidden",x.id!=="page-"+name));$$("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name && !x.dataset.subnav));if(name==="history")loadHistory();if(name==="knowledge")loadKnowledge();if(name==="settings")loadSettings();if(name==="training"||name==="goals")renderTrainingPages();if(name==="replay"&&analysis)setupReplay();if(name==="compare")renderComparePage()}
-$$("#nav button").forEach(b=>b.onclick=()=>{page(b.dataset.page);if(b.dataset.subnav){$$("#nav button").forEach(x=>x.classList.remove("active"));b.classList.add("active");const tab=$('#analysisOverview [data-sub="'+b.dataset.subnav+'"]');if(tab)tab.click()}else if(b.dataset.page==="review"){const tab=$('[data-sub="summary"]');if(tab)tab.click()}});
+function page(name,subnav=null){const target=document.getElementById("page-"+name);if(!target)return;$("[id^=page-]").forEach(x=>x.classList.toggle("hidden",x!==target));$("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name&&(subnav?x.dataset.subnav===subnav:!x.dataset.subnav)));if(name==="history")loadHistory();if(name==="knowledge")loadKnowledge();if(name==="settings")loadSettings();if(name==="training"||name==="goals")renderTrainingPages();if(name==="replay"&&analysis)setupReplay();if(name==="compare")renderComparePage();if(name==="demo"){const wanted=subnav||"summary";const tab=$('#analysisOverview [data-sub="'+wanted+'"]');if(tab)tab.click();else if(wanted!=="summary"){const summary=$('#analysisOverview [data-sub="summary"]');if(summary)summary.click()}}}
+$("#nav button").forEach(b=>b.addEventListener("click",()=>page(b.dataset.page,b.dataset.subnav||null)));
 $$('.tabs button,.demo-subnav button').forEach(b=>b.onclick=()=>{const group=b.closest('.tabs,.demo-subnav');group.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));const root=b.closest('#analysisOverview')||document;root.querySelectorAll('.subpage,.demo-subpage').forEach(x=>x.classList.toggle('hidden',x.id!=="sub-"+b.dataset.sub));if(root.id==="analysisOverview"&&b.dataset.sub==="utility")renderWeaponsPage();if(root.id==="analysisOverview"&&b.dataset.sub==="compare")renderComparePage()});
 function status(msg,kind=""){const el=$("#jobStatus");el.textContent=msg;el.className="status "+kind;if(kind==="running"&&jobId){const b=document.createElement("button");b.id="cancelJob";b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Отменить";b.onclick=cancelCurrentJob;el.appendChild(b)}} 
 async function cancelCurrentJob(){try{await api("/api/jobs/"+jobId+"/cancel",{method:"POST"});status("Запрошена отмена…","running")}catch(e){status(e.message,"error")}}
