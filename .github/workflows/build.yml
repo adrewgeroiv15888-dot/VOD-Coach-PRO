@@ -53,6 +53,13 @@ jobs:
       - name: Install UI test dependencies
         working-directory: tools/uitest
         run: npm ci
+      - name: Audit UI test dependency tree
+        working-directory: tools/uitest
+        run: |
+          npm audit --json > npm-audit.json
+          $auditExit = $LASTEXITCODE
+          Get-Content npm-audit.json
+          if ($auditExit -ne 0) { Write-Warning "npm audit reported advisories; inspect the JSON above." }
       - name: Tests (must pass before building)
         run: python -m pytest -q
       - name: Read version
