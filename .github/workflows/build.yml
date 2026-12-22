@@ -77,6 +77,7 @@ jobs:
       - name: GUI launch smoke test (no Python on PATH)
         run: |
           $home_ = Join-Path $env:RUNNER_TEMP "gui_home"; $env:VODCOACH_HOME = $home_
+          $env:VODCOACH_REQUIRE_WEBVIEW = "1"
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $proc = Start-Process -FilePath "dist\VODCoachPRO.exe" -PassThru
           $log = Join-Path $home_ "logs\vodcoach.log"; $url = $null
