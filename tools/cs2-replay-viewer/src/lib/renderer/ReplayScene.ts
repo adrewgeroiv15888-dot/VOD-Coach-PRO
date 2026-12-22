@@ -2243,6 +2243,7 @@ export class ReplayScene {
         return;
       }
       if (!(object instanceof Mesh || object instanceof Line)) return;
+      if (object instanceof InstancedMesh) object.dispose();
       if (object instanceof SkinnedMesh) object.skeleton.dispose();
       object.geometry.dispose();
       const materials = Array.isArray(object.material) ? object.material : [object.material];
