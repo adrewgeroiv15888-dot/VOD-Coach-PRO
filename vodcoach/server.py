@@ -180,12 +180,32 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.on_event("shutdown")
     def shutdown_resources():
+        source2viewer_shutdown_event.set()
+        with source2viewer_process_lock:
+            active_extractors = list(source2viewer_processes)
+        for process in active_extractors:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                except OSError:
+                    log.warning("Не удалось остановить Source2Viewer при завершении приложения", exc_info=True)
+        for process in active_extractors:
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+            except OSError:
+                log.warning("Ошибка ожидания Source2Viewer при завершении приложения", exc_info=True)
         manager.shutdown()
         store.close()
     faceit_cache: dict[str, tuple[float, dict | None]] = {}
     faceit_cache_lock = threading.Lock()
     map_preparation_lock = threading.Lock()
     source2viewer_lock = threading.Lock()
+    source2viewer_process_lock = threading.Lock()
+    source2viewer_processes: set[subprocess.Popen] = set()
+    source2viewer_shutdown_event = threading.Event()
     agent_preparation_lock = threading.Lock()
     replay_parse_lock = threading.Lock()
     map_preparation_jobs: dict[str, dict] = {}
@@ -419,6 +439,34 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             finally:
                 replay_parse_lock.release()
 
+    def _run_source2viewer(args: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
+        if source2viewer_shutdown_event.is_set():
+            raise RuntimeError("Приложение завершает работу; запуск Source2Viewer отменён")
+        process = subprocess.Popen(
+            args, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        with source2viewer_process_lock:
+            if source2viewer_shutdown_event.is_set():
+                process.terminate()
+            else:
+                source2viewer_processes.add(process)
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+            return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+        except subprocess.TimeoutExpired as exc:
+            if process.poll() is None:
+                process.terminate()
+            try:
+                stdout, stderr = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
+            raise subprocess.TimeoutExpired(args, timeout, output=stdout, stderr=stderr) from exc
+        finally:
+            with source2viewer_process_lock:
+                source2viewer_processes.discard(process)
+
     def _steam_cs2_candidates() -> list[Path]:
         roots: list[Path] = []
         if sys.platform == "win32":
@@ -542,10 +590,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
             ]
             with source2viewer_lock:
-                completed = subprocess.run(
-                    args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=1800,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
+                completed = _run_source2viewer(args, cwd=extractor.parent, timeout=1800)
             if completed.returncode != 0 or not scene.is_file():
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
@@ -694,9 +739,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                                     if remaining <= 0:
                                         last_error = "Экспорт модели превысил общий лимит 15 минут"
                                         break
-                                    completed = subprocess.run(
-                                        args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=min(600, max(1, int(remaining))),
-                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                    completed = _run_source2viewer(
+                                        args, cwd=extractor.parent, timeout=min(600, max(1, int(remaining)))
                                     )
                             except subprocess.TimeoutExpired:
                                 last_error = "Экспорт модели превысил лимит времени"
