@@ -8,9 +8,6 @@ import sys
 import json
 import subprocess
 import uuid
-import gzip
-import bz2
-import shutil
 import hashlib
 import threading
 from importlib.util import find_spec
