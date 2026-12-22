@@ -345,7 +345,15 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "radar_projection": False, "flash_events": bool(flash_events),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
         grenade_trajectories=trajectories, blind_events=flash_events,
-        bomb_events=[{\n            "tick": int(raw.get("Tick") or 0),\n            "round": round_num_for_tick(int(raw.get("Tick") or 0)),\n            "event_type": str(raw.get("EventType") or "").lower(),\n            "player_steamid": str(raw.get("PlayerSteamID") or ""),\n            "site": str(raw.get("Site") or ""),\n            "has_kit": bool(raw.get("HasKit")),\n            "x": float(raw.get("X") or 0), "y": float(raw.get("Y") or 0), "z": float(raw.get("Z") or 0),\n        } for raw in (data.get("Bombs") or [])],
+        bomb_events=[{
+            "tick": int(raw.get("Tick") or 0),
+            "round": round_num_for_tick(int(raw.get("Tick") or 0)),
+            "event_type": str(raw.get("EventType") or "").lower(),
+            "player_steamid": str(raw.get("PlayerSteamID") or ""),
+            "site": str(raw.get("Site") or ""),
+            "has_kit": bool(raw.get("HasKit")),
+            "x": float(raw.get("X") or 0), "y": float(raw.get("Y") or 0), "z": float(raw.get("Z") or 0),
+        } for raw in (data.get("Bombs") or [])],
         bomb_time_seconds=float(header.get("BombTimeSeconds") or 40),
         player_stats=player_stats, damage_events=damage_events, shot_events=shot_events,
     )
