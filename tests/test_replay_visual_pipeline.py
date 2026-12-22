@@ -64,3 +64,11 @@ def test_replay_viewer_does_not_launch_external_cs2_client():
     frontend = FRONTEND.read_text(encoding="utf-8")
     assert "subprocess.Popen" not in server[server.find('def prepare_3d_map'):server.find('@app.get("/api/3d-viewer/maps')]
     assert "window.open(" not in frontend
+
+
+def test_agent_export_filters_first_person_meshes_and_validates_glb():
+    server = SERVER.read_text(encoding="utf-8")
+    assert '"--gltf_mesh_list"' in server
+    assert 'thirdperson_body,thirdperson_default_gloves' in server
+    assert "def glb_has_meshes" in server
+    assert 'chunk_type != 0x4E4F534A' in server
