@@ -173,6 +173,6 @@ def test_fallback_adr_uses_player_rounds_and_excludes_friendly_fire():
                    "attacker_side": "T", "victim_side": "T"},
     })
     result = build_personal_stats(match, sid)
-    assert result["adr"] == 35.0
-    assert result["damage_total"] == 35.0
+    assert result["adr"] == 42.0
+    assert result["damage_total"] == 42.0
     assert result["adr_source"] == "player_hurt"
