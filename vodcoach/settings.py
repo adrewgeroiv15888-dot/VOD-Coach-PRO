@@ -87,7 +87,7 @@ DEFAULTS = {
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json",
     "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "",
 }
-CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"deepseek", "ollama"}, "database_mode": {"local", "cloud"}}
+CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"deepseek", "ollama", "openai"}, "database_mode": {"local", "cloud"}}
 
 
 class Settings:
@@ -139,13 +139,22 @@ class Settings:
             if k in CHOICES and v not in CHOICES[k]:
                 continue
             out[k] = v
-        # Migrate provider choices removed from the release UI.
-        if "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
+        # Groq was retired from the release UI. Keep old settings on the
+        # OpenAI-compatible path rather than silently sending its key to DeepSeek.
+        if raw.get("ai_provider") == "groq":
+            out["ai_provider"] = "openai"
+            out["ai_model"] = "gpt-6.2-sol"
+        elif "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "deepseek"
+
+        provider = out.get("ai_provider", DEFAULTS["ai_provider"])
+        # New installs and all DeepSeek settings use the selected Flash API ID.
+        if provider == "deepseek":
             out["ai_model"] = "deepseek-flash"
-        # Normalize retired DeepSeek model IDs to the selected Flash API model.
-        if out.get("ai_provider") == "deepseek" and "ai_model" in out and out["ai_model"] != "deepseek-flash":
-            out["ai_model"] = "deepseek-flash"
+        elif provider == "openai":
+            model = str(out.get("ai_model") or "").strip()
+            if model in {"", "gpt-6-luna", "openai/gpt-oss-120b", "deepseek-chat", "deepseek-reasoner", "deepseek-flash"}:
+                out["ai_model"] = "gpt-6.2-sol"
         # Older builds stored the Ollama model in ai_model. Preserve custom local
         # model names while keeping the cloud model independently configured.
         if raw.get("ai_provider") == "ollama" and "ollama_model" not in raw:
@@ -154,9 +163,6 @@ class Settings:
             if legacy_model and legacy_model not in cloud_models:
                 out["ollama_model"] = legacy_model
                 out["ai_model"] = "gpt-6.2-sol"
-        elif raw.get("ai_provider") == "openai" and raw.get("ai_model") == "gpt-6-luna":
-            # Move the former default to the cost-efficient general-purpose model.
-            out["ai_model"] = "gpt-6.2-sol"
         return out
 
     def get(self) -> dict:
@@ -165,7 +171,7 @@ class Settings:
 
     def update(self, patch: dict) -> dict:
         with self._lock:
-            cleaned = self._clean(patch)
+            cleaned = self._clean({**self.data, **patch})
             if "ai_api_key" in cleaned and not cleaned["ai_api_key"].strip():
                 cleaned.pop("ai_api_key")
             self.data.update(cleaned)
