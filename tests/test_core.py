@@ -408,6 +408,7 @@ def test_legacy_ollama_model_is_migrated_to_ollama_setting(tmp_path):
     settings = Settings(path).get()
     assert settings["ai_provider"] == "ollama"
     assert settings["ollama_model"] == "qwen3:14b"
+    assert settings["ai_model"] == "gpt-6.3-astra"
 
 
 def test_ai_provider_uses_its_own_model_setting():
