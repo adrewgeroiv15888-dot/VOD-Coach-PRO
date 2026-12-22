@@ -369,3 +369,15 @@ def test_openai_responses_transport_uses_responses_api(monkeypatch):
     assert captured["body"]["model"] == "gpt-6-luna"
     assert captured["body"]["instructions"] == "Ты тренер."
     assert captured["body"]["input"] == "Разбери эпизод."
+
+
+
+def test_settings_migrate_retired_ai_providers_to_openai(tmp_path):
+    from vodcoach.settings import Settings
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ai_provider": "groq", "ai_model": "openai/gpt-oss-120b", "role": "rifler"}), encoding="utf-8")
+    settings = Settings(path)
+    assert settings.get()["ai_provider"] == "openai"
+    assert settings.get()["ai_model"] == "gpt-6-luna"
+    assert settings.get()["role"] == "rifler"
