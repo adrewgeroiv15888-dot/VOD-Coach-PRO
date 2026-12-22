@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from bisect import bisect_right
 import math
 
 from .context import first_duel, player_side_by_round, round_timeline
@@ -56,19 +57,43 @@ def weapon_label(weapon: str | None) -> str:
 
 
 def _position_context(match, sid: str, tick: int, round_num: int, killer: str | None) -> dict | None:
-    """Describe measured nearby positions at the closest snapshot before a death."""
-    rows = [r for r in match.map_snapshots if r.get("round") == round_num]
-    if not rows:
+    """Describe measured nearby positions at the closest snapshot before a death.
+
+    Build one per-match index instead of rescanning every snapshot for every
+    death/role hint. Long demos can contain hundreds of thousands of frames.
+    """
+    index = getattr(match, "_position_context_index", None)
+    if index is None:
+        by_player = defaultdict(list)
+        by_tick = defaultdict(list)
+        for row in match.map_snapshots:
+            round_id = row.get("round")
+            row_tick = int(row.get("tick") or 0)
+            player_id = str(row.get("steamid") or "")
+            if not player_id:
+                continue
+            by_player[(round_id, player_id)].append(row)
+            by_tick[(round_id, row_tick)].append(row)
+        players = {}
+        for key, rows in by_player.items():
+            rows.sort(key=lambda row: int(row.get("tick") or 0))
+            players[key] = ([int(row.get("tick") or 0) for row in rows], rows)
+        index = (players, by_tick)
+        match._position_context_index = index
+    players, by_tick = index
+    entry = players.get((round_num, str(sid)))
+    if not entry:
         return None
-    player_ticks = [r["tick"] for r in rows if r.get("steamid") == sid and r["tick"] <= tick]
-    if not player_ticks:
+    ticks, player_rows = entry
+    row_index = bisect_right(ticks, tick) - 1
+    if row_index < 0:
         return None
-    snap_tick = max(player_ticks)
+    player = player_rows[row_index]
+    snap_tick = ticks[row_index]
     if abs(tick - snap_tick) > max(2, int(match.tick_rate * 1.25)):
         return None
-    frame = [r for r in rows if r["tick"] == snap_tick]
-    player = next((r for r in frame if r.get("steamid") == sid), None)
-    if not player:
+    frame = by_tick.get((round_num, snap_tick), [])
+    if not frame:
         return None
 
     def distance(a, b):
@@ -86,7 +111,7 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
             allies.append(item)
         elif side and other_side and other_side != side:
             enemies.append(item)
-    killer_row = next((r for r in frame if r.get("steamid") == killer), None)
+    killer_row = next((row for row in frame if row.get("steamid") == killer), None)
     return {
         "snapshot_tick": snap_tick,
         "snapshot_age_seconds": round((tick - snap_tick) / (match.tick_rate or 64), 2),
