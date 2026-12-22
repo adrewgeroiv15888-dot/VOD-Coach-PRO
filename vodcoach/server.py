@@ -586,17 +586,15 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if not key:
             return {"configured": False, "players": {}}
         import time
-        resolved = {}
-        for raw_sid in dict.fromkeys(req.steamids[:20]):
+        from concurrent.futures import ThreadPoolExecutor
+        def resolve_one(raw_sid):
             sid = str(raw_sid).strip()
             if not sid.isdigit() or len(sid) != 17:
-                continue
+                return sid, None
             with faceit_cache_lock:
                 cached = faceit_cache.get(sid)
             if cached and cached[0] > time.time():
-                if cached[1]:
-                    resolved[sid] = cached[1]
-                continue
+                return sid, cached[1]
             profile = None
             for game in ("cs2", "csgo"):
                 url = "https://open.faceit.com/data/v4/players?" + urlencode({"game": game, "game_player_id": sid})
@@ -620,9 +618,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                     raise HTTPException(503, f"FACEIT API временно недоступен: {exc}") from exc
             with faceit_cache_lock:
                 faceit_cache[sid] = (time.time() + 86400, profile)
-            if profile:
-                resolved[sid] = profile
-        return {"configured": True, "players": resolved}
+            return sid, profile
+        steamids = list(dict.fromkeys(req.steamids[:20]))
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            rows = list(pool.map(resolve_one, steamids))
+        return {"configured": True, "players": {sid: profile for sid, profile in rows if profile}}
 
     @app.get("/api/settings")
     def get_settings():
