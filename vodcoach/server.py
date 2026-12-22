@@ -486,13 +486,28 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         settings.update({"cs2_game_path": info["root"]})
         return {"saved": True, **info}
 
+    def _source2viewer_executable() -> Path:
+        return Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+
+    def _export_cache_key(asset: Path) -> str:
+        extractor = _source2viewer_executable()
+        if not extractor.is_file():
+            raise HTTPException(503, "Не установлен Source 2 Viewer CLI")
+        asset_stat = asset.stat()
+        extractor_stat = extractor.stat()
+        identity = "|".join((
+            str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
+            str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
+        ))
+        return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
+
     def _map_result(map_name: str, cache_key: str) -> dict:
         return {"status": "ready", "map_name": map_name,
                 "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
 
     def _extract_3d_map(map_name: str, vpk: Path, cache: Path, scene: Path, marker: Path) -> None:
         try:
-            extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+            extractor = _source2viewer_executable()
             if not extractor.is_file():
                 raise RuntimeError("Не установлен Source 2 map extractor")
             cache.mkdir(parents=True, exist_ok=True)
@@ -530,8 +545,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(400, "Неподдерживаемое имя карты CS2")
         game_root = _resolve_cs2_root(req.game_path, map_name)
         vpk = game_root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
-        stat = vpk.stat()
-        cache_key = f"v3-{stat.st_size}-{stat.st_mtime_ns}"
+        cache_key = _export_cache_key(vpk)
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
         scene = cache / "maps" / f"{map_name}.gltf"
         marker = cache / ".extraction-complete"
@@ -550,7 +564,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/map/{map_name}/{cache_key}")
     def three_d_map_status(map_name: str, cache_key: str):
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+|[0-9]+-[0-9]+)", cache_key):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+|[0-9]+-[0-9]+)", cache_key):
             raise HTTPException(400, "Некорректный идентификатор подготовки карты")
         job_key = f"{map_name}:{cache_key}"
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
@@ -576,11 +590,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         pak = game_root / "game" / "csgo" / "pak01_dir.vpk"
         if not pak.is_file():
             raise HTTPException(404, "Не найден локальный pak01_dir.vpk CS2")
-        stat = pak.stat()
-        cache_key = f"v3-{stat.st_size}-{stat.st_mtime_ns}"
+        cache_key = _export_cache_key(pak)
         cache = dirs["data"] / "3d_agents" / cache_key
         cache.mkdir(parents=True, exist_ok=True)
-        extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+        extractor = _source2viewer_executable()
         if not extractor.is_file():
             raise HTTPException(503, "Не установлен Source 2 model extractor")
         def glb_has_meshes(asset: Path) -> bool:
@@ -687,7 +700,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
     def serve_3d_agent_asset(cache_key: str, asset_name: str):
-        if not re.fullmatch(r"(?:v3|v2)-[0-9]+-[0-9]+", cache_key) or asset_name not in ("ct.glb", "t.glb"):
+        if not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key) or asset_name not in ("ct.glb", "t.glb"):
             raise HTTPException(400, "Некорректный путь к модели агента")
         root = (dirs["data"] / "3d_agents" / cache_key).resolve()
         target = (root / asset_name).resolve()
@@ -698,7 +711,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")
     def serve_3d_map_asset(map_name: str, cache_key: str, asset_path: str):
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v3|v2)-[0-9]+-[0-9]+", cache_key):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key):
             raise HTTPException(400, "Некорректный путь к ресурсу карты")
         root = (dirs["data"] / "3d_maps" / map_name / cache_key).resolve()
         target = (root / asset_path).resolve()
