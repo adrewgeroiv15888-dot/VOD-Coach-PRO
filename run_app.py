@@ -37,13 +37,17 @@ def selftest(out: str, expect_frozen: bool) -> int:
         from vodcoach.server import create_app
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
         srv = uvicorn.Server(uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_config=None))
-        threading.Thread(target=srv.run, daemon=True).start()
+        server_thread = threading.Thread(target=srv.run, daemon=True, name="selftest-uvicorn")
+        server_thread.start()
         for _ in range(100):
             if srv.started: break
             time.sleep(0.1)
         r["ui_served"] = "VOD" in urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read().decode()
         r["api_settings"] = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/settings", timeout=5).read())["role"] == "awper"
         srv.should_exit = True
+        server_thread.join(timeout=10)
+        if server_thread.is_alive():
+            raise RuntimeError("Selftest API server did not shut down cleanly")
         # real worker process (spawn) - the path used by the GUI; in a frozen EXE this exercises multiprocessing.freeze_support
         from vodcoach.jobs import JobManager
         from vodcoach.store import Store
