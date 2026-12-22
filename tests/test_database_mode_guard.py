@@ -9,3 +9,4 @@ def test_unimplemented_cloud_database_mode_is_coerced_to_local(tmp_path):
     })
 
     assert updated["database_mode"] == "local"
+    assert updated["cloud_database_url"] == ""
