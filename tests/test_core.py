@@ -431,6 +431,9 @@ def test_previous_default_cloud_model_moves_to_cost_efficient_sol(tmp_path):
 
 def test_ai_cache_reuses_successful_response_and_expires(tmp_path, monkeypatch):
     from vodcoach.ai_cache import AICache
+    import vodcoach.ai_cache as cache_module
+    now = [1_000_000]
+    monkeypatch.setattr(cache_module.time, "time", lambda: now[0])
     cache = AICache(tmp_path / "ai.sqlite3", ttl_seconds=60)
     calls = []
     compute = lambda: calls.append(1) or {"text": "cached"}
@@ -438,9 +441,9 @@ def test_ai_cache_reuses_successful_response_and_expires(tmp_path, monkeypatch):
     second, hit2 = cache.get_or_compute("demo", {"match": "abc"}, compute)
     assert first == second == {"text": "cached"}
     assert hit1 is False and hit2 is True and len(calls) == 1
-    third, hit3 = cache.get_or_compute("demo", {"match": "different"}, compute)
-    assert hit3 is False and len(calls) == 2
-
+    now[0] += 61
+    third, hit3 = cache.get_or_compute("demo", {"match": "abc"}, compute)
+    assert third == {"text": "cached"} and hit3 is False and len(calls) == 2
 
 def test_ai_model_routing_uses_cheap_luna_for_single_findings_only():
     from vodcoach.server import _configured_ai_model
