@@ -77,6 +77,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     # 3D HUD must not show a future player sample before the first observed frame.
     replay_ui = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "src" / "main.ts").read_text(encoding="utf-8")
     assert "return found >= 0 ? frames[found] : null;" in replay_ui
+    assert "grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)" in html
     assert 'skull.textContent="☠"' in html
     assert 'is_alive===false' in html
 
