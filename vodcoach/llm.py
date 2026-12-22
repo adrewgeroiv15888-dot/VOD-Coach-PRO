@@ -32,6 +32,14 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         generation.setdefault("temperature", 0.2)
         body = {"systemInstruction":{"parts":[{"text":system}]},"contents":[{"role":"user","parts":[{"text":user_prompt}]}],"generationConfig":generation}
         headers = {"Content-Type":"application/json","x-goog-api-key":key}
+    elif provider == "anthropic":
+        model_id = (model or "claude-sonnet-4-5").strip()
+        url = "https://api.anthropic.com/v1/messages"
+        body = {"model": model_id, "max_tokens": int(payload.get("max_output_tokens", 3072)),
+                "system": system, "messages": [{"role": "user", "content": user_prompt}],
+                "temperature": float((payload.get("options") or {}).get("temperature", 0.2))}
+        headers = {"Content-Type": "application/json", "x-api-key": key,
+                   "anthropic-version": "2023-06-01"}
     elif provider == "openai":
         # Use the current Responses API and keep the coaching rubric separate
         # from the user-provided evidence.
@@ -52,8 +60,13 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         if provider == "google":
             candidates = data.get("candidates") or []
             parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-            answer = "\n".join(p.get("text","") for p in parts if isinstance(p.get("text"),str)).strip()
+            answer = "\\n".join(p.get("text","") for p in parts if isinstance(p.get("text"),str)).strip()
             if not answer: raise RuntimeError("Google Gemini не вернул текст ответа.")
+            return answer
+        if provider == "anthropic":
+            answer = "\\n".join(block.get("text", "") for block in data.get("content", [])
+                                if block.get("type") == "text" and isinstance(block.get("text"), str)).strip()
+            if not answer: raise RuntimeError("Claude не вернул текст ответа.")
             return answer
         answer = data.get("output_text", "")
         if not answer:
@@ -72,7 +85,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         try:
             obj = json.loads(error.read().decode("utf-8")); err = obj.get("error"); detail = err.get("message") if isinstance(err,dict) else err
         except Exception: detail = None
-        name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI"}.get(provider,provider)
+        name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI","anthropic":"Claude"}.get(provider,provider)
         if error.code == 401: raise RuntimeError(f"{name}: API-ключ не принят. Проверьте ключ.") from error
         if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён." + (f" {detail}" if detail else "")) from error
         if error.code == 429: raise RuntimeError(f"{name}: превышен лимит запросов или недоступна квота/баланс." + (f" {detail}" if detail else "")) from error
