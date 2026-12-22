@@ -82,9 +82,16 @@ def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatc
 def test_settings_default_to_deepseek_and_manual_knowledge_sync(tmp_path):
     settings = Settings(tmp_path / "settings.json")
     assert settings.get()["ai_provider"] == "deepseek"
-    assert settings.get()["ai_model"] == "deepseek-chat"
+    assert settings.get()["ai_model"] == "deepseek-flash"
     assert settings.get()["ollama_model"] == "qwen2.5:7b-instruct"
     assert settings.get()["shared_knowledge_auto_sync"] is False
+
+
+def test_legacy_deepseek_model_migrates_to_flash(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ai_provider": "deepseek", "ai_model": "deepseek-chat"}), encoding="utf-8")
+    settings = Settings(path)
+    assert settings.get()["ai_model"] == "deepseek-flash"
 
 
 def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
@@ -143,10 +150,10 @@ def test_deepseek_chat_completions_uses_server_side_key_and_model(monkeypatch):
         captured["body"] = json.loads(request.data.decode("utf-8"))
         return Response({"choices": [{"message": {"content": "Разбор капитана готов."}}]})
     monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
-    result = llm._cloud_text({"system": "Ты тренер.", "prompt": "Разбери Mirage."}, "sk-deepseek-test", "deepseek-chat", 60, provider="deepseek")
+    result = llm._cloud_text({"system": "Ты тренер.", "prompt": "Разбери Mirage."}, "sk-deepseek-test", "deepseek-flash", 60, provider="deepseek")
     assert result == "Разбор капитана готов."
     assert captured["url"] == "https://api.deepseek.com/chat/completions"
     assert captured["auth"] == "Bearer sk-deepseek-test"
-    assert captured["body"]["model"] == "deepseek-chat"
+    assert captured["body"]["model"] == "deepseek-flash"
     assert captured["body"]["messages"][0]["role"] == "system"
     assert captured["body"]["stream"] is False
