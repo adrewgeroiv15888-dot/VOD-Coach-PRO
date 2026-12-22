@@ -12,6 +12,7 @@ import gzip
 import bz2
 import shutil
 import hashlib
+import threading
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -128,6 +129,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                              loader_spec=loader_spec or "vodcoach.parser:load_demo",
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
     app.state.jobs = manager
+    map_preparation_lock = threading.Lock()
+    map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
     shared_knowledge = SharedKnowledge(dirs["data"] / "shared_knowledge.sqlite3")
     app.state.shared_knowledge = shared_knowledge
@@ -375,6 +378,42 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 return root
         raise HTTPException(404, "Не найдена установленная карта CS2. Укажи папку steamapps\\common\\Counter-Strike Global Offensive.")
 
+    def _map_result(map_name: str, cache_key: str) -> dict:
+        return {"status": "ready", "map_name": map_name,
+                "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
+
+    def _extract_3d_map(map_name: str, vpk: Path, cache: Path, scene: Path, marker: Path) -> None:
+        try:
+            extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+            if not extractor.is_file():
+                raise RuntimeError("Не установлен Source 2 map extractor")
+            cache.mkdir(parents=True, exist_ok=True)
+            marker.unlink(missing_ok=True)
+            args = [
+                str(extractor), "-i", str(vpk), "-o", str(cache), "-d",
+                "--vpk_filepath", f"maps/{map_name}.vmap_c",
+                "--gltf_export_format", "gltf", "--gltf_export_materials",
+                "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
+            ]
+            completed = subprocess.run(
+                args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=1800,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if completed.returncode != 0 or not scene.is_file():
+                detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
+                raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
+            marker.write_text(map_name, encoding="utf-8")
+            with map_preparation_lock:
+                map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "ready"}
+        except subprocess.TimeoutExpired:
+            with map_preparation_lock:
+                map_preparation_jobs[f"{map_name}:{cache.name}"] = {
+                    "status": "error", "error": "Извлечение геометрии карты превысило лимит времени"}
+        except Exception as exc:
+            log.exception("Не удалось подготовить 3D-карту %s", map_name)
+            with map_preparation_lock:
+                map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "error", "error": str(exc)}
+
     @app.post("/api/3d-viewer/map")
     def prepare_3d_map(req: Map3DReq):
         map_name = req.map_name.strip().lower()
@@ -387,30 +426,33 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
         scene = cache / "maps" / f"{map_name}.gltf"
         marker = cache / ".extraction-complete"
-        if not (scene.is_file() and marker.is_file()):
-            extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
-            if not extractor.is_file():
-                raise HTTPException(503, "Не установлен Source 2 map extractor")
-            cache.mkdir(parents=True, exist_ok=True)
-            marker.unlink(missing_ok=True)
-            args = [
-                str(extractor), "-i", str(vpk), "-o", str(cache), "-d",
-                "--vpk_filepath", f"maps/{map_name}.vmap_c",
-                "--gltf_export_format", "gltf", "--gltf_export_materials",
-                "--gltf_textures_adapt", "--threads", "8",
-            ]
-            try:
-                completed = subprocess.run(
-                    args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=1800,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-            except subprocess.TimeoutExpired as e:
-                raise HTTPException(504, "Извлечение геометрии карты превысило лимит времени") from e
-            if completed.returncode != 0 or not scene.is_file():
-                detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
-                raise HTTPException(422, f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
-            marker.write_text(map_name, encoding="utf-8")
-        return {"map_name": map_name, "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
+        if scene.is_file() and marker.is_file():
+            return _map_result(map_name, cache_key)
+        job_key = f"{map_name}:{cache_key}"
+        with map_preparation_lock:
+            job = map_preparation_jobs.get(job_key)
+            if job is None or job.get("status") == "error":
+                map_preparation_jobs[job_key] = {"status": "preparing"}
+                worker = threading.Thread(
+                    target=_extract_3d_map, args=(map_name, vpk, cache, scene, marker),
+                    name=f"cs2-map-{map_name}", daemon=True)
+                worker.start()
+        return {"status": "preparing", "map_name": map_name, "job_id": cache_key}
+
+    @app.get("/api/3d-viewer/map/{map_name}/{cache_key}")
+    def three_d_map_status(map_name: str, cache_key: str):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"[0-9]+-[0-9]+", cache_key):
+            raise HTTPException(400, "Некорректный идентификатор подготовки карты")
+        job_key = f"{map_name}:{cache_key}"
+        cache = dirs["data"] / "3d_maps" / map_name / cache_key
+        scene = cache / "maps" / f"{map_name}.gltf"
+        marker = cache / ".extraction-complete"
+        if scene.is_file() and marker.is_file():
+            return _map_result(map_name, cache_key)
+        with map_preparation_lock:
+            job = map_preparation_jobs.get(job_key, {"status": "preparing"})
+            return {"status": job.get("status", "preparing"), "map_name": map_name,
+                    "error": job.get("error", "")}
 
     @app.post("/api/3d-viewer/agents")
     def prepare_3d_agents(req: Map3DReq):
