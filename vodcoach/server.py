@@ -491,7 +491,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             marker.unlink(missing_ok=True)
             args = [
                 str(extractor), "-i", str(vpk), "-o", str(cache), "-d",
-                "--game", str(vpk.parent),
+                "--game", str(vpk.parents[1]),
                 "--vpk_filepath", f"maps/{map_name}.vmap_c",
                 "--gltf_export_format", "gltf", "--gltf_export_materials",
                 "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
