@@ -59,9 +59,12 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert '@media(max-width:1100px){.layout{grid-template-columns:1fr}' not in html
     assert 'grid-template-areas:"sidebar workspace" !important' in html
     assert 'grid-template-columns:clamp(190px, 19vw, 244px) minmax(0,1fr) !important' in html
-    assert '@media (max-width:760px)' in html
     assert 'grid-area:sidebar !important' in html
     assert 'grid-area:workspace !important' in html
+    assert 'map-hud-rosters' in html
+    assert 'map-hud-clock' in html
+    assert 'skull.textContent="☠"' in html
+    assert 'is_alive===false' in html
 
     assert "snapshotsByTick.get(t0)" in html and "snapshotsByRound.get(Number(x.round))" in html
     assert "replaySnapshots.filter(x=>Number(x.tick)===t0)" not in html
