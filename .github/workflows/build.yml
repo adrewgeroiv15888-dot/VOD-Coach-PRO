@@ -33,8 +33,11 @@ jobs:
         run: |
           Push-Location tools/cs2-replay-viewer/backend
           go mod tidy
+          if ($LASTEXITCODE -ne 0) { throw "go mod tidy failed" }
           go test ./...
+          if ($LASTEXITCODE -ne 0) { throw "Go tests failed" }
           go build -trimpath -ldflags "-s -w" -o ../cs2-parser.exe .
+          if ($LASTEXITCODE -ne 0) { throw "Go parser build failed" }
           Pop-Location
       - name: Provision Valve Source 2 map extractor
         run: ./tools/install_source2viewer.ps1
