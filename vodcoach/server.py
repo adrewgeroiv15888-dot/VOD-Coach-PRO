@@ -579,6 +579,51 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "3D Replay asset not found")
         return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
+    @app.post("/api/faceit/resolve")
+    def faceit_resolve(req: FaceitResolveReq):
+        """Resolve demo SteamID64 values to FACEIT nicknames; never substitutes guessed names."""
+        key = settings.get().get("faceit_api_key", "")
+        if not key:
+            return {"configured": False, "players": {}}
+        import time
+        resolved = {}
+        for raw_sid in dict.fromkeys(req.steamids[:20]):
+            sid = str(raw_sid).strip()
+            if not sid.isdigit() or len(sid) != 17:
+                continue
+            with faceit_cache_lock:
+                cached = faceit_cache.get(sid)
+            if cached and cached[0] > time.time():
+                if cached[1]:
+                    resolved[sid] = cached[1]
+                continue
+            profile = None
+            for game in ("cs2", "csgo"):
+                url = "https://open.faceit.com/data/v4/players?" + urlencode({"game": game, "game_player_id": sid})
+                request = Request(url, headers={"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": "VODCoachPRO"})
+                try:
+                    with urlopen(request, timeout=7) as response:
+                        payload = json.loads(response.read().decode("utf-8"))
+                    nickname = str(payload.get("nickname") or "").strip()
+                    if nickname:
+                        profile = {"nickname": nickname, "url": payload.get("faceit_url") or "", "player_id": payload.get("player_id") or ""}
+                        break
+                except HTTPError as exc:
+                    if exc.code == 404:
+                        continue
+                    if exc.code in (401, 403):
+                        raise HTTPException(503, "FACEIT API отклонил ключ. Проверь API key в настройках.") from exc
+                    if exc.code == 429:
+                        raise HTTPException(503, "FACEIT API временно ограничил запросы. Повтори позже.") from exc
+                    raise HTTPException(502, f"FACEIT API вернул HTTP {exc.code}") from exc
+                except (URLError, TimeoutError, ValueError, OSError) as exc:
+                    raise HTTPException(503, f"FACEIT API временно недоступен: {exc}") from exc
+            with faceit_cache_lock:
+                faceit_cache[sid] = (time.time() + 86400, profile)
+            if profile:
+                resolved[sid] = profile
+        return {"configured": True, "players": resolved}
+
     @app.get("/api/settings")
     def get_settings():
         return public_settings()
