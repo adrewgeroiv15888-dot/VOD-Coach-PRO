@@ -11,6 +11,13 @@ from vodcoach.store import Store
 def wait(c, jid):
     for _ in range(100):
         j = c.get(f"/api/jobs/{jid}").json()
+        if j["status"] == "done":
+            # Status polling intentionally omits the potentially large result payload.
+            # Fetch it once, after completion, through the dedicated result endpoint.
+            result = c.get(f"/api/jobs/{jid}/result")
+            assert result.status_code == 200
+            j["result"] = result.json()["result"]
+            return j
         if j["status"] != "running":
             return j
         time.sleep(0.05)
