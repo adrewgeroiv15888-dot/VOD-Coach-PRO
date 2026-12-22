@@ -184,9 +184,14 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         players[sid] = {"name": str(raw.get("Name") or sid), "team": team,
                         "user_id": None}
     for sid, player_frames in frame_by_player.items():
+        # Some demos leave disconnected participants unassigned in the final
+        # scoreboard. Recover their stable team identity from their last
+        # recorded in-game side so opponent contribution is not silently lost.
+        observed_team = next((_side(f.get("Team")) for f in reversed(player_frames) if _side(f.get("Team"))), None)
         if sid not in players:
-            team = next((_side(f.get("Team")) for f in player_frames if _side(f.get("Team"))), None)
-            players[sid] = {"name": sid, "team": team, "user_id": None}
+            players[sid] = {"name": sid, "team": observed_team, "user_id": None}
+        elif not players[sid].get("team") and observed_team:
+            players[sid]["team"] = observed_team
 
     # Player names are loaded after the positional frames; hydrate snapshots now.
     for snapshot in snapshots:
