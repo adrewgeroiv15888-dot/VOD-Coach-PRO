@@ -607,7 +607,7 @@ func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 	tick := p.CurrentFrame()
 	// Never derive velocity or trade state across a round reset/respawn.
 	clear(r.lastFrames)
-	clear(r.recentKills)
+	r.recentKills = r.recentKills[:0]
 	clear(r.lastDefuseKitDropTick)
 	clear(r.grenadeTrajectories)
 	r.rememberCurrentlyDroppedEquipment(p)
