@@ -6,8 +6,6 @@ on:
         description: "Number of new Top-30 matches to process (1-20)"
         required: false
         default: "10"
-  schedule:
-    - cron: "23 4 * * *"
 permissions:
   contents: write
 concurrency:
