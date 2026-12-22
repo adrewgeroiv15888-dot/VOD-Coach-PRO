@@ -502,7 +502,7 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		r.roundStats[roundNum].kills[e.Killer.SteamID64] = true
 
 		// A trade is a kill of the player who just killed one of our teammates.
-		tradeWindowTicks := secondsToTicks(4, p)
+		tradeWindowTicks := secondsToTicks(5.25, p)
 		for _, prev := range r.recentKills {
 			if isTradeKill(prev, e.Victim.SteamID64, tick, tradeWindowTicks,
 				isTeamMate(prev.victim, e.Killer.SteamID64, p)) {
