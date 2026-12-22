@@ -377,7 +377,9 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
         if not output.is_file() or output.stat().st_size == 0:
             raise GoParserError("Go-парсер не создал JSON с результатами.")
         say("Нормализация игровых событий")
-        match = _to_match(json.loads(output.read_text(encoding="utf-8")), source, _sha1(demo))
+        with output.open("r", encoding="utf-8") as stream:
+            parsed_replay = json.load(stream)
+        match = _to_match(parsed_replay, source, _sha1(demo))
         match.perf.update({
             "decompress_s": round(decompress_seconds, 4),
             "go_parse_s": round(time.perf_counter() - parse_started, 4),
