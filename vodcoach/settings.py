@@ -81,13 +81,13 @@ def _decode_secret(value: str) -> str:
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
-    "ai_provider": "ollama", "ai_api_key": "", "faceit_api_key": "", "ai_model": "gpt-6.2-sol",
+    "ai_provider": "anthropic", "ai_api_key": "", "faceit_api_key": "", "ai_model": "claude-sonnet-4-5",
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": False,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json",
     "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "",
 }
-CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"openai", "ollama"}, "database_mode": {"local", "cloud"}}
+CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"anthropic", "openai", "ollama"}, "database_mode": {"local", "cloud"}}
 
 
 class Settings:
@@ -147,7 +147,7 @@ class Settings:
         # model names while keeping the cloud model independently configured.
         if raw.get("ai_provider") == "ollama" and "ollama_model" not in raw:
             legacy_model = str(raw.get("ai_model") or "").strip()
-            cloud_models = {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"}
+            cloud_models = {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"}
             if legacy_model and legacy_model not in cloud_models:
                 out["ollama_model"] = legacy_model
                 out["ai_model"] = "gpt-6.2-sol"
