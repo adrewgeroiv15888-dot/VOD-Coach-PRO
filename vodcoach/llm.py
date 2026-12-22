@@ -12,7 +12,7 @@ import urllib.error
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 
-def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "groq", ollama_url: str = "http://127.0.0.1:11434") -> str:
+def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "openai", ollama_url: str = "http://127.0.0.1:11434") -> str:
     """Call selected cloud provider; API keys stay on the local app server."""
     key = (api_key or "").strip()
     provider = (provider or "groq").strip().lower()
@@ -32,14 +32,15 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         generation.setdefault("temperature", 0.2)
         body = {"systemInstruction":{"parts":[{"text":system}]},"contents":[{"role":"user","parts":[{"text":user_prompt}]}],"generationConfig":generation}
         headers = {"Content-Type":"application/json","x-goog-api-key":key}
-    elif provider == "groq":
-        model_id = (model or "openai/gpt-oss-120b").strip()
-        url = "https://api.groq.com/openai/v1/chat/completions"
-        options = dict(payload.get("options") or {})
-        body = {"model":model_id,"messages":[{"role":"system","content":system},{"role":"user","content":user_prompt}],"temperature":options.get("temperature",0.2),"max_tokens":8192}
-        headers = {"Content-Type":"application/json","Authorization":"Bearer " + key}
+    elif provider == "openai":
+        # Use the current Responses API and keep the coaching rubric separate
+        # from the user-provided evidence.
+        model_id = (model or "gpt-6-luna").strip()
+        url = "https://api.openai.com/v1/responses"
+        body = {"model": model_id, "instructions": system, "input": user_prompt, "max_output_tokens": 8192}
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     else:
-        raise RuntimeError("Неизвестный AI-провайдер. Выберите GroqCloud или Google Gemini.")
+        raise RuntimeError("Неизвестный AI-провайдер. Выберите OpenAI или Ollama.")
     req = urllib.request.Request(url, method="POST", headers=headers, data=json.dumps(body,ensure_ascii=False).encode("utf-8"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response: data = json.loads(response.read().decode("utf-8"))
@@ -53,20 +54,27 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
             answer = "\n".join(p.get("text","") for p in parts if isinstance(p.get("text"),str)).strip()
             if not answer: raise RuntimeError("Google Gemini не вернул текст ответа.")
             return answer
-        choices = data.get("choices") or []
-        message = (choices[0].get("message") or {}) if choices else {}
-        answer = message.get("content", "")
-        if isinstance(answer,list): answer = "\n".join(p.get("text","") for p in answer if isinstance(p,dict))
-        if not isinstance(answer,str) or not answer.strip(): raise RuntimeError("GroqCloud вернул пустой ответ.")
+        answer = data.get("output_text", "")
+        if not answer:
+            chunks = []
+            for item in data.get("output") or []:
+                if item.get("type") != "message":
+                    continue
+                for part in item.get("content") or []:
+                    if part.get("type") == "output_text" and isinstance(part.get("text"), str):
+                        chunks.append(part["text"])
+            answer = "\n".join(chunks)
+        if not isinstance(answer, str) or not answer.strip():
+            raise RuntimeError("OpenAI не вернул текст ответа.")
         return answer.strip()
     except urllib.error.HTTPError as error:
         try:
             obj = json.loads(error.read().decode("utf-8")); err = obj.get("error"); detail = err.get("message") if isinstance(err,dict) else err
         except Exception: detail = None
-        name = {"google":"Google Gemini","ollama":"Ollama"}.get(provider,"GroqCloud")
+        name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI"}.get(provider,provider)
         if error.code == 401: raise RuntimeError(f"{name}: API-ключ не принят. Проверьте ключ.") from error
         if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён." + (f" {detail}" if detail else "")) from error
-        if error.code == 429: raise RuntimeError(f"{name}: бесплатный лимит исчерпан. Подождите сброса." + (f" {detail}" if detail else "")) from error
+        if error.code == 429: raise RuntimeError(f"{name}: превышен лимит запросов или недоступна квота/баланс." + (f" {detail}" if detail else "")) from error
         raise RuntimeError(f"{name} API (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
     except urllib.error.URLError as error:
         name = {"google":"Google Gemini","ollama":"Ollama"}.get(provider,"GroqCloud")
@@ -126,7 +134,7 @@ def _friendly_distance(value):
     return round(float(value) * 0.0254, 1)
 
 
-def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "groq") -> dict:
+def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "openai") -> dict:
     required = ("title", "level", "summary", "metrics", "alternatives")
     missing = [k for k in required if k not in finding]
     if missing:
@@ -216,7 +224,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "op
 
 
 def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
-                   model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "groq") -> dict:
+                   model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "openai") -> dict:
     """Explain a positive multi-kill sequence without treating outcome as proof of perfect decisions."""
     required = ("title", "level", "summary", "metrics", "alternatives", "evidence")
     missing = [k for k in required if k not in finding]
@@ -249,7 +257,7 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
-                 model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "groq") -> dict:
+                 model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "openai") -> dict:
     """Coach the full match from round timelines, player frames, utility and player-specific patterns."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
