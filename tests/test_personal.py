@@ -42,6 +42,7 @@ def test_engine_includes_personal_stats_in_serialized_result():
     assert result["personal_stats"]["kills"] == 1
     assert result["personal_stats"]["by_weapon"]["ak47"]["kills"] == 1
     assert result["kills"][0]["attacker"] == "1"
+    assert result["kills"][0]["is_duel"] is True
     assert result["kills"][0]["weapon"] == "ak47"
     assert result["kill_events"][0]["phase"] == "round"
     assert result["damage_events"] == []
