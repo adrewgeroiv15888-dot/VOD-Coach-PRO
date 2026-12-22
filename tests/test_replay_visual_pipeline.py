@@ -72,3 +72,9 @@ def test_agent_export_filters_first_person_meshes_and_validates_glb():
     assert 'thirdperson_body,thirdperson_default_gloves' in server
     assert "def glb_has_meshes" in server
     assert 'chunk_type != 0x4E4F534A' in server
+
+
+def test_source2_asset_cache_is_versioned_after_export_pipeline_change():
+    server = SERVER.read_text(encoding="utf-8")
+    assert 'cache_key = f"v2-{stat.st_size}-{int(stat.st_mtime)}"' in server
+    assert 'r"v2-[0-9]+-[0-9]+"' in server
