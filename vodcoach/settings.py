@@ -81,7 +81,7 @@ def _decode_secret(value: str) -> str:
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
-    "ai_provider": "openai", "ai_api_key": "", "ai_model": "gpt-6-luna",
+    "ai_provider": "openai", "ai_api_key": "", "ai_model": "gpt-6.3-astra",
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": True,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
@@ -138,7 +138,7 @@ class Settings:
         # Migrate provider choices removed from the release UI.
         if "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "openai"
-            out["ai_model"] = "gpt-6-luna"
+            out["ai_model"] = "gpt-6.3-astra"
         return out
 
     def get(self) -> dict:
