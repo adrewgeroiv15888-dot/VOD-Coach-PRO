@@ -194,3 +194,10 @@ def test_analysis_snapshots_are_sampled_at_eight_hz_without_losing_side_lookup()
     assert [row["tick"] for row in match.map_snapshots] == [100, 108, 116, 124, 132, 140]
     # Side attribution still has access to the full 16 Hz parser frame stream.
     assert match.kills[0].attacker_side == "T"
+
+
+def test_player_team_falls_back_to_last_observed_frame_when_final_scoreboard_is_unassigned():
+    data = _sample()
+    data["Players"][0]["Team"] = 0
+    match = _to_match(data, "sample.dem", "team-fallback")
+    assert match.players["76561198000000001"]["team"] == "T"
