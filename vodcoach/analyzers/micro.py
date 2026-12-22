@@ -77,7 +77,9 @@ def build_micro_analysis(match, steamid: str) -> dict:
         threshold = max_speed * 0.34 if max_speed else None
         moving = speed is not None and threshold is not None and speed > threshold
         row = {
-            "round": rnd, "tick": tick, "weapon": weapon or None,\n            "view_yaw": shot_fields.get("yaw"), "view_pitch": shot_fields.get("pitch"),\n            "eye_position_available": bool(shot_fields.get("has_eye_position")),
+            "round": rnd, "tick": tick, "weapon": weapon or None,
+            "view_yaw": shot_fields.get("yaw"), "view_pitch": shot_fields.get("pitch"),
+            "eye_position_available": bool(shot_fields.get("has_eye_position")),
             "horizontal_speed": round(speed, 1) if speed is not None else None,
             "movement_threshold": round(threshold, 1) if threshold is not None else None,
             "moving_at_shot": moving if speed is not None and threshold is not None else None,
