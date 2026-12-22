@@ -43,8 +43,8 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   await waitFor(()=>!d.querySelector("#analysisOverview").classList.contains("hidden")&&!d.querySelector("#page-demo").classList.contains("hidden"),35000,"analysis completion");
   check("analysis opens the dedicated Demo Review workspace",!d.querySelector("#page-demo").classList.contains("hidden")&&!!d.querySelector("#matchKpis .kpi")&&!!d.querySelector("#matchSummary"));
   check("Demo Review hides technical telemetry quality details",!d.querySelector("#dataQuality")&&!!d.querySelector("#matchSummary"));
-  d.querySelector('[data-sub="rounds"]').click();
-  check("round timeline tab opens",!d.querySelector("#sub-rounds").classList.contains("hidden"));
+  d.querySelector('[data-page="tactical"]').click();
+  check("tactical analysis is a standalone page",!d.querySelector("#page-tactical").classList.contains("hidden")&&!!d.querySelector("#roundStrip"));
   d.querySelector('[data-page="performance"]').click();
   check("Performance is separate from the current demo detail",!d.querySelector("#page-performance").classList.contains("hidden")&&!d.querySelector("#page-performance #playerStats"));
   check("obsolete Events navigation is removed",!Array.from(d.querySelectorAll("#nav button")).some(b=>b.textContent.includes("Events")||b.textContent.includes("Analytics")));
