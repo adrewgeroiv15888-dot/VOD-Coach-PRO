@@ -128,10 +128,14 @@ class ProKnowledge:
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=30)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA busy_timeout=30000")
+        db.execute("PRAGMA foreign_keys=ON")
         return db
 
     def _init_db(self):
         with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute("""CREATE TABLE IF NOT EXISTS demos (
                 match_id TEXT PRIMARY KEY, source_file TEXT NOT NULL, map_name TEXT,
                 parsed_at REAL NOT NULL, team TEXT, rounds INTEGER NOT NULL,
