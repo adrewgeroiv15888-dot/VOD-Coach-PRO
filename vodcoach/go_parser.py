@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import json
 import os
 import shutil
@@ -96,6 +96,18 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             end_tick=end, winner_side=_side(raw.get("WinnerTeam")),
         ))
     rounds.sort(key=lambda item: item.num)
+    # Frame streams can contain millions of samples. A linear scan through every
+    # round for every player frame made normalization O(frames × rounds), which
+    # was a major avoidable delay on full FACEIT demos.
+    chronological_rounds = sorted(rounds, key=lambda item: item.start_tick)
+    round_starts = [item.start_tick for item in chronological_rounds]
+
+    def round_for_tick(tick: int):
+        index = bisect_right(round_starts, tick) - 1
+        if index < 0:
+            return None
+        candidate = chronological_rounds[index]
+        return candidate if tick <= candidate.end_tick else None
 
     econ = {}
     for raw in data.get("Rounds") or []:
@@ -124,7 +136,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             continue
         tick = int(frame.get("Tick") or 0)
         frame_by_player.setdefault(sid, []).append(frame)
-        rd = next((r for r in rounds if r.start_tick <= tick <= r.end_tick), None)
+        rd = round_for_tick(tick)
         if rd is None:
             continue
         team = _side(frame.get("Team"))
