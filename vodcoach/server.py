@@ -443,7 +443,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise RuntimeError("Приложение завершает работу; запуск Source2Viewer отменён")
         process = subprocess.Popen(
             args, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         with external_process_lock:
             if external_process_shutdown_event.is_set():
@@ -462,6 +463,15 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 process.kill()
                 stdout, stderr = process.communicate()
             raise subprocess.TimeoutExpired(args, timeout, output=stdout, stderr=stderr) from exc
+        except BaseException:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+            raise
         finally:
             with external_process_lock:
                 external_processes.discard(process)
