@@ -15,6 +15,7 @@ import os
 import queue
 import re
 import shutil
+import subprocess
 import threading
 import time
 import traceback
@@ -310,7 +311,36 @@ class JobManager:
     @staticmethod
     def _kill(proc) -> None:
         if proc.is_alive():
-            proc.terminate()
+            # The worker may have spawned demoparser/ffmpeg/other native tools.
+            # Terminating only the Python worker can orphan those child processes.
+            if os.name == "nt":
+                try:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                        capture_output=True, text=True, timeout=5, check=False,
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            else:
+                try:
+                    import psutil
+                    parent = psutil.Process(proc.pid)
+                    children = parent.children(recursive=True)
+                    for child in children:
+                        try:
+                            child.terminate()
+                        except psutil.Error:
+                            pass
+                    _gone, alive = psutil.wait_procs(children, timeout=3)
+                    for child in alive:
+                        try:
+                            child.kill()
+                        except psutil.Error:
+                            pass
+                except (ImportError, OSError):
+                    pass
+            if proc.is_alive():
+                proc.terminate()
             proc.join(5)
             if proc.is_alive():
                 proc.kill()
