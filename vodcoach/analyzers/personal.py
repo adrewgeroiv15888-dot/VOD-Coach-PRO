@@ -337,6 +337,7 @@ def _team_contribution(match, sid: str) -> dict:
 
 def build_personal_stats(match, sid: str) -> dict:
     """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
+    official_stats = match.player_stats.get(sid, {})
     sides = player_side_by_round(match, sid)
     kills = [k for k in match.kills if k.is_duel and k.attacker == sid]
     deaths = [k for k in match.kills if k.is_duel and k.victim == sid]
@@ -376,7 +377,12 @@ def build_personal_stats(match, sid: str) -> dict:
                 opening_by_class[cls]["attempts"] += 1
                 opening_by_class[cls]["wins"] += 1
 
-    total_rounds = len(match.rounds)
+    played_rounds = int(official_stats.get("rounds_played") or 0)
+    if played_rounds <= 0:
+        played_rounds = len({row.get("round") for row in match.map_snapshots
+                             if str(row.get("steamid") or "") == str(sid) and row.get("round") is not None})
+    if played_rounds <= 0:
+        played_rounds = len([rd for rd in match.rounds if sides.get(rd.num)])
     weapon_classes = {}
     for cls, v in sorted(by_class.items()):
         weapon_classes[cls] = {
@@ -519,8 +525,8 @@ def build_personal_stats(match, sid: str) -> dict:
         if math.isfinite(value) and value > 0:
             damage_total += value
             damage_rows += 1
-    if adr is None and damage_rows and total_rounds:
-        adr = round(damage_total / total_rounds, 1)
+    if adr is None and damage_rows and played_rounds:
+        adr = round(damage_total / played_rounds, 1)
 
     # A team shares one 100-point pool; the selected player's points are their share.
     team_contribution = _team_contribution(match, sid)
