@@ -158,6 +158,8 @@ def test_player_utility_metrics_are_exposed_to_analysis():
                         if x["steamid"] == "76561198000000001")
     assert contribution["utility_throws"] == 3
     assert contribution["utility_throws_known"] is True
+    assert contribution["utility_damage_taken"] == 18
+    assert contribution["utility_damage_taken_known"] is True
 
 
 
