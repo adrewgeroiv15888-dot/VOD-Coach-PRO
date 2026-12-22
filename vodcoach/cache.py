@@ -12,13 +12,13 @@ from typing import Optional
 from . import __version__
 from .models import Econ, Kill, Match, Round
 
-CACHE_VERSION = 10
+CACHE_VERSION = 11
 KEEP = 5
 log = logging.getLogger("vodcoach.cache")
 
 
 def _parser_version() -> str:
-    return "demoinfocs-golang-v5-json-v7-hltv-adr-dmg-health"
+    return "demoinfocs-golang-v5-json-v8-utility-hp-loss"
 
 
 def _key(path: str) -> str:
