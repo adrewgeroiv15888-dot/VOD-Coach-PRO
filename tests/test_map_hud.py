@@ -72,6 +72,11 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'grid-area:workspace !important' in html
     assert 'map-hud-rosters' in html
     assert 'map-hud-clock' in html
+    # Regression: unavailable K/D must not be coerced from None to 0.
+    assert "ps.kd!=null&&ps.kd!==\"\"" in html
+    # 3D HUD must not show a future player sample before the first observed frame.
+    replay_ui = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "src" / "main.ts").read_text(encoding="utf-8")
+    assert "return found >= 0 ? frames[found] : null;" in replay_ui
     assert 'skull.textContent="☠"' in html
     assert 'is_alive===false' in html
 
