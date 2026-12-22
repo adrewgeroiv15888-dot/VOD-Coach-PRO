@@ -81,7 +81,7 @@ def _decode_secret(value: str) -> str:
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
-    "ai_provider": "ollama", "ai_api_key": "", "ai_model": "gpt-6.2-sol",
+    "ai_provider": "ollama", "ai_api_key": "", "faceit_api_key": "", "ai_model": "gpt-6.2-sol",
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": False,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
@@ -105,12 +105,13 @@ class Settings:
             if not isinstance(raw, dict):
                 raise ValueError("корень не объект")
             cleaned = self._clean(raw)
-            if "ai_api_key" in cleaned:
-                try:
-                    cleaned["ai_api_key"] = _decode_secret(cleaned["ai_api_key"])
-                except Exception as secret_error:
-                    log.warning("Не удалось расшифровать локальный API-ключ: %s", secret_error)
-                    cleaned["ai_api_key"] = ""
+            for secret_name in ("ai_api_key", "faceit_api_key"):
+                if secret_name in cleaned:
+                    try:
+                        cleaned[secret_name] = _decode_secret(cleaned[secret_name])
+                    except Exception as secret_error:
+                        log.warning("Не удалось расшифровать секрет %s: %s", secret_name, secret_error)
+                        cleaned[secret_name] = ""
             self.data.update(cleaned)
             # Migrate plaintext keys from earlier builds to Windows DPAPI.
             if os.name == "nt" and raw.get("ai_api_key") and not str(raw.get("ai_api_key")).startswith("dpapi:v1:"):
@@ -167,8 +168,10 @@ class Settings:
 
     def _write(self) -> None:
         persisted = dict(self.data)
-        if os.name == "nt" and persisted.get("ai_api_key"):
-            persisted["ai_api_key"] = _encode_secret(persisted["ai_api_key"])
+        if os.name == "nt":
+            for secret_name in ("ai_api_key", "faceit_api_key"):
+                if persisted.get(secret_name):
+                    persisted[secret_name] = _encode_secret(persisted[secret_name])
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(persisted, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, self.path)
