@@ -124,7 +124,7 @@ def build_micro_analysis(match, steamid: str) -> dict:
             "shots_without_speed": unknown_speed,
             "moving_shots": moving_shots,
             "shots_with_observed_braking": sum(1 for row in measured if row.get("braking_before_shot") is True),
-            "shots_without_braking_evidence": sum(1 for row in measured if row.get("braking_before_shot") is False),
+            "shots_without_observed_braking": sum(1 for row in measured if row.get("braking_before_shot") is False),
             "moving_shot_pct": round(100 * moving_shots / known_shots, 1) if known_shots else None,
             "firing_sequences": len(sequences),
             "tap_sequences": sum(1 for row in sequences if row["mode_observed"] == "tap"),
