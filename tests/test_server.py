@@ -128,3 +128,16 @@ def test_faceit_lookup_without_key_is_optional(tmp_path):
     response = c.post("/api/faceit/resolve", json={"steamids": ["76561198000000000"]})
     assert response.status_code == 200
     assert response.json() == {"configured": False, "players": {}}
+
+
+def test_ollama_model_discovery_ignores_untrusted_request_url(tmp_path, monkeypatch):
+    import vodcoach.server as server
+
+    requested = {}
+    monkeypatch.setattr(server.llm, "list_models", lambda url: requested.update(url=url) or {"available": True, "models": [], "error": None})
+    response = client(tmp_path, weak_opening_match()).get(
+        "/api/ollama/models?url=http://169.254.169.254/latest/meta-data/"
+    )
+
+    assert response.status_code == 200
+    assert requested["url"] == "http://127.0.0.1:11434"
