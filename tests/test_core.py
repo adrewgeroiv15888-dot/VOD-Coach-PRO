@@ -331,3 +331,41 @@ def test_llm_explain_against_mock_cloud_transport(monkeypatch):
     assert out["text"] == "Пересказ." and out["disclaimer"]
     assert "ТОЛЬКО" in seen["payload"]["prompt"]
     assert "killer_distance_m" in seen["payload"]["prompt"] and "не доказывают" in seen["payload"]["system"]
+
+
+def test_openai_responses_transport_uses_responses_api(monkeypatch):
+    captured = {}
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return json.dumps({
+                "output": [{
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": "Проверь тайминг выхода."}],
+                }]
+            }).encode("utf-8")
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["headers"] = dict(request.header_items())
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    answer = llm._cloud_text(
+        {"system": "Ты тренер.", "prompt": "Разбери эпизод."},
+        api_key="test-secret",
+        model="gpt-6-luna",
+        timeout=30,
+        provider="openai",
+    )
+    assert answer == "Проверь тайминг выхода."
+    assert captured["url"] == "https://api.openai.com/v1/responses"
+    assert captured["headers"]["Authorization"] == "Bearer test-secret"
+    assert captured["body"]["model"] == "gpt-6-luna"
+    assert captured["body"]["instructions"] == "Ты тренер."
+    assert captured["body"]["input"] == "Разбери эпизод."
