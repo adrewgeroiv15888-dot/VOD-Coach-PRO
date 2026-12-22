@@ -139,6 +139,13 @@ class Settings:
         if "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "openai"
             out["ai_model"] = "gpt-6.3-astra"
+        # Older builds stored the Ollama model in ai_model. Preserve custom local
+        # model names while keeping the cloud model independently configured.
+        if raw.get("ai_provider") == "ollama" and "ollama_model" not in raw:
+            legacy_model = str(raw.get("ai_model") or "").strip()
+            cloud_models = {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"}
+            if legacy_model and legacy_model not in cloud_models:
+                out["ollama_model"] = legacy_model
         return out
 
     def get(self) -> dict:
