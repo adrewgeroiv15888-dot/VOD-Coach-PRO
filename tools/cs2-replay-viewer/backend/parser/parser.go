@@ -12,11 +12,7 @@ import (
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/msg"
 )
 
-const (
-	smokeDurationTicks       = 18 * 64
-	fireDurationTicks        = 7 * 64
-	playerFrameSampleInterval = 4 // 16 Hz at the usual 64-tick server rate; smooth replay without multi-million-row demos.
-)
+const playerFrameSampleRate = 16 // target player samples per second; cadence adapts to the demo tick rate.
 
 type ReplayData struct {
 	Header           DemoHeader
@@ -372,6 +368,13 @@ type killRecord struct {
 	victim uint64
 }
 
+func isTradeKill(previous killRecord, currentKiller, currentVictim uint64, currentTick, tradeWindowTicks int, previousVictimIsTeammate bool) bool {
+	return previous.killer == currentVictim &&
+		currentTick >= previous.tick &&
+		currentTick-previous.tick <= tradeWindowTicks &&
+		previousVictimIsTeammate
+}
+
 type frameRecorder struct {
 	kills                     []KillEvent
 	damageEvents              []DamageEvent
@@ -498,12 +501,12 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		}
 		r.roundStats[roundNum].kills[e.Killer.SteamID64] = true
 
-		// Trade detection: check if this kill avenges a recent death
+		// A trade is a kill of the player who just killed one of our teammates.
+		tradeWindowTicks := secondsToTicks(4, p)
 		for _, prev := range r.recentKills {
-			if prev.killer == kill.KillerSteamID && tick-prev.tick <= 256 {
-				if isTeamMate(prev.victim, e.Killer.SteamID64, p) {
-					r.roundStats[roundNum].trades[e.Killer.SteamID64] = true
-				}
+			if isTradeKill(prev, kill.KillerSteamID, e.Victim.SteamID64, tick, tradeWindowTicks,
+				isTeamMate(prev.victim, e.Killer.SteamID64, p)) {
+				r.roundStats[roundNum].trades[e.Killer.SteamID64] = true
 			}
 		}
 	}
@@ -569,7 +572,7 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 			victim: e.Victim.SteamID64,
 		})
 		// Keep only last 512 ticks worth of kills for trade detection
-		cutoff := tick - 512
+		cutoff := tick - secondsToTicks(8, p)
 		keep := 0
 		for i, kr := range r.recentKills {
 			if kr.tick >= cutoff {
@@ -602,6 +605,10 @@ func isTeamMate(steamID1, steamID2 uint64, p demoinfocs.Parser) bool {
 
 func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 	tick := p.CurrentFrame()
+	// Never derive velocity or trade state across a round reset/respawn.
+	clear(r.lastFrames)
+	clear(r.recentKills)
+	clear(r.lastDefuseKitDropTick)
 	clear(r.grenadeTrajectories)
 	r.rememberCurrentlyDroppedEquipment(p)
 	r.closeDroppedEquipment(max(0, tick-1))
@@ -668,7 +675,7 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	if !r.currentRound.KnifeOnly {
 		// For every player who participated, check contribution
 		for _, player := range p.GameState().Participants().All() {
-			if player == nil || player.SteamID64 == 0 {
+			if player == nil || player.SteamID64 == 0 || (int(player.Team) != 2 && int(player.Team) != 3) {
 				continue
 			}
 			steamID := player.SteamID64
@@ -746,7 +753,7 @@ func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p
 	nadeType := nadeTypeString(proj.WeaponInstance.Type)
 	destroyTick := p.CurrentFrame()
 	detTick := destroyTick
-	fadeTick := getDestroyedProjectileFadeTick(nadeType, detTick)
+	fadeTick := getDestroyedProjectileFadeTick(nadeType, detTick, tickRateOrDefault(p))
 
 	pos := proj.Position()
 	trajectory := make([]TrajectoryPoint, 0, len(proj.Trajectory))
@@ -816,7 +823,7 @@ func (r *frameRecorder) recordSmokeStart(e events.SmokeStart, p demoinfocs.Parse
 		Tick:           tick,
 		NadeType:       "smoke",
 		DetonationTick: tick,
-		FadeTick:       tick + smokeDurationTicks,
+		FadeTick:       tick + secondsToTicks(18, p),
 		EndX:           float32(e.Position.X),
 		EndY:           float32(e.Position.Y),
 		EndZ:           float32(e.Position.Z),
@@ -844,7 +851,7 @@ func (r *frameRecorder) recordInfernoStart(e events.InfernoStart, p demoinfocs.P
 		Tick:           tick,
 		NadeType:       "molotov",
 		DetonationTick: tick,
-		FadeTick:       getNadeFadeTick("molotov", tick),
+		FadeTick:       getNadeFadeTick("molotov", tick, tickRateOrDefault(p)),
 		EndX:           float32(position.X),
 		EndY:           float32(position.Y),
 		EndZ:           float32(position.Z),
@@ -942,7 +949,7 @@ func (r *frameRecorder) recordDecoyStart(e events.DecoyStart, p demoinfocs.Parse
 		Tick:           tick,
 		NadeType:       "decoy",
 		DetonationTick: tick,
-		FadeTick:       tick + 960,
+		FadeTick:       tick + secondsToTicks(15, p),
 		EndX:           float32(e.Position.X),
 		EndY:           float32(e.Position.Y),
 		EndZ:           float32(e.Position.Z),
@@ -987,7 +994,7 @@ func (r *frameRecorder) recordDecoyExpired(e events.DecoyExpired, p demoinfocs.P
 		return
 	}
 
-	startTick := tick - 960
+	startTick := tick - secondsToTicks(15, p)
 	if startTick < 0 {
 		startTick = 0
 	}
@@ -1343,7 +1350,8 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	// Polling the complete world entity lists on all 64 ticks is expensive and
 	// adds little visual value: player and world snapshots share a 16 Hz cadence.
 	// The renderer interpolates between these timestamped samples.
-	if tick%playerFrameSampleInterval != 0 {
+	sampleInterval := playerFrameSampleIntervalForRate(tickRateOrDefault(p))
+	if tick%sampleInterval != 0 {
 		return
 	}
 
@@ -1852,8 +1860,29 @@ func tickRateOrDefault(p demoinfocs.Parser) float64 {
 	return tickRate
 }
 
+func ticksForSeconds(seconds, tickRate float64) int {
+	if seconds <= 0 {
+		return 0
+	}
+	if tickRate <= 0 {
+		tickRate = 64
+	}
+	return int(seconds*tickRate + 0.5)
+}
+
 func secondsToTicks(seconds float64, p demoinfocs.Parser) int {
-	return int(seconds*tickRateOrDefault(p) + 0.5)
+	return ticksForSeconds(seconds, tickRateOrDefault(p))
+}
+
+func playerFrameSampleIntervalForRate(tickRate float64) int {
+	if tickRate <= 0 {
+		tickRate = 64
+	}
+	interval := int(tickRate/float64(playerFrameSampleRate) + 0.5)
+	if interval < 1 {
+		return 1
+	}
+	return interval
 }
 
 func durationToTicks(duration time.Duration, p demoinfocs.Parser) int {
@@ -1863,28 +1892,28 @@ func durationToTicks(duration time.Duration, p demoinfocs.Parser) int {
 	return secondsToTicks(duration.Seconds(), p)
 }
 
-func getNadeFadeTick(nadeType string, detTick int) int {
+func getNadeFadeTick(nadeType string, detTick int, tickRate float64) int {
 	switch nadeType {
 	case "smoke":
-		return detTick + smokeDurationTicks
+		return detTick + ticksForSeconds(18, tickRate)
 	case "hegrenade":
 		return detTick + 5
 	case "flashbang":
 		return detTick + 3
 	case "molotov", "incendiary":
-		return detTick + fireDurationTicks
+		return detTick + ticksForSeconds(7, tickRate)
 	case "decoy":
-		return detTick + 960
+		return detTick + ticksForSeconds(15, tickRate)
 	default:
 		return detTick
 	}
 }
 
-func getDestroyedProjectileFadeTick(nadeType string, destroyTick int) int {
+func getDestroyedProjectileFadeTick(nadeType string, destroyTick int, tickRate float64) int {
 	if nadeType == "molotov" || nadeType == "incendiary" {
 		return destroyTick
 	}
-	return getNadeFadeTick(nadeType, destroyTick)
+	return getNadeFadeTick(nadeType, destroyTick, tickRate)
 }
 
 func inferStationaryEndpointStartTick(trajectory []TrajectoryPoint, fallbackTick int) int {
