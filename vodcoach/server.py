@@ -614,7 +614,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 warnings.append(f"{side.upper()}: экспорт превышает лимит 100 MiB")
                 continue
             available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
-        return {"available": len(available) == 2, "models": available, "warnings": warnings,
+        return {"available": bool(available), "models": available, "warnings": warnings,
                 "source": "local_cs2_install"}
 
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
