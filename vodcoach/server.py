@@ -575,6 +575,21 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
         if not extractor.is_file():
             raise HTTPException(503, "Не установлен Source 2 model extractor")
+        def glb_has_meshes(asset: Path) -> bool:
+            try:
+                with asset.open("rb") as stream:
+                    header = stream.read(12)
+                    if len(header) != 12 or header[:4] != b"glTF":
+                        return False
+                    chunk_size = int.from_bytes(stream.read(4), "little")
+                    chunk_type = int.from_bytes(stream.read(4), "little")
+                    if chunk_type != 0x4E4F534A or chunk_size > 16 * 1024 * 1024:
+                        return False
+                    document = json.loads(stream.read(chunk_size).decode("utf-8").rstrip(" \\0"))
+                    return bool(document.get("meshes"))
+            except (OSError, ValueError, UnicodeDecodeError):
+                return False
+
         model_paths = {
             "ct": ("agents/models/ctm_sas/ctm_sas_variantf.vmdl_c",
                    "agents/models/ctm_sas/ctm_sas.vmdl_c"),
@@ -585,36 +600,49 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         warnings = []
         for side, candidates in model_paths.items():
             output = cache / f"{side}.glb"
-            if not output.is_file() or output.stat().st_size == 0:
+            if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output)):
                 output.unlink(missing_ok=True)
-                last_error = "Модель не найдена в VPK"
+            if not output.is_file():
+                last_error = "Модель не найдена в VPK или GLB не содержит геометрию"
                 for model_path in candidates:
-                    args = [
-                        str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
-                        "--game", str(pak.parent),
-                        "--gltf_export_format", "glb", "--gltf_export_materials",
-                        "--gltf_export_animations", "--gltf_textures_adapt",
-                        "--gltf_animation_list", "idle,walk,run",
-                    ]
-                    try:
-                        completed = subprocess.run(
-                            args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                        )
-                    except subprocess.TimeoutExpired:
-                        last_error = "Экспорт модели превысил лимит времени"
-                        continue
-                    if completed.returncode == 0 and output.is_file() and 0 < output.stat().st_size <= 100 * 1024 * 1024:
-                        last_error = ""
+                    for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
+                        output.unlink(missing_ok=True)
+                        args = [
+                            str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
+                            "--game", str(pak.parent),
+                            "--gltf_export_format", "glb", "--gltf_export_materials",
+                            "--gltf_export_animations", "--gltf_textures_adapt",
+                            "--gltf_animation_list", "idle,walk,run",
+                        ]
+                        if mesh_filter:
+                            args.extend(["--gltf_mesh_list", mesh_filter])
+                        try:
+                            completed = subprocess.run(
+                                args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                            )
+                        except subprocess.TimeoutExpired:
+                            last_error = "Экспорт модели превысил лимит времени"
+                            continue
+                        if (
+                            completed.returncode == 0 and output.is_file() and
+                            0 < output.stat().st_size <= 100 * 1024 * 1024 and glb_has_meshes(output)
+                        ):
+                            last_error = ""
+                            break
+                        output.unlink(missing_ok=True)
+                        last_error = (
+                            completed.stderr or completed.stdout or
+                            "Source 2 export did not produce a GLB with mesh geometry"
+                        ).strip()[-500:]
+                    if not last_error:
                         break
-                    output.unlink(missing_ok=True)
-                    last_error = (completed.stderr or completed.stdout or "Source 2 model export failed").strip()[-500:]
                 if last_error:
                     warnings.append(f"{side.upper()}: {last_error}")
                     continue
-            if output.stat().st_size > 100 * 1024 * 1024:
+            if output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output):
                 output.unlink(missing_ok=True)
-                warnings.append(f"{side.upper()}: экспорт превышает лимит 100 MiB")
+                warnings.append(f"{side.upper()}: GLB пустой или экспорт превышает лимит 100 MiB")
                 continue
             available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
         return {"available": bool(available), "models": available, "warnings": warnings,
