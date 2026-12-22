@@ -177,6 +177,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                              loader_spec=loader_spec or "vodcoach.parser:load_demo",
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
     app.state.jobs = manager
+
+    @app.on_event("shutdown")
+    def shutdown_resources():
+        manager.shutdown()
+        store.close()
     faceit_cache: dict[str, tuple[float, dict | None]] = {}
     faceit_cache_lock = threading.Lock()
     map_preparation_lock = threading.Lock()
