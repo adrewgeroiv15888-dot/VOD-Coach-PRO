@@ -105,6 +105,12 @@ type ShotEvent struct {
 	X             float32
 	Y             float32
 	Z             float32
+	Yaw           float32
+	Pitch         float32
+	EyeX          float32
+	EyeY          float32
+	EyeZ          float32
+	HasEyePosition bool
 }
 
 type DamageEvent struct {
@@ -1088,7 +1094,14 @@ func (r *frameRecorder) recordWeaponFire(e events.WeaponFire, p demoinfocs.Parse
 
 	tick := p.CurrentFrame()
 	pos := e.Shooter.Position()
-	r.shotEvents = append(r.shotEvents, ShotEvent{Tick: tick, PlayerSteamID: e.Shooter.SteamID64, Weapon: e.Weapon.String(), X: float32(pos.X), Y: float32(pos.Y), Z: float32(pos.Z)})
+	shot := ShotEvent{Tick: tick, PlayerSteamID: e.Shooter.SteamID64, Weapon: e.Weapon.String(),
+		X: float32(pos.X), Y: float32(pos.Y), Z: float32(pos.Z),
+		Yaw: e.Shooter.ViewDirectionX(), Pitch: e.Shooter.ViewDirectionY()}
+	if eyePos, ok := e.Shooter.PositionEyes(); ok {
+		shot.EyeX, shot.EyeY, shot.EyeZ = float32(eyePos.X), float32(eyePos.Y), float32(eyePos.Z)
+		shot.HasEyePosition = true
+	}
+	r.shotEvents = append(r.shotEvents, shot)
 	r.recordNoise(tick, secondsToTicks(0.35, p), e.Shooter.SteamID64, pos.X, pos.Y, pos.Z, 900, "shooting")
 }
 
