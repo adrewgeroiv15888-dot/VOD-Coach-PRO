@@ -19,7 +19,7 @@ jobs:
         run: pip install -r requirements-dev.txt
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: tools/uitest/package-lock.json
       - uses: actions/setup-go@v7
@@ -151,7 +151,7 @@ jobs:
     timeout-minutes: 15
     defaults: {run: {shell: pwsh}}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: {name: VODCoachPRO-windows, path: dl}
       - name: Check downloaded artifact contents and checksums
         run: |
