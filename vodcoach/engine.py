@@ -95,7 +95,7 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                                "attacker_side": k.attacker_side, "victim_side": k.victim_side,
                                "weapon": k.weapon, "headshot": k.headshot, "thrusmoke": k.thrusmoke,
                                "attackerblind": k.attackerblind, "noscope": k.noscope,
-                               "penetrated": k.penetrated, "assister": k.assister}
+                               "penetrated": k.penetrated, "assister": k.assister, "is_duel": k.is_duel}
                               for phase, group in (("round", match.kills),
                                                    ("post_round", match.post_round_kills),
                                                    ("unassigned", match.unassigned_kills))
