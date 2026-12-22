@@ -1,3 +1,5 @@
+import json
+
 from vodcoach.pro_knowledge import ProKnowledge
 
 
@@ -22,7 +24,7 @@ def test_local_knowledge_retrieval_prefers_recent_same_map_episodes(tmp_path):
             }
             db.execute(
                 "INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)",
-                (match_id + ":round", match_id, map_name, 1, "round_context", "", 100, __import__("json").dumps(payload)),
+                (match_id + ":round", match_id, map_name, 1, "round_context", "", 100, json.dumps(payload)),
             )
 
     latest = knowledge.list_episodes(map_name="de_mirage", kind="round_context", limit=1)
