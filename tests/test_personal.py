@@ -143,3 +143,20 @@ def test_utility_throws_fall_back_to_player_attributed_weapon_fire_events():
     assert utility["throws"] == 2
     assert utility["throws_source"] == "weapon_fire"
     assert utility["rounds_with_throws"] == 1
+
+
+def test_position_context_index_is_reused_and_returns_nearest_prior_frame():
+    match = make(1, [kill(1, 5, "7", "1", side_att="CT", weapon="awp")], {1: "T"})
+    death_tick = match.kills[0].tick
+    match.map_snapshots = [
+        {"round": 1, "tick": death_tick - 24, "steamid": "1", "name": "P1", "side": "T", "x": 0.0, "y": 0.0},
+        {"round": 1, "tick": death_tick - 24, "steamid": "7", "name": "P7", "side": "CT", "x": 300.0, "y": 0.0},
+        {"round": 1, "tick": death_tick - 8, "steamid": "1", "name": "P1", "side": "T", "x": 10.0, "y": 0.0},
+        {"round": 1, "tick": death_tick - 8, "steamid": "7", "name": "P7", "side": "CT", "x": 310.0, "y": 0.0},
+    ]
+    first = build_personal_stats(match, "1")["death_reviews"][0]["position_context"]
+    index = match._position_context_index
+    second = build_personal_stats(match, "1")["death_reviews"][0]["position_context"]
+    assert match._position_context_index is index
+    assert first["snapshot_tick"] == death_tick - 8
+    assert second["nearest_enemy_distance"] == 300
