@@ -135,7 +135,7 @@ def _friendly_distance(value):
     return round(float(value) * 0.0254, 1)
 
 
-def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "openai") -> dict:
+def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gpt-6.3-astra", api_key: str = "", provider: str = "openai") -> dict:
     required = ("title", "level", "summary", "metrics", "alternatives")
     missing = [k for k in required if k not in finding]
     if missing:
@@ -225,7 +225,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "op
 
 
 def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
-                   model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "openai") -> dict:
+                   model: str = "gpt-6.3-astra", api_key: str = "", provider: str = "openai") -> dict:
     """Explain a positive multi-kill sequence without treating outcome as proof of perfect decisions."""
     required = ("title", "level", "summary", "metrics", "alternatives", "evidence")
     missing = [k for k in required if k not in finding]
@@ -258,7 +258,7 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
-                 model: str = "openai/gpt-oss-120b", api_key: str = "", provider: str = "openai") -> dict:
+                 model: str = "gpt-6.3-astra", api_key: str = "", provider: str = "openai") -> dict:
     """Coach the full match from round timelines, player frames, utility and player-specific patterns."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
