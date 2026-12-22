@@ -52,6 +52,12 @@ def import_bundle(store: Store, path: str | Path) -> int:
         result = row["result"]
         if not all(isinstance(result.get(key), str) and result.get(key) for key in ("match_id", "steamid", "map_name", "player_name", "role_used")):
             raise ValueError(f"В analyses[{index}].result отсутствуют обязательные строковые поля")
+        if not isinstance(result.get("team_analysis"), bool) or not isinstance(result.get("findings"), list):
+            raise ValueError(f"В analyses[{index}].result некорректны team_analysis/findings")
+        for finding_index, finding in enumerate(result["findings"]):
+            required_finding = ("key", "level", "confidence", "is_issue", "severity")
+            if not isinstance(finding, dict) or any(key not in finding for key in required_finding):
+                raise ValueError(f"В analyses[{index}].result.findings[{finding_index}] отсутствуют обязательные поля")
         source_path = row.get("source_path", "")
         if not isinstance(source_path, str):
             raise ValueError(f"В analyses[{index}].source_path должен быть строкой")
