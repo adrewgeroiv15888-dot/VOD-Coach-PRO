@@ -19,7 +19,7 @@ DEFAULTS = {
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
     "cs2_game_path": "",
 }
-CHOICES = {"role": {"auto", "rifler", "awper"}}
+CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"openai", "ollama"}}
 
 
 class Settings:
@@ -57,6 +57,10 @@ class Settings:
             if k in CHOICES and v not in CHOICES[k]:
                 continue
             out[k] = v
+        # Migrate provider choices removed from the release UI.
+        if "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
+            out["ai_provider"] = "openai"
+            out["ai_model"] = "gpt-6-luna"
         return out
 
     def get(self) -> dict:
