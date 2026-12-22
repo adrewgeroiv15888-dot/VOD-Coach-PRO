@@ -35,10 +35,10 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     elif provider == "openai":
         # Use the current Responses API and keep the coaching rubric separate
         # from the user-provided evidence.
-        model_id = (model or "gpt-6.3-astra").strip()
+        model_id = (model or "gpt-6.2-sol").strip()
         url = "https://api.openai.com/v1/responses"
         body = {"model": model_id, "instructions": system, "input": user_prompt,
-                "reasoning": {"effort": "high"}, "max_output_tokens": 8192}
+                "reasoning": {"effort": payload.get("reasoning_effort", "low")}, "max_output_tokens": int(payload.get("max_output_tokens", 3072))}
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     else:
         raise RuntimeError("Неизвестный AI-провайдер. Выберите OpenAI или Ollama.")
@@ -219,7 +219,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gp
         + json.dumps(facts, ensure_ascii=False)
     )
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
-               "stream": False, "options": {"temperature": 0.2}}
+               "stream": False, "reasoning_effort": "low", "max_output_tokens": 1800, "options": {"temperature": 0.2}}
     text = _cloud_text(payload, api_key, model, 180, provider, url)
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
 
@@ -252,7 +252,7 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     )
     prompt = "Разбери этот лучший момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
-               "stream": False, "options": {"temperature": 0.15}}
+               "stream": False, "reasoning_effort": "low", "max_output_tokens": 1200, "options": {"temperature": 0.15}}
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
     return {"text": answer, "model": model,
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
@@ -547,7 +547,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             + json.dumps(batch_facts, ensure_ascii=False)
         )
         batch_payload = {"model": model.strip(), "system": system, "prompt": batch_prompt,
-                         "stream": False, "options": {"temperature": 0.2, "num_ctx": 32768}}
+                         "stream": False, "reasoning_effort": "low", "max_output_tokens": 1800, "options": {"temperature": 0.2, "num_ctx": 32768}}
         try:
             review_text = _cloud_text(batch_payload, api_key, model, 600, provider, url)
         except Exception as exc:
@@ -588,7 +588,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         + json.dumps(synthesis_facts, ensure_ascii=False)
     )
     payload = {"model": model.strip(), "system": final_system, "prompt": final_prompt,
-               "stream": False, "options": {"temperature": 0.2, "num_ctx": 32768}}
+               "stream": False, "reasoning_effort": "low", "max_output_tokens": 2500, "options": {"temperature": 0.2, "num_ctx": 32768}}
     answer = _cloud_text(payload, api_key, model, 600, provider, url)
     return {
         "text": answer, "model": model,
