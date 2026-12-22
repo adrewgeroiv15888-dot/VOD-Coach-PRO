@@ -175,9 +175,18 @@ class ProKnowledge:
             self._job = {"job_id": job_id, "status": "running", "total": len(files),
                          "processed": 0, "imported": 0, "skipped": 0, "failed": 0,
                          "current": "", "errors": [], "started_at": time.time()}
-        threading.Thread(target=self._run_import, args=(files,), daemon=True,
-                         name=f"pro-knowledge-{job_id}").start()
-        return dict(self._job)
+        worker = threading.Thread(target=self._run_import, args=(files,), daemon=True,
+                                   name=f"pro-knowledge-{job_id}")
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            with self._lock:
+                if self._job and self._job.get("job_id") == job_id:
+                    self._job.update({"status": "failed", "error": str(exc)[:500],
+                                      "finished_at": time.time()})
+            raise ValueError("Не удалось запустить импорт базы знаний.") from exc
+        with self._lock:
+            return dict(self._job)
 
     def _run_import(self, files: list[Path]):
         for path in files:
