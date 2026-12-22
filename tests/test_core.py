@@ -381,3 +381,18 @@ def test_settings_migrate_retired_ai_providers_to_openai(tmp_path):
     assert settings.get()["ai_provider"] == "openai"
     assert settings.get()["ai_model"] == "gpt-6-luna"
     assert settings.get()["role"] == "rifler"
+
+
+def test_settings_protect_api_key_at_rest_on_windows(tmp_path):
+    import os
+    from vodcoach.settings import Settings
+
+    path = tmp_path / "settings.json"
+    settings = Settings(path)
+    settings.update({"ai_api_key": "release-test-secret"})
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if os.name == "nt":
+        assert saved["ai_api_key"].startswith("dpapi:v1:")
+    else:
+        assert saved["ai_api_key"] == "release-test-secret"
+    assert Settings(path).get()["ai_api_key"] == "release-test-secret"
