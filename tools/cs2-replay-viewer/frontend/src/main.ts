@@ -21,6 +21,7 @@ let speed = 1;
 let lastFrame = 0;
 let selectedPlayer: bigint | null = null;
 let activeRound = 1;
+let firstTeamStartsCT = true;
 let sightVisible = false;
 let activeDemoPath = '';
 let lastHudUpdate = 0;
@@ -81,15 +82,16 @@ function updateBroadcastHud(force = false) {
   if (roundSelect.value !== String(activeRound)) roundSelect.value = String(activeRound);
   const firstSideOrientation = (roundNumber: number) => roundNumber <= 12 ||
     (roundNumber >= 25 && Math.floor((roundNumber - 25) / 3) % 2 === 0);
+  const teamAIsCTAtRound = (roundNumber: number) => firstSideOrientation(roundNumber) === firstTeamStartsCT;
   let firstTeamScore = 0, secondTeamScore = 0;
   for (const item of rounds.filter(r => r.roundNumber <= activeRound)) {
-    if ((firstSideOrientation(item.roundNumber) && item.winnerTeam === 3) ||
-        (!firstSideOrientation(item.roundNumber) && item.winnerTeam === 2)) firstTeamScore++;
-    else if ((firstSideOrientation(item.roundNumber) && item.winnerTeam === 2) ||
-        (!firstSideOrientation(item.roundNumber) && item.winnerTeam === 3)) secondTeamScore++;
+    const teamAIsCT = teamAIsCTAtRound(item.roundNumber);
+    if ((teamAIsCT && item.winnerTeam === 3) || (!teamAIsCT && item.winnerTeam === 2)) firstTeamScore++;
+    else if ((teamAIsCT && item.winnerTeam === 2) || (!teamAIsCT && item.winnerTeam === 3)) secondTeamScore++;
   }
-  const ctScore = firstSideOrientation(activeRound) ? firstTeamScore : secondTeamScore;
-  const tScore = firstSideOrientation(activeRound) ? secondTeamScore : firstTeamScore;
+  const activeTeamAIsCT = teamAIsCTAtRound(activeRound);
+  const ctScore = activeTeamAIsCT ? firstTeamScore : secondTeamScore;
+  const tScore = activeTeamAIsCT ? secondTeamScore : firstTeamScore;
   $('hud-ct-score').textContent = String(ctScore);
   $('hud-t-score').textContent = String(tScore);
   $('hud-round').textContent = 'ROUND ' + String(activeRound).padStart(2, '0');
@@ -269,6 +271,12 @@ async function loadReplay(demoPath: string) {
       else framesByPlayer.set(frame.steamId, [frame]);
     }
     for (const list of framesByPlayer.values()) list.sort((a, b) => a.tick - b.tick);
+    const firstRound = [...replay.rounds].sort((a, b) => a.startTick - b.startTick)[0];
+    const orientationPlayer = replay.players.find(p => p.team === 2 || p.team === 3);
+    const orientationFrames = orientationPlayer ? framesByPlayer.get(orientationPlayer.steamId) || [] : [];
+    const firstRoundFrame = firstRound ? orientationFrames.find(f =>
+      f.tick >= firstRound.startTick && f.tick <= firstRound.endTick && (f.team === 2 || f.team === 3)) : null;
+    firstTeamStartsCT = firstRoundFrame ? firstRoundFrame.team === 3 : orientationPlayer?.team === 3;
 
     scene.setReplay(replay);
     scene.setAnalysisMode(true);
