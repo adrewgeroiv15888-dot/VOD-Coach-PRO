@@ -68,7 +68,8 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector('[data-subnav="utility"]').click();
   check("Weapons & Utility opens inside Demo Review",!d.querySelector("#page-demo").classList.contains("hidden")&&!d.querySelector("#sub-utility").classList.contains("hidden"));
   check("Utility panel renders a real state",!!d.querySelector("#utilityBreakdown")&&d.querySelector("#utilityBreakdown").textContent.length>0);
-  d.querySelector('[data-subnav="compare"]').click();
+  d.querySelector('[data-page="compare"]').click();
+  check("Compare is a standalone sidebar page",!d.querySelector("#page-compare").classList.contains("hidden"));
   check("Compare offers every player in the loaded demo fixture",d.querySelectorAll("#compareA option").length>=2&&d.querySelectorAll("#compareB option").length===d.querySelectorAll("#compareA option").length);
  }
  check("no unexpected JavaScript errors",errors.length===0,errors.join(" | "));
