@@ -69,9 +69,12 @@ func main() {
 	if jsonOutputPath != "" {
 		// Keep the large replay payload compact: pretty-printing millions of
 		// snapshot fields creates avoidable CPU, disk and memory pressure.
-		data, err := json.Marshal(replay)
-		if err != nil { outputError(fmt.Sprintf("Failed to encode replay JSON: %v", err)); return }
-		if err := os.WriteFile(jsonOutputPath, data, 0600); err != nil { outputError(fmt.Sprintf("Failed to write replay JSON: %v", err)); return }
+		file, err := os.OpenFile(jsonOutputPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+		if err != nil { outputError(fmt.Sprintf("Failed to open replay JSON output: %v", err)); return }
+		encodeErr := json.NewEncoder(file).Encode(replay)
+		closeErr := file.Close()
+		if encodeErr != nil { os.Remove(jsonOutputPath); outputError(fmt.Sprintf("Failed to encode replay JSON: %v", encodeErr)); return }
+		if closeErr != nil { os.Remove(jsonOutputPath); outputError(fmt.Sprintf("Failed to close replay JSON: %v", closeErr)); return }
 		json.NewEncoder(os.Stdout).Encode(ParseResponse{Success:true, Path:jsonOutputPath})
 		return
 	}
