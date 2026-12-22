@@ -106,10 +106,13 @@ class SharedKnowledge:
 
     def sync_from_url(self, url=DEFAULT_CORPUS_URL, timeout=25):
         parsed = urlparse(str(url))
-        if parsed.scheme != "https" or parsed.hostname != "raw.githubusercontent.com":
+        if parsed.scheme != "https" or parsed.hostname != "raw.githubusercontent.com" or parsed.port not in (None, 443):
             raise ValueError("Общая база должна загружаться только по HTTPS с raw.githubusercontent.com")
         request = urllib.request.Request(str(url), headers={"User-Agent": "VODCoachPRO/1.0", "Accept": "application/json"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
+            final_url = urlparse(response.geturl())
+            if final_url.scheme != "https" or final_url.hostname != "raw.githubusercontent.com":
+                raise ValueError("Перенаправление за пределы raw.githubusercontent.com запрещено")
             raw = response.read(MAX_CORPUS_BYTES + 1)
         if len(raw) > MAX_CORPUS_BYTES:
             raise ValueError("Общий корпус превышает лимит 20 MiB")
