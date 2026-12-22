@@ -141,6 +141,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     players = {}
     frame_by_player = {}
     snapshots = []
+    micro_frames = []
     # The Go replay keeps 16 Hz frames for 3D. The 2D analysis payload only
     # needs 8 Hz snapshots: this halves retained JSON/IPC/store data on long demos.
     snapshot_interval = max(1, int(round(tick_rate / 8)))
@@ -155,6 +156,19 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         rd = round_for_tick(tick)
         if rd is None:
             continue
+        micro_frames.append({
+            "round": rd.num, "tick": tick, "steamid": sid,
+            "x": float(frame.get("X") or 0), "y": float(frame.get("Y") or 0),
+            "z": float(frame.get("Z") or 0), "yaw": float(frame.get("Yaw") or 0),
+            "pitch": float(frame.get("Pitch") or 0),
+            "velocity_x": float(frame.get("VelocityX") or 0),
+            "velocity_y": float(frame.get("VelocityY") or 0),
+            "velocity_z": float(frame.get("VelocityZ") or 0),
+            "on_ground": bool(frame.get("OnGround")),
+            "is_ducking": bool(frame.get("IsDucking")),
+            "is_alive": bool(frame.get("IsAlive")),
+            "active_weapon": frame.get("Weapon") or None,
+        })
         sampled_ticks = sampled_ticks_by_round.setdefault(rd.num, set())
         if tick not in sampled_ticks:
             last_tick = last_snapshot_tick_by_round.get(rd.num)
@@ -342,9 +356,9 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "weapon": bool(raw_kills), "positions": bool(snapshots),
             "grenades": bool(trajectories), "damage_events": bool(damage_events),
             "player_stats": bool(player_stats), "round_economy": bool(econ), "shot_events": bool(shot_events),
-            "radar_projection": False, "flash_events": bool(flash_events),
+            "radar_projection": False, "flash_events": bool(flash_events),\n            "micro_movement": bool(micro_frames),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
-        grenade_trajectories=trajectories, blind_events=flash_events,
+        grenade_trajectories=trajectories, micro_frames=micro_frames, blind_events=flash_events,
         bomb_events=[{
             "tick": int(raw.get("Tick") or 0),
             "round": round_num_for_tick(int(raw.get("Tick") or 0)),
