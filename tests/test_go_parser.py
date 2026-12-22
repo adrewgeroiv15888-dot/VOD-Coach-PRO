@@ -146,3 +146,7 @@ def test_player_utility_metrics_are_exposed_to_analysis():
     assert utility["utility_damage_known"] is True
     assert utility["enemies_flashed"] == 2
     assert utility["flash_assists"] == 1
+    contribution = next(x for x in result["team_contribution"]["players"]
+                        if x["steamid"] == "76561198000000001")
+    assert contribution["utility_throws"] == 3
+    assert contribution["utility_throws_known"] is True
