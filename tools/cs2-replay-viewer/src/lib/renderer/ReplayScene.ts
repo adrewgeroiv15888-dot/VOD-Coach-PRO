@@ -566,21 +566,25 @@ export class ReplayScene {
     this.updateScene();
   }
 
-  async loadPlayerModels(ctUrl: string, tUrl: string): Promise<boolean> {
+  async loadPlayerModels(ctUrl: string | null, tUrl: string | null): Promise<boolean> {
     const loader = new GLTFLoader();
-    const [ct, t] = await Promise.all([loader.loadAsync(ctUrl), loader.loadAsync(tUrl)]);
+    const [ct, t] = await Promise.all([
+      ctUrl ? loader.loadAsync(ctUrl) : Promise.resolve(null),
+      tUrl ? loader.loadAsync(tUrl) : Promise.resolve(null)
+    ]);
     const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>) => {
+      if (!gltf) return null;
       const clips = gltf.animations || [];
       const hasIdle = clips.some((clip) => /idle|stand/i.test(clip.name));
-      const hasMovement = clips.some((clip) => /walk|run/i.test(clip.name));
+      const hasMovement = clips.some((clip) => /walk|run|move/i.test(clip.name));
       if (!hasIdle || !hasMovement) return null;
       return { scene: gltf.scene, animations: clips };
     };
     const ctTemplate = prepare(ct);
     const tTemplate = prepare(t);
-    if (!ctTemplate || !tTemplate) return false;
-    this.agentTemplates.set(3, ctTemplate);
-    this.agentTemplates.set(2, tTemplate);
+    if (!ctTemplate && !tTemplate) return false;
+    if (ctTemplate) this.agentTemplates.set(3, ctTemplate);
+    if (tTemplate) this.agentTemplates.set(2, tTemplate);
     for (const [steamId, visual] of this.playerVisuals) {
       const current = frameAt(this.frames.get(steamId) ?? [], this.tick);
       const player = this.replay?.players.find((candidate) => candidate.steamId === steamId);
