@@ -60,6 +60,7 @@ jobs:
       - name: Audit UI test dependency tree
         working-directory: tools/uitest
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
           npm audit --json > npm-audit.json
           $auditExit = $LASTEXITCODE
           Get-Content npm-audit.json
