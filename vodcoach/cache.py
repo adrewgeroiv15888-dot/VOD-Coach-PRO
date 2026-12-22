@@ -94,7 +94,8 @@ def load(cache_dir: Path, path: str) -> Optional[Match]:
     if not f.exists():
         return None
     try:
-        data = json.loads(f.read_text(encoding="utf-8"))
+        with f.open("r", encoding="utf-8") as stream:
+            data = json.load(stream)
         if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
         return _decode(data["match"])
@@ -112,7 +113,8 @@ def save(cache_dir: Path, path: str, match: Match) -> None:
     data = {"header": {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()},
             "match": _encode(match)}
     try:
-        tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        with tmp.open("w", encoding="utf-8") as stream:
+            json.dump(data, stream, ensure_ascii=False, separators=(",", ":"))
         os.replace(tmp, f)
     finally:
         tmp.unlink(missing_ok=True)
