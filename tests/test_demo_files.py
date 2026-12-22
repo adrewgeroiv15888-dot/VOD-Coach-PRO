@@ -38,3 +38,14 @@ def test_prepare_demo_file_rejects_oversized_raw_demo(tmp_path, monkeypatch):
 
     with pytest.raises(demo_files.DemoSizeLimitError):
         demo_files.prepare_demo_file(source, tmp_path / "unused.dem")
+
+
+def test_prepare_demo_file_reports_corrupt_compressed_input_and_cleans_up(tmp_path):
+    source = tmp_path / "corrupt.dem.gz"
+    destination = tmp_path / "partial.dem"
+    source.write_bytes(b"not a gzip stream")
+
+    with pytest.raises((OSError, EOFError, ValueError)):
+        demo_files.prepare_demo_file(source, destination)
+
+    assert not destination.exists()
