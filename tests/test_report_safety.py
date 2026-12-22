@@ -26,5 +26,5 @@ def test_markdown_report_escapes_untrusted_html_and_dangerous_schemes():
     assert "<script>" not in report
     assert "<img" not in report
     assert "<svg" not in report
-    assert "javascript&#58;" in report
-    assert "data&#58;" in report
+    assert "javascript-disabled:" in report
+    assert "data-disabled:" in report
