@@ -83,7 +83,7 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                                   "attacker_side": k.attacker_side, "victim_side": k.victim_side,
                                   "weapon": k.weapon, "headshot": k.headshot, "thrusmoke": k.thrusmoke,
                                   "attackerblind": k.attackerblind, "noscope": k.noscope,
-                                  "penetrated": k.penetrated, "assister": k.assister}
+                                  "penetrated": k.penetrated, "assister": k.assister, "is_duel": k.is_duel}
                                  for k in match.kills],
                           players={pid: {"name": info.get("name"), "team": info.get("team")}
                                    for pid, info in match.players.items()},
