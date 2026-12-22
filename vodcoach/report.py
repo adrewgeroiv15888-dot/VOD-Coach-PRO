@@ -10,7 +10,7 @@ LV = {"fact": "ФАКТ", "conclusion": "ВЫВОД", "hypothesis": "ГИПОТ�
 
 def _safe_markdown_text(value) -> str:
     text = escape(str(value or ""), quote=False)
-    return re.sub(r"(?i)\\b(javascript|data|vbscript)\\s*:", r"\\1&#58;", text)
+    return re.sub(r"(?i)\b(javascript|data|vbscript)\s*:", r"\1&#58;", text)
 
 
 def build_markdown(res: dict) -> str:
