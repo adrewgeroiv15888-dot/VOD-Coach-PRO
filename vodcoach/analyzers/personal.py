@@ -428,6 +428,7 @@ def build_personal_stats(match, sid: str) -> dict:
         if my_kills >= 2:
             multikill_rounds += 1
 
+    official_stats = match.player_stats.get(sid, {})
     player_name = str(match.players.get(sid, {}).get("name") or "").strip().casefold()
     utility_rows = [
         g for g in match.grenade_trajectories
@@ -450,7 +451,15 @@ def build_personal_stats(match, sid: str) -> dict:
     utility_count_rows = utility_rows if utility_rows else utility_throw_events
     utility_by_type = Counter(str(g.get("type") or "grenade").lower() for g in utility_count_rows)
     utility_rounds = len({g.get("round") for g in utility_count_rows if g.get("round") is not None})
-    utility_available = bool(match.capabilities.get("grenades") or utility_throw_events)
+    utility_throws_known = official_stats.get("utility_throws") is not None or bool(match.capabilities.get("grenades") or utility_throw_events)
+    utility_throws = int(official_stats.get("utility_throws") or 0) if official_stats.get("utility_throws") is not None else len(utility_count_rows)
+    utility_damage_known = official_stats.get("utility_damage") is not None
+    utility_damage = int(official_stats.get("utility_damage") or 0)
+    enemies_flashed_known = official_stats.get("enemies_flashed") is not None
+    enemies_flashed = int(official_stats.get("enemies_flashed") or 0)
+    flash_assists_known = official_stats.get("flash_assists") is not None
+    flash_assists = int(official_stats.get("flash_assists") or 0)
+    utility_available = bool(utility_throws_known or utility_damage_known or enemies_flashed_known or flash_assists_known)
     situations = {
         "opening_duels": opening["attempts"], "opening_wins": opening["wins"],
         "trade_kills": trade_kills, "traded_deaths": traded_deaths,
@@ -460,15 +469,17 @@ def build_personal_stats(match, sid: str) -> dict:
     }
     utility = {
         "available": utility_available,
-        "throws": len(utility_count_rows), "rounds_with_throws": utility_rounds,
-        "throws_source": "trajectories" if utility_rows else "weapon_fire" if utility_throw_events else "unavailable",
+        "throws": utility_throws, "rounds_with_throws": utility_rounds,
+        "throws_source": "parser_stats" if official_stats.get("utility_throws") is not None else "trajectories" if utility_rows else "weapon_fire" if utility_throw_events else "unavailable",
+        "utility_damage": utility_damage, "utility_damage_known": utility_damage_known,
+        "enemies_flashed": enemies_flashed, "enemies_flashed_known": enemies_flashed_known,
+        "flash_assists": flash_assists, "flash_assists_known": flash_assists_known,
         "trajectories_available": bool(match.capabilities.get("grenades")),
         "by_type": dict(utility_by_type),
         "rounds": sorted({g.get("round") for g in utility_rows if g.get("round") is not None}),
     }
 
     # Prefer official parser ADR. Fall back only to explicitly attributed damage events.
-    official_stats = match.player_stats.get(sid, {})
     adr = None
     try:
         if official_stats.get("adr") is not None:
