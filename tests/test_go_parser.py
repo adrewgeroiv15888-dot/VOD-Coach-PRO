@@ -182,3 +182,15 @@ def test_fallback_adr_uses_player_rounds_and_excludes_friendly_fire():
     assert result["adr"] == 42.0
     assert result["damage_total"] == 42.0
     assert result["adr_source"] == "player_hurt"
+
+
+def test_analysis_snapshots_are_sampled_at_eight_hz_without_losing_side_lookup():
+    data = _sample()
+    data["PlayerFrames"] = [
+        {"Tick": tick, "SteamID": 76561198000000001, "X": tick, "Y": 20, "Z": 30, "Team": 2}
+        for tick in range(100, 145, 4)
+    ]
+    match = _to_match(data, "sample.dem", "sampled-snapshots")
+    assert [row["tick"] for row in match.map_snapshots] == [100, 108, 116, 124, 132, 140]
+    # Side attribution still has access to the full 16 Hz parser frame stream.
+    assert match.kills[0].attacker_side == "T"
