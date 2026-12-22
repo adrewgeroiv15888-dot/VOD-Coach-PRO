@@ -289,7 +289,7 @@ async function loadReplay(demoPath: string) {
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
-    let map: { url: string; map_name: string };
+    let map: { status: string; url?: string; map_name: string; job_id?: string; error?: string };
     try {
       map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
     } catch (firstError) {
@@ -300,6 +300,23 @@ async function loadReplay(demoPath: string) {
       map = await postJson('/api/3d-viewer/map', {
         map_name: replay.header.mapName, game_path: gamePath
       });
+    }
+    if (map.status !== 'ready') {
+      const started = Date.now();
+      while (Date.now() - started < 1_800_000) {
+        status.textContent = 'Подготавливаю карту ' + replay.header.mapName +
+          ' в фоне… ' + Math.floor((Date.now() - started) / 1000) + ' сек.';
+        await new Promise(resolve => window.setTimeout(resolve, 1500));
+        const response = await fetch('/api/3d-viewer/map/' +
+          encodeURIComponent(replay.header.mapName) + '/' + encodeURIComponent(map.job_id || ''));
+        if (!response.ok) throw new Error('Не удалось получить статус подготовки 3D-карты.');
+        map = await response.json() as typeof map;
+        if (map.status === 'ready') break;
+        if (map.status === 'error') throw new Error(map.error || 'Не удалось подготовить 3D-карту.');
+      }
+    }
+    if (map.status !== 'ready' || !map.url) {
+      throw new Error('Подготовка 3D-карты заняла слишком много времени. Готовый разбор демки сохранён — повторный запуск не будет парсить её заново.');
     }
     status.textContent = 'Загружаю геометрию и текстуры ' + replay.header.mapName + '…';
     await scene.loadMap(map.url);
