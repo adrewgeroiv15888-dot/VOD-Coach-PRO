@@ -15,7 +15,8 @@ class DemoSizeLimitError(ValueError):
     """Raised when a raw or decompressed demo exceeds the supported safety limit."""
 
 
-def _copy_bounded(source: BinaryIO, destination: BinaryIO, limit: int = MAX_DEMO_UNPACKED_BYTES) -> int:
+def _copy_bounded(source: BinaryIO, destination: BinaryIO, limit: int | None = None) -> int:
+    limit = MAX_DEMO_UNPACKED_BYTES if limit is None else limit
     total = 0
     while True:
         chunk = source.read(CHUNK_SIZE)
