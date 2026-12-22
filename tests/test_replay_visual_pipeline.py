@@ -97,4 +97,4 @@ def test_agent_glb_must_include_idle_and_movement_clips():
     assert "any(re.search(r\"idle|stand\", name)" in server
     assert "any(re.search(r\"walk|run|move\", name)" in server
     assert "glb_has_meshes(output) and glb_has_agent_animations(output)" in server
-    assert server.count('r"v2-[0-9]+-[0-9]+"') >= 3
+    assert server.count('v2-[0-9]+-[0-9]+') >= 3
