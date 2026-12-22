@@ -40,6 +40,7 @@ from .pro_knowledge import ProKnowledge
 from .shared_knowledge import SharedKnowledge
 from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
 from .replay_crosscheck import diagnose_demo
+from .demo_files import DemoSizeLimitError, prepare_demo_file
 
 
 def web_dir() -> Path:
@@ -314,20 +315,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         unpacked = out_dir / f"demo-{token}.dem"
         demo_to_parse = source_demo
         try:
-            if name.endswith(".dem.gz"):
-                with gzip.open(source_demo, "rb") as src, unpacked.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_parse = unpacked
-            elif name.endswith(".dem.bz2"):
-                with bz2.open(source_demo, "rb") as src, unpacked.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_parse = unpacked
-            elif name.endswith((".dem.zst", ".dem.zstd")):
-                import zstandard
-                with source_demo.open("rb") as compressed, unpacked.open("wb") as dst:
-                    with zstandard.ZstdDecompressor().stream_reader(compressed) as src:
-                        shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_parse = unpacked
+            demo_to_parse = prepare_demo_file(source_demo, unpacked)
             completed = subprocess.run(
                 [str(parser_exe), str(demo_to_parse), "--output", str(output)],
                 cwd=str(parser_exe.parent), capture_output=True, text=True, timeout=900,
@@ -347,7 +335,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                                 headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS"})
         except subprocess.TimeoutExpired as e:
             raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
-        except (OSError, EOFError) as e:
+        except DemoSizeLimitError as e:
+            raise HTTPException(413, str(e)) from e
+        except (OSError, EOFError, ValueError) as e:
             raise HTTPException(422, f"Не удалось распаковать демку: {e}") from e
         finally:
             output.unlink(missing_ok=True)
@@ -363,20 +353,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         temporary = dirs["data"] / "3d_replay" / f"crosscheck-{uuid.uuid4().hex}.dem"
         demo_to_check = source_demo
         try:
-            if name.endswith(".dem.gz"):
-                with gzip.open(source_demo, "rb") as src, temporary.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_check = temporary
-            elif name.endswith(".dem.bz2"):
-                with bz2.open(source_demo, "rb") as src, temporary.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_check = temporary
-            elif name.endswith((".dem.zst", ".dem.zstd")):
-                import zstandard
-                with source_demo.open("rb") as compressed, temporary.open("wb") as dst:
-                    with zstandard.ZstdDecompressor().stream_reader(compressed) as src:
-                        shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_check = temporary
+            demo_to_check = prepare_demo_file(source_demo, temporary)
             try:
                 return diagnose_demo(demo_to_check)
             except ImportError as exc:
@@ -384,7 +361,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             except Exception as exc:
                 log.exception("demoparser2 cross-check failed")
                 raise HTTPException(422, f"Независимая проверка демки не удалась: {exc}") from exc
-        except (OSError, EOFError) as exc:
+        except DemoSizeLimitError as exc:
+            raise HTTPException(413, str(exc)) from exc
+        except (OSError, EOFError, ValueError) as exc:
             raise HTTPException(422, f"Не удалось распаковать демку: {exc}") from exc
         finally:
             temporary.unlink(missing_ok=True)
