@@ -233,6 +233,7 @@ export class ReplayScene {
   private mapRoot: Group | null = null;
   private physicsRoot: Group | null = null;
   private analysisMode = false;
+  private showAnalysisOverlays = false;
   private readonly analysisMaterials = new Map<Material, MeshBasicMaterial>();
   private looking = false;
   private sightCursor = 0;
@@ -754,6 +755,12 @@ export class ReplayScene {
     this.applyMapMaterialMode();
   }
 
+  setAnalysisOverlays(enabled: boolean): void {
+    this.showAnalysisOverlays = enabled;
+    this.setDroppedEquipmentSettings(enabled, enabled, enabled, enabled);
+    this.updateScene();
+  }
+
   setSightSettings(visible: boolean, lengthSourceUnits: number, width: number, opacity: number): void {
     this.showSightLines = visible;
     this.sightLineLength = Math.max(0.1, lengthSourceUnits * SOURCE_UNIT_METERS);
@@ -879,10 +886,10 @@ export class ReplayScene {
       visual.bodyMaterial.depthWrite = alive;
 
       visual.alive = alive;
-      visual.healthBar.visible = alive;
-      visual.nameLabel.visible = alive;
-      visual.weaponLabel.visible = alive && Boolean(a.weapon);
-      visual.inventory.visible = alive;
+      visual.healthBar.visible = alive && this.showAnalysisOverlays;
+      visual.nameLabel.visible = alive && this.showAnalysisOverlays;
+      visual.weaponLabel.visible = alive && this.showAnalysisOverlays && Boolean(a.weapon);
+      visual.inventory.visible = alive && this.showAnalysisOverlays;
       visual.sightLine.visible = alive && this.showSightLines;
       if (!alive) continue;
 
@@ -913,11 +920,14 @@ export class ReplayScene {
         PLAYER_WEAPON_LABEL_HEIGHT,
         '500'
       );
+      visual.nameLabel.visible = this.showAnalysisOverlays;
+      visual.weaponLabel.visible = this.showAnalysisOverlays && Boolean(a.weapon);
       this.setPlayerInventory(visual, [
         ...(this.showPlayerUtilities ? a.utilities : []),
         ...(this.showPlayerC4 && a.hasBomb ? ['C4'] : []),
         ...(this.showPlayerDefuseKit && team === 3 && a.hasDefuseKit ? ['Defuse Kit'] : [])
       ].sort((left, right) => left.localeCompare(right)));
+      visual.inventory.visible = this.showAnalysisOverlays && visual.inventory.children.length > 0;
 
       const useEyes = a.hasEyePosition && b.hasEyePosition;
       const eyeX = useEyes ? a.eyeX + (b.eyeX - a.eyeX) * alpha : x;
