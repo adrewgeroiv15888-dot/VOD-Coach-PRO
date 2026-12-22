@@ -35,9 +35,10 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     elif provider == "openai":
         # Use the current Responses API and keep the coaching rubric separate
         # from the user-provided evidence.
-        model_id = (model or "gpt-6-luna").strip()
+        model_id = (model or "gpt-6.3-astra").strip()
         url = "https://api.openai.com/v1/responses"
-        body = {"model": model_id, "instructions": system, "input": user_prompt, "max_output_tokens": 8192}
+        body = {"model": model_id, "instructions": system, "input": user_prompt,
+                "reasoning": {"effort": "high"}, "max_output_tokens": 8192}
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     else:
         raise RuntimeError("Неизвестный AI-провайдер. Выберите OpenAI или Ollama.")
