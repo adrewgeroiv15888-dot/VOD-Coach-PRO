@@ -32,6 +32,7 @@ import {
   SphereGeometry,
   SkinnedMesh,
   Sprite,
+  Texture,
   SpriteMaterial,
   SRGBColorSpace,
   TextureLoader,
@@ -196,6 +197,7 @@ export class ReplayScene {
   private readonly muzzleFlashVisuals: MuzzleFlashVisual[] = [];
   private readonly playerVisuals = new Map<bigint, PlayerVisual>();
   private readonly agentTemplates = new Map<number, { scene: Object3D; animations: AnimationClip[] }>();
+  private readonly agentTextures = new Set<Texture>();
   private readonly utilityVisuals: UtilityVisual[] = [];
   private readonly droppedEquipmentVisuals: DroppedEquipmentVisual[] = [];
   private readonly noiseVisuals: NoiseVisual[] = [];
@@ -337,6 +339,8 @@ export class ReplayScene {
     this.disposeObject(this.players);
     this.agentTemplates.forEach((template) => this.disposeObject(template.scene));
     this.agentTemplates.clear();
+    this.agentTextures.forEach((texture) => texture.dispose());
+    this.agentTextures.clear();
     this.disposeObject(this.utilities);
     this.disposeObject(this.droppedEquipment);
     this.disposeObject(this.noises);
@@ -597,6 +601,8 @@ export class ReplayScene {
       loadOptional(ctUrl, 'CT'),
       loadOptional(tUrl, 'T')
     ]);
+    if (ct) this.trackAgentTextures(ct.scene);
+    if (t) this.trackAgentTextures(t.scene);
     const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>> | null) => {
       if (!gltf) return null;
       const clips = gltf.animations || [];
@@ -2146,6 +2152,18 @@ export class ReplayScene {
     originalMaterials.forEach((material) => material.dispose());
     textures.forEach((texture) => texture.dispose());
     this.analysisMaterials.clear();
+  }
+
+  private trackAgentTextures(root: Object3D): void {
+    root.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        for (const value of Object.values(material)) {
+          if (value instanceof Texture) this.agentTextures.add(value);
+        }
+      }
+    });
   }
 
   private disposeObject(root: Object3D): void {
