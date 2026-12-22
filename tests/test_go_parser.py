@@ -75,3 +75,24 @@ def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
     assert loaded.awp_shots == match.awp_shots
     assert loaded.econ == match.econ
     assert loaded.map_snapshots == match.map_snapshots
+
+
+def test_round_lookup_handles_boundaries_and_gaps():
+    from pathlib import Path
+    from vodcoach.go_parser import _to_match
+
+    data = _sample()
+    data["Rounds"] = [
+        {"RoundNumber": 1, "StartTick": 100, "EndTick": 200, "FreezetimeEndTick": 120, "WinnerTeam": 3},
+        {"RoundNumber": 2, "StartTick": 300, "EndTick": 400, "FreezetimeEndTick": 320, "WinnerTeam": 2},
+    ]
+    data["PlayerFrames"] = [
+        {"Tick": 100, "SteamID": 76561198000000001, "X": 1, "Y": 2, "Z": 3, "Team": 2},
+        {"Tick": 200, "SteamID": 76561198000000001, "X": 2, "Y": 3, "Z": 4, "Team": 2},
+        {"Tick": 250, "SteamID": 76561198000000001, "X": 3, "Y": 4, "Z": 5, "Team": 2},
+        {"Tick": 300, "SteamID": 76561198000000001, "X": 4, "Y": 5, "Z": 6, "Team": 2},
+        {"Tick": 400, "SteamID": 76561198000000001, "X": 5, "Y": 6, "Z": 7, "Team": 2},
+    ]
+    match = _to_match(data, Path("sample.dem"), "round-lookup")
+    assert [row["round"] for row in match.map_snapshots] == [1, 1, 2, 2]
+    assert [row["tick"] for row in match.map_snapshots] == [100, 200, 300, 400]
