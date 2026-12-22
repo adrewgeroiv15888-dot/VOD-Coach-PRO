@@ -1,1 +1,8 @@
-{"name":"vodcoach-uitest","private":true,"version":"0.0.0","dependencies":{"jsdom":"^24.1.0"}}
+{
+  "name": "vodcoach-uitest",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "jsdom": "31.3.0"
+  }
+}
