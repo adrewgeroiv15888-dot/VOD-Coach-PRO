@@ -367,7 +367,7 @@ def test_openai_responses_transport_uses_responses_api(monkeypatch):
     assert captured["url"] == "https://api.openai.com/v1/responses"
     assert captured["headers"]["Authorization"] == "Bearer test-secret"
     assert captured["body"]["model"] == "gpt-6-luna"
-    assert captured["body"]["reasoning"]["effort"] == "high"
+    assert captured["body"]["reasoning"]["effort"] == "low"
     assert captured["body"]["instructions"] == "Ты тренер."
     assert captured["body"]["input"] == "Разбери эпизод."
 
@@ -380,7 +380,7 @@ def test_settings_migrate_retired_ai_providers_to_openai(tmp_path):
     path.write_text(json.dumps({"ai_provider": "groq", "ai_model": "openai/gpt-oss-120b", "role": "rifler"}), encoding="utf-8")
     settings = Settings(path)
     assert settings.get()["ai_provider"] == "openai"
-    assert settings.get()["ai_model"] == "gpt-6.3-astra"
+    assert settings.get()["ai_model"] == "gpt-6.2-sol"
     assert settings.get()["role"] == "rifler"
 
 
@@ -408,22 +408,35 @@ def test_legacy_ollama_model_is_migrated_to_ollama_setting(tmp_path):
     settings = Settings(path).get()
     assert settings["ai_provider"] == "ollama"
     assert settings["ollama_model"] == "qwen3:14b"
-    assert settings["ai_model"] == "gpt-6.3-astra"
+    assert settings["ai_model"] == "gpt-6.2-sol"
 
 
 def test_ai_provider_uses_its_own_model_setting():
     from vodcoach.server import _configured_ai_model
 
-    assert _configured_ai_model({"ai_provider": "openai", "ai_model": "gpt-6.3-astra",
+    assert _configured_ai_model({"ai_provider": "openai", "ai_model": "gpt-6.2-sol",
                                  "ollama_model": "qwen3:14b"}) == "gpt-6.3-astra"
-    assert _configured_ai_model({"ai_provider": "ollama", "ai_model": "gpt-6.3-astra",
+    assert _configured_ai_model({"ai_provider": "ollama", "ai_model": "gpt-6.2-sol",
                                  "ollama_model": "qwen3:14b"}) == "qwen3:14b"
 
 
 
-def test_previous_default_cloud_model_upgrades_to_astra(tmp_path):
+def test_previous_default_cloud_model_moves_to_cost_efficient_sol(tmp_path):
     from vodcoach.settings import Settings
 
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"ai_provider": "openai", "ai_model": "gpt-6-luna"}), encoding="utf-8")
-    assert Settings(path).get()["ai_model"] == "gpt-6.3-astra"
+    assert Settings(path).get()["ai_model"] == "gpt-6.2-sol"
+
+
+def test_ai_cache_reuses_successful_response_and_expires(tmp_path, monkeypatch):
+    from vodcoach.ai_cache import AICache
+    cache = AICache(tmp_path / "ai.sqlite3", ttl_seconds=60)
+    calls = []
+    compute = lambda: calls.append(1) or {"text": "cached"}
+    first, hit1 = cache.get_or_compute("demo", {"match": "abc"}, compute)
+    second, hit2 = cache.get_or_compute("demo", {"match": "abc"}, compute)
+    assert first == second == {"text": "cached"}
+    assert hit1 is False and hit2 is True and len(calls) == 1
+    third, hit3 = cache.get_or_compute("demo", {"match": "different"}, compute)
+    assert hit3 is False and len(calls) == 2
