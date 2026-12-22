@@ -810,7 +810,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/", response_class=HTMLResponse)
     def index():
-        # The rebuilt frontend is self-contained; do not inject the legacy overlay UI.
+        # Keep the main UI self-contained and load the optional Captain Knowledge panel.
         html = (web_dir() / "index.html").read_text(encoding="utf-8")
         html = html.replace("</body>", '<script src="/coach-library.js"></script></body>')
         return HTMLResponse(html)
