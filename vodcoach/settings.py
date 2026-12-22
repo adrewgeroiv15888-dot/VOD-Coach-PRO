@@ -105,6 +105,12 @@ class Settings:
             if not isinstance(raw, dict):
                 raise ValueError("корень не объект")
             cleaned = self._clean(raw)
+            if raw.get("ai_provider") == "groq":
+                # A stored Groq key is not valid for OpenAI or DeepSeek. Do not
+                # silently send it to another provider; require a fresh key.
+                cleaned["ai_provider"] = "deepseek"
+                cleaned["ai_model"] = "deepseek-flash"
+                cleaned["ai_api_key"] = ""
             for secret_name in ("ai_api_key", "faceit_api_key"):
                 if secret_name in cleaned:
                     try:
@@ -117,7 +123,7 @@ class Settings:
             if (os.name == "nt" and any(
                 raw.get(name) and not str(raw.get(name)).startswith("dpapi:v1:")
                 for name in ("ai_api_key", "faceit_api_key")
-            )) or raw.get("cloud_database_url"):
+            )) or raw.get("cloud_database_url") or raw.get("ai_provider") == "groq":
                 self._write()
         except Exception as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
