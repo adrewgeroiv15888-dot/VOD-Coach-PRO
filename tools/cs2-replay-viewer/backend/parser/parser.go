@@ -54,6 +54,7 @@ type PlayerInfo struct {
 	KAST           int
 	Score          int
 	TotalDamage    int
+	RoundsPlayed   int
 	UtilityDamage  int
 	UtilityThrows  int
 	EnemiesFlashed int
@@ -2057,6 +2058,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 		steamID := replay.Players[i].SteamID
 		totalRounds := r.playerTotalRounds[steamID]
 		contributions := r.playerRoundContributions[steamID]
+		replay.Players[i].RoundsPlayed = totalRounds
 		// ADR is damage per round actually played by this player, not per map round.
 		// This matters for substitutions, reconnects and partial participation.
 		if totalRounds > 0 {
