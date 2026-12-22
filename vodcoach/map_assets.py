@@ -13,6 +13,8 @@ from urllib.request import Request, urlopen
 
 MANIFEST_URL = "https://raw.githubusercontent.com/MurkyYT/cs2-map-icons/main/data/available.json"
 CACHE_TTL = 24 * 60 * 60
+MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+MAX_RADAR_BYTES = 32 * 1024 * 1024
 
 
 class MapAssetError(RuntimeError):
@@ -35,10 +37,13 @@ def _cache_root(cache_dir: str | Path | None = None) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     return root
 
-def _read_url(url: str, timeout: int = 20) -> bytes:
+def _read_url(url: str, timeout: int = 20, max_bytes: int = MAX_RADAR_BYTES) -> bytes:
     request = Request(url, headers={"User-Agent": "VODCoachPRO/1.0"})
     with urlopen(request, timeout=timeout) as response:
-        return response.read()
+        payload = response.read(max_bytes + 1)
+    if len(payload) > max_bytes:
+        raise MapAssetError(f"Сетевой ресурс превышает допустимый размер ({max_bytes} байт)")
+    return payload
 
 
 def load_manifest(cache_dir: str | Path | None = None, *, force_refresh: bool = False) -> dict:
@@ -47,7 +52,7 @@ def load_manifest(cache_dir: str | Path | None = None, *, force_refresh: bool = 
     fresh = path.is_file() and time.time() - path.stat().st_mtime < CACHE_TTL
     if force_refresh or not fresh:
         try:
-            payload = _read_url(MANIFEST_URL, timeout=15)
+            payload = _read_url(MANIFEST_URL, timeout=15, max_bytes=MAX_MANIFEST_BYTES)
             parsed = json.loads(payload.decode("utf-8"))
             if not isinstance(parsed.get("maps"), dict):
                 raise ValueError("manifest has no maps dictionary")
