@@ -542,7 +542,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/map/{map_name}/{cache_key}")
     def three_d_map_status(map_name: str, cache_key: str):
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"v2-[0-9]+-[0-9]+", cache_key):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v2-[0-9]+-[0-9]+|[0-9]+-[0-9]+)", cache_key):
             raise HTTPException(400, "Некорректный идентификатор подготовки карты")
         job_key = f"{map_name}:{cache_key}"
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
