@@ -34,6 +34,7 @@ from .sync import export_bundle, import_bundle
 from .training import build_plan
 from .local_training import LocalTrainingData
 from .pro_knowledge import ProKnowledge
+from .coach_library import CoachLibrary
 from .shared_knowledge import SharedKnowledge
 from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
 from .replay_crosscheck import diagnose_demo
@@ -112,6 +113,27 @@ class TrainingExampleReq(BaseModel):
     example: dict
 
 
+class CoachYouTubeReq(BaseModel):
+    url: str
+
+
+class CoachVideoReq(BaseModel):
+    path: str
+
+
+class CoachTranscriptReq(BaseModel):
+    title: str
+    text: str
+    source_url: str = ""
+    segments: list[dict] = []
+    tags: list[str] = []
+
+
+class CoachSearchReq(BaseModel):
+    query: str
+    limit: int = 8
+
+
 log = logging.getLogger('vodcoach.server')
 DEMO_SUFFIXES = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
 
@@ -144,6 +166,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     store = store or Store()
     kw = {"max_seconds": max_job_seconds} if max_job_seconds else {}
     pro_knowledge = ProKnowledge(dirs["data"] / "pro_knowledge.sqlite3", dirs["data"] / "pro_demos")
+    coach_library = CoachLibrary(dirs["data"] / "coach_library.sqlite3", dirs["data"] / "coach_media")
     if loader is not None:      # injected loader (tests/dev): thread mode, cannot be interrupted mid-parse
         manager = JobManager(store, dirs, mode="thread", loader=loader,
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
@@ -157,6 +180,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     map_preparation_lock = threading.Lock()
     map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
+    app.state.coach_library = coach_library
     local_training = LocalTrainingData(dirs['data'] / 'local_training.sqlite3')
     app.state.local_training = local_training
     shared_knowledge = SharedKnowledge(dirs["data"] / "shared_knowledge.sqlite3")
@@ -182,6 +206,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
              "evidence_note": "Исторический пример из общей базы; не доказательство для текущего эпизода."}
             for row in found["matches"] if row["similarity"] > 0
         ][:3]
+        try:
+            enriched["coach_method_references"] = coach_library.context_for_analysis(enriched, limit=6)
+        except Exception:
+            log.exception("Coach library retrieval failed")
+            enriched["coach_method_references"] = []
         return enriched
 
     @app.exception_handler(Exception)
@@ -770,11 +799,55 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "Pro Knowledge UI не найдена")
         return FileResponse(path, media_type="application/javascript")
 
+    @app.get("/coach-library.js")
+    def coach_library_script():
+        path = web_dir() / "coach-library.js"
+        if not path.is_file():
+            raise HTTPException(404, "Coach Library UI не найдена")
+        return FileResponse(path, media_type="application/javascript")
+
     @app.get("/", response_class=HTMLResponse)
     def index():
         # The rebuilt frontend is self-contained; do not inject the legacy overlay UI.
         html = (web_dir() / "index.html").read_text(encoding="utf-8")
+        html = html.replace("</body>", '<script src="/coach-library.js"></script></body>')
         return HTMLResponse(html)
+
+    @app.get("/api/coach-library")
+    def coach_library_status():
+        return coach_library.status()
+
+    @app.post("/api/coach-library/youtube")
+    def coach_library_youtube(req: CoachYouTubeReq):
+        try:
+            return coach_library.add_youtube(req.url)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/coach-library/video")
+    def coach_library_video(req: CoachVideoReq):
+        try:
+            return coach_library.add_mp4(req.path)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/coach-library/transcript")
+    def coach_library_transcript(req: CoachTranscriptReq):
+        try:
+            return coach_library.add_transcript(title=req.title, text=req.text,
+                source_url=req.source_url, segments=req.segments, tags=req.tags)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/coach-library/search")
+    def coach_library_search(req: CoachSearchReq):
+        return {"matches": coach_library.search(req.query, limit=req.limit)}
+
+    @app.delete("/api/coach-library/{source_id}")
+    def coach_library_delete(source_id: str):
+        if not coach_library.delete_source(source_id):
+            raise HTTPException(404, "Источник не найден")
+        return {"deleted": True}
 
     @app.get("/api/pro-knowledge")
     def pro_knowledge_status():
