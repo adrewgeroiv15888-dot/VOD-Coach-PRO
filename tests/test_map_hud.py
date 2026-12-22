@@ -48,7 +48,12 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="play2d"' in html
     assert 'data-trend="kd"' in html and 'data-trend="adr"' in html
     assert 'data-trend="win"' in html and 'data-trend="impact"' in html
-    assert 'textContent=(snap<freeze?"BUY · ":"")+String(Math.floor(remaining/60))' in html
+    assert 'textContent=(snap<freeze?"BUY · ":"")+clock' in html
+    assert 'data-speed="2"' in html and 'data-speed="4"' in html and 'data-speed="8"' in html
+    assert 'function startReplay2D()' in html and 'frameTick+0.12*replay2dSpeed' in html
+    assert 'setupReplay().then(()=>startReplay2D())' in html
+    assert 'height:100vh;min-height:0;max-height:100vh;overflow-y:auto' in html
+    assert 'height:clamp(440px,calc(100vh - 280px),820px)' in html
     assert "function drawMap()" in html
     assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
     assert "rounds.map((r,i)" in html
