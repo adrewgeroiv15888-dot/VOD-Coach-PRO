@@ -423,7 +423,11 @@ export class ReplayScene {
       const bodyParts = [torso, head, leftArm, rightArm, leftLeg, rightLeg, vest, helmet,
         leftShoulder, rightShoulder, leftKnee, rightKnee, leftBoot, rightBoot];
       body.add(...bodyParts);
-      for (const part of bodyParts) part.userData.steamId = player.steamId;
+      for (const part of bodyParts) {
+        part.userData.steamId = player.steamId;
+        part.castShadow = true;
+        part.receiveShadow = true;
+      }
       body.visible = false;
 
       const healthBar = new Group();
@@ -589,6 +593,8 @@ export class ReplayScene {
     const model = cloneSkinnedModel(template.scene);
     model.traverse((object) => {
       if (object instanceof Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
         object.geometry = object.geometry.clone();
         object.material = Array.isArray(object.material)
           ? object.material.map((material) => material.clone())
