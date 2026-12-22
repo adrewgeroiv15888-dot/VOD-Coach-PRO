@@ -5,7 +5,7 @@
 ## Настройка
 1. Создай API-ключ в кабинете DeepSeek.
 2. Открой VOD Coach PRO → Настройки.
-3. Выбери DeepSeek API, модель deepseek-chat и введи ключ.
+3. Выбери DeepSeek API, модель deepseek-flash (API ID; именно это значение передаётся в поле `model`) и введи ключ.
 4. Сохрани настройки. Backend отправляет запросы на https://api.deepseek.com/chat/completions.
 Ключ не передаётся в frontend; в Windows он защищается DPAPI. Не публикуй settings.json.
 
