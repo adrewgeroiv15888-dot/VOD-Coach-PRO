@@ -144,13 +144,13 @@ class Settings:
             out["ai_provider"] = "deepseek"
             out["ai_model"] = "deepseek-flash"
         # Normalize retired DeepSeek model IDs to the selected Flash API model.
-        if out.get("ai_provider") == "deepseek" and out.get("ai_model") in {"deepseek-chat", "deepseek-reasoner", "deepseek-flash"}:
+        if out.get("ai_provider") == "deepseek" and "ai_model" in out and out["ai_model"] != "deepseek-flash":
             out["ai_model"] = "deepseek-flash"
         # Older builds stored the Ollama model in ai_model. Preserve custom local
         # model names while keeping the cloud model independently configured.
         if raw.get("ai_provider") == "ollama" and "ollama_model" not in raw:
             legacy_model = str(raw.get("ai_model") or "").strip()
-            cloud_models = {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "deepseek-chat", "deepseek-reasoner"}
+            cloud_models = {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "deepseek-chat", "deepseek-reasoner", "deepseek-flash"}
             if legacy_model and legacy_model not in cloud_models:
                 out["ollama_model"] = legacy_model
                 out["ai_model"] = "gpt-6.2-sol"
