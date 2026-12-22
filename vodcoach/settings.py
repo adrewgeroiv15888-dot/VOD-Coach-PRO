@@ -147,6 +147,9 @@ class Settings:
             if legacy_model and legacy_model not in cloud_models:
                 out["ollama_model"] = legacy_model
                 out["ai_model"] = "gpt-6.3-astra"
+        elif raw.get("ai_provider") == "openai" and raw.get("ai_model") == "gpt-6-luna":
+            # Upgrade the previous default to the current quality-first model.
+            out["ai_model"] = "gpt-6.3-astra"
         return out
 
     def get(self) -> dict:
