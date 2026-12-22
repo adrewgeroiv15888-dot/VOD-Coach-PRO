@@ -181,6 +181,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     faceit_cache_lock = threading.Lock()
     map_preparation_lock = threading.Lock()
     source2viewer_lock = threading.Lock()
+    agent_preparation_lock = threading.Lock()
     replay_parse_lock = threading.Lock()
     map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
@@ -593,8 +594,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             return {"status": job.get("status", "preparing"), "map_name": map_name,
                     "error": job.get("error", "")}
 
-    @app.post("/api/3d-viewer/agents")
-    def prepare_3d_agents(req: Map3DReq):
+    def _prepare_3d_agents(req: Map3DReq):
         """Export default CT/T agent models from the user's local CS2 VPK; never redistribute game assets."""
         map_name = req.map_name.strip().lower()
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
@@ -711,6 +711,15 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
         return {"available": bool(available), "models": available, "warnings": warnings,
                 "source": "local_cs2_install"}
+
+    @app.post("/api/3d-viewer/agents")
+    def prepare_3d_agents(req: Map3DReq):
+        if not agent_preparation_lock.acquire(blocking=False):
+            raise HTTPException(409, "Экспорт моделей агентов уже выполняется. Дождитесь его завершения.")
+        try:
+            return _prepare_3d_agents(req)
+        finally:
+            agent_preparation_lock.release()
 
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
     def serve_3d_agent_asset(cache_key: str, asset_name: str):
