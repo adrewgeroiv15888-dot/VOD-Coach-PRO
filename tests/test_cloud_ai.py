@@ -68,12 +68,12 @@ def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatc
     monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
     result = llm._cloud_text(
         {"system": "Ты тренер.", "prompt": "Разбери эпизод."},
-        "sk-test-key", "gpt-6-luna", 120,
+        "sk-test-key", "gpt-6.3-astra", 120,
     )
     assert result == "Тактический разбор готов."
     assert captured["url"] == "https://api.openai.com/v1/responses"
     assert captured["auth"] == "Bearer sk-test-key"
-    assert captured["body"]["model"] == "gpt-6-luna"
+    assert captured["body"]["model"] == "gpt-6.3-astra"
     assert captured["body"]["instructions"] == "Ты тренер."
     assert captured["body"]["input"] == "Разбери эпизод."
     assert captured["timeout"] == 120
@@ -82,7 +82,7 @@ def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatc
 def test_settings_default_to_openai_provider(tmp_path):
     settings = Settings(tmp_path / "settings.json")
     assert settings.get()["ai_provider"] == "openai"
-    assert settings.get()["ai_model"] == "gpt-6-luna"
+    assert settings.get()["ai_model"] == "gpt-6.3-astra"
 
 
 def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
