@@ -59,6 +59,8 @@ def prepare_demo_file(source: str | Path, destination: str | Path) -> Path:
         else:
             raise ValueError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
         return destination
-    except Exception:
+    except Exception as exc:
         destination.unlink(missing_ok=True)
-        raise
+        if isinstance(exc, (DemoSizeLimitError, ValueError, OSError, EOFError)):
+            raise
+        raise ValueError(f"Не удалось распаковать демку: {exc}") from exc
