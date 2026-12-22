@@ -89,3 +89,12 @@ def test_clean_visual_mode_hides_tactical_labels_until_enabled():
     assert "alive && this.showAnalysisOverlays" in source
     assert 'id="analysis-overlays"' in html
     assert "scene.setAnalysisOverlays((e.target as HTMLInputElement).checked);" in frontend
+
+
+def test_agent_glb_must_include_idle_and_movement_clips():
+    server = SERVER.read_text(encoding="utf-8")
+    assert "def glb_has_agent_animations" in server
+    assert "any(re.search(r\"idle|stand\", name)" in server
+    assert "any(re.search(r\"walk|run|move\", name)" in server
+    assert "glb_has_meshes(output) and glb_has_agent_animations(output)" in server
+    assert server.count('r"v2-[0-9]+-[0-9]+"') >= 3
