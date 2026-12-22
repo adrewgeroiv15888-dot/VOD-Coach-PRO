@@ -7,7 +7,7 @@ type MapMaterial = {
   pbrMetallicRoughness?: { metallicRoughnessTexture?: unknown };
 };
 
-// The unlit replay view needs only base color and alpha. Skip lighting maps before Three decodes them.
+// The analytical overlay intentionally uses base color and alpha only. Keep the original PBR maps in CS2 visual mode.
 export function skipLightingTextures({ json }: GLTFParser): GLTFLoaderPlugin {
   return {
     name: 'skipLightingTextures',
