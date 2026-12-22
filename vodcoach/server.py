@@ -921,7 +921,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def system():
         cfg = settings.get()
         return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(cfg.get("ai_api_key")), "db": store.path,
-                "database_mode": cfg.get("database_mode", "local"), "cloud_database_configured": bool(cfg.get("cloud_database_url")),
+                "database_mode": "local", "cloud_database_configured": False,
                 "cloud_backend_ready": False, "local_training_db": local_training.path,
                 "home": str(dirs["home"]), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
 
