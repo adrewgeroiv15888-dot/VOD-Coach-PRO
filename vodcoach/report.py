@@ -27,7 +27,7 @@ def build_markdown(res: dict) -> str:
         out += ["", f"## {title}"]
         for f in fs:
             conf = f", {round(f['confidence'] * 100)}%" if (lv == "conclusion" and f["confidence"] is not None) else ""
-            out += ["", f"### [{LV[lv]}] {_safe_markdown_text(f['title'])}", f"*Уверенность: {f['confidence_label']}{conf}*", "", _safe_markdown_text(f["summary"])]
+            out += ["", f"### [{LV[lv]}] {_safe_markdown_text(f['title'])}", f"*Уверенность: {_safe_markdown_text(f['confidence_label'])}{conf}*", "", _safe_markdown_text(f["summary"])]
             if f["evidence"]:
                 out += ["", "Доказательства:"] + [f"- {_safe_markdown_text(e['text'])} (раунд {e['round']}" + (f", тик {e['tick']}" if e.get("tick") else "") + ")" for e in f["evidence"]]
             if f["alternatives"]:
