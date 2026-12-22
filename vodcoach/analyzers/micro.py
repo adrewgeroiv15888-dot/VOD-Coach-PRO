@@ -70,7 +70,7 @@ def build_micro_analysis(match, steamid: str) -> dict:
         frame = candidates[index] if index >= 0 else None
         age = tick - ticks[index] if index >= 0 else None
         speed = _sample_speed(frame)
-        previous_frame = candidates[index - 2] if index >= 2 else None
+        previous_frame = candidates[index - 1] if index >= 1 else None
         previous_speed = _sample_speed(previous_frame)
         previous_gap = tick - int(previous_frame.get("tick") or 0) if previous_frame else None
         max_speed = WEAPON_MAX_SPEED.get(weapon)
