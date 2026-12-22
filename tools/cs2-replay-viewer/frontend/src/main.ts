@@ -347,8 +347,10 @@ async function loadReplay(demoPath: string) {
       if (agents.available && (agents.models.ct || agents.models.t)) {
         const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null);
         status.textContent = loaded
-          ? 'CS2 agent models loaded · map, animation and replay ready'
-          : 'Для этих агентов не найдены подходящие idle/walk/run клипы; используется тактическая модель.';
+          ? (agents.models.ct && agents.models.t
+            ? 'Оригинальные модели CT/T загружены · карта, анимация и реплей готовы'
+            : 'Оригинальная модель одной стороны загружена; для второй используется резервная модель.')
+          : 'Для экспортированных агентов не найдены совместимые idle/walk/run клипы; используется резервная модель.';
       } else {
         status.textContent = 'Оригинальные агенты недоступны: ' +
           (agents.warnings || []).join(' · ') + ' · используется тактическая модель.';
