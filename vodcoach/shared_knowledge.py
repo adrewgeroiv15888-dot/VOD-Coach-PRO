@@ -1,6 +1,6 @@
 """Shared CS2 knowledge foundation with explicit privacy boundaries."""
 from __future__ import annotations
-import json, re, sqlite3, time, uuid, urllib.request
+import hashlib, json, re, sqlite3, time, uuid, urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -144,8 +144,11 @@ class SharedKnowledge:
         if not safe:
             raise ValueError("Нет подходящих эпизодов round_context")
         cid = uuid.uuid4().hex
+        opaque_match_id = str(match_id).strip()
+        if not re.fullmatch(r"[a-fA-F0-9]{32,64}", opaque_match_id):
+            opaque_match_id = hashlib.sha256(opaque_match_id.encode("utf-8")).hexdigest()
         bundle = {"schema_version":1,"contribution_id":cid,"source":"user_submission",
-                  "source_match_id":match_id,"rounds":safe,"requires_review":True,
+                  "source_match_id":opaque_match_id,"rounds":safe,"requires_review":True,
                   "notice":"Обезличенные факты; перед публикацией нужна проверка и разрешение на распространение."}
         with self._connect() as db:
             db.execute("INSERT INTO contributions VALUES (?,?,?,0)",(cid,_dump(bundle),time.time()))
