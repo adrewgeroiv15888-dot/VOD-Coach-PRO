@@ -34,7 +34,7 @@ def _public_value(value):
     if isinstance(value, list):
         return [_public_value(item) for item in value]
     if isinstance(value, str):
-        return re.sub(r"\\b\\d{17}\\b", "[redacted-id]", value)
+        return re.sub(r"\b\d{17}\b", "[redacted-id]", value)
     return value
 
 
