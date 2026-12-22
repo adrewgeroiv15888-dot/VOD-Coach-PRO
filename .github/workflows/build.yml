@@ -46,7 +46,9 @@ jobs:
             New-Item -ItemType Junction -Path ..\node_modules -Target (Join-Path $PWD "node_modules") | Out-Null
           }
           npm run typecheck
+          if ($LASTEXITCODE -ne 0) { throw "TypeScript typecheck failed" }
           npm run build
+          if ($LASTEXITCODE -ne 0) { throw "3D viewer production build failed" }
           Pop-Location
       - name: Install UI test dependencies
         working-directory: tools/uitest
