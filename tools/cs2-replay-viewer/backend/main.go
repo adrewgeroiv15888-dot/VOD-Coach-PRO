@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -68,11 +67,11 @@ func main() {
 	}
 
 	if jsonOutputPath != "" {
+		// Keep the large replay payload compact: pretty-printing millions of
+		// snapshot fields creates avoidable CPU, disk and memory pressure.
 		data, err := json.Marshal(replay)
 		if err != nil { outputError(fmt.Sprintf("Failed to encode replay JSON: %v", err)); return }
-		var pretty bytes.Buffer
-		if err := json.Indent(&pretty, data, "", "  "); err != nil { outputError(fmt.Sprintf("Failed to format replay JSON: %v", err)); return }
-		if err := os.WriteFile(jsonOutputPath, pretty.Bytes(), 0600); err != nil { outputError(fmt.Sprintf("Failed to write replay JSON: %v", err)); return }
+		if err := os.WriteFile(jsonOutputPath, data, 0600); err != nil { outputError(fmt.Sprintf("Failed to write replay JSON: %v", err)); return }
 		json.NewEncoder(os.Stdout).Encode(ParseResponse{Success:true, Path:jsonOutputPath})
 		return
 	}
