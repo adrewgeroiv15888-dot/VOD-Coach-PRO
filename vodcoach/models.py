@@ -121,6 +121,7 @@ class Match:
     raw_kill_count: int = 0                                # kills received from the parser (= kills+post+unassigned)
     perf: dict = field(default_factory=dict)               # measured parse timings / row counts (filled by the loader)
     map_snapshots: list = field(default_factory=list)        # sampled player positions/yaw/health for round playback
+    micro_frames: list = field(default_factory=list)         # 16 Hz movement/stance telemetry for micro-mechanics analysis
     grenade_trajectories: list = field(default_factory=list) # observed per-tick projectile paths from the demo
     item_events: list = field(default_factory=list) # per-player purchases, pickups and drops for round HUD
     player_stats: dict = field(default_factory=dict) # Go parser scoreboard: K/D/A, ADR and KAST
