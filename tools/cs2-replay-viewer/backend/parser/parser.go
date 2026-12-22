@@ -106,12 +106,13 @@ type ShotEvent struct {
 }
 
 type DamageEvent struct {
-	Tick              int
-	AttackerSteamID   uint64
-	VictimSteamID     uint64
-	Weapon            string
-	DamageHealth      int
-	DamageArmor       int
+	Tick                int
+	AttackerSteamID     uint64
+	VictimSteamID       uint64
+	Weapon              string
+	DamageHealth        int
+	DamageHealthTaken   int
+	DamageArmor         int
 }
 
 type NadeEvent struct {
@@ -255,6 +256,9 @@ func ParseFile(path string) (*ReplayData, error) {
 	})
 	p.RegisterEventHandler(func(e events.RoundFreezetimeEnd) {
 		recorder.recordRoundFreezetimeEnd(p)
+	})
+	p.RegisterEventHandler(func(e events.GrenadeProjectileThrow) {
+		recorder.recordGrenadeProjectileThrow(e)
 	})
 	p.RegisterEventHandler(func(e events.GrenadeProjectileDestroy) {
 		recorder.recordNadeDestroyed(e, p)
@@ -696,6 +700,14 @@ func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 	}
 }
 
+func (r *frameRecorder) recordGrenadeProjectileThrow(e events.GrenadeProjectileThrow) {
+	proj := e.Projectile
+	if proj == nil || proj.WeaponInstance == nil || proj.Thrower == nil {
+		return
+	}
+	r.ensureStats(proj.Thrower.SteamID64).utilityThrows++
+}
+
 func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p demoinfocs.Parser) {
 	proj := e.Projectile
 	if proj == nil || proj.WeaponInstance == nil {
@@ -758,7 +770,6 @@ func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p
 	if proj.Thrower != nil {
 		nade.ThrowerSteamID = proj.Thrower.SteamID64
 		nade.ThrowerTeam = int(proj.Thrower.Team)
-		r.ensureStats(proj.Thrower.SteamID64).utilityThrows++
 	}
 
 	if len(nade.Trajectory) > 0 {
@@ -1267,17 +1278,20 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 	r.damageEvents = append(r.damageEvents, DamageEvent{
 		Tick: p.CurrentFrame(), AttackerSteamID: e.Attacker.SteamID64,
 		VictimSteamID: e.Player.SteamID64, Weapon: weapon,
-		DamageHealth: e.HealthDamage, DamageArmor: e.ArmorDamage,
+		DamageHealth: e.HealthDamage, DamageHealthTaken: e.HealthDamageTaken,
+		DamageArmor: e.ArmorDamage,
 	})
 	r.damageMap[e.Attacker.SteamID64][e.Player.SteamID64] += e.HealthDamage
 	stats := r.ensureStats(e.Attacker.SteamID64)
 	// ADR and utility damage are enemy-impact metrics; friendly fire is retained
 	// in the raw damage event stream but excluded from these aggregates.
 	if e.Attacker.Team != e.Player.Team {
-		stats.totalDamage += e.HealthDamage
+		// HealthDamageTaken excludes over-damage and matches the ADR convention
+		// documented by demoinfocs-golang; keep raw HealthDamage in event telemetry.
+		stats.totalDamage += e.HealthDamageTaken
 		if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
 			e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
-			stats.utilityDamage += e.HealthDamage
+			stats.utilityDamage += e.HealthDamageTaken
 		}
 	}
 }
