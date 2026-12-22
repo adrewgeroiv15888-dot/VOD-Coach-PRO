@@ -289,6 +289,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 "victim_steamid": str(raw.get("VictimSteamID") or ""),
                 "weapon": str(raw.get("Weapon") or ""),
                 "dmg_health": int(raw.get("DamageHealth") or 0),
+                "dmg_health_taken": int(raw.get("DamageHealthTaken") or 0),
                 "dmg_armor": int(raw.get("DamageArmor") or 0),
                 "attacker_side": side_at(str(raw.get("AttackerSteamID") or ""), tick),
                 "victim_side": side_at(str(raw.get("VictimSteamID") or ""), tick),
