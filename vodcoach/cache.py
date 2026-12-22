@@ -18,7 +18,7 @@ log = logging.getLogger("vodcoach.cache")
 
 
 def _parser_version() -> str:
-    return "demoinfocs-golang-v5-json-v9-micro-telemetry"
+    return "demoinfocs-golang-v5-json-v10-shot-angles"
 
 
 def _key(path: str) -> str:
