@@ -114,7 +114,10 @@ class Settings:
                         cleaned[secret_name] = ""
             self.data.update(cleaned)
             # Migrate plaintext keys from earlier builds to Windows DPAPI.
-            if os.name == "nt" and raw.get("ai_api_key") and not str(raw.get("ai_api_key")).startswith("dpapi:v1:"):
+            if os.name == "nt" and any(
+                raw.get(name) and not str(raw.get(name)).startswith("dpapi:v1:")
+                for name in ("ai_api_key", "faceit_api_key")
+            ):
                 self._write()
         except Exception as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
