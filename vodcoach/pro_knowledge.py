@@ -142,7 +142,9 @@ class ProKnowledge:
                 payload TEXT NOT NULL,
                 FOREIGN KEY(match_id) REFERENCES demos(match_id) ON DELETE CASCADE)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind ON episodes(map_name, kind)")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind_round_tick ON episodes(map_name, kind, round_no, tick)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_match ON episodes(match_id)")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_demo_parsed_at ON demos(parsed_at)")
 
     def status(self) -> dict:
         with self._connect() as db:
@@ -245,19 +247,22 @@ class ProKnowledge:
 
     def list_episodes(self, map_name: str = "", kind: str = "", limit: int = 100) -> list[dict]:
         limit = max(1, min(int(limit), 300))
-        query = "SELECT payload FROM episodes WHERE 1=1"
+        query = "SELECT e.payload FROM episodes e JOIN demos d ON d.match_id=e.match_id WHERE 1=1"
         args: list = []
         if map_name:
-            query += " AND map_name=?"; args.append(map_name)
+            query += " AND e.map_name=?"; args.append(map_name)
         if kind:
-            query += " AND kind=?"; args.append(kind)
-        query += " ORDER BY match_id, round_no, tick LIMIT ?"; args.append(limit)
+            query += " AND e.kind=?"; args.append(kind)
+        query += " ORDER BY d.parsed_at DESC, e.round_no DESC, e.tick DESC LIMIT ?"; args.append(limit)
         with self._connect() as db:
             return [json.loads(r[0]) for r in db.execute(query, args)]
 
     def find_similar(self, context: dict, limit: int = 5) -> dict:
         """Transparent weighted matching over known fields; unknown values are not treated as matches."""
-        candidates = self.list_episodes(kind="round_context", limit=300)
+        map_name = str(context.get("map") or "")
+        candidates = self.list_episodes(map_name=map_name, kind="round_context", limit=300) if map_name else []
+        if not candidates:
+            candidates = self.list_episodes(kind="round_context", limit=300)
         weights = {"map": 4.0, "alive_diff": 2.0, "grenades": 0.5}
         ranked = []
         for ep in candidates:
