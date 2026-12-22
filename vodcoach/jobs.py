@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import atexit
 import importlib
+import json
 import inspect
 import logging
 import multiprocessing
@@ -108,7 +109,16 @@ def worker_main(q, kind, spec, loader_spec, workdir, cache_dir):
         loader = resolve(loader_spec)
         result, perf = run_job_payload(kind, spec, loader, Path(cache_dir) if cache_dir else None, Path(workdir),
                                        lambda name, idx: q.put(("stage", name, idx)))
-        q.put(("done", result, perf))
+        if kind == "analyze":
+            # Avoid pickling a multi-hundred-megabyte telemetry object through
+            # multiprocessing.Queue. The worker writes a streamed JSON file;
+            # only its small path and timings cross the process boundary.
+            result_path = Path(workdir) / "analysis-result.json"
+            with result_path.open("w", encoding="utf-8") as stream:
+                json.dump(result, stream, ensure_ascii=False, separators=(",", ":"))
+            q.put(("done_file", str(result_path), perf))
+        else:
+            q.put(("done", result, perf))
     except BaseException as e:  # noqa: BLE001 - everything must be reported to the parent
         q.put(("error", describe_error(e), traceback.format_exc()))
 
@@ -236,6 +246,10 @@ class JobManager:
                 proc.start()
                 sampler = PeakMemory(proc.pid).start()
                 terminal = self._supervise(job, proc, q)
+                if terminal[0] == "done_file":
+                    with Path(terminal[1]).open("r", encoding="utf-8") as stream:
+                        result = json.load(stream)
+                    terminal = ("done", result, terminal[2])
         except BaseException as e:  # noqa: BLE001
             terminal = ("error", describe_error(e), traceback.format_exc())
         finally:
