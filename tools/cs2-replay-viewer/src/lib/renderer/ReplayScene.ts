@@ -339,6 +339,7 @@ export class ReplayScene {
     this.disposeObject(this.droppedEquipment);
     this.disposeObject(this.noises);
     this.disposeObject(this.muzzleFlashes);
+    if (this.mapRoot) this.disposeMapRoot(this.mapRoot);
     this.disposeObject(this.firstPersonFlashOverlay);
     if (this.physicsRoot) this.disposeObject(this.physicsRoot);
     this.analysisMaterials.forEach((material) => material.dispose());
@@ -686,7 +687,10 @@ export class ReplayScene {
     }
 
     gltf.scene.name = 'map';
-    this.mapRoot?.removeFromParent();
+    if (this.mapRoot) {
+      this.mapRoot.removeFromParent();
+      this.disposeMapRoot(this.mapRoot);
+    }
     this.analysisMaterials.forEach((material) => material.dispose());
     this.analysisMaterials.clear();
     this.mapRoot = gltf.scene;
@@ -2075,6 +2079,30 @@ export class ReplayScene {
       child.removeFromParent();
       this.disposeObject(child);
     }
+  }
+
+  private disposeMapRoot(root: Object3D): void {
+    const textures = new Set<{ dispose: () => void }>();
+    root.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        for (const value of Object.values(material)) {
+          const candidates = Array.isArray(value) ? value : [value];
+          for (const candidate of candidates) {
+            if (
+              candidate && typeof candidate === 'object' &&
+              'isTexture' in candidate && candidate.isTexture === true &&
+              'dispose' in candidate && typeof candidate.dispose === 'function'
+            ) {
+              textures.add(candidate as { dispose: () => void });
+            }
+          }
+        }
+      }
+    });
+    this.disposeObject(root);
+    textures.forEach((texture) => texture.dispose());
   }
 
   private disposeObject(root: Object3D): void {
