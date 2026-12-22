@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+ENV/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+settings.json
+*.secret
+*.pem
+*.key
+
+# Local user data, demos and replay exports
+VODCoachData/
+VOD Coach PRO/
+vodcoach.sqlite*
+local_training.sqlite*
+pro_knowledge.sqlite*
+shared_knowledge.sqlite*
+ai_cache.sqlite*
+*.dem
+*.dem.gz
+*.dem.bz2
+*.dem.zst
+*.dem.zstd
+*.dem.tmp
+
+# Node / frontend build intermediates
+node_modules/
+**/node_modules/
+*.tsbuildinfo
+
+# Build outputs and installers
+/build/
+/dist/
+/stage/
+*.spec.bak
+*.log
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
