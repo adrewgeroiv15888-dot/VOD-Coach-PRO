@@ -25,6 +25,8 @@ YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", 
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".mkv", ".webm"}
 MAX_MEDIA_BYTES = 8 * 1024**3
 MAX_TRANSCRIPT_CHARS = 2_000_000
+MAX_ACTIVE_INGEST_JOBS = 1
+MAX_RETAINED_INGEST_JOBS = 100
 
 
 def _dump(value: Any) -> str:
@@ -145,13 +147,25 @@ class CoachLibrary:
                            [(c["chunk_id"], source_id, title, source_url, c["start_seconds"], c["end_seconds"], c["text"], _dump(tags or [])) for c in chunks])
         return {"source_id": source_id, "status": "ready", "chunks": len(chunks), "transcript_chars": len(text)}
 
+    def _reserve_job(self, job: dict):
+        with self._lock:
+            active = sum(item.get("status") in {"queued", "running"} for item in self._jobs.values())
+            if active >= MAX_ACTIVE_INGEST_JOBS:
+                raise ValueError("Библиотека уже обрабатывает один источник. Дождитесь завершения текущей задачи.")
+            self._jobs[job["job_id"]] = job
+            overflow = len(self._jobs) - MAX_RETAINED_INGEST_JOBS
+            if overflow > 0:
+                completed = [key for key, item in self._jobs.items()
+                             if item.get("status") not in {"queued", "running"}]
+                for key in completed[:overflow]:
+                    self._jobs.pop(key, None)
+
     def add_youtube(self, url: str):
         safe_url = validate_youtube_url(url)
         job_id = uuid.uuid4().hex[:12]
         job = {"job_id": job_id, "kind": "youtube", "status": "queued", "source_url": safe_url,
                "created_at": time.time(), "message": "Ожидает обработки"}
-        with self._lock:
-            self._jobs[job_id] = job
+        self._reserve_job(job)
         threading.Thread(target=self._process_youtube, args=(job_id, safe_url), daemon=True).start()
         return dict(job)
 
@@ -161,15 +175,19 @@ class CoachLibrary:
             raise ValueError("Укажите существующий видеофайл MP4/MOV/MKV/WebM.")
         if source.stat().st_size > MAX_MEDIA_BYTES:
             raise ValueError("Видео превышает лимит 8 GiB.")
-        # Copy into the application's controlled media directory before background processing.
+        # Reserve the single heavy ingest slot before copying a potentially large file.
         target = self.media_dir / (hashlib.sha256(str(source).encode()).hexdigest()[:16] + source.suffix.lower())
-        if source != target.resolve():
-            shutil.copy2(source, target)
         job_id = uuid.uuid4().hex[:12]
         job = {"job_id": job_id, "kind": "video", "status": "queued", "source_path": str(target),
                "created_at": time.time(), "message": "Ожидает обработки"}
-        with self._lock:
-            self._jobs[job_id] = job
+        self._reserve_job(job)
+        try:
+            if source != target.resolve():
+                shutil.copy2(source, target)
+        except OSError as exc:
+            target.unlink(missing_ok=True)
+            self._set_job(job_id, status="error", message="Не удалось скопировать видео в локальную библиотеку.")
+            raise ValueError("Не удалось скопировать видео в локальную библиотеку.") from exc
         threading.Thread(target=self._process_video, args=(job_id, target), daemon=True).start()
         return dict(job)
 
