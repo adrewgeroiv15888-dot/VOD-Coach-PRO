@@ -8,6 +8,7 @@ def test_micro_analysis_flags_measured_moving_shots_and_groups_cadence():
     match = make(1, [], {1: "T"})
     match.micro_frames = [
         {"round": 1, "tick": 100, "steamid": "1", "velocity_x": 100, "velocity_y": 0},
+        {"round": 1, "tick": 140, "steamid": "1", "velocity_x": 100, "velocity_y": 0},
         {"round": 1, "tick": 148, "steamid": "1", "velocity_x": 0, "velocity_y": 0},
     ]
     match.shot_events = [
