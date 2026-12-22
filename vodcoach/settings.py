@@ -3,12 +3,79 @@ from __future__ import annotations
 
 import json
 import logging
+import base64
+import ctypes
 import os
 import threading
 import time
 from pathlib import Path
 
 log = logging.getLogger("vodcoach.settings")
+
+
+def _dpapi(data: bytes, *, protect: bool) -> bytes:
+    """Encrypt/decrypt a small secret for the current Windows user with DPAPI."""
+    if os.name != "nt":
+        raise OSError("Windows DPAPI is available only on Windows")
+
+    class DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", ctypes.wintypes.DWORD),
+                    ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    source_buffer = ctypes.create_string_buffer(data)
+    source = DATA_BLOB(len(data), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_byte)))
+    entropy_bytes = b"VODCoachPRO:ai_api_key:v1"
+    entropy_buffer = ctypes.create_string_buffer(entropy_bytes)
+    entropy = DATA_BLOB(len(entropy_bytes), ctypes.cast(entropy_buffer, ctypes.POINTER(ctypes.c_byte)))
+    result = DATA_BLOB()
+    flags = 0x1
+    local_free = kernel32.LocalFree
+    local_free.argtypes = [ctypes.c_void_p]
+    local_free.restype = ctypes.c_void_p
+    description = ctypes.c_wchar_p()
+    try:
+        if protect:
+            fn = crypt32.CryptProtectData
+            fn.argtypes = [ctypes.POINTER(DATA_BLOB), ctypes.c_wchar_p,
+                           ctypes.POINTER(DATA_BLOB), ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.c_uint32, ctypes.POINTER(DATA_BLOB)]
+            fn.restype = ctypes.c_int
+            ok = fn(ctypes.byref(source), "VOD Coach PRO API key", ctypes.byref(entropy),
+                    None, None, flags, ctypes.byref(result))
+        else:
+            fn = crypt32.CryptUnprotectData
+            fn.argtypes = [ctypes.POINTER(DATA_BLOB), ctypes.POINTER(ctypes.c_wchar_p),
+                           ctypes.POINTER(DATA_BLOB), ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.c_uint32, ctypes.POINTER(DATA_BLOB)]
+            fn.restype = ctypes.c_int
+            ok = fn(ctypes.byref(source), ctypes.byref(description), ctypes.byref(entropy),
+                    None, None, flags, ctypes.byref(result))
+        if not ok:
+            raise OSError(ctypes.get_last_error(), "Windows DPAPI operation failed")
+        return ctypes.string_at(result.pbData, result.cbData)
+    finally:
+        if result.pbData:
+            local_free(ctypes.cast(result.pbData, ctypes.c_void_p))
+        if description:
+            local_free(ctypes.cast(description, ctypes.c_void_p))
+
+
+def _encode_secret(value: str) -> str:
+    if os.name != "nt" or not value:
+        return value
+    encrypted = _dpapi(value.encode("utf-8"), protect=True)
+    return "dpapi:v1:" + base64.b64encode(encrypted).decode("ascii")
+
+
+def _decode_secret(value: str) -> str:
+    if not value.startswith("dpapi:v1:"):
+        return value
+    if os.name != "nt":
+        raise OSError("This API key is protected for its original Windows user")
+    encrypted = base64.b64decode(value[len("dpapi:v1:"):], validate=True)
+    return _dpapi(encrypted, protect=False).decode("utf-8")
 
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
@@ -36,7 +103,17 @@ class Settings:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
                 raise ValueError("корень не объект")
-            self.data.update(self._clean(raw))
+            cleaned = self._clean(raw)
+            if "ai_api_key" in cleaned:
+                try:
+                    cleaned["ai_api_key"] = _decode_secret(cleaned["ai_api_key"])
+                except Exception as secret_error:
+                    log.warning("Не удалось расшифровать локальный API-ключ: %s", secret_error)
+                    cleaned["ai_api_key"] = ""
+            self.data.update(cleaned)
+            # Migrate plaintext keys from earlier builds to Windows DPAPI.
+            if os.name == "nt" and raw.get("ai_api_key") and not str(raw.get("ai_api_key")).startswith("dpapi:v1:"):
+                self._write()
         except Exception as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
             try:
@@ -73,7 +150,13 @@ class Settings:
             if "ai_api_key" in cleaned and not cleaned["ai_api_key"].strip():
                 cleaned.pop("ai_api_key")
             self.data.update(cleaned)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
-            os.replace(tmp, self.path)
+            self._write()
             return dict(self.data)
+
+    def _write(self) -> None:
+        persisted = dict(self.data)
+        if os.name == "nt" and persisted.get("ai_api_key"):
+            persisted["ai_api_key"] = _encode_secret(persisted["ai_api_key"])
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(persisted, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
