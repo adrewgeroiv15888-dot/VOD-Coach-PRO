@@ -198,6 +198,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             except OSError:
                 log.warning("Ошибка ожидания Source2Viewer при завершении приложения", exc_info=True)
         manager.shutdown()
+        local_training.close()
         store.close()
     faceit_cache: dict[str, tuple[float, dict | None]] = {}
     faceit_cache_lock = threading.Lock()
