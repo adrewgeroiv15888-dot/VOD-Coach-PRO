@@ -12,7 +12,8 @@ def _sample():
         "Players": [
             {"SteamID": 76561198000000001, "Name": "Alpha", "Team": 2,
              "Kills": 1, "Deaths": 0, "ADR": 87.5, "KAST": 100, "TotalDamage": 175,
-             "UtilityDamage": 24, "UtilityThrows": 3, "EnemiesFlashed": 2, "FlashAssists": 1},
+             "UtilityDamage": 24, "UtilityThrows": 3, "EnemiesFlashed": 2, "FlashAssists": 1,
+             "RoundsPlayed": 1},
             {"SteamID": 76561198000000002, "Name": "Bravo", "Team": 3,
              "Kills": 0, "Deaths": 1, "ADR": 12.5, "KAST": 50, "TotalDamage": 25},
         ],
@@ -51,6 +52,7 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.player_stats["76561198000000001"]["utility_throws"] == 3
     assert match.player_stats["76561198000000001"]["enemies_flashed"] == 2
     assert match.player_stats["76561198000000001"]["flash_assists"] == 1
+    assert match.player_stats["76561198000000001"]["rounds_played"] == 1
     assert match.capabilities["positions"] is True
     assert match.map_snapshots[0]["name"] == "Alpha"
     assert match.map_snapshots[1]["name"] == "Bravo"
@@ -101,3 +103,46 @@ def test_round_lookup_handles_boundaries_and_gaps():
     match = _to_match(data, Path("sample.dem"), "round-lookup")
     assert [row["round"] for row in match.map_snapshots] == [1, 1, 2, 2]
     assert [row["tick"] for row in match.map_snapshots] == [100, 200, 300, 400]
+
+
+
+def test_all_event_families_use_indexed_round_lookup():
+    data = _sample()
+    data["Rounds"] = [
+        {"RoundNumber": 1, "StartTick": 100, "EndTick": 200, "FreezetimeEndTick": 120, "WinnerTeam": 3},
+        {"RoundNumber": 2, "StartTick": 300, "EndTick": 400, "FreezetimeEndTick": 320, "WinnerTeam": 2},
+    ]
+    data["Kills"] = [
+        {"Tick": 150, "KillerSteamID": 76561198000000001, "VictimSteamID": 76561198000000002, "Weapon": "ak47"},
+        {"Tick": 250, "KillerSteamID": 76561198000000001, "VictimSteamID": 76561198000000002, "Weapon": "ak47"},
+        {"Tick": 350, "KillerSteamID": 76561198000000001, "VictimSteamID": 76561198000000002, "Weapon": "ak47"},
+    ]
+    data["ShotEvents"].append({"Tick": 350, "PlayerSteamID": 76561198000000001, "Weapon": "ak47"})
+    data["Nades"].append({"Tick": 340, "ThrowerSteamID": 76561198000000001, "NadeType": "smoke", "DetonationTick": 360})
+    data["Flashes"] = [{"Tick": 355, "PlayerSteamID": 76561198000000002,
+                        "AttackerSteamID": 76561198000000001, "DurationSeconds": 1.2}]
+    data["DamageEvents"].append({"Tick": 360, "AttackerSteamID": 76561198000000001,
+                                 "VictimSteamID": 76561198000000002, "Weapon": "hegrenade",
+                                 "DamageHealth": 25, "DamageArmor": 0})
+
+    match = _to_match(data, "sample.dem", "event-rounds")
+    assert [item.round for item in match.kills] == [1, 2]
+    assert [item.round for item in match.post_round_kills] == [1]
+    assert match.shot_events[-1]["round"] == 2
+    assert match.grenade_trajectories[-1]["round"] == 2
+    assert match.blind_events[-1]["round"] == 2
+    assert match.damage_events[-1]["round"] == 2
+
+
+def test_player_utility_metrics_are_exposed_to_analysis():
+    from vodcoach.analyzers.personal import build_personal_stats
+
+    match = _to_match(_sample(), "sample.dem", "utility-stats")
+    result = build_personal_stats(match, "76561198000000001")
+    utility = result["utility"]
+    assert utility["available"] is True
+    assert utility["throws"] == 3
+    assert utility["utility_damage"] == 24
+    assert utility["utility_damage_known"] is True
+    assert utility["enemies_flashed"] == 2
+    assert utility["flash_assists"] == 1
