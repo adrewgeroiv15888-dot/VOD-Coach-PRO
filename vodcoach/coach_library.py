@@ -166,7 +166,11 @@ class CoachLibrary:
         job = {"job_id": job_id, "kind": "youtube", "status": "queued", "source_url": safe_url,
                "created_at": time.time(), "message": "Ожидает обработки"}
         self._reserve_job(job)
-        threading.Thread(target=self._process_youtube, args=(job_id, safe_url), daemon=True).start()
+        try:
+            threading.Thread(target=self._process_youtube, args=(job_id, safe_url), daemon=True).start()
+        except RuntimeError as exc:
+            self._set_job(job_id, status="failed", error=str(exc), message="Не удалось запустить обработку")
+            raise ValueError("Не удалось запустить обработку YouTube-источника.") from exc
         return dict(job)
 
     def add_mp4(self, path: str):
