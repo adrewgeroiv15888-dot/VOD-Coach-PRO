@@ -709,8 +709,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg)}
-            result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
         except Exception as e:
@@ -720,8 +720,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg)}
-            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
         except Exception as e:
@@ -731,8 +731,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            payload = {"analysis": attach_shared_examples(req.analysis), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg)}
-            result, cached = ai_cache.get_or_compute("demo", payload, lambda: llm.explain_demo(payload["analysis"], url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            payload = {"analysis": attach_shared_examples(req.analysis), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            result, cached = ai_cache.get_or_compute("demo", payload, lambda: llm.explain_demo(payload["analysis"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
         except Exception as e:
