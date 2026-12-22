@@ -55,7 +55,8 @@ type PlayerInfo struct {
 	Score          int
 	TotalDamage    int
 	RoundsPlayed   int
-	UtilityDamage  int
+	UtilityDamage      int
+	UtilityDamageTaken int
 	UtilityThrows            int
 	UtilityRoundsWithThrows  int
 	EnemiesFlashed           int
@@ -428,7 +429,8 @@ type playerStatTracker struct {
 	deaths         int
 	assists        int
 	totalDamage    int
-	utilityDamage  int
+	utilityDamage      int
+	utilityDamageTaken int
 	utilityThrows            int
 	utilityRoundsWithThrows  int
 	lastUtilityRound         int
@@ -1309,6 +1311,7 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 		if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
 			e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
 			stats.utilityDamage += e.HealthDamage
+			stats.utilityDamageTaken += e.HealthDamageTaken
 		}
 	}
 }
@@ -2082,6 +2085,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 			info.Deaths = stats.deaths
 			info.TotalDamage = stats.totalDamage
 			info.UtilityDamage = stats.utilityDamage
+			info.UtilityDamageTaken = stats.utilityDamageTaken
 			info.UtilityThrows = stats.utilityThrows
 			info.UtilityRoundsWithThrows = stats.utilityRoundsWithThrows
 			info.EnemiesFlashed = stats.enemiesFlashed
