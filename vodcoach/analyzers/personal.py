@@ -503,6 +503,10 @@ def build_personal_stats(match, sid: str) -> dict:
             attacker_matches = str(attacker_name).strip().casefold() == expected_name
         if not attacker_matches:
             continue
+        attacker_side = fields.get("attacker_side")
+        victim_side = fields.get("victim_side")
+        if attacker_side and victim_side and str(attacker_side).upper() == str(victim_side).upper():
+            continue
         amount = (fields.get("dmg_health") if fields.get("dmg_health") is not None
                   else fields.get("damage_health") if fields.get("damage_health") is not None
                   else fields.get("health_damage") if fields.get("health_damage") is not None
