@@ -28,7 +28,7 @@ class AICache:
 
     @staticmethod
     def make_key(kind: str, payload: dict) -> str:
-        encoded = json.dumps({"kind": kind, "payload": payload}, ensure_ascii=False,
+        encoded = json.dumps({"cache_revision": "ai-coach-cost-v1", "kind": kind, "payload": payload}, ensure_ascii=False,
                              sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
