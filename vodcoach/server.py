@@ -590,6 +590,27 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             except (OSError, ValueError, UnicodeDecodeError):
                 return False
 
+        def glb_has_agent_animations(asset: Path) -> bool:
+            try:
+                with asset.open("rb") as stream:
+                    header = stream.read(12)
+                    if len(header) != 12 or header[:4] != b"glTF":
+                        return False
+                    chunk_size = int.from_bytes(stream.read(4), "little")
+                    chunk_type = int.from_bytes(stream.read(4), "little")
+                    if chunk_type != 0x4E4F534A or chunk_size > 16 * 1024 * 1024:
+                        return False
+                    document = json.loads(stream.read(chunk_size).decode("utf-8").rstrip(" \\0"))
+                    if not isinstance(document, dict):
+                        return False
+                    names = [str(item.get("name", "")).lower() for item in document.get("animations", [])]
+                    return (
+                        any(re.search(r"idle|stand", name) for name in names) and
+                        any(re.search(r"walk|run|move", name) for name in names)
+                    )
+            except (OSError, ValueError, UnicodeDecodeError, AttributeError):
+                return False
+
         model_paths = {
             "ct": ("agents/models/ctm_sas/ctm_sas_variantf.vmdl_c",
                    "agents/models/ctm_sas/ctm_sas.vmdl_c"),
@@ -600,20 +621,22 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         warnings = []
         for side, candidates in model_paths.items():
             output = cache / f"{side}.glb"
-            if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output)):
+            if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output) or not glb_has_agent_animations(output)):
                 output.unlink(missing_ok=True)
             if not output.is_file():
-                last_error = "Модель не найдена в VPK или GLB не содержит геометрию"
+                last_error = "Модель не найдена в VPK, GLB без геометрии или без idle/walk/run"
                 for model_path in candidates:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
+                      for animation_filter in ("idle,walk,run", None):
                         output.unlink(missing_ok=True)
                         args = [
                             str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
                             "--game", str(pak.parent),
                             "--gltf_export_format", "glb", "--gltf_export_materials",
                             "--gltf_export_animations", "--gltf_textures_adapt",
-                            "--gltf_animation_list", "idle,walk,run",
                         ]
+                        if animation_filter:
+                            args.extend(["--gltf_animation_list", animation_filter])
                         if mesh_filter:
                             args.extend(["--gltf_mesh_list", mesh_filter])
                         try:
@@ -626,7 +649,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                             continue
                         if (
                             completed.returncode == 0 and output.is_file() and
-                            0 < output.stat().st_size <= 100 * 1024 * 1024 and glb_has_meshes(output)
+                            0 < output.stat().st_size <= 100 * 1024 * 1024 and glb_has_meshes(output) and glb_has_agent_animations(output)
                         ):
                             last_error = ""
                             break
@@ -640,9 +663,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 if last_error:
                     warnings.append(f"{side.upper()}: {last_error}")
                     continue
-            if output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output):
+            if (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output) or
+                    not glb_has_agent_animations(output)):
                 output.unlink(missing_ok=True)
-                warnings.append(f"{side.upper()}: GLB пустой или экспорт превышает лимит 100 MiB")
+                warnings.append(f"{side.upper()}: GLB без геометрии/idle-walk-run или экспорт превышает лимит 100 MiB")
                 continue
             available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
         return {"available": bool(available), "models": available, "warnings": warnings,
