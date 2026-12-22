@@ -571,7 +571,7 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 			killer: e.Killer.SteamID64,
 			victim: e.Victim.SteamID64,
 		})
-		// Keep only last 512 ticks worth of kills for trade detection
+		// Keep only the last 8 seconds of kills for trade detection
 		cutoff := tick - secondsToTicks(8, p)
 		keep := 0
 		for i, kr := range r.recentKills {
@@ -1347,7 +1347,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		r.maxTick = tick
 	}
 	// Discrete game events are handled by event callbacks at their exact ticks.
-	// Polling the complete world entity lists on all 64 ticks is expensive and
+	// Polling the complete world entity lists on every tick is expensive and
 	// adds little visual value: player and world snapshots share a 16 Hz cadence.
 	// The renderer interpolates between these timestamped samples.
 	sampleInterval := playerFrameSampleIntervalForRate(tickRateOrDefault(p))
