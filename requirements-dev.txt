@@ -4,3 +4,4 @@ httpx
 pyinstaller
 
 httpx2>=2.18.1
+ruff>=0.11.0
