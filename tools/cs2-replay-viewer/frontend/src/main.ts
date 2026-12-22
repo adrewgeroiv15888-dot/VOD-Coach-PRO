@@ -215,11 +215,34 @@ async function loadReplay(demoPath: string) {
     status.textContent = 'Подготовка демки…';
     loading.hidden = false;
     loading.textContent = 'Первый раз разбираю демку. Готовый разбор будет сохранён — следующие открытия быстрее.';
-    const response = await fetch('/api/3d-viewer/parse', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: demoPath })
-    });
+    const parseStartedAt = Date.now();
+    const parseController = new AbortController();
+    const parseTimeout = window.setTimeout(() => parseController.abort(), 930_000);
+    const parseStatusTimer = window.setInterval(() => {
+      const elapsed = Math.floor((Date.now() - parseStartedAt) / 1000);
+      const minutes = Math.floor(elapsed / 60);
+      const seconds = String(elapsed % 60).padStart(2, '0');
+      loading.textContent = 'Разбираю демку локально… ' + minutes + ':' + seconds +
+        '. Большие матчи могут обрабатываться несколько минут; не закрывай окно.';
+      status.textContent = 'Парсинг 3D Replay · ' + minutes + ':' + seconds;
+    }, 1000);
+    let response: Response;
+    try {
+      response = await fetch('/api/3d-viewer/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: demoPath }),
+        signal: parseController.signal,
+      });
+    } catch (error) {
+      if (parseController.signal.aborted) {
+        throw new Error('Разбор 3D Replay превысил 15 минут. Проверь файл демки и свободную память, затем попробуй ещё раз.');
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(parseTimeout);
+      window.clearInterval(parseStatusTimer);
+    }
     if (!response.ok) {
       let detail = response.statusText;
       try { detail = (await response.json()).detail || detail; } catch {}
