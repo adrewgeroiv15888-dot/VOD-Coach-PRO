@@ -141,3 +141,30 @@ def test_ollama_model_discovery_ignores_untrusted_request_url(tmp_path, monkeypa
 
     assert response.status_code == 200
     assert requested["url"] == "http://127.0.0.1:11434"
+
+
+def test_3d_diagnostics_creates_temp_folder_for_compressed_demo(tmp_path, monkeypatch):
+    import gzip
+    from pathlib import Path
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
+    demo = tmp_path / "compressed.dem.gz"
+    with gzip.open(demo, "wb") as stream:
+        stream.write(b"valid demo bytes")
+
+    observed = {}
+    def fake_diagnose(path):
+        observed["path"] = Path(path)
+        observed["bytes"] = Path(path).read_bytes()
+        return {"engine": "test", "frames": 0}
+
+    monkeypatch.setattr(server, "diagnose_demo", fake_diagnose)
+    response = client(tmp_path, weak_opening_match()).post(
+        "/api/3d-viewer/diagnostics", json={"path": str(demo)}
+    )
+
+    assert response.status_code == 200
+    assert observed["bytes"] == b"valid demo bytes"
+    assert not observed["path"].exists()
+    assert not list((tmp_path / "home" / "data" / "3d_replay").glob("crosscheck-*.dem"))
