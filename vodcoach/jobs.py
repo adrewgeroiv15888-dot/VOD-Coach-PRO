@@ -313,7 +313,10 @@ class JobManager:
             try:
                 if job.kind == "analyze":
                     result["perf"] = job.perf
+                    job.stage, job.stage_idx = "Сохранение результата", 4
+                    save_started = time.monotonic()
                     self.store.save(result, job.spec["path"])
+                    job.perf["store_save_s"] = round(time.monotonic() - save_started, 3)
                     # The compressed telemetry sidecar is authoritative. Do not retain
                     # hundreds of thousands of map snapshots in each completed Job.
                     job.result = {"match_id": result["match_id"], "steamid": result["steamid"], "stored": True}
