@@ -23,7 +23,9 @@ def test_micro_analysis_flags_measured_moving_shots_and_groups_cadence():
     assert result["summary"]["moving_shots"] == 2
     assert result["summary"]["moving_shot_pct"] == 66.7
     assert [row["mode_observed"] for row in result["sequences"]] == ["short_burst", "tap"]
-    assert result["shots"][0]["sample_quality"] == "nearby"\n    assert result["shots"][2]["braking_before_shot"] is True\n    assert result["summary"]["shots_with_observed_braking"] == 1
+    assert result["shots"][0]["sample_quality"] == "nearby"
+    assert result["shots"][2]["braking_before_shot"] is True
+    assert result["summary"]["shots_with_observed_braking"] == 1
     assert "не доказывают" in result["limitations"][2]
 
 
