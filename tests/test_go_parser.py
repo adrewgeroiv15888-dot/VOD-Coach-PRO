@@ -150,3 +150,24 @@ def test_player_utility_metrics_are_exposed_to_analysis():
                         if x["steamid"] == "76561198000000001")
     assert contribution["utility_throws"] == 3
     assert contribution["utility_throws_known"] is True
+
+
+
+def test_fallback_adr_uses_player_rounds_and_excludes_friendly_fire():
+    from vodcoach.analyzers.personal import build_personal_stats
+    from vodcoach.models import Round
+
+    match = _to_match(_sample(), "sample.dem", "adr-fallback")
+    sid = "76561198000000001"
+    match.player_stats[sid].pop("adr")
+    match.rounds.append(Round(num=2, start_tick=300, freeze_end_tick=320,
+                              end_tick=400, winner_side="T"))
+    match.damage_events.append({
+        "event": "player_hurt", "tick": 160, "round": 1,
+        "fields": {"attacker_steamid": sid, "victim_steamid": "76561198000000002",
+                   "dmg_health": 100, "attacker_side": "T", "victim_side": "T"},
+    })
+    result = build_personal_stats(match, sid)
+    assert result["adr"] == 42.0
+    assert result["damage_total"] == 42.0
+    assert result["adr_source"] == "player_hurt"
