@@ -377,9 +377,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         except (OSError, EOFError, ValueError) as e:
             raise HTTPException(422, f"Не удалось распаковать демку: {e}") from e
         finally:
-            output.unlink(missing_ok=True)
-            unpacked.unlink(missing_ok=True)
-            replay_parse_lock.release()
+            try:
+                output.unlink(missing_ok=True)
+                unpacked.unlink(missing_ok=True)
+            finally:
+                replay_parse_lock.release()
 
     @app.post("/api/3d-viewer/diagnostics")
     def diagnose_3d_demo(req: PathReq):
@@ -407,8 +409,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         except (OSError, EOFError, ValueError) as exc:
             raise HTTPException(422, f"Не удалось распаковать демку: {exc}") from exc
         finally:
-            temporary.unlink(missing_ok=True)
-            replay_parse_lock.release()
+            try:
+                temporary.unlink(missing_ok=True)
+            finally:
+                replay_parse_lock.release()
 
     def _steam_cs2_candidates() -> list[Path]:
         roots: list[Path] = []
