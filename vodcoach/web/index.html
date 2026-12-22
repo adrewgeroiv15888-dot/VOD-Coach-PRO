@@ -56,7 +56,7 @@ main{max-width:1800px;padding:28px clamp(18px,2.1vw,38px) 55px}.aim-main-head{di
 .map-hud-roster-player small{font-size:8px}
 .map-hud-player{grid-column:1/-1;grid-row:3;display:flex;align-items:center;gap:8px;margin-top:2px;padding-top:5px}
 @media(max-width:700px){.map-hud{grid-template-columns:1fr auto 1fr;gap:4px 7px;padding:7px 8px}.map-hud-round{font-size:8px}.map-hud-clock{font-size:17px}.map-hud-score{font-size:16px;padding:0 3px}.map-hud-alive{font-size:8px}.map-hud-rosters{gap:6px}.map-hud-rosters section{grid-template-columns:repeat(2,minmax(0,1fr))}.map-hud-rosters section>b{font-size:8px}.map-hud-roster-player{padding:3px}.map-hud-roster-player b{font-size:9px}.map-hud-roster-player small{font-size:7px}.map-hud-player{font-size:9px}}
-@media(max-width:420px){.map-hud{top:6px;width:calc(100% - 12px);max-width:calc(100% - 12px);padding:6px}.map-hud-alive{white-space:normal}.map-hud-score{font-size:14px}}/* Consistent reference HUD across all workspace pages */
+@media(max-width:420px){.map-hud{top:6px;width:calc(100% - 12px);max-width:calc(100% - 12px);padding:6px;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:4px}.map-hud-alive{white-space:normal}.map-hud-score{font-size:13px;gap:4px;padding:0 2px}}/* Consistent reference HUD across all workspace pages */
 body{background:radial-gradient(ellipse at 68% -18%,#172217 0,transparent 42%),#050706!important}
 main .card,main .aim-panel{background:linear-gradient(145deg,#0d130e,#090d0a)!important;border-color:#263326!important;color:#e4ece1}
 main .card h2,main .card h3{color:#dfe9dc}
