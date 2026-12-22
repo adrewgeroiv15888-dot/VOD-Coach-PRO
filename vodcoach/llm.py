@@ -77,7 +77,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         if error.code == 429: raise RuntimeError(f"{name}: превышен лимит запросов или недоступна квота/баланс." + (f" {detail}" if detail else "")) from error
         raise RuntimeError(f"{name} API (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
     except urllib.error.URLError as error:
-        name = {"google":"Google Gemini","ollama":"Ollama"}.get(provider,"GroqCloud")
+        name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI"}.get(provider,provider)
         raise RuntimeError(f"Нет соединения с {name}: {error.reason}") from error
 
 def gpu_info() -> dict:
