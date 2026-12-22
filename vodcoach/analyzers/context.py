@@ -30,12 +30,40 @@ class KillCtx:
         return self.is_duel and self.teammates_alive_before > 0
 
 
+def _initial_alive_count(match: Match, rnd_num: int, side: str) -> int:
+    economy = match.econ.get((rnd_num, side))
+    if economy is not None and int(economy.n_players) > 0:
+        return int(economy.n_players)
+
+    snapshots = [
+        row for row in getattr(match, "map_snapshots", [])
+        if int(row.get("round") or 0) == rnd_num and row.get("side") == side
+    ]
+    if snapshots:
+        first_tick = min(int(row.get("tick") or 0) for row in snapshots)
+        first_rows = [
+            row for row in snapshots
+            if int(row.get("tick") or 0) == first_tick and row.get("is_alive") is not False
+        ]
+        player_ids = {str(row.get("steamid")) for row in first_rows if row.get("steamid")}
+        if player_ids:
+            return len(player_ids)
+
+    warning = (
+        f"Раунд {rnd_num}: стартовая численность {side} не извлечена из экономики или позиций; "
+        "для расчёта численного преимущества используется допущение 5v5."
+    )
+    if warning not in match.warnings:
+        match.warnings.append(warning)
+    return 5
+
+
 def round_timeline(match: Match, rnd_num: int) -> list[KillCtx]:
     rnd = match.round_by_num(rnd_num)
     if rnd is None:
         return []
     kills = [k for k in match.kills if k.round == rnd_num]
-    alive = {s: (match.econ[(rnd_num, s)].n_players if (rnd_num, s) in match.econ else 5) for s in ("T", "CT")}
+    alive = {s: _initial_alive_count(match, rnd_num, s) for s in ("T", "CT")}
     out = []
     window = int(TRADE_WINDOW_S * match.tick_rate)
     for i, k in enumerate(kills):
