@@ -110,7 +110,7 @@ class SharedKnowledge:
             raise ValueError("Общая база должна загружаться только по HTTPS с raw.githubusercontent.com")
         request = urllib.request.Request(str(url), headers={"User-Agent": "VODCoachPRO/1.0", "Accept": "application/json"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            final_url = urlparse(response.geturl())
+            final_url = urlparse(getattr(response, "geturl", lambda: str(url))())
             if final_url.scheme != "https" or final_url.hostname != "raw.githubusercontent.com":
                 raise ValueError("Перенаправление за пределы raw.githubusercontent.com запрещено")
             raw = response.read(MAX_CORPUS_BYTES + 1)
