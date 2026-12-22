@@ -1,6 +1,6 @@
 """Shared CS2 knowledge foundation with explicit privacy boundaries."""
 from __future__ import annotations
-import json, sqlite3, time, uuid, urllib.request
+import json, re, sqlite3, time, uuid, urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -12,27 +12,35 @@ def _dump(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
+_PRIVATE_EPISODE_KEYS = {
+    "sourcefile", "sourcepath", "demopath", "demofile", "filepath", "filename",
+    "steamid", "steamid64", "steamid2", "playersteamid", "attackersteamid",
+    "victimsteamid", "assistersteamid", "userid", "accountid", "playerid",
+    "playername", "displayname", "name", "attacker", "victim", "assister",
+    "player", "team", "teamname", "teamid", "profileurl", "faceitid",
+    "faceiturl", "useremail", "email", "discordid", "ipaddress",
+}
+
+
+def _public_value(value):
+    if isinstance(value, dict):
+        clean = {}
+        for key, item in value.items():
+            normalized = re.sub(r"[^a-z0-9]", "", str(key).lower())
+            if normalized in _PRIVATE_EPISODE_KEYS:
+                continue
+            clean[key] = _public_value(item)
+        return clean
+    if isinstance(value, list):
+        return [_public_value(item) for item in value]
+    if isinstance(value, str):
+        return re.sub(r"\\b\\d{17}\\b", "[redacted-id]", value)
+    return value
+
+
 def _public_episode(raw):
-    episode = dict(raw)
-    for key in ("source_file", "team", "attacker", "victim", "assister", "steamid",
-                "player_name", "name", "player_steamid"):
-        episode.pop(key, None)
-    snap = episode.get("victim_last_snapshot")
-    if isinstance(snap, dict):
-        episode["victim_last_snapshot"] = {k:v for k,v in snap.items()
-            if k not in {"steamid", "player_steamid", "name", "player_name"}}
-    facts = episode.get("facts")
-    if isinstance(facts, dict):
-        facts = dict(facts)
-        for key in ("kill_events", "purchase_events"):
-            clean = []
-            for event in facts.get(key, []):
-                if isinstance(event, dict):
-                    excluded = {"attacker","victim","assister","steamid","player_name","name","player"}
-                    clean.append({k:v for k,v in event.items() if k not in excluded})
-            facts[key] = clean
-        episode["facts"] = facts
-    return episode
+    """Recursively remove player identity and local file metadata before export."""
+    return _public_value(dict(raw))
 
 
 class SharedKnowledge:
