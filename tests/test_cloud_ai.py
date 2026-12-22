@@ -85,7 +85,6 @@ def test_settings_default_to_claude_and_manual_knowledge_sync(tmp_path):
     assert settings.get()["ai_model"] == "claude-sonnet-4-5"
     assert settings.get()["ollama_model"] == "qwen2.5:7b-instruct"
     assert settings.get()["shared_knowledge_auto_sync"] is False
-    assert settings.get()["ai_model"] == "gpt-6.2-sol"
 
 
 def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
