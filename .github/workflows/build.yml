@@ -20,6 +20,12 @@ jobs:
         with: {python-version: "3.12", architecture: x64}
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
+      - name: Audit Python dependencies
+        run: |
+          python -m pip install pip-audit
+          if ($LASTEXITCODE -ne 0) { throw "Could not install pip-audit" }
+          pip-audit -r requirements-dev.txt -r requirements-media.txt
+          if ($LASTEXITCODE -ne 0) { throw "Python dependency audit found vulnerable packages" }
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -36,6 +42,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "go mod tidy failed" }
           go test ./...
           if ($LASTEXITCODE -ne 0) { throw "Go tests failed" }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { throw "Go vet failed" }
           go build -trimpath -ldflags "-s -w" -o ../cs2-parser.exe .
           if ($LASTEXITCODE -ne 0) { throw "Go parser build failed" }
           Pop-Location
@@ -46,6 +54,8 @@ jobs:
           Push-Location tools/cs2-replay-viewer/frontend
           npm install --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw "3D viewer npm install failed" }
+          npm audit --audit-level=high
+          if ($LASTEXITCODE -ne 0) { throw "3D viewer dependency audit found high or critical vulnerabilities" }
           if (-not (Test-Path ..\node_modules)) {
             New-Item -ItemType Junction -Path ..\node_modules -Target (Join-Path $PWD "node_modules") | Out-Null
           }
@@ -60,11 +70,8 @@ jobs:
       - name: Audit UI test dependency tree
         working-directory: tools/uitest
         run: |
-          $PSNativeCommandUseErrorActionPreference = $false
-          npm audit --json > npm-audit.json
-          $auditExit = $LASTEXITCODE
-          Get-Content npm-audit.json
-          if ($auditExit -ne 0) { Write-Warning "npm audit reported advisories; inspect the JSON above." }
+          npm audit --audit-level=high
+          if ($LASTEXITCODE -ne 0) { throw "UI test dependency audit found high or critical vulnerabilities" }
       - name: Tests (must pass before building)
         run: python -m pytest -q
       - name: Read version
