@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import multiprocessing
 import json
+import os
 import socket
 import sys
 import threading
@@ -59,6 +60,8 @@ def run_gui() -> int:
             app.state.jobs.shutdown()   # stop a running analysis and remove its work dir
         except Exception:
             log.exception("Встроенное окно недоступно (нет WebView2?) — открываю в браузере")
+            if os.environ.get("VODCOACH_REQUIRE_WEBVIEW") == "1":
+                raise
             import webbrowser
             webbrowser.open(url)
             while True:
