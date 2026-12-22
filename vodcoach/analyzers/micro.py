@@ -35,7 +35,7 @@ def _shot_fields(event):
 
 
 def _sample_speed(frame):
-    if frame is None:
+    if frame is None or frame.get("velocity_known") is False:
         return None
     vx, vy = frame.get("velocity_x"), frame.get("velocity_y")
     if vx is None or vy is None:
