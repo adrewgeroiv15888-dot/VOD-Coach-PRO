@@ -85,9 +85,9 @@ DEFAULTS = {
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": False,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
-    "cs2_game_path": "",
+    "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "",
 }
-CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"openai", "ollama"}}
+CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"openai", "ollama"}, "database_mode": {"local", "cloud"}}
 
 
 class Settings:
