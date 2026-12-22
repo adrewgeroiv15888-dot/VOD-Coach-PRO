@@ -625,40 +625,45 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 output.unlink(missing_ok=True)
             if not output.is_file():
                 last_error = "Модель не найдена в VPK, GLB без геометрии или без idle/walk/run"
+                exported = False
                 for model_path in candidates:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
-                      for animation_filter in ("idle,walk,run", None):
-                        output.unlink(missing_ok=True)
-                        args = [
-                            str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
-                            "--game", str(pak.parent),
-                            "--gltf_export_format", "glb", "--gltf_export_materials",
-                            "--gltf_export_animations", "--gltf_textures_adapt",
-                        ]
-                        if animation_filter:
-                            args.extend(["--gltf_animation_list", animation_filter])
-                        if mesh_filter:
-                            args.extend(["--gltf_mesh_list", mesh_filter])
-                        try:
-                            completed = subprocess.run(
-                                args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                            )
-                        except subprocess.TimeoutExpired:
-                            last_error = "Экспорт модели превысил лимит времени"
-                            continue
-                        if (
-                            completed.returncode == 0 and output.is_file() and
-                            0 < output.stat().st_size <= 100 * 1024 * 1024 and glb_has_meshes(output) and glb_has_agent_animations(output)
-                        ):
-                            last_error = ""
+                        for animation_filter in ("idle,walk,run", None):
+                            output.unlink(missing_ok=True)
+                            args = [
+                                str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
+                                "--game", str(pak.parent),
+                                "--gltf_export_format", "glb", "--gltf_export_materials",
+                                "--gltf_export_animations", "--gltf_textures_adapt",
+                            ]
+                            if animation_filter:
+                                args.extend(["--gltf_animation_list", animation_filter])
+                            if mesh_filter:
+                                args.extend(["--gltf_mesh_list", mesh_filter])
+                            try:
+                                completed = subprocess.run(
+                                    args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                )
+                            except subprocess.TimeoutExpired:
+                                last_error = "Экспорт модели превысил лимит времени"
+                                continue
+                            if (
+                                completed.returncode == 0 and output.is_file() and
+                                0 < output.stat().st_size <= 100 * 1024 * 1024 and
+                                glb_has_meshes(output) and glb_has_agent_animations(output)
+                            ):
+                                last_error = ""
+                                exported = True
+                                break
+                            output.unlink(missing_ok=True)
+                            last_error = (
+                                completed.stderr or completed.stdout or
+                                "Source 2 export did not produce a GLB with mesh geometry and idle/walk/run clips"
+                            ).strip()[-500:]
+                        if exported:
                             break
-                        output.unlink(missing_ok=True)
-                        last_error = (
-                            completed.stderr or completed.stdout or
-                            "Source 2 export did not produce a GLB with mesh geometry"
-                        ).strip()[-500:]
-                    if not last_error:
+                    if exported:
                         break
                 if last_error:
                     warnings.append(f"{side.upper()}: {last_error}")
@@ -674,7 +679,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
     def serve_3d_agent_asset(cache_key: str, asset_name: str):
-        if not re.fullmatch(r"[0-9]+-[0-9]+", cache_key) or asset_name not in ("ct.glb", "t.glb"):
+        if not re.fullmatch(r"v2-[0-9]+-[0-9]+", cache_key) or asset_name not in ("ct.glb", "t.glb"):
             raise HTTPException(400, "Некорректный путь к модели агента")
         root = (dirs["data"] / "3d_agents" / cache_key).resolve()
         target = (root / asset_name).resolve()
