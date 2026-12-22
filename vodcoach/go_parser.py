@@ -357,7 +357,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "weapon": bool(raw_kills), "positions": bool(snapshots),
             "grenades": bool(trajectories), "damage_events": bool(damage_events),
             "player_stats": bool(player_stats), "round_economy": bool(econ), "shot_events": bool(shot_events),
-            "radar_projection": False, "flash_events": bool(flash_events),\n            "micro_movement": bool(micro_frames),
+            "radar_projection": False, "flash_events": bool(flash_events),
+            "micro_movement": bool(micro_frames),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
         grenade_trajectories=trajectories, micro_frames=micro_frames, blind_events=flash_events,
         bomb_events=[{
