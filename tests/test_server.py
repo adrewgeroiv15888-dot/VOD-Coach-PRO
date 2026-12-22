@@ -121,3 +121,10 @@ def test_3d_map_status_reports_missing_job_instead_of_stalling(tmp_path):
     assert response.status_code == 200
     assert response.json()["status"] == "error"
     assert "Запросите карту повторно" in response.json()["error"]
+
+
+def test_faceit_lookup_without_key_is_optional(tmp_path):
+    c = client(tmp_path, weak_opening_match())
+    response = c.post("/api/faceit/resolve", json={"steamids": ["76561198000000000"]})
+    assert response.status_code == 200
+    assert response.json() == {"configured": False, "players": {}}
