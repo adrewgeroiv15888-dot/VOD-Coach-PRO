@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from .models import Econ, Kill, Match, Round
+from .demo_files import DemoSizeLimitError, prepare_demo_file
 
 
 class GoParserError(RuntimeError):
@@ -49,26 +50,13 @@ def _sha1(path: Path) -> str:
 
 
 def _prepare_demo_file(source: Path, unpacked: Path) -> Path:
-    """Return an unpacked .dem path, using the caller-owned temporary location."""
-    name = source.name.lower()
-    if name.endswith(".dem"):
-        return source
-    if name.endswith(".dem.gz"):
-        import gzip
-        with gzip.open(source, "rb") as src, unpacked.open("wb") as dst:
-            shutil.copyfileobj(src, dst, 1024 * 1024)
-        return unpacked
-    if name.endswith(".dem.bz2"):
-        import bz2
-        with bz2.open(source, "rb") as src, unpacked.open("wb") as dst:
-            shutil.copyfileobj(src, dst, 1024 * 1024)
-        return unpacked
-    if name.endswith((".dem.zst", ".dem.zstd")):
-        import zstandard
-        with source.open("rb") as src, unpacked.open("wb") as dst:
-            zstandard.ZstdDecompressor().copy_stream(src, dst)
-        return unpacked
-    raise GoParserError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
+    """Return an unpacked .dem path, with a hard cap on decompressed size."""
+    try:
+        return prepare_demo_file(source, unpacked)
+    except DemoSizeLimitError as exc:
+        raise GoParserError(str(exc)) from exc
+    except (OSError, EOFError, ValueError) as exc:
+        raise GoParserError(f"Не удалось распаковать демку: {exc}") from exc
 
 
 def _buy_type(round_num: int, equipment_value: int) -> str:
