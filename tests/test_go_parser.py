@@ -12,7 +12,8 @@ def _sample():
         "Players": [
             {"SteamID": 76561198000000001, "Name": "Alpha", "Team": 2,
              "Kills": 1, "Deaths": 0, "ADR": 87.5, "KAST": 100, "TotalDamage": 175,
-             "UtilityDamage": 24, "UtilityThrows": 3, "UtilityRoundsWithThrows": 2,
+             "UtilityDamage": 24, "UtilityDamageTaken": 18,
+             "UtilityThrows": 3, "UtilityRoundsWithThrows": 2,
              "EnemiesFlashed": 2, "FlashAssists": 1,
              "RoundsPlayed": 1},
             {"SteamID": 76561198000000002, "Name": "Bravo", "Team": 3,
@@ -50,6 +51,7 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert (kill.attacker_side, kill.victim_side, kill.weapon, kill.headshot) == ("T", "CT", "ak47", True)
     assert match.player_stats["76561198000000001"]["adr"] == 87.5
     assert match.player_stats["76561198000000001"]["utility_damage"] == 24
+    assert match.player_stats["76561198000000001"]["utility_damage_taken"] == 18
     assert match.player_stats["76561198000000001"]["utility_throws"] == 3
     assert match.player_stats["76561198000000001"]["utility_rounds_with_throws"] == 2
     assert match.player_stats["76561198000000001"]["enemies_flashed"] == 2
@@ -148,6 +150,8 @@ def test_player_utility_metrics_are_exposed_to_analysis():
     assert utility["rounds_with_throws"] == 2
     assert utility["utility_damage"] == 24
     assert utility["utility_damage_known"] is True
+    assert utility["utility_damage_taken"] == 18
+    assert utility["utility_damage_taken_known"] is True
     assert utility["enemies_flashed"] == 2
     assert utility["flash_assists"] == 1
     contribution = next(x for x in result["team_contribution"]["players"]
