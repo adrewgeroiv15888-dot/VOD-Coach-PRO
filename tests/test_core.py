@@ -397,3 +397,23 @@ def test_settings_protect_api_key_at_rest_on_windows(tmp_path):
     else:
         assert saved["ai_api_key"] == "release-test-secret"
     assert Settings(path).get()["ai_api_key"] == "release-test-secret"
+
+
+
+def test_legacy_ollama_model_is_migrated_to_ollama_setting(tmp_path):
+    from vodcoach.settings import Settings
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ai_provider": "ollama", "ai_model": "qwen3:14b"}), encoding="utf-8")
+    settings = Settings(path).get()
+    assert settings["ai_provider"] == "ollama"
+    assert settings["ollama_model"] == "qwen3:14b"
+
+
+def test_ai_provider_uses_its_own_model_setting():
+    from vodcoach.server import _configured_ai_model
+
+    assert _configured_ai_model({"ai_provider": "openai", "ai_model": "gpt-6.3-astra",
+                                 "ollama_model": "qwen3:14b"}) == "gpt-6.3-astra"
+    assert _configured_ai_model({"ai_provider": "ollama", "ai_model": "gpt-6.3-astra",
+                                 "ollama_model": "qwen3:14b"}) == "qwen3:14b"
