@@ -378,12 +378,10 @@ def build_personal_stats(match, sid: str) -> dict:
                 opening_by_class[cls]["wins"] += 1
 
     total_rounds = len(match.rounds)
-    played_rounds = int(official_stats.get("rounds_played") or 0)
-    if played_rounds <= 0:
-        played_rounds = len({row.get("round") for row in match.map_snapshots
-                             if str(row.get("steamid") or "") == str(sid) and row.get("round") is not None})
-    if played_rounds <= 0:
-        played_rounds = len([rd for rd in match.rounds if sides.get(rd.num)])
+    # The Go parser supplies exact per-player participation. Legacy/synthetic Match
+    # objects without it fall back to the full match round count rather than guessing
+    # participation from sparse kills or sampled positions.
+    played_rounds = int(official_stats.get("rounds_played") or total_rounds)
     weapon_classes = {}
     for cls, v in sorted(by_class.items()):
         weapon_classes[cls] = {
