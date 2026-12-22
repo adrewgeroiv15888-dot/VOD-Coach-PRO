@@ -109,6 +109,13 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         candidate = chronological_rounds[index]
         return candidate if tick <= candidate.end_tick else None
 
+    def post_round_for_tick(tick: int):
+        index = bisect_right(round_starts, tick) - 1
+        if index < 0:
+            return None
+        candidate = chronological_rounds[index]
+        return candidate if candidate.end_tick < tick <= candidate.end_tick + int(tick_rate * 8) else None
+
     econ = {}
     for raw in data.get("Rounds") or []:
         if not raw.get("EconomyKnown"):
@@ -192,8 +199,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     raw_kills = data.get("Kills") or []
     for raw in raw_kills:
         tick = int(raw.get("Tick") or 0)
-        rd = next((r for r in rounds if r.start_tick <= tick <= r.end_tick), None)
-        post_rd = next((r for r in rounds if r.end_tick < tick <= r.end_tick + int(tick_rate * 8)), None)
+        rd = round_for_tick(tick)
+        post_rd = post_round_for_tick(tick)
         attacker, victim = str(raw.get("KillerSteamID") or ""), str(raw.get("VictimSteamID") or "")
         kill = Kill(
             tick=tick, round=rd.num if rd else (post_rd.num if post_rd else None),
@@ -214,7 +221,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     for raw in data.get("ShotEvents") or []:
         tick = int(raw.get("Tick") or 0)
         sid = str(raw.get("PlayerSteamID") or "")
-        rd = next((r for r in rounds if r.start_tick <= tick <= r.end_tick), None)
+        rd = round_for_tick(tick)
         weapon = str(raw.get("Weapon") or "").removeprefix("weapon_").lower()
         shot_events.append({
             "event": "weapon_fire", "tick": tick, "round": rd.num if rd else None,
@@ -256,7 +263,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     flash_events = []
     for raw in data.get("Flashes") or []:
         flash_events.append({"event": "player_blind", "tick": int(raw.get("Tick") or 0),
-            "round": next((r.num for r in rounds if r.start_tick <= int(raw.get("Tick") or 0) <= r.end_tick), None),
+            "round": (round_for_tick(int(raw.get("Tick") or 0)).num if round_for_tick(int(raw.get("Tick") or 0)) else None),
             "fields": {"victim_steamid": str(raw.get("PlayerSteamID") or ""),
                        "attacker_steamid": str(raw.get("AttackerSteamID") or ""),
                        "duration": float(raw.get("DurationSeconds") or 0)}})
