@@ -11,7 +11,8 @@ def _sample():
                     "TeamTPlayers": 1, "TeamCTPlayers": 1}],
         "Players": [
             {"SteamID": 76561198000000001, "Name": "Alpha", "Team": 2,
-             "Kills": 1, "Deaths": 0, "ADR": 87.5, "KAST": 100, "TotalDamage": 175},
+             "Kills": 1, "Deaths": 0, "ADR": 87.5, "KAST": 100, "TotalDamage": 175,
+             "UtilityDamage": 24, "UtilityThrows": 3, "EnemiesFlashed": 2, "FlashAssists": 1},
             {"SteamID": 76561198000000002, "Name": "Bravo", "Team": 3,
              "Kills": 0, "Deaths": 1, "ADR": 12.5, "KAST": 50, "TotalDamage": 25},
         ],
@@ -46,6 +47,10 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     kill = match.kills[0]
     assert (kill.attacker_side, kill.victim_side, kill.weapon, kill.headshot) == ("T", "CT", "ak47", True)
     assert match.player_stats["76561198000000001"]["adr"] == 87.5
+    assert match.player_stats["76561198000000001"]["utility_damage"] == 24
+    assert match.player_stats["76561198000000001"]["utility_throws"] == 3
+    assert match.player_stats["76561198000000001"]["enemies_flashed"] == 2
+    assert match.player_stats["76561198000000001"]["flash_assists"] == 1
     assert match.capabilities["positions"] is True
     assert match.map_snapshots[0]["name"] == "Alpha"
     assert match.map_snapshots[1]["name"] == "Bravo"
