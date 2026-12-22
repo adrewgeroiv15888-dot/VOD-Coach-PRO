@@ -218,7 +218,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     @app.exception_handler(Exception)
     async def unhandled(request, exc):
         log.exception("Необработанная ошибка в %s", request.url.path)
-        return JSONResponse(status_code=500, content={"detail": f"Внутренняя ошибка: {type(exc).__name__}: {exc}. Журнал: {dirs['logs'] / 'vodcoach.log'}"})
+        return JSONResponse(status_code=500, content={"detail": "Внутренняя ошибка сервера. Подробности записаны в vodcoach.log."})
 
     @app.get("/api/browse")
     def browse(path: str = ""):
@@ -990,7 +990,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
@@ -1001,7 +1001,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            payload = {"analysis": attach_shared_examples(req.analysis), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload = {"analysis": attach_shared_examples(req.analysis), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             result, cached = ai_cache.get_or_compute("demo", payload, lambda: llm.explain_demo(payload["analysis"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
