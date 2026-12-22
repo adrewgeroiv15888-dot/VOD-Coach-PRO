@@ -122,11 +122,11 @@ const SOLID_PHYSICS_NAMES = new Set([
 
 interface PlayerVisual {
   body: Group;
-  bodyMaterial: MeshBasicMaterial;
-  leftArm: Mesh<CylinderGeometry, MeshBasicMaterial>;
-  rightArm: Mesh<CylinderGeometry, MeshBasicMaterial>;
-  leftLeg: Mesh<CylinderGeometry, MeshBasicMaterial>;
-  rightLeg: Mesh<CylinderGeometry, MeshBasicMaterial>;
+  bodyMaterial: MeshStandardMaterial;
+  leftArm: Mesh<CylinderGeometry, MeshStandardMaterial>;
+  rightArm: Mesh<CylinderGeometry, MeshStandardMaterial>;
+  leftLeg: Mesh<CylinderGeometry, MeshStandardMaterial>;
+  rightLeg: Mesh<CylinderGeometry, MeshStandardMaterial>;
   lowPolyParts: Object3D[];
   agentModel: Object3D | null;
   agentMixer: AnimationMixer | null;
@@ -195,6 +195,7 @@ export class ReplayScene {
   private droppedEquipmentCarryovers = new WeakSet<DroppedEquipment>();
   private readonly equipmentTextureLoader = new TextureLoader();
   private readonly equipmentTextures = new Map<string, ReturnType<TextureLoader['load']>>();
+  private readonly effectTextures = new Map<string, CanvasTexture>();
   private bombMarker: Mesh<SphereGeometry, MeshBasicMaterial> | null = null;
   private bombPrimaryLabel: Sprite | null = null;
   private bombSecondaryLabel: Sprite | null = null;
@@ -333,6 +334,8 @@ export class ReplayScene {
     this.analysisMaterials.forEach((material) => material.dispose());
     this.equipmentTextures.forEach((texture) => texture.dispose());
     this.equipmentTextures.clear();
+    this.effectTextures.forEach((texture) => texture.dispose());
+    this.effectTextures.clear();
     this.renderer.dispose();
   }
 
@@ -372,7 +375,11 @@ export class ReplayScene {
     this.deathTicks.clear();
 
     for (const player of replay.players) {
-      const material = new MeshBasicMaterial({ color: player.team === 3 ? CT_COLOR : T_COLOR });
+      const material = new MeshStandardMaterial({
+        color: player.team === 3 ? CT_COLOR : T_COLOR,
+        roughness: 0.78,
+        metalness: 0.02
+      });
       const body = new Group();
       body.name = player.name;
       body.userData.steamId = player.steamId;
@@ -398,9 +405,13 @@ export class ReplayScene {
 
       // More readable tactical operator silhouette: helmet, plate carrier,
       // shoulder pads, knee protection, boots and a compact carried rifle.
-      const armorMaterial = new MeshBasicMaterial({ color: 0x293746 });
-      const trimMaterial = new MeshBasicMaterial({ color: 0x101923 });
-      const helmetMaterial = new MeshBasicMaterial({ color: player.team === 3 ? 0x426b91 : 0x987044 });
+      const armorMaterial = new MeshStandardMaterial({ color: 0x293746, roughness: 0.88 });
+      const trimMaterial = new MeshStandardMaterial({ color: 0x101923, roughness: 0.94 });
+      const helmetMaterial = new MeshStandardMaterial({
+        color: player.team === 3 ? 0x426b91 : 0x987044,
+        roughness: 0.72,
+        metalness: 0.04
+      });
       const vest = new Mesh(new BoxGeometry(17 * SOURCE_UNIT_METERS, 19 * SOURCE_UNIT_METERS, 9 * SOURCE_UNIT_METERS), armorMaterial);
       vest.position.set(0, 1.5 * SOURCE_UNIT_METERS, 1.2 * SOURCE_UNIT_METERS);
       const helmet = new Mesh(
@@ -528,7 +539,7 @@ export class ReplayScene {
         this.utilities.add(trajectory, projectile);
       }
 
-      const effect = points3D.length === 0 ? this.createUtilityEffect(nade) : null;
+      const effect = this.createUtilityEffect(nade);
       if (effect) {
         sourceToThree(nade.endX, nade.endY, nade.endZ, effect.position);
         if (effect.geometry instanceof CircleGeometry) effect.position.y += 0.035;
@@ -1419,7 +1430,24 @@ export class ReplayScene {
 
       if (effect) {
         const endTick = this.utilityEffectEndTick(nade, tickRate);
-        effect.visible = this.tick >= nade.detonationTick && this.tick <= endTick;
+        const active = this.tick >= nade.detonationTick && this.tick <= endTick;
+        effect.visible = active;
+        if (active) {
+          const lifetime = Math.max(1, endTick - nade.detonationTick);
+          const age = Math.max(0, Math.min(1, (this.tick - nade.detonationTick) / lifetime));
+          if (nade.nadeType === 'smoke') {
+            effect.material.opacity = 0.48 * Math.min(1, age * 5 + 0.12);
+            const expansion = 0.78 + age * 0.32;
+            effect.scale.setScalar(expansion);
+            effect.rotation.y = age * 0.22;
+          } else if (nade.nadeType === 'molotov' || nade.nadeType === 'incendiary') {
+            effect.material.opacity = 0.92 * (1 - age * 0.35);
+            effect.scale.set(1 + Math.sin(age * Math.PI * 12) * 0.035, 1, 1 + Math.cos(age * Math.PI * 9) * 0.035);
+          } else {
+            effect.material.opacity = Math.max(0.04, 0.72 * (1 - age));
+            effect.scale.setScalar(0.35 + age * 0.8);
+          }
+        }
       }
     });
   }
@@ -1448,32 +1476,89 @@ export class ReplayScene {
     );
   }
 
+  private utilityEffectTexture(kind: 'smoke' | 'fire'): CanvasTexture {
+    const cached = this.effectTextures.get(kind);
+    if (cached) return cached;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas 2D context is unavailable for replay effects');
+    context.clearRect(0, 0, 256, 256);
+    if (kind === 'smoke') {
+      // Layered soft alpha clouds approximate the diffuse edge of a CS2 smoke plume.
+      for (let index = 0; index < 22; index++) {
+        const angle = index * 2.399963;
+        const radius = 18 + (index % 5) * 19;
+        const x = 128 + Math.cos(angle) * radius;
+        const y = 128 + Math.sin(angle) * radius * 0.82;
+        const blob = 28 + (index % 4) * 10;
+        const gradient = context.createRadialGradient(x, y, 2, x, y, blob);
+        gradient.addColorStop(0, 'rgba(238,242,245,0.42)');
+        gradient.addColorStop(0.48, 'rgba(184,192,201,0.22)');
+        gradient.addColorStop(1, 'rgba(120,130,142,0)');
+        context.fillStyle = gradient;
+        context.beginPath();
+        context.arc(x, y, blob, 0, Math.PI * 2);
+        context.fill();
+      }
+    } else {
+      const glow = context.createRadialGradient(128, 128, 8, 128, 128, 124);
+      glow.addColorStop(0, 'rgba(255,244,190,0.98)');
+      glow.addColorStop(0.28, 'rgba(255,151,46,0.92)');
+      glow.addColorStop(0.68, 'rgba(230,57,25,0.55)');
+      glow.addColorStop(1, 'rgba(150,25,12,0)');
+      context.fillStyle = glow;
+      context.fillRect(0, 0, 256, 256);
+      for (let index = 0; index < 9; index++) {
+        const x = 28 + index * 25;
+        const height = 70 + ((index * 37) % 80);
+        const flame = context.createLinearGradient(0, 256, 0, 256 - height);
+        flame.addColorStop(0, 'rgba(255,225,120,0.92)');
+        flame.addColorStop(0.48, 'rgba(255,112,25,0.72)');
+        flame.addColorStop(1, 'rgba(255,54,10,0)');
+        context.fillStyle = flame;
+        context.beginPath();
+        context.moveTo(x - 15, 250);
+        context.quadraticCurveTo(x - 25, 180, x + 2, 256 - height);
+        context.quadraticCurveTo(x + 25, 180, x + 15, 250);
+        context.closePath();
+        context.fill();
+      }
+    }
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.needsUpdate = true;
+    this.effectTextures.set(kind, texture);
+    return texture;
+  }
+
   private createUtilityEffect(nade: NadeEvent): Mesh<BufferGeometry, MeshBasicMaterial> | null {
     if (!(nade.nadeType in UTILITY_COLORS)) return null;
     const isSmoke = nade.nadeType === 'smoke';
+    const isFire = nade.nadeType === 'molotov' || nade.nadeType === 'incendiary';
     const radiusSourceUnits = nade.nadeType === 'decoy'
       ? 5
       : Math.max(1, nade.effectRadius || this.defaultUtilityRadius(nade.nadeType));
-    const radiusScale = nade.nadeType === 'smoke'
-      ? 0.9
-      : nade.nadeType === 'hegrenade' || nade.nadeType === 'flashbang'
-        ? 0.5
-        : 1;
-    const material = new MeshBasicMaterial({
-      color: UTILITY_COLORS[nade.nadeType],
-      transparent: !isSmoke,
-      opacity: isSmoke ? 1 : 0.3,
-      depthWrite: isSmoke,
-      side: DoubleSide
-    });
+    const radiusScale = isSmoke ? 0.9 : isFire ? 1 : 0.5;
     const radius = radiusSourceUnits * radiusScale * SOURCE_UNIT_METERS;
-    const usesSphere = nade.nadeType === 'smoke' || nade.nadeType === 'flashbang' || nade.nadeType === 'hegrenade';
-    const effect = new Mesh(
-      usesSphere ? new SphereGeometry(radius, 32, 20) : new CircleGeometry(radius, 48),
-      material
-    );
-    if (!usesSphere) effect.rotation.x = -Math.PI / 2;
+    const material = new MeshBasicMaterial({
+      color: isSmoke ? 0xc3c9cf : isFire ? 0xffffff : UTILITY_COLORS[nade.nadeType],
+      map: isSmoke ? this.utilityEffectTexture('smoke') : isFire ? this.utilityEffectTexture('fire') : null,
+      transparent: isSmoke || isFire || nade.nadeType === 'flashbang' || nade.nadeType === 'hegrenade',
+      opacity: isSmoke ? 0.48 : isFire ? 0.92 : 0.72,
+      depthWrite: false,
+      side: DoubleSide,
+      blending: NormalBlending
+    });
+    const geometry = isSmoke
+      ? new SphereGeometry(radius, 40, 28)
+      : new CircleGeometry(radius, 64);
+    const effect = new Mesh(geometry, material);
+    if (!isSmoke) effect.rotation.x = -Math.PI / 2;
     effect.renderOrder = 3;
+    effect.castShadow = false;
+    effect.receiveShadow = false;
     return effect;
   }
 
