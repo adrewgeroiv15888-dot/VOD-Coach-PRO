@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS analyses(
 CREATE TABLE IF NOT EXISTS findings(
   match_id TEXT, steamid TEXT, key TEXT, level TEXT, confidence REAL, is_issue INTEGER, severity REAL, payload TEXT);
 CREATE INDEX IF NOT EXISTS ix_f ON findings(steamid, key);
+CREATE INDEX IF NOT EXISTS ix_findings_steam_issue_match ON findings(steamid, is_issue, match_id);
 """
 
 
@@ -52,6 +53,32 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
+        self._cleanup_orphan_telemetry()
+
+    def _cleanup_orphan_telemetry(self) -> None:
+        """Remove stale sidecars left behind by a crash, without touching recent writes."""
+        with self._lock:
+            rows = self.db.execute("SELECT payload FROM analyses").fetchall()
+            referenced = set()
+            for row in rows:
+                try:
+                    filename = json.loads(row["payload"]).get("_telemetry_file")
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(filename, str) and Path(filename).name == filename and "/" not in filename and "\\" not in filename:
+                    referenced.add(filename)
+
+            cutoff = time.time() - 24 * 60 * 60
+            for path in self.telemetry_dir.iterdir():
+                if not path.is_file() or path.name in referenced:
+                    continue
+                if not (path.name.endswith(".tmp") or path.name.endswith(".json.gz")):
+                    continue
+                try:
+                    if path.stat().st_mtime < cutoff:
+                        path.unlink(missing_ok=True)
+                except OSError:
+                    log.warning("Не удалось удалить осиротевший файл телеметрии %s", path, exc_info=True)
 
     def close(self) -> None:
         """Close the persistent SQLite connection during application shutdown."""
