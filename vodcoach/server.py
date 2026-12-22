@@ -586,7 +586,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                     if chunk_type != 0x4E4F534A or chunk_size > 16 * 1024 * 1024:
                         return False
                     document = json.loads(stream.read(chunk_size).decode("utf-8").rstrip(" \\0"))
-                    return bool(document.get("meshes"))
+                    return isinstance(document, dict) and bool(document.get("meshes"))
             except (OSError, ValueError, UnicodeDecodeError):
                 return False
 
