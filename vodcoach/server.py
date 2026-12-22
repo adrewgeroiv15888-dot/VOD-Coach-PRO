@@ -150,8 +150,8 @@ def _drives() -> list:
 def _configured_ai_model(config: dict, task: str = "demo") -> str:
     if config.get("ai_provider") == "ollama":
         return str(config.get("ollama_model") or "qwen2.5:7b-instruct")
-    if config.get("ai_provider") == "anthropic":
-        return str(config.get("ai_model") or "claude-sonnet-4-5")
+    if config.get("ai_provider") == "deepseek":
+        return str(config.get("ai_model") or "deepseek-chat")
     selected = str(config.get("ai_model") or "gpt-6.2-sol")
     # Use Luna for a short single-finding explanation when Sol is the default.
     if selected == "gpt-6.2-sol" and task == "finding":
@@ -979,7 +979,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result

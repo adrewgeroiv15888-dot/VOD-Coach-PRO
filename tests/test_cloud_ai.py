@@ -79,10 +79,10 @@ def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatc
     assert captured["timeout"] == 120
 
 
-def test_settings_default_to_claude_and_manual_knowledge_sync(tmp_path):
+def test_settings_default_to_deepseek_and_manual_knowledge_sync(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    assert settings.get()["ai_provider"] == "anthropic"
-    assert settings.get()["ai_model"] == "claude-sonnet-4-5"
+    assert settings.get()["ai_provider"] == "deepseek"
+    assert settings.get()["ai_model"] == "deepseek-chat"
     assert settings.get()["ollama_model"] == "qwen2.5:7b-instruct"
     assert settings.get()["shared_knowledge_auto_sync"] is False
 
@@ -135,22 +135,18 @@ def test_shared_knowledge_default_url_uses_existing_corpus_ref(tmp_path):
     settings = Settings(tmp_path / "settings.json")
     assert "/feature/cs2-replay-final-check/research-data/knowledge.json" in settings.get()["shared_knowledge_url"]
 
-def test_anthropic_messages_api_uses_server_side_key_and_model(monkeypatch):
+def test_deepseek_chat_completions_uses_server_side_key_and_model(monkeypatch):
     captured = {}
-
     def fake_urlopen(request, timeout):
         captured["url"] = request.full_url
-        captured["key"] = request.get_header("X-api-key")
-        captured["version"] = request.get_header("Anthropic-version")
+        captured["auth"] = request.get_header("Authorization")
         captured["body"] = json.loads(request.data.decode("utf-8"))
-        return Response({"content": [{"type": "text", "text": "Разбор капитана готов."}]})
-
+        return Response({"choices": [{"message": {"content": "Разбор капитана готов."}}]})
     monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
-    result = llm._cloud_text({"system": "Ты тренер.", "prompt": "Разбери Mirage."},
-        "sk-ant-test", "claude-sonnet-4-5", 60, provider="anthropic")
+    result = llm._cloud_text({"system": "Ты тренер.", "prompt": "Разбери Mirage."}, "sk-deepseek-test", "deepseek-chat", 60, provider="deepseek")
     assert result == "Разбор капитана готов."
-    assert captured["url"] == "https://api.anthropic.com/v1/messages"
-    assert captured["key"] == "sk-ant-test"
-    assert captured["version"] == "2023-06-01"
-    assert captured["body"]["model"] == "claude-sonnet-4-5"
-    assert captured["body"]["system"] == "Ты тренер."
+    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["auth"] == "Bearer sk-deepseek-test"
+    assert captured["body"]["model"] == "deepseek-chat"
+    assert captured["body"]["messages"][0]["role"] == "system"
+    assert captured["body"]["stream"] is False
