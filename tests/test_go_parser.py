@@ -36,7 +36,7 @@ def _sample():
         "ShotEvents": [{"Tick": 145, "PlayerSteamID": 76561198000000001, "Weapon": "weapon_awp", "X": 1, "Y": 2, "Z": 3}],
         "DamageEvents": [{"Tick": 155, "AttackerSteamID": 76561198000000001,
                           "VictimSteamID": 76561198000000002, "Weapon": "ak47",
-                          "DamageHealth": 42, "DamageArmor": 10}],
+                          "DamageHealth": 42, "DamageHealthTaken": 35, "DamageArmor": 10}],
     }
 
 
@@ -60,6 +60,7 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.grenade_trajectories[0]["points"][-1]["x"] == 4
     assert match.capabilities["damage_events"] is True
     assert match.damage_events[0]["fields"]["dmg_health"] == 42
+    assert match.damage_events[0]["fields"]["dmg_health_taken"] == 35
     assert match.econ[(1, "T")].buy_type == "pistol"
     assert match.econ[(1, "CT")].buy_type == "full"
     assert match.capabilities["round_economy"] is True
@@ -165,9 +166,10 @@ def test_fallback_adr_uses_player_rounds_and_excludes_friendly_fire():
     match.damage_events.append({
         "event": "player_hurt", "tick": 160, "round": 1,
         "fields": {"attacker_steamid": sid, "victim_steamid": "76561198000000002",
-                   "dmg_health": 100, "attacker_side": "T", "victim_side": "T"},
+                   "dmg_health": 100, "dmg_health_taken": 100,
+                   "attacker_side": "T", "victim_side": "T"},
     })
     result = build_personal_stats(match, sid)
-    assert result["adr"] == 42.0
-    assert result["damage_total"] == 42.0
+    assert result["adr"] == 35.0
+    assert result["damage_total"] == 35.0
     assert result["adr_source"] == "player_hurt"
