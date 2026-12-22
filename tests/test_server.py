@@ -105,3 +105,12 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
     assert cached.status_code == 200
     assert cached.json()["status"] == "ready"
     assert len(calls) == 1
+
+
+
+def test_3d_map_status_reports_missing_job_instead_of_stalling(tmp_path):
+    c = client(tmp_path, weak_opening_match())
+    response = c.get("/api/3d-viewer/map/de_mirage/123-456")
+    assert response.status_code == 200
+    assert response.json()["status"] == "error"
+    assert "Запросите карту повторно" in response.json()["error"]
