@@ -87,7 +87,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'data-player-id="' in html and "match-player-kda" in html
     assert "winner_side" in html and "attacker_side" in html and "victim_side" in html
     assert '/3d-viewer/?demo=' in html
-    assert 'team_contribution?.players' in html
+    assert 'function buildMatchTeamContext()' in html
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
