@@ -690,6 +690,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                                 args.extend(["--gltf_mesh_list", mesh_filter])
                             try:
                                 with source2viewer_lock:
+                                    remaining = export_deadline - time.monotonic()
+                                    if remaining <= 0:
+                                        last_error = "Экспорт модели превысил общий лимит 15 минут"
+                                        break
                                     completed = subprocess.run(
                                         args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=min(600, max(1, int(remaining))),
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
