@@ -47,7 +47,7 @@ func TestReplayDataToProtoRoundTrip(t *testing.T) {
 	if len(got.GetKills()) != 1 || !got.GetKills()[0].GetIsHeadshot() || !got.GetKills()[0].GetThroughSmoke() {
 		t.Fatalf("kill fields were not preserved: %+v", got.GetKills())
 	}
-	if len(got.GetNades()) != 1 || len(got.GetNades()[0].GetTrajectory3D()) != 1 || got.GetNades()[0].GetDetonationTick() != 240 {
+	if len(got.GetNades()) != 1 || len(got.GetNades()[0].GetTrajectory_3D()) != 1 || got.GetNades()[0].GetDetonationTick() != 240 {
 		t.Fatalf("nade fields were not preserved: %+v", got.GetNades())
 	}
 	if len(got.GetFlashes()) != 1 || got.GetFlashes()[0].GetEndTick() != 460 {
