@@ -2083,10 +2083,14 @@ export class ReplayScene {
 
   private disposeMapRoot(root: Object3D): void {
     const textures = new Set<{ dispose: () => void }>();
+    const originalMaterials = new Set<Material>();
     root.traverse((object) => {
       if (!(object instanceof Mesh)) return;
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      for (const material of materials) {
+      const current = Array.isArray(object.material) ? object.material : [object.material];
+      const stored = object.userData.sourceMaterial as Material | Material[] | undefined;
+      const originals = stored ? (Array.isArray(stored) ? stored : [stored]) : [];
+      originals.forEach((material) => originalMaterials.add(material));
+      for (const material of [...current, ...originals]) {
         for (const value of Object.values(material)) {
           const candidates = Array.isArray(value) ? value : [value];
           for (const candidate of candidates) {
@@ -2102,6 +2106,7 @@ export class ReplayScene {
       }
     });
     this.disposeObject(root);
+    originalMaterials.forEach((material) => material.dispose());
     textures.forEach((texture) => texture.dispose());
   }
 
