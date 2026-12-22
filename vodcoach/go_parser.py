@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -18,6 +19,64 @@ from .demo_files import DemoSizeLimitError, prepare_demo_file
 
 class GoParserError(RuntimeError):
     pass
+
+
+_PARSER_PROCESS_LOCK = threading.Lock()
+_PARSER_PROCESSES: set[subprocess.Popen] = set()
+
+
+def shutdown_parser_processes() -> None:
+    """Terminate parser subprocesses owned by this Python process."""
+    with _PARSER_PROCESS_LOCK:
+        active = list(_PARSER_PROCESSES)
+    for process in active:
+        if process.poll() is None:
+            try:
+                process.terminate()
+            except OSError:
+                pass
+    for process in active:
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        except OSError:
+            pass
+
+
+def _run_parser_process(args: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
+    process = subprocess.Popen(
+        args, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    with _PARSER_PROCESS_LOCK:
+        _PARSER_PROCESSES.add(process)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+    except subprocess.TimeoutExpired as exc:
+        if process.poll() is None:
+            process.terminate()
+        try:
+            stdout, stderr = process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            stdout, stderr = process.communicate()
+        raise subprocess.TimeoutExpired(args, timeout, output=stdout, stderr=stderr) from exc
+    except BaseException:
+        if process.poll() is None:
+            try:
+                process.terminate()
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        raise
+    finally:
+        with _PARSER_PROCESS_LOCK:
+            _PARSER_PROCESSES.discard(process)
 
 
 def _parser_executable() -> Path:
@@ -393,10 +452,9 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
         decompress_seconds = time.perf_counter() - decompress_started
         parse_started = time.perf_counter()
         say("Парсинг демки (demoinfocs)")
-        completed = subprocess.run(
+        completed = _run_parser_process(
             [str(executable), str(demo), "--json-output", str(output)],
-            cwd=str(executable.parent), capture_output=True, text=True, timeout=900,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            cwd=executable.parent, timeout=900,
         )
         if completed.returncode:
             try:
