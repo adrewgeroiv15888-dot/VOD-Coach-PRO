@@ -58,6 +58,8 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert '@media(max-width:560px)' in html
     assert '@media(max-width:1100px){.layout{grid-template-columns:1fr}' not in html
     assert 'grid-template-areas:"sidebar workspace" !important' in html
+    assert 'grid-template-columns:clamp(190px, 19vw, 244px) minmax(0,1fr) !important' in html
+    assert '@media (max-width:760px)' in html
     assert 'grid-area:sidebar !important' in html
     assert 'grid-area:workspace !important' in html
 
