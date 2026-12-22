@@ -140,7 +140,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         if not sid or sid == "0":
             continue
         tick = int(frame.get("Tick") or 0)
-        frame_by_player.setdefault(sid, []).append(frame)
+        frame_by_player.setdefault(sid, []).append((tick, _side(frame.get("Team"))))
         rd = round_for_tick(tick)
         if rd is None:
             continue
@@ -192,7 +192,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         # Some demos leave disconnected participants unassigned in the final
         # scoreboard. Recover their stable team identity from their last
         # recorded in-game side so opponent contribution is not silently lost.
-        observed_team = next((_side(f.get("Team")) for f in reversed(player_frames) if _side(f.get("Team"))), None)
+        observed_team = next((team for _tick, team in reversed(player_frames) if team), None)
         if sid not in players:
             players[sid] = {"name": sid, "team": observed_team, "user_id": None}
         elif not players[sid].get("team") and observed_team:
@@ -204,8 +204,13 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
 
     frame_ticks = {}
     for sid, candidates in frame_by_player.items():
-        candidates.sort(key=lambda f: int(f.get("Tick") or 0))
-        frame_ticks[sid] = [int(f.get("Tick") or 0) for f in candidates]
+        candidates.sort(key=lambda item: item[0])
+        frame_ticks[sid] = [item[0] for item in candidates]
+
+    # The normalized frame arrays are now independent; keep only the compact
+    # per-player tick/team index needed to resolve kill and damage attribution.
+    data.pop("PlayerFrames", None)
+    del frames
 
     def side_at(sid, tick):
         candidates = frame_by_player.get(str(sid), [])
@@ -214,13 +219,13 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         ticks = frame_ticks[str(sid)]
         index = bisect_left(ticks, tick)
         if index <= 0:
-            frame = candidates[0]
+            observed_side = candidates[0][1]
         elif index >= len(candidates):
-            frame = candidates[-1]
+            observed_side = candidates[-1][1]
         else:
             before, after = candidates[index - 1], candidates[index]
-            frame = before if tick - ticks[index - 1] <= ticks[index] - tick else after
-        return _side(frame.get("Team")) or players.get(str(sid), {}).get("team")
+            observed_side = before[1] if tick - ticks[index - 1] <= ticks[index] - tick else after[1]
+        return observed_side or players.get(str(sid), {}).get("team")
 
     kills, post, outside = [], [], []
     raw_kills = data.get("Kills") or []
