@@ -17,12 +17,14 @@ import {
   PCFSoftShadowMap,
   Euler,
   Group,
+  InstancedMesh,
   Line,
   LineBasicMaterial,
   LoadingManager,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Matrix4,
   NoBlending,
   NormalBlending,
   PerspectiveCamera,
@@ -38,6 +40,7 @@ import {
   TextureLoader,
   Vector2,
   Vector3,
+  Quaternion,
   WebGLRenderer
 } from 'three';
 import type { AnimationAction, AnimationClip, Material, Object3D } from 'three';
@@ -172,10 +175,10 @@ interface NoiseVisual {
   circle: Mesh<CircleGeometry, MeshBasicMaterial>;
 }
 
-interface MuzzleFlashVisual {
+interface MuzzleFlashEvent {
   startTick: number;
   endTick: number;
-  mesh: Mesh<SphereGeometry, MeshBasicMaterial>;
+  position: Vector3;
 }
 
 interface FlashVisibility {
@@ -194,7 +197,9 @@ export class ReplayScene {
   private readonly droppedEquipment = new Group();
   private readonly noises = new Group();
   private readonly muzzleFlashes = new Group();
-  private readonly muzzleFlashVisuals: MuzzleFlashVisual[] = [];
+  private readonly muzzleFlashEvents: MuzzleFlashEvent[] = [];
+  private readonly activeMuzzleFlashIndices: number[] = [];
+  private muzzleFlashInstances: InstancedMesh<SphereGeometry, MeshBasicMaterial> | null = null;
   private readonly playerVisuals = new Map<bigint, PlayerVisual>();
   private readonly agentTemplates = new Map<number, { scene: Object3D; animations: AnimationClip[] }>();
   private readonly agentTextures = new Set<Texture>();
@@ -345,6 +350,9 @@ export class ReplayScene {
     this.disposeObject(this.droppedEquipment);
     this.disposeObject(this.noises);
     this.disposeObject(this.muzzleFlashes);
+    this.muzzleFlashInstances = null;
+    this.muzzleFlashEvents.length = 0;
+    this.activeMuzzleFlashIndices.length = 0;
     if (this.mapRoot) this.disposeMapRoot(this.mapRoot);
     this.disposeObject(this.firstPersonFlashOverlay);
     if (this.physicsRoot) this.disposeObject(this.physicsRoot);
@@ -364,7 +372,9 @@ export class ReplayScene {
     this.clearGroup(this.droppedEquipment);
     this.clearGroup(this.noises);
     this.clearGroup(this.muzzleFlashes);
-    this.muzzleFlashVisuals.length = 0;
+    this.muzzleFlashInstances = null;
+    this.muzzleFlashEvents.length = 0;
+    this.activeMuzzleFlashIndices.length = 0;
     this.playerVisuals.clear();
     this.utilityVisuals.length = 0;
     this.droppedEquipmentVisuals.length = 0;
@@ -1472,6 +1482,11 @@ export class ReplayScene {
   }
 
   private createMuzzleFlashVisuals(noises: NoiseEvent[]): void {
+    this.clearGroup(this.muzzleFlashes);
+    this.muzzleFlashInstances = null;
+    this.muzzleFlashEvents.length = 0;
+    this.activeMuzzleFlashIndices.length = 0;
+
     for (const noise of noises) {
       if (noise.noiseType !== 'shooting') continue;
       const frame = frameAt(this.frames.get(noise.steamId) ?? [], noise.tick);
@@ -1485,32 +1500,75 @@ export class ReplayScene {
         lerpAngleDegrees(a.yaw, b.yaw, alpha),
         lerpAngleDegrees(a.pitch, b.pitch, alpha)
       );
-      const mesh = new Mesh(
-        new SphereGeometry(0.075, 10, 8),
-        new MeshBasicMaterial({ color: 0xffc36a, transparent: true, opacity: 0.95, depthWrite: false })
-      );
-      sourceToThree(eyeX, eyeY, eyeZ, mesh.position);
-      mesh.position.addScaledVector(direction, 0.42);
-      mesh.renderOrder = 8;
-      mesh.visible = false;
-      this.muzzleFlashes.add(mesh);
-      this.muzzleFlashVisuals.push({
+      const position = new Vector3();
+      sourceToThree(eyeX, eyeY, eyeZ, position);
+      position.addScaledVector(direction, 0.42);
+      this.muzzleFlashEvents.push({
         startTick: noise.tick,
         endTick: Math.min(noise.endTick, noise.tick + 5),
-        mesh
+        position
       });
     }
+
+    this.muzzleFlashEvents.sort((a, b) => a.startTick - b.startTick);
+    if (!this.muzzleFlashEvents.length) return;
+
+    const instances = new InstancedMesh(
+      new SphereGeometry(0.075, 10, 8),
+      new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, depthWrite: false }),
+      this.muzzleFlashEvents.length
+    );
+    instances.frustumCulled = false;
+    const hidden = new Matrix4().makeScale(0, 0, 0);
+    const baseColor = new Color(0xffc36a);
+    for (let index = 0; index < this.muzzleFlashEvents.length; index += 1) {
+      instances.setMatrixAt(index, hidden);
+      instances.setColorAt(index, baseColor);
+    }
+    instances.instanceMatrix.needsUpdate = true;
+    if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
+    instances.renderOrder = 8;
+    this.muzzleFlashInstances = instances;
+    this.muzzleFlashes.add(instances);
   }
 
   private updateMuzzleFlashes(): void {
-    for (const flash of this.muzzleFlashVisuals) {
-      const active = this.tick >= flash.startTick && this.tick <= flash.endTick;
-      flash.mesh.visible = active;
-      if (!active) continue;
-      const progress = (this.tick - flash.startTick) / Math.max(1, flash.endTick - flash.startTick);
-      flash.mesh.material.opacity = 0.95 * (1 - progress);
-      flash.mesh.scale.setScalar(0.75 + (1 - progress) * 0.55);
+    const instances = this.muzzleFlashInstances;
+    if (!instances) return;
+
+    const matrix = new Matrix4();
+    const quaternion = new Quaternion();
+    const scale = new Vector3();
+    const color = new Color(0xffc36a);
+    const hidden = new Matrix4().makeScale(0, 0, 0);
+
+    for (const index of this.activeMuzzleFlashIndices) instances.setMatrixAt(index, hidden);
+    this.activeMuzzleFlashIndices.length = 0;
+
+    const minimumTick = this.tick - 5;
+    let low = 0;
+    let high = this.muzzleFlashEvents.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (this.muzzleFlashEvents[middle].startTick < minimumTick) low = middle + 1;
+      else high = middle;
     }
+
+    for (let index = low; index < this.muzzleFlashEvents.length; index += 1) {
+      const flash = this.muzzleFlashEvents[index];
+      if (flash.startTick > this.tick) break;
+      if (this.tick > flash.endTick) continue;
+      const progress = (this.tick - flash.startTick) / Math.max(1, flash.endTick - flash.startTick);
+      const opacity = 0.95 * (1 - progress);
+      const visualScale = (0.75 + (1 - progress) * 0.55) * Math.max(0, opacity);
+      matrix.compose(flash.position, quaternion, scale.setScalar(visualScale));
+      instances.setMatrixAt(index, matrix);
+      instances.setColorAt(index, color.setHex(0xffc36a).multiplyScalar(opacity));
+      this.activeMuzzleFlashIndices.push(index);
+    }
+
+    instances.instanceMatrix.needsUpdate = true;
+    if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
   }
 
   private updateUtilities(): void {
