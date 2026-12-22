@@ -368,7 +368,7 @@ type killRecord struct {
 	victim uint64
 }
 
-func isTradeKill(previous killRecord, currentKiller, currentVictim uint64, currentTick, tradeWindowTicks int, previousVictimIsTeammate bool) bool {
+func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWindowTicks int, previousVictimIsTeammate bool) bool {
 	return previous.killer == currentVictim &&
 		currentTick >= previous.tick &&
 		currentTick-previous.tick <= tradeWindowTicks &&
@@ -504,7 +504,7 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		// A trade is a kill of the player who just killed one of our teammates.
 		tradeWindowTicks := secondsToTicks(4, p)
 		for _, prev := range r.recentKills {
-			if isTradeKill(prev, kill.KillerSteamID, e.Victim.SteamID64, tick, tradeWindowTicks,
+			if isTradeKill(prev, e.Victim.SteamID64, tick, tradeWindowTicks,
 				isTeamMate(prev.victim, e.Killer.SteamID64, p)) {
 				r.roundStats[roundNum].trades[e.Killer.SteamID64] = true
 			}
