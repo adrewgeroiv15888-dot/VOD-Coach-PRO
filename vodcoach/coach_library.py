@@ -2,7 +2,7 @@
 
 Ingests authorized YouTube URLs and local MP4 files, extracts audio/transcripts
 using optional local tools, stores timestamped knowledge chunks, and retrieves
-grounded references for the AI coach. It does not fine-tune Claude.
+grounded references for the AI coach. It does not fine-tune any model.
 """
 from __future__ import annotations
 
