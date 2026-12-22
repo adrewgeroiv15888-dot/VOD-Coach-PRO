@@ -247,6 +247,7 @@ class JobManager:
                 sampler = PeakMemory(proc.pid).start()
                 terminal = self._supervise(job, proc, q)
                 if terminal[0] == "done_file":
+                    proc.join(timeout=5)  # release the worker's result object before parent deserialization
                     with Path(terminal[1]).open("r", encoding="utf-8") as stream:
                         result = json.load(stream)
                     terminal = ("done", result, terminal[2])
