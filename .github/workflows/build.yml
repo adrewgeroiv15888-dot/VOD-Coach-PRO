@@ -26,6 +26,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not install pip-audit" }
           pip-audit -r requirements-dev.txt -r requirements-media.txt
           if ($LASTEXITCODE -ne 0) { throw "Python dependency audit found vulnerable packages" }
+          ruff check vodcoach run_app.py
+          if ($LASTEXITCODE -ne 0) { throw "Python Ruff checks failed" }
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
