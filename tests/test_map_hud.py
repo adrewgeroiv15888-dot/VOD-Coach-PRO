@@ -52,8 +52,12 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'data-speed="2"' in html and 'data-speed="4"' in html and 'data-speed="8"' in html
     assert 'function startReplay2D()' in html and 'frameTick+0.12*replay2dSpeed' in html
     assert 'setupReplay().then(()=>startReplay2D())' in html
-    assert 'height:100vh;min-height:0;max-height:100vh;overflow-y:auto' in html
-    assert 'height:clamp(440px,calc(100vh - 280px),820px)' in html
+    # Desktop shell uses the viewport as its containing block; the workspace scrolls internally.
+    assert "body { height:100dvh; }" in html
+    assert "body > .layout" in html and "height:100%;" in html
+    assert "min-height:0 !important;" in html
+    assert "overflow-y:auto !important;" in html
+    assert "height:clamp(280px, calc(100dvh - 470px), 520px) !important;" in html
     assert "function drawMap()" in html
     assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
     assert "rounds.map((r,i)" in html
