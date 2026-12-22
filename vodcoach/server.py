@@ -17,6 +17,7 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
@@ -127,6 +128,7 @@ def _configured_ai_model(config: dict, task: str = "demo") -> str:
 def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
                max_job_seconds: float | None = None) -> FastAPI:
     app = FastAPI(title="VOD Coach PRO", version=__version__)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
     dirs = ensure_dirs()
     settings = Settings(dirs["home"] / "settings.json")
     store = store or Store()
