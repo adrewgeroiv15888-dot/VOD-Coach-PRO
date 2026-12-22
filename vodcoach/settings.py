@@ -13,7 +13,7 @@ log = logging.getLogger("vodcoach.settings")
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
-    "ai_provider": "groq", "ai_api_key": "", "ai_model": "openai/gpt-oss-120b",
+    "ai_provider": "openai", "ai_api_key": "", "ai_model": "gpt-6-luna",
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": True,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
