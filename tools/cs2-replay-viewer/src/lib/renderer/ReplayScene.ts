@@ -200,6 +200,11 @@ export class ReplayScene {
   private readonly muzzleFlashEvents: MuzzleFlashEvent[] = [];
   private readonly activeMuzzleFlashIndices: number[] = [];
   private muzzleFlashInstances: InstancedMesh<SphereGeometry, MeshBasicMaterial> | null = null;
+  private readonly muzzleFlashMatrix = new Matrix4();
+  private readonly muzzleFlashQuaternion = new Quaternion();
+  private readonly muzzleFlashScale = new Vector3();
+  private readonly muzzleFlashColor = new Color(0xffc36a);
+  private readonly hiddenMuzzleFlashMatrix = new Matrix4().makeScale(0, 0, 0);
   private readonly playerVisuals = new Map<bigint, PlayerVisual>();
   private readonly agentTemplates = new Map<number, { scene: Object3D; animations: AnimationClip[] }>();
   private readonly agentTextures = new Set<Texture>();
@@ -1519,8 +1524,8 @@ export class ReplayScene {
       this.muzzleFlashEvents.length
     );
     instances.frustumCulled = false;
-    const hidden = new Matrix4().makeScale(0, 0, 0);
-    const baseColor = new Color(0xffc36a);
+    const hidden = this.hiddenMuzzleFlashMatrix;
+    const baseColor = this.muzzleFlashColor;
     for (let index = 0; index < this.muzzleFlashEvents.length; index += 1) {
       instances.setMatrixAt(index, hidden);
       instances.setColorAt(index, baseColor);
@@ -1536,11 +1541,11 @@ export class ReplayScene {
     const instances = this.muzzleFlashInstances;
     if (!instances) return;
 
-    const matrix = new Matrix4();
-    const quaternion = new Quaternion();
-    const scale = new Vector3();
-    const color = new Color(0xffc36a);
-    const hidden = new Matrix4().makeScale(0, 0, 0);
+    const matrix = this.muzzleFlashMatrix;
+    const quaternion = this.muzzleFlashQuaternion;
+    const scale = this.muzzleFlashScale;
+    const color = this.muzzleFlashColor;
+    const hidden = this.hiddenMuzzleFlashMatrix;
 
     for (const index of this.activeMuzzleFlashIndices) instances.setMatrixAt(index, hidden);
     this.activeMuzzleFlashIndices.length = 0;
