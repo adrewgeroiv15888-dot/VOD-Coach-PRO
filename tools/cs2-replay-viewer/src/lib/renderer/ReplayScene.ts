@@ -22,6 +22,7 @@ import {
   LoadingManager,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   NoBlending,
   NormalBlending,
   PerspectiveCamera,
@@ -37,7 +38,7 @@ import {
   Vector3,
   WebGLRenderer
 } from 'three';
-import type { AnimationAction, AnimationClip, Material, MeshStandardMaterial, Object3D } from 'three';
+import type { AnimationAction, AnimationClip, Material, Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinnedModel } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type {
