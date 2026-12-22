@@ -1303,12 +1303,12 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 	// ADR and utility damage are enemy-impact metrics; friendly fire is retained
 	// in the raw damage event stream but excluded from these aggregates.
 	if e.Attacker.Team != e.Player.Team {
-		// HealthDamageTaken excludes over-damage and matches the ADR convention
-		// documented by demoinfocs-golang; keep raw HealthDamage in event telemetry.
-		stats.totalDamage += e.HealthDamageTaken
+		// HLTV-style ADR uses the raw game-event dmg_health value. Keep
+		// HealthDamageTaken separately in DamageEvent for actual HP-loss analysis.
+		stats.totalDamage += e.HealthDamage
 		if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
 			e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
-			stats.utilityDamage += e.HealthDamageTaken
+			stats.utilityDamage += e.HealthDamage
 		}
 	}
 }
