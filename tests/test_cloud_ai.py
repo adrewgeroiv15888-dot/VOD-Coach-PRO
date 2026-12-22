@@ -129,3 +129,8 @@ def test_explain_includes_shared_cases_as_reference_only(monkeypatch):
     assert result["text"] == "Разбор с историческим контекстом."
     assert "shared_reference_cases" in captured["prompt"]
     assert "не доказательство для текущего эпизода" in captured["prompt"]
+
+
+def test_shared_knowledge_default_url_uses_existing_corpus_ref(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    assert "/feature/cs2-replay-final-check/research-data/knowledge.json" in settings.get()["shared_knowledge_url"]
