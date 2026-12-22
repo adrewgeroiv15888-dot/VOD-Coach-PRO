@@ -127,6 +127,7 @@ class Match:
     shot_events: list = field(default_factory=list)  # all parsed shots with tick and player state
     damage_events: list = field(default_factory=list)  # all parsed player_hurt events
     bomb_events: list = field(default_factory=list)  # pickup/drop/plant/defuse/explosion events
+    bomb_time_seconds: float = 40.0  # authoritative timer from demo header
     blind_events: list = field(default_factory=list)  # flash blind events where available
     chat_events: list = field(default_factory=list)  # recorded text chat only; not voice
     raw_events: list = field(default_factory=list)  # additional high-value raw game events
