@@ -15,6 +15,9 @@ import hashlib
 import threading
 from importlib.util import find_spec
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
@@ -84,6 +87,10 @@ class Map3DReq(BaseModel):
     game_path: str = ""
 
 
+class FaceitResolveReq(BaseModel):
+    steamids: list[str]
+
+
 class ReportReq(BaseModel):
     match_id: str
     steamid: str
@@ -142,6 +149,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                              loader_spec=loader_spec or "vodcoach.parser:load_demo",
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
     app.state.jobs = manager
+    faceit_cache: dict[str, tuple[float, dict | None]] = {}
+    faceit_cache_lock = threading.Lock()
     map_preparation_lock = threading.Lock()
     map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
@@ -236,6 +245,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def public_settings():
         data = settings.get()
         data["ai_key_configured"] = bool(data.pop("ai_api_key", ""))
+        data["faceit_key_configured"] = bool(data.pop("faceit_api_key", ""))
         return data
 
     @app.get("/api/3d-viewer/status")
