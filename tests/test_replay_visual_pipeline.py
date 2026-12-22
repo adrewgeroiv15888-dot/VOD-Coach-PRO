@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "tools" / "cs2-replay-viewer" / "src" / "lib" / "renderer" / "ReplayScene.ts"
 FRONTEND = ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "src" / "main.ts"
+SERVER = ROOT / "vodcoach" / "server.py"
 
 
 def test_replay_opens_with_original_pbr_materials_and_lighting():
@@ -48,3 +49,18 @@ def test_embedded_viewer_has_user_selectable_cs2_visual_mode():
     assert 'id="render-mode"' in html
     assert "Режим CS2" in frontend
     assert "Аналитический режим" in frontend
+
+
+def test_source2_export_resolves_external_cs2_dependencies():
+    server = SERVER.read_text(encoding="utf-8")
+    assert '"--game", str(vpk.parents[1])' in server
+    assert '"--game", str(pak.parent)' in server
+    assert '"--gltf_export_animations"' in server
+    assert '"--gltf_textures_adapt"' in server
+
+
+def test_replay_viewer_does_not_launch_external_cs2_client():
+    server = SERVER.read_text(encoding="utf-8")
+    frontend = FRONTEND.read_text(encoding="utf-8")
+    assert "subprocess.Popen" not in server[server.find('def prepare_3d_map'):server.find('@app.get("/api/3d-viewer/maps')]
+    assert "window.open(" not in frontend
