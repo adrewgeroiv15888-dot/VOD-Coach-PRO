@@ -456,7 +456,6 @@ function buildMatchTeamContext(){
  const observe=(sid,side,round,tick)=>{sid=String(sid||"");side=normMatchSide(side);if(!sid||!side)return;const old=firstSide.get(sid);if(!old||Number(round||999999)<Number(old.round||999999)||(Number(round||999999)===Number(old.round||999999)&&Number(tick||0)<Number(old.tick||0)))firstSide.set(sid,{side,round:Number(round||999999),tick:Number(tick||0)})};
  for(const s of snaps)observe(s.steamid,s.side,s.round,s.tick);
  for(const k of kills){observe(k.attacker,k.attacker_side,k.round,k.tick);observe(k.victim,k.victim_side,k.round,k.tick)}
- for(const id of ids)if(!firstSide.has(id)){const side=normMatchSide(players[id]?.team);if(side)firstSide.set(id,{side,round:999999,tick:0})}
  const teamForPlayer={};for(const id of ids){const side=firstSide.get(id)?.side;if(side)teamForPlayer[id]=side==="T"?"A":"B"}
  const sideAByRound=new Map(),rounds=analysis?.rounds||[];
  let previousA=null;
@@ -465,14 +464,14 @@ function buildMatchTeamContext(){
   for(const s of snaps)if(Number(s.round)===n&&teamForPlayer[String(s.steamid)]==="A"){const side=normMatchSide(s.side);if(side)votes.push(side)}
   if(!votes.length)for(const k of kills)if(Number(k.round)===n){if(teamForPlayer[String(k.attacker)]==="A"&&normMatchSide(k.attacker_side))votes.push(normMatchSide(k.attacker_side));if(teamForPlayer[String(k.victim)]==="A"&&normMatchSide(k.victim_side))votes.push(normMatchSide(k.victim_side))}
   if(votes.length){const t=votes.filter(x=>x==="T").length,ct=votes.length-t;previousA=t>=ct?"T":"CT";sideAByRound.set(n,previousA)}
-  else if(previousA)sideAByRound.set(n,previousA);
+  else if(previousA){if(n===13)previousA=previousA==="T"?"CT":"T";sideAByRound.set(n,previousA)}
  }
  return {teamForPlayer,sideAByRound,ids};
 }
 function renderPlayerStats(){
  const players=analysis?.players||{},kills=analysis?.kills||[],ctx=buildMatchTeamContext(),rows=Object.entries(players).map(([id,p])=>{
   const mine=kills.filter(k=>String(k.attacker||"")===String(id)),lost=kills.filter(k=>String(k.victim||"")===String(id)),assists=kills.filter(k=>String(k.assister||"")===String(id));
-  const hs=mine.filter(k=>k.headshot).length,team=ctx.teamForPlayer[id]==="A"?"Команда A":ctx.teamForPlayer[id]==="B"?"Команда B":"Команда не определена",name=p.name||id,kd=lost.length?(mine.length/lost.length).toFixed(2):mine.length?"∞":"0.00";
+  const hs=mine.filter(k=>k.headshot).length,team=ctx.teamForPlayer[id]==="A"?"Команда A":ctx.teamForPlayer[id]==="B"?"Команда B":"Сторона не подтверждена",name=p.name||id,kd=lost.length?(mine.length/lost.length).toFixed(2):mine.length?"∞":"0.00";
   return {id,name,team,k:mine.length,d:lost.length,a:assists.length,hs,kd};
  }).sort((a,b)=>a.team.localeCompare(b.team)||b.k-a.k||a.name.localeCompare(b.name));
  const cards=rows.map(p=>'<article class="match-player-card '+(String(p.id)===String(selected)?"selected":"")+'" data-player-id="'+esc(p.id)+'"><div class="match-player-head"><b>'+esc(p.name)+'</b><span>'+esc(p.team)+'</span></div><div class="match-player-kda"><div><small>K</small><strong>'+p.k+'</strong></div><div><small>D</small><strong>'+p.d+'</strong></div><div><small>A</small><strong>'+p.a+'</strong></div><div><small>K/D</small><strong>'+p.kd+'</strong></div></div><div class="match-player-foot"><span>HS '+p.hs+'</span><span>'+esc(p.id)+'</span></div></article>').join("");
