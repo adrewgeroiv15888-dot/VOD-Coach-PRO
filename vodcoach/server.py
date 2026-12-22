@@ -714,7 +714,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_moment(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
+            return llm.explain_moment(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=_configured_ai_model(cfg), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
         except Exception as e:
             raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
 
@@ -722,7 +722,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_demo(attach_shared_examples(req.analysis), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
+            return llm.explain_demo(attach_shared_examples(req.analysis), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=_configured_ai_model(cfg), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
         except Exception as e:
             raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
