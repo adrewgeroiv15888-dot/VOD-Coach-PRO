@@ -180,9 +180,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.on_event("shutdown")
     def shutdown_resources():
-        source2viewer_shutdown_event.set()
-        with source2viewer_process_lock:
-            active_extractors = list(source2viewer_processes)
+        external_process_shutdown_event.set()
+        with external_process_lock:
+            active_extractors = list(external_processes)
         for process in active_extractors:
             if process.poll() is None:
                 try:
@@ -203,9 +203,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     faceit_cache_lock = threading.Lock()
     map_preparation_lock = threading.Lock()
     source2viewer_lock = threading.Lock()
-    source2viewer_process_lock = threading.Lock()
-    source2viewer_processes: set[subprocess.Popen] = set()
-    source2viewer_shutdown_event = threading.Event()
+    external_process_lock = threading.Lock()
+    external_processes: set[subprocess.Popen] = set()
+    external_process_shutdown_event = threading.Event()
     agent_preparation_lock = threading.Lock()
     replay_parse_lock = threading.Lock()
     map_preparation_jobs: dict[str, dict] = {}
@@ -378,10 +378,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(409, "3D-парсер уже обрабатывает другую демку. Дождись завершения текущего разбора.")
         try:
             demo_to_parse = prepare_demo_file(source_demo, unpacked)
-            completed = subprocess.run(
+            completed = _run_external_process(
                 [str(parser_exe), str(demo_to_parse), "--output", str(output)],
-                cwd=str(parser_exe.parent), capture_output=True, text=True, timeout=900,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                cwd=parser_exe.parent, timeout=900,
             )
             if completed.returncode != 0:
                 detail = completed.stderr.strip() or completed.stdout.strip() or "3D parser failed"
@@ -439,18 +438,18 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             finally:
                 replay_parse_lock.release()
 
-    def _run_source2viewer(args: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
-        if source2viewer_shutdown_event.is_set():
+    def _run_external_process(args: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
+        if external_process_shutdown_event.is_set():
             raise RuntimeError("Приложение завершает работу; запуск Source2Viewer отменён")
         process = subprocess.Popen(
             args, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        with source2viewer_process_lock:
-            if source2viewer_shutdown_event.is_set():
+        with external_process_lock:
+            if external_process_shutdown_event.is_set():
                 process.terminate()
             else:
-                source2viewer_processes.add(process)
+                external_processes.add(process)
         try:
             stdout, stderr = process.communicate(timeout=timeout)
             return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
@@ -464,8 +463,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 stdout, stderr = process.communicate()
             raise subprocess.TimeoutExpired(args, timeout, output=stdout, stderr=stderr) from exc
         finally:
-            with source2viewer_process_lock:
-                source2viewer_processes.discard(process)
+            with external_process_lock:
+                external_processes.discard(process)
 
     def _steam_cs2_candidates() -> list[Path]:
         roots: list[Path] = []
@@ -590,7 +589,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
             ]
             with source2viewer_lock:
-                completed = _run_source2viewer(args, cwd=extractor.parent, timeout=1800)
+                completed = _run_external_process(args, cwd=extractor.parent, timeout=1800)
             if completed.returncode != 0 or not scene.is_file():
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
@@ -739,7 +738,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                                     if remaining <= 0:
                                         last_error = "Экспорт модели превысил общий лимит 15 минут"
                                         break
-                                    completed = _run_source2viewer(
+                                    completed = _run_external_process(
                                         args, cwd=extractor.parent, timeout=min(600, max(1, int(remaining)))
                                     )
                             except subprocess.TimeoutExpired:
