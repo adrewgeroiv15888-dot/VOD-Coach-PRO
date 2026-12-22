@@ -58,12 +58,12 @@ def build_micro_analysis(match, steamid: str) -> dict:
     for event in match.shot_events or []:
         sid, tick, weapon = _shot_fields(event)
         if sid == str(steamid) and tick:
-            shots.append((int(event.get("round") or 0), tick, weapon))
+            shots.append((int(event.get("round") or 0), tick, weapon, dict(event.get("fields") or {})))
     shots.sort(key=lambda row: row[1])
 
     measured = []
     unknown_speed = 0
-    for rnd, tick, weapon in shots:
+    for rnd, tick, weapon, shot_fields in shots:
         candidates = frames_by_round.get(rnd, [])
         ticks = frame_ticks.get(rnd, [])
         index = bisect_right(ticks, tick) - 1
@@ -77,7 +77,7 @@ def build_micro_analysis(match, steamid: str) -> dict:
         threshold = max_speed * 0.34 if max_speed else None
         moving = speed is not None and threshold is not None and speed > threshold
         row = {
-            "round": rnd, "tick": tick, "weapon": weapon or None,
+            "round": rnd, "tick": tick, "weapon": weapon or None,\n            "view_yaw": shot_fields.get("yaw"), "view_pitch": shot_fields.get("pitch"),\n            "eye_position_available": bool(shot_fields.get("has_eye_position")),
             "horizontal_speed": round(speed, 1) if speed is not None else None,
             "movement_threshold": round(threshold, 1) if threshold is not None else None,
             "moving_at_shot": moving if speed is not None and threshold is not None else None,
