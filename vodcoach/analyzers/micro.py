@@ -90,12 +90,13 @@ def build_micro_analysis(match, steamid: str) -> dict:
             "sample_quality": "nearby" if age is not None and age <= max(4, int(match.tick_rate / 8)) else "stale_or_missing",
             "evidence": "measured player velocity from demo frame" if speed is not None else "velocity unavailable",
         }
-        if row["moving_at_shot"] is None:
+        if speed is None:
             unknown_speed += 1
         measured.append(row)
 
     moving_shots = sum(1 for row in measured if row["moving_at_shot"] is True)
     known_shots = sum(1 for row in measured if row["moving_at_shot"] is not None)
+    shots_with_speed = sum(1 for row in measured if row["horizontal_speed"] is not None)
     # Group consecutive shots into firing sequences. This labels the observed cadence,
     # not whether the player should have chosen that cadence in the situation.
     sequences = []
@@ -120,7 +121,9 @@ def build_micro_analysis(match, steamid: str) -> dict:
         ],
         "summary": {
             "shots": len(measured),
-            "shots_with_speed": known_shots,
+            "shots_with_speed": shots_with_speed,
+            "shots_with_movement_assessment": known_shots,
+            "shots_without_movement_assessment": len(measured) - known_shots,
             "shots_without_speed": unknown_speed,
             "moving_shots": moving_shots,
             "shots_with_observed_braking": sum(1 for row in measured if row.get("braking_before_shot") is True),
