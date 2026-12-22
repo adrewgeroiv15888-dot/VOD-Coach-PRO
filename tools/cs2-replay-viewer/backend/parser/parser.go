@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	smokeDurationTicks = 18 * 64
-	fireDurationTicks  = 7 * 64
+	smokeDurationTicks       = 18 * 64
+	fireDurationTicks        = 7 * 64
+	playerFrameSampleInterval = 4 // 16 Hz at the usual 64-tick server rate; smooth replay without multi-million-row demos.
 )
 
 type ReplayData struct {
@@ -1271,6 +1272,13 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	r.recordDroppedEquipment(p, tick)
 	r.recordGrenadeProjectiles(p, tick)
 	r.extendDroppedDefuseKits(tick)
+
+	// World/equipment events are still tracked every tick, but player snapshots
+	// are sampled at 16 Hz. Capturing all 64 ticks per second multiplies replay
+	// payload size and memory use by four without a meaningful visual gain.
+	if tick%playerFrameSampleInterval != 0 {
+		return
+	}
 
 	defuseKitDrops := make([]PlayerFrame, 0)
 	defuseKitPickups := make([]PlayerFrame, 0)
