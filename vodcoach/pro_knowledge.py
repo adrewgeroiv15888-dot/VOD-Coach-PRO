@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .parser import load_demo, DemoParseError
+from .analyzers.context import _initial_alive_count
 
 log = logging.getLogger("vodcoach.pro_knowledge")
 DEMO_SUFFIXES = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
@@ -33,11 +34,13 @@ def _round_state(match, round_no: int) -> dict:
     if rd is None:
         return {}
     kills = [k for k in match.kills if k.round == round_no and k.is_duel]
-    ct_dead = {k.victim for k in kills if k.victim_side == "CT"}
-    t_dead = {k.victim for k in kills if k.victim_side == "T"}
+    all_deaths = [k for k in match.kills if k.round == round_no and k.victim
+                  and k.victim_side in {"CT", "T"}]
+    ct_dead = {k.victim for k in all_deaths if k.victim_side == "CT"}
+    t_dead = {k.victim for k in all_deaths if k.victim_side == "T"}
     return {
-        "ct_alive_estimate": max(0, 5 - len(ct_dead)),
-        "t_alive_estimate": max(0, 5 - len(t_dead)),
+        "ct_alive_estimate": max(0, _initial_alive_count(match, round_no, "CT") - len(ct_dead)),
+        "t_alive_estimate": max(0, _initial_alive_count(match, round_no, "T") - len(t_dead)),
         "kills_recorded": len(kills),
         "winner_side": rd.winner_side,
         "round_start_tick": rd.start_tick,
@@ -46,7 +49,7 @@ def _round_state(match, round_no: int) -> dict:
 
 
 def extract_episodes(match, source_file: str, team: str = "") -> list[dict]:
-    """Build round, engagement and utility episodes from facts already normalized by Awpy."""
+    """Build round, engagement and utility episodes from facts normalized by the DEM parser."""
     episodes: list[dict] = []
     tick_rate = float(match.tick_rate or 64.0)
     snapshots = match.map_snapshots or []
