@@ -5,6 +5,7 @@ import json
 import logging
 import base64
 import ctypes
+from ctypes import wintypes
 import os
 import threading
 import time
@@ -19,7 +20,7 @@ def _dpapi(data: bytes, *, protect: bool) -> bytes:
         raise OSError("Windows DPAPI is available only on Windows")
 
     class DATA_BLOB(ctypes.Structure):
-        _fields_ = [("cbData", ctypes.wintypes.DWORD),
+        _fields_ = [("cbData", wintypes.DWORD),
                     ("pbData", ctypes.POINTER(ctypes.c_byte))]
 
     crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
