@@ -636,7 +636,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 worker = threading.Thread(
                     target=_extract_3d_map, args=(map_name, vpk, cache, scene, marker),
                     name=f"cs2-map-{map_name}", daemon=True)
-                worker.start()
+                try:
+                    worker.start()
+                except RuntimeError as exc:
+                    map_preparation_jobs[job_key] = {"status": "error", "error": str(exc)}
+                    raise HTTPException(503, "Не удалось запустить подготовку 3D-карты") from exc
         return {"status": "preparing", "map_name": map_name, "job_id": cache_key}
 
     @app.get("/api/3d-viewer/map/{map_name}/{cache_key}")
