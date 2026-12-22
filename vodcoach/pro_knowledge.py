@@ -123,6 +123,8 @@ class ProKnowledge:
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._job: dict | None = None
+        self._shutdown_event = threading.Event()
+        self._worker: threading.Thread | None = None
         self._init_db()
 
     def _connect(self):
@@ -173,14 +175,19 @@ class ProKnowledge:
         if not files:
             raise ValueError(f"В папке нет демок .dem/.dem.gz/.dem.bz2/.dem.zst: {target}")
         with self._lock:
+            if self._worker and self._worker.is_alive():
+                raise RuntimeError("Предыдущий импорт ещё завершает работу")
             if self._job and self._job.get("status") == "running":
                 raise RuntimeError("Импорт уже выполняется")
+            self._shutdown_event.clear()
             job_id = uuid.uuid4().hex[:12]
             self._job = {"job_id": job_id, "status": "running", "total": len(files),
                          "processed": 0, "imported": 0, "skipped": 0, "failed": 0,
                          "current": "", "errors": [], "started_at": time.time()}
         worker = threading.Thread(target=self._run_import, args=(files,), daemon=True,
                                    name=f"pro-knowledge-{job_id}")
+        with self._lock:
+            self._worker = worker
         try:
             worker.start()
         except RuntimeError as exc:
@@ -188,49 +195,69 @@ class ProKnowledge:
                 if self._job and self._job.get("job_id") == job_id:
                     self._job.update({"status": "failed", "error": str(exc)[:500],
                                       "finished_at": time.time()})
+                    self._worker = None
             raise ValueError("Не удалось запустить импорт базы знаний.") from exc
         with self._lock:
             return dict(self._job)
 
     def _run_import(self, files: list[Path]):
-        for path in files:
+        try:
+            for path in files:
+                with self._lock:
+                    if self._shutdown_event.is_set() or not self._job or self._job["status"] != "running":
+                        return
+                    self._job["current"] = path.name
+                try:
+                    match = load_demo(path)
+                    episodes = extract_episodes(match, str(path))
+                    with self._connect() as db:
+                        exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
+                        if exists:
+                            with self._lock:
+                                self._job["skipped"] += 1
+                        else:
+                            db.execute("INSERT INTO demos VALUES (?,?,?,?,?,?,?,?)", (
+                                match.match_id, str(path), match.map_name, time.time(), "",
+                                len(match.rounds), len(episodes), _json(match.warnings)))
+                            db.executemany("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)", [
+                                (e["episode_id"], match.match_id, e.get("map"), e.get("round"),
+                                 e.get("kind"), e.get("team"), e.get("start_tick"), _json(e))
+                                for e in episodes
+                            ])
+                            with self._lock:
+                                self._job["imported"] += 1
+                except Exception as exc:
+                    if not self._shutdown_event.is_set():
+                        log.exception("Tier-1 demo import failed: %s", path)
+                        with self._lock:
+                            self._job["failed"] += 1
+                            self._job["errors"].append({"file": path.name, "error": str(exc)[:500]})
+                            self._job["errors"] = self._job["errors"][-20:]
+                finally:
+                    with self._lock:
+                        if self._job:
+                            self._job["processed"] += 1
+        finally:
             with self._lock:
-                if not self._job or self._job["status"] != "running":
-                    return
-                self._job["current"] = path.name
-            try:
-                match = load_demo(path)
-                episodes = extract_episodes(match, str(path))
-                with self._connect() as db:
-                    exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
-                    if exists:
-                        with self._lock:
-                            self._job["skipped"] += 1
-                    else:
-                        db.execute("INSERT INTO demos VALUES (?,?,?,?,?,?,?,?)", (
-                            match.match_id, str(path), match.map_name, time.time(), "",
-                            len(match.rounds), len(episodes), _json(match.warnings)))
-                        db.executemany("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)", [
-                            (e["episode_id"], match.match_id, e.get("map"), e.get("round"),
-                             e.get("kind"), e.get("team"), e.get("start_tick"), _json(e))
-                            for e in episodes
-                        ])
-                        with self._lock:
-                            self._job["imported"] += 1
-            except Exception as exc:
-                log.exception("Tier-1 demo import failed: %s", path)
-                with self._lock:
-                    self._job["failed"] += 1
-                    self._job["errors"].append({"file": path.name, "error": str(exc)[:500]})
-                    self._job["errors"] = self._job["errors"][-20:]
-            finally:
-                with self._lock:
-                    self._job["processed"] += 1
+                if self._job:
+                    if self._shutdown_event.is_set():
+                        self._job["status"] = "cancelled"
+                    elif self._job.get("status") == "running":
+                        self._job["status"] = "completed"
+                    self._job["finished_at"] = time.time()
+                    self._job["current"] = ""
+                self._worker = None
+
+    def shutdown(self) -> None:
+        self._shutdown_event.set()
         with self._lock:
-            if self._job:
-                self._job["status"] = "completed"
-                self._job["finished_at"] = time.time()
-                self._job["current"] = ""
+            if self._job and self._job.get("status") == "running":
+                self._job["status"] = "cancelled"
+            worker = self._worker
+        from .go_parser import shutdown_parser_processes
+        shutdown_parser_processes()
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=5)
 
     def learn_file(self, source_file: str, match=None) -> dict:
         """Automatically learn factual episodes from a demo after a successful player analysis.
