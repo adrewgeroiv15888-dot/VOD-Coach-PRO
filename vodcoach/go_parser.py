@@ -249,6 +249,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 "rounds_played": int(raw.get("RoundsPlayed") or 0),
                 "utility_damage": int(raw.get("UtilityDamage") or 0),
                 "utility_throws": int(raw.get("UtilityThrows") or 0),
+                "utility_rounds_with_throws": int(raw.get("UtilityRoundsWithThrows") or 0),
                 "enemies_flashed": int(raw.get("EnemiesFlashed") or 0),
                 "flash_assists": int(raw.get("FlashAssists") or 0),
             }
