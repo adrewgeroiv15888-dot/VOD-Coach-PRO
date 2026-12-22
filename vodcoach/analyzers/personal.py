@@ -377,6 +377,7 @@ def build_personal_stats(match, sid: str) -> dict:
                 opening_by_class[cls]["attempts"] += 1
                 opening_by_class[cls]["wins"] += 1
 
+    total_rounds = len(match.rounds)
     played_rounds = int(official_stats.get("rounds_played") or 0)
     if played_rounds <= 0:
         played_rounds = len({row.get("round") for row in match.map_snapshots
