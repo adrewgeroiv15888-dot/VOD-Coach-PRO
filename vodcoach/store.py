@@ -53,6 +53,11 @@ class Store:
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
 
+    def close(self) -> None:
+        """Close the persistent SQLite connection during application shutdown."""
+        with self._lock:
+            self.db.close()
+
     def integrity_check(self) -> list:
         with self._lock:
             return [r[0] for r in self.db.execute("PRAGMA integrity_check").fetchall()]
