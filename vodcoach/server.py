@@ -894,8 +894,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         return build_plan(recurring_patterns(store, steamid), role)
 
     @app.get("/api/ollama/models")
-    def ollama_models(url: str = "http://127.0.0.1:11434"):
-        return llm.list_models(url)
+    def ollama_models():
+        # Never let an arbitrary HTTP request turn this localhost API into an SSRF proxy.
+        configured_url = settings.get().get("ollama_url") or "http://127.0.0.1:11434"
+        return llm.list_models(configured_url)
 
     @app.post("/api/explain")
     def explain(req: ExplainReq):
