@@ -367,6 +367,7 @@ def test_openai_responses_transport_uses_responses_api(monkeypatch):
     assert captured["url"] == "https://api.openai.com/v1/responses"
     assert captured["headers"]["Authorization"] == "Bearer test-secret"
     assert captured["body"]["model"] == "gpt-6-luna"
+    assert captured["body"]["reasoning"]["effort"] == "high"
     assert captured["body"]["instructions"] == "Ты тренер."
     assert captured["body"]["input"] == "Разбери эпизод."
 
@@ -379,7 +380,7 @@ def test_settings_migrate_retired_ai_providers_to_openai(tmp_path):
     path.write_text(json.dumps({"ai_provider": "groq", "ai_model": "openai/gpt-oss-120b", "role": "rifler"}), encoding="utf-8")
     settings = Settings(path)
     assert settings.get()["ai_provider"] == "openai"
-    assert settings.get()["ai_model"] == "gpt-6-luna"
+    assert settings.get()["ai_model"] == "gpt-6.3-astra"
     assert settings.get()["role"] == "rifler"
 
 
