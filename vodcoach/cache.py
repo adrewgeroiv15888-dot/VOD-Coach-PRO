@@ -62,7 +62,7 @@ def _encode(m: Match) -> dict:
 def _decode(d: dict) -> Match:
     required = {"match_id", "map_name", "tick_rate", "rounds", "kills", "econ", "players",
                 "awp_rounds_hint", "awp_shots", "warnings", "source_path", "post_round_kills",
-                "unassigned_kills", "capabilities", "raw_kill_count", "perf", "map_snapshots",
+                "unassigned_kills", "capabilities", "raw_kill_count", "perf", "map_snapshots", "micro_frames",
                 "grenade_trajectories", "item_events", "player_stats", "shot_events", "damage_events",
                 "bomb_events", "blind_events", "chat_events", "raw_events", "event_counts"}
     if not isinstance(d, dict) or set(d) != required:
