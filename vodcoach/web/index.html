@@ -143,7 +143,7 @@ iframe.viewer{max-width:100%;display:block}
  .hud-chart-tooltip{position:absolute;z-index:8;display:none;max-width:225px;padding:8px 10px;border:1px solid #40533b;border-radius:7px;background:#080d0df2;color:#edf4e9;font-size:11px;line-height:1.45;white-space:pre-line;pointer-events:none;box-shadow:0 8px 24px #0008}
 
 /* Desktop workspace contract: sidebar and active page must be sibling grid columns. */
-@media (min-width: 761px) {
+@media (min-width: 561px) {
   html, body { min-height:100%; width:100%; max-width:100%; overflow-x:hidden; }
   body > .layout {
     display:grid !important;
@@ -181,7 +181,7 @@ iframe.viewer{max-width:100%;display:block}
     overflow-x:hidden !important;
   }
 }
-@media (max-width:760px) {
+@media (max-width:560px) {
   body > .layout { display:flex !important; flex-direction:column !important; width:100% !important; }
   body > .layout > .aim-sidebar { position:sticky !important; inset-block-start:0 !important; width:100% !important; min-width:0 !important; max-width:none !important; height:auto !important; min-height:0 !important; }
   body > .layout > main { width:100% !important; min-width:0 !important; max-width:none !important; margin:0 !important; }
