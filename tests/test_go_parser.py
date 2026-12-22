@@ -22,7 +22,8 @@ def _sample():
         "PlayerFrames": [
             {"Tick": 150, "SteamID": 76561198000000001, "X": 10, "Y": 20, "Z": 30,
              "Yaw": 90, "Health": 100, "Armor": 100, "Weapon": "ak47",
-             "IsAlive": True, "Team": 2, "Utilities": ["smoke"]},
+             "IsAlive": True, "Team": 2, "Utilities": ["smoke"],
+             "VelocityX": 120, "VelocityY": 5, "VelocityZ": 0, "HasVelocity": True, "OnGround": True, "IsDucking": False},
             {"Tick": 150, "SteamID": 76561198000000002, "X": 40, "Y": 50, "Z": 60,
              "Yaw": 180, "Health": 0, "Armor": 0, "Weapon": "m4a1",
              "IsAlive": False, "Team": 3, "Utilities": []},
@@ -35,7 +36,7 @@ def _sample():
                    "Trajectory3D": [{"Tick": 140, "X": 1, "Y": 2, "Z": 3},
                                     {"Tick": 160, "X": 4, "Y": 5, "Z": 6}]}],
         "Flashes": [],
-        "ShotEvents": [{"Tick": 145, "PlayerSteamID": 76561198000000001, "Weapon": "weapon_awp", "X": 1, "Y": 2, "Z": 3}],
+        "ShotEvents": [{"Tick": 145, "PlayerSteamID": 76561198000000001, "Weapon": "weapon_awp", "X": 1, "Y": 2, "Z": 3, "Yaw": 15, "Pitch": -2, "EyeX": 1, "EyeY": 2, "EyeZ": 4, "HasEyePosition": True}],
         "DamageEvents": [{"Tick": 155, "AttackerSteamID": 76561198000000001,
                           "VictimSteamID": 76561198000000002, "Weapon": "ak47",
                           "DamageHealth": 42, "DamageHealthTaken": 35, "DamageArmor": 10}],
@@ -60,6 +61,9 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.capabilities["positions"] is True
     assert match.map_snapshots[0]["name"] == "Alpha"
     assert match.map_snapshots[1]["name"] == "Bravo"
+    assert match.micro_frames[0]["velocity_x"] == 120
+    assert match.micro_frames[0]["velocity_known"] is True
+    assert match.micro_frames[0]["on_ground"] is True
     assert match.capabilities["grenades"] is True
     assert match.grenade_trajectories[0]["points"][-1]["x"] == 4
     assert match.capabilities["damage_events"] is True
@@ -69,6 +73,9 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.econ[(1, "CT")].buy_type == "full"
     assert match.capabilities["round_economy"] is True
     assert match.capabilities["shot_events"] is True
+    assert match.shot_events[0]["fields"]["yaw"] == 15
+    assert match.shot_events[0]["fields"]["pitch"] == -2
+    assert match.shot_events[0]["fields"]["has_eye_position"] is True
     assert match.awp_rounds_hint["76561198000000001"] == {1}
     assert match.awp_shots["76561198000000001"][1] == 1
 
@@ -87,6 +94,7 @@ def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
     assert loaded.awp_shots == match.awp_shots
     assert loaded.econ == match.econ
     assert loaded.map_snapshots == match.map_snapshots
+    assert loaded.micro_frames == match.micro_frames
 
 
 def test_round_lookup_handles_boundaries_and_gaps():

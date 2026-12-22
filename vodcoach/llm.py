@@ -464,6 +464,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "kills", "deaths", "kd", "headshots", "hs_pct", "adr", "damage_total", "adr_source",
             "rounds_total", "opening", "by_class", "impact_score", "role_profile"
         )},
+        "selected_player_micro": analysis.get("micro_analysis") or {},
         "death_reviews": death_reviews,
         "selected_player_utility": personal.get("utility") or selected_utility,
         "selected_player_situations": personal.get("situations") or {},
@@ -488,7 +489,9 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "Траектория показывает зарегистрированное движение снаряда, но сама по себе не доказывает, что игрок видел эффект или получил информацию.",
             "Текстовый чат включается только если он записан в демке; голосовые коммуникации и настоящий игровой звук не восстанавливаются.",
             "Счётчики raw game events показывают наличие типа события, но не заменяют аудио, POV или анализ того, что игрок мог услышать.",
-            "Не приписывай игрокам намерения. Отделяй факт, тактическую интерпретацию и неизвестное.",
+            "Не приписывай игрокам намерения. Отделяй факт, тактическую интерпретацию и неизвестное. " +
+        "Разбирай микро отдельно от макро: скорость при выстреле, торможение перед выстрелом, наблюдаемый tap/burst/spray cadence. " +
+        "Не называй spray ошибкой без дистанции, оружия, состояния цели и контекста дуэли. DEM не содержит raw mouse/keyboard input; не выдумывай crosshair placement, видимость или точный counter-strafe input.",
         ],
     }
     system = (
@@ -496,6 +499,9 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "Разбери матч как тренер после VOD review: сначала восстанови, что команда пыталась сделать в каждом значимом раунде, "
         "затем найди решения, которые изменили вероятность победы. Не пересказывай killfeed и не заполняй текст водой. "
         "Для каждого вывода указывай конкретные раунды, игроков, тайминг и подтверждающие события. "
+        "Микро анализируй отдельно от макро: оцени скорость в момент выстрела, измеренное торможение перед выстрелом и фактическую последовательность tap/burst/spray. " +
+        "Не называй spray ошибкой и не советуй tap вместо burst без дистанции, оружия, состояния цели и контекста конкретной дуэли. " +
+        "Не утверждай плохой crosshair placement, реакцию, mouse control или точный counter-strafe input по DEM: этих исходных данных в нём нет. " +
         "Сопоставляй стартовые закупы, первые дуэли, численность, размены, utility, позиции, перемещения между наблюдаемыми кадрами, "
         "Не своди разбор к смертям, K/D или одному аспекту: отдельно проверь механику по доступным shot/hit facts, opening, трейды, выживаемость, позиционирование, " 
         "utility по типам и последствиям, экономику и закупы, работу с C4, клатчи, командную поддержку, темп и повторяемость решений. " 
@@ -542,6 +548,14 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "unassigned_kill_events": facts["unassigned_kill_events"] if index == 1 else [],
             "unassigned_event_rows": facts["unassigned_event_rows"] if index == 1 else [],
             "rounds": batch,
+            "selected_player_micro": {
+                "summary": (facts.get("selected_player_micro") or {}).get("summary", {}),
+                "shots": [shot for shot in (facts.get("selected_player_micro") or {}).get("shots", [])
+                          if int(shot.get("round") or 0) in {int(item.get("round") or 0) for item in batch}],
+                "sequences": [seq for seq in (facts.get("selected_player_micro") or {}).get("sequences", [])
+                              if int(seq.get("round") or 0) in {int(item.get("round") or 0) for item in batch}],
+                "limitations": (facts.get("selected_player_micro") or {}).get("limitations", []),
+            },
             "warnings": facts["warnings"],
             "event_counts": facts["event_counts"],
             "limitations": facts["limitations"],
@@ -550,7 +564,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             f"Пакет {index}/{len(round_batches)}. Проанализируй КАЖДЫЙ переданный раунд, "
             "не пропускай события kill_timeline, utility_timeline и item_events. "
             "Для каждого раунда верни компактную карточку: фактическая последовательность, "
-            "решения/последствия, сильные действия, возможные ошибки только при достаточных доказательствах, "
+            "решения/последствия, сильные действия, возможные ошибки только при достаточных доказательствах; отдельно разберись с микро по переданным shot telemetry: движение в момент выстрела, braking-before-shot, ритм tap/burst/spray. Не объявляй выбранный режим ошибкой без контекста дуэли. "
             "неизвестные данные. Сопоставляй pro reference cases только как исторические примеры, "
             "не переноси их выводы на текущую демку без проверки. Не повторяй одинаковые советы.\n\n"
             + json.dumps(batch_facts, ensure_ascii=False)
@@ -573,6 +587,10 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "map": facts["map"], "selected_player": facts["selected_player"],
         "role_estimate": facts["role_estimate"],
         "selected_player_stats": facts["selected_player_stats"],
+        "selected_player_micro": {
+            "summary": (facts.get("selected_player_micro") or {}).get("summary", {}),
+            "limitations": (facts.get("selected_player_micro") or {}).get("limitations", []),
+        },
         "selected_player_utility": facts["selected_player_utility"],
         "selected_player_situations": facts["selected_player_situations"],
         "team_contribution_context": facts["team_contribution_context"],

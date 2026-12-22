@@ -141,7 +141,9 @@ def build_match(*, match_id: str, map_name: str, tick_rate: float, rounds_df, ki
         return rn if phase == "in" else None
 
     cols, rows = _rows(kills_df)
-    km = resolve("kills", cols)
+    # An empty synthetic kill table has no inferable columns; it is still a valid
+    # representation of a match with zero kills, so skip schema resolution.
+    km = resolve("kills", cols) if rows else {}
     kills, post_kills, unassigned = [], [], []
     for r in rows:
         tick = int(r[km["tick"]])
