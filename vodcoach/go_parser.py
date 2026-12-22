@@ -144,6 +144,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     # The Go replay keeps 16 Hz frames for 3D. The 2D analysis payload only
     # needs 8 Hz snapshots: this halves retained JSON/IPC/store data on long demos.
     snapshot_interval = max(1, int(round(tick_rate / 8)))
+    last_snapshot_tick_by_round = {}
+    sampled_ticks_by_round = {}
     for frame in frames:
         sid = str(frame.get("SteamID") or "")
         if not sid or sid == "0":
@@ -151,7 +153,15 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         tick = int(frame.get("Tick") or 0)
         frame_by_player.setdefault(sid, []).append(frame)
         rd = round_for_tick(tick)
-        if rd is None or (tick - rd.start_tick) % snapshot_interval:
+        if rd is None:
+            continue
+        sampled_ticks = sampled_ticks_by_round.setdefault(rd.num, set())
+        if tick not in sampled_ticks:
+            last_tick = last_snapshot_tick_by_round.get(rd.num)
+            if last_tick is None or tick - last_tick >= snapshot_interval:
+                sampled_ticks.add(tick)
+                last_snapshot_tick_by_round[rd.num] = tick
+        if tick not in sampled_ticks:
             continue
         team = _side(frame.get("Team"))
         snapshots.append({
