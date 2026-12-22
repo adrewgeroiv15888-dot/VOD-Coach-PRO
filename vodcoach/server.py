@@ -113,6 +113,12 @@ def _drives() -> list:
     return [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
 
 
+def _configured_ai_model(config: dict) -> str:
+    if config.get("ai_provider") == "ollama":
+        return str(config.get("ollama_model") or "qwen2.5:7b-instruct")
+    return str(config.get("ai_model") or "gpt-6.3-astra")
+
+
 def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
                max_job_seconds: float | None = None) -> FastAPI:
     app = FastAPI(title="VOD Coach PRO", version=__version__)
@@ -697,7 +703,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=cfg.get("ai_model", "qwen2.5:7b-instruct"), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
+            return llm.explain(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=_configured_ai_model(cfg), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
         except Exception as e:
             raise HTTPException(503, f"Облачный AI недоступен: {e}")
 
