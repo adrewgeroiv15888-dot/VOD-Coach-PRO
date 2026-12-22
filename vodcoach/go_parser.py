@@ -242,6 +242,10 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 "kills": int(raw.get("Kills") or 0), "deaths": int(raw.get("Deaths") or 0),
                 "assists": int(raw.get("Assists") or 0), "adr": float(raw.get("ADR") or 0),
                 "kast": float(raw.get("KAST") or 0), "total_damage": int(raw.get("TotalDamage") or 0),
+                "utility_damage": int(raw.get("UtilityDamage") or 0),
+                "utility_throws": int(raw.get("UtilityThrows") or 0),
+                "enemies_flashed": int(raw.get("EnemiesFlashed") or 0),
+                "flash_assists": int(raw.get("FlashAssists") or 0),
             }
 
     trajectories = []
