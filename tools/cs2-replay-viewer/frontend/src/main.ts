@@ -280,6 +280,9 @@ async function loadReplay(demoPath: string) {
 
     scene.setReplay(replay);
     scene.setAnalysisMode(false);
+    analysisView = false;
+    renderModeButton.classList.add('active');
+    renderModeButton.textContent = 'Режим CS2';
     scene.setSightSettings(false, 650, 5, 0.5);
     scene.setPlayerEquipmentSettings(true, true, true);
     scene.setDroppedEquipmentSettings(true, true, true, true);
