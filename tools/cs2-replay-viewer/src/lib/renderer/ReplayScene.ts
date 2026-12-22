@@ -30,6 +30,7 @@ import {
   Raycaster,
   Scene,
   SphereGeometry,
+  SkinnedMesh,
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
@@ -583,23 +584,43 @@ export class ReplayScene {
 
   async loadPlayerModels(ctUrl: string | null, tUrl: string | null): Promise<boolean> {
     const loader = new GLTFLoader();
+    const loadOptional = async (url: string | null, side: string) => {
+      if (!url) return null;
+      try {
+        return await loader.loadAsync(url);
+      } catch (error) {
+        console.warn(`Unable to load ${side} player model; the other side can still be used.`, error);
+        return null;
+      }
+    };
     const [ct, t] = await Promise.all([
-      ctUrl ? loader.loadAsync(ctUrl) : Promise.resolve(null),
-      tUrl ? loader.loadAsync(tUrl) : Promise.resolve(null)
+      loadOptional(ctUrl, 'CT'),
+      loadOptional(tUrl, 'T')
     ]);
     const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>> | null) => {
       if (!gltf) return null;
       const clips = gltf.animations || [];
       const hasIdle = clips.some((clip) => /idle|stand/i.test(clip.name));
       const hasMovement = clips.some((clip) => /walk|run|move/i.test(clip.name));
-      if (!hasIdle || !hasMovement) return null;
+      if (!hasIdle || !hasMovement) {
+        this.disposeObject(gltf.scene);
+        return null;
+      }
       return { scene: gltf.scene, animations: clips };
     };
     const ctTemplate = prepare(ct);
     const tTemplate = prepare(t);
     if (!ctTemplate && !tTemplate) return false;
-    if (ctTemplate) this.agentTemplates.set(3, ctTemplate);
-    if (tTemplate) this.agentTemplates.set(2, tTemplate);
+    if (ctTemplate) {
+      const previous = this.agentTemplates.get(3);
+      if (previous && previous.scene !== ctTemplate.scene) this.disposeObject(previous.scene);
+      this.agentTemplates.set(3, ctTemplate);
+    }
+    if (tTemplate) {
+      const previous = this.agentTemplates.get(2);
+      if (previous && previous.scene !== tTemplate.scene) this.disposeObject(previous.scene);
+      this.agentTemplates.set(2, tTemplate);
+    }
     for (const [steamId, visual] of this.playerVisuals) {
       const current = frameAt(this.frames.get(steamId) ?? [], this.tick);
       const player = this.replay?.players.find((candidate) => candidate.steamId === steamId);
@@ -634,7 +655,10 @@ export class ReplayScene {
     });
     const bounds = new Box3().setFromObject(model);
     const size = bounds.getSize(new Vector3());
-    if (!Number.isFinite(size.y) || size.y <= 0.1) return;
+    if (!Number.isFinite(size.y) || size.y <= 0.1) {
+      this.disposeObject(model);
+      return;
+    }
     const scale = 1.78 / size.y;
     model.scale.setScalar(scale);
     model.position.y = -bounds.min.y * scale;
@@ -1527,13 +1551,16 @@ export class ReplayScene {
   }
 
   private utilityEffectEndTick(nade: NadeEvent, tickRate: number): number {
+    const recordedFadeTick = Math.max(nade.detonationTick, nade.fadeTick);
     switch (nade.nadeType) {
-      case 'smoke': return nade.detonationTick + 18 * tickRate;
+      case 'smoke':
+        return recordedFadeTick > nade.detonationTick ? recordedFadeTick : nade.detonationTick + 18 * tickRate;
       case 'molotov':
-      case 'incendiary': return nade.detonationTick + 7 * tickRate;
+      case 'incendiary':
+        return recordedFadeTick > nade.detonationTick ? recordedFadeTick : nade.detonationTick + 7 * tickRate;
       case 'hegrenade':
       case 'flashbang': return nade.detonationTick + 2 * tickRate;
-      default: return Math.max(nade.detonationTick, nade.fadeTick);
+      default: return recordedFadeTick;
     }
   }
 
@@ -2118,6 +2145,7 @@ export class ReplayScene {
     this.disposeObject(root);
     originalMaterials.forEach((material) => material.dispose());
     textures.forEach((texture) => texture.dispose());
+    this.analysisMaterials.clear();
   }
 
   private disposeObject(root: Object3D): void {
@@ -2129,6 +2157,7 @@ export class ReplayScene {
         return;
       }
       if (!(object instanceof Mesh || object instanceof Line)) return;
+      if (object instanceof SkinnedMesh) object.skeleton.dispose();
       object.geometry.dispose();
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       materials.forEach((material) => material.dispose());
