@@ -26,6 +26,7 @@ from .perf import machine_info
 from .paths import ensure_dirs, is_portable
 from .report import save_report
 from .settings import Settings
+from .ai_cache import AICache
 from .recurring import recurring_patterns
 from .store import Store
 from .sync import export_bundle, import_bundle
@@ -116,7 +117,7 @@ def _drives() -> list:
 def _configured_ai_model(config: dict) -> str:
     if config.get("ai_provider") == "ollama":
         return str(config.get("ollama_model") or "qwen2.5:7b-instruct")
-    return str(config.get("ai_model") or "gpt-6.3-astra")
+    return str(config.get("ai_model") or "gpt-6.2-sol")
 
 
 def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
@@ -139,6 +140,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
     shared_knowledge = SharedKnowledge(dirs["data"] / "shared_knowledge.sqlite3")
+    ai_cache = AICache(dirs["data"] / "ai_cache.sqlite3")
+    app.state.ai_cache = ai_cache
     app.state.shared_knowledge = shared_knowledge
     register_shared_knowledge_routes(app, shared_knowledge)
 
@@ -706,7 +709,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=_configured_ai_model(cfg), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg)}
+            result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result["cache_hit"] = cached
+            return result
         except Exception as e:
             raise HTTPException(503, f"Облачный AI недоступен: {e}")
 
@@ -714,7 +720,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_moment(attach_shared_examples(req.finding), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=_configured_ai_model(cfg), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg)}
+            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result["cache_hit"] = cached
+            return result
         except Exception as e:
             raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
 
@@ -722,7 +731,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            return llm.explain_demo(attach_shared_examples(req.analysis), url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=_configured_ai_model(cfg), api_key=cfg.get("ai_api_key", ""), provider=cfg.get("ai_provider", "openai"))
+            payload = {"analysis": attach_shared_examples(req.analysis), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg)}
+            result, cached = ai_cache.get_or_compute("demo", payload, lambda: llm.explain_demo(payload["analysis"], url=cfg.get("ollama_url", "http://127.0.0.1:11434"), model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result["cache_hit"] = cached
+            return result
         except Exception as e:
             raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
