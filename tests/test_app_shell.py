@@ -40,8 +40,10 @@ def test_settings_persist_validate_and_recover(tmp_path):
     p = tmp_path / "s.json"
     s = Settings(p); assert s.get() == DEFAULTS
     s.update({"role": "awper", "team_analysis": True, "last_demo": "C:\\a.dem", "bogus": 1, "window_width": "wide"})
+    s.update({"faceit_api_key": "faceit-test-key"})
     again = Settings(p).get()
     assert again["role"] == "awper" and again["team_analysis"] is True and again["last_demo"] == "C:\\a.dem"
+    assert again["faceit_api_key"] == "faceit-test-key"
     assert "bogus" not in again and again["window_width"] == DEFAULTS["window_width"]
     s.update({"role": "hacker"}); assert Settings(p).get()["role"] == "awper"
     p.write_text("{ not json")
