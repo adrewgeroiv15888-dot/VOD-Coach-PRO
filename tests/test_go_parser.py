@@ -22,7 +22,8 @@ def _sample():
         "PlayerFrames": [
             {"Tick": 150, "SteamID": 76561198000000001, "X": 10, "Y": 20, "Z": 30,
              "Yaw": 90, "Health": 100, "Armor": 100, "Weapon": "ak47",
-             "IsAlive": True, "Team": 2, "Utilities": ["smoke"],\n             "VelocityX": 120, "VelocityY": 5, "VelocityZ": 0, "HasVelocity": True, "OnGround": True, "IsDucking": False},
+             "IsAlive": True, "Team": 2, "Utilities": ["smoke"],
+             "VelocityX": 120, "VelocityY": 5, "VelocityZ": 0, "HasVelocity": True, "OnGround": True, "IsDucking": False},
             {"Tick": 150, "SteamID": 76561198000000002, "X": 40, "Y": 50, "Z": 60,
              "Yaw": 180, "Health": 0, "Armor": 0, "Weapon": "m4a1",
              "IsAlive": False, "Team": 3, "Utilities": []},
@@ -59,7 +60,10 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.player_stats["76561198000000001"]["rounds_played"] == 1
     assert match.capabilities["positions"] is True
     assert match.map_snapshots[0]["name"] == "Alpha"
-    assert match.map_snapshots[1]["name"] == "Bravo"\n    assert match.micro_frames[0]["velocity_x"] == 120\n    assert match.micro_frames[0]["velocity_known"] is True\n    assert match.micro_frames[0]["on_ground"] is True
+    assert match.map_snapshots[1]["name"] == "Bravo"
+    assert match.micro_frames[0]["velocity_x"] == 120
+    assert match.micro_frames[0]["velocity_known"] is True
+    assert match.micro_frames[0]["on_ground"] is True
     assert match.capabilities["grenades"] is True
     assert match.grenade_trajectories[0]["points"][-1]["x"] == 4
     assert match.capabilities["damage_events"] is True
@@ -86,7 +90,8 @@ def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
     assert loaded.shot_events == match.shot_events
     assert loaded.awp_shots == match.awp_shots
     assert loaded.econ == match.econ
-    assert loaded.map_snapshots == match.map_snapshots\n    assert loaded.micro_frames == match.micro_frames
+    assert loaded.map_snapshots == match.map_snapshots
+    assert loaded.micro_frames == match.micro_frames
 
 
 def test_round_lookup_handles_boundaries_and_gaps():
