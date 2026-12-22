@@ -55,7 +55,7 @@ def test_blank_settings_form_does_not_erase_saved_cloud_key(tmp_path):
     assert settings.get()["ai_api_key"] == "secret"
 
 
-def test_groq_uses_openai_compatible_chat_api_and_server_side_key(monkeypatch):
+def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatch):
     captured = {}
 
     def fake_urlopen(request, timeout):
@@ -63,26 +63,26 @@ def test_groq_uses_openai_compatible_chat_api_and_server_side_key(monkeypatch):
         captured["auth"] = request.get_header("Authorization")
         captured["body"] = json.loads(request.data.decode("utf-8"))
         captured["timeout"] = timeout
-        return Response({"choices": [{"message": {"content": "Тактический разбор готов."}}]})
+        return Response({"output_text": "Тактический разбор готов."})
 
     monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
     result = llm._cloud_text(
-        {"system": "Ты тренер.", "prompt": "Разбери эпизод.", "options": {"temperature": 0.15}},
-        "gsk-test-key", "openai/gpt-oss-120b", 120,
+        {"system": "Ты тренер.", "prompt": "Разбери эпизод."},
+        "sk-test-key", "gpt-6-luna", 120,
     )
     assert result == "Тактический разбор готов."
-    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
-    assert captured["auth"] == "Bearer gsk-test-key"
-    assert captured["body"]["model"] == "openai/gpt-oss-120b"
-    assert captured["body"]["messages"][0]["content"] == "Ты тренер."
-    assert captured["body"]["messages"][1]["content"] == "Разбери эпизод."
+    assert captured["url"] == "https://api.openai.com/v1/responses"
+    assert captured["auth"] == "Bearer sk-test-key"
+    assert captured["body"]["model"] == "gpt-6-luna"
+    assert captured["body"]["instructions"] == "Ты тренер."
+    assert captured["body"]["input"] == "Разбери эпизод."
     assert captured["timeout"] == 120
 
 
-def test_settings_default_to_groq_provider(tmp_path):
+def test_settings_default_to_openai_provider(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    assert settings.get()["ai_provider"] == "groq"
-    assert settings.get()["ai_model"] == "openai/gpt-oss-120b"
+    assert settings.get()["ai_provider"] == "openai"
+    assert settings.get()["ai_model"] == "gpt-6-luna"
 
 
 def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
