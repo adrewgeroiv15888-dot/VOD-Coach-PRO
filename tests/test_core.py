@@ -418,3 +418,12 @@ def test_ai_provider_uses_its_own_model_setting():
                                  "ollama_model": "qwen3:14b"}) == "gpt-6.3-astra"
     assert _configured_ai_model({"ai_provider": "ollama", "ai_model": "gpt-6.3-astra",
                                  "ollama_model": "qwen3:14b"}) == "qwen3:14b"
+
+
+
+def test_previous_default_cloud_model_upgrades_to_astra(tmp_path):
+    from vodcoach.settings import Settings
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ai_provider": "openai", "ai_model": "gpt-6-luna"}), encoding="utf-8")
+    assert Settings(path).get()["ai_model"] == "gpt-6.3-astra"
