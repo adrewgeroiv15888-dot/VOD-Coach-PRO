@@ -64,7 +64,7 @@ function latestFrameAt(frames: PlayerFrame[], tick: number): PlayerFrame | null 
     if (frames[mid].tick <= tick) { found = mid; low = mid + 1; }
     else high = mid - 1;
   }
-  return frames[Math.max(0, found)];
+  return found >= 0 ? frames[found] : null;
 }
 
 function updateBroadcastHud(force = false) {
