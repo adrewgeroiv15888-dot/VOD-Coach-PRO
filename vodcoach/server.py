@@ -456,7 +456,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if scene.is_file() and marker.is_file():
             return _map_result(map_name, cache_key)
         with map_preparation_lock:
-            job = map_preparation_jobs.get(job_key, {"status": "preparing"})
+            job = map_preparation_jobs.get(job_key)
+            if job is None:
+                return {"status": "error", "map_name": map_name,
+                        "error": "Подготовка карты не найдена или была прервана. Запросите карту повторно."}
             return {"status": job.get("status", "preparing"), "map_name": map_name,
                     "error": job.get("error", "")}
 
