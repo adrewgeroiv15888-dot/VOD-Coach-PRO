@@ -662,7 +662,18 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         j = manager.get(job_id)
         if j is None:
             raise HTTPException(404, "job not found")
+        # Keep frequent status polling lightweight; replay telemetry is fetched separately.
+        j["result"] = None
         return j
+
+    @app.get("/api/jobs/{job_id}/result")
+    def job_result(job_id: str):
+        j = manager.get(job_id)
+        if j is None:
+            raise HTTPException(404, "job not found")
+        if j["status"] != "done":
+            raise HTTPException(409, "Результат задачи ещё не готов")
+        return {"result": j["result"]}
 
     @app.post("/api/jobs/{job_id}/cancel")
     def cancel_job(job_id: str):
