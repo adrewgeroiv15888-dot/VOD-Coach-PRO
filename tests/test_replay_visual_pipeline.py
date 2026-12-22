@@ -1,0 +1,50 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENE = ROOT / "tools" / "cs2-replay-viewer" / "src" / "lib" / "renderer" / "ReplayScene.ts"
+FRONTEND = ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "src" / "main.ts"
+
+
+def test_replay_opens_with_original_pbr_materials_and_lighting():
+    source = SCENE.read_text(encoding="utf-8")
+    assert "private analysisMode = false;" in source
+    assert "ACESFilmicToneMapping" in source
+    assert "HemisphereLight" in source
+    assert "this.renderer.shadowMap.enabled = true;" in source
+    assert "object.receiveShadow = true;" in source
+    assert "if (this.analysisMode) loader.register(skipLightingTextures);" in source
+
+
+def test_grenade_effects_are_present_even_when_trajectory_is_available():
+    source = SCENE.read_text(encoding="utf-8")
+    assert "const effect = this.createUtilityEffect(nade);" in source
+    assert "utilityEffectTexture('smoke')" in source
+    assert "utilityEffectTexture('fire')" in source
+    assert "effect.scale.setScalar(expansion);" in source
+
+
+def test_weapon_fire_events_create_tick_synchronized_muzzle_flashes():
+    source = SCENE.read_text(encoding="utf-8")
+    assert "noise.noiseType !== 'shooting'" in source
+    assert "this.createMuzzleFlashVisuals(replay.noises);" in source
+    assert "this.updateMuzzleFlashes();" in source
+    assert "this.tick >= flash.startTick && this.tick <= flash.endTick" in source
+
+
+def test_partial_local_agent_exports_are_supported():
+    source = SCENE.read_text(encoding="utf-8")
+    frontend = FRONTEND.read_text(encoding="utf-8")
+    assert "ctUrl: string | null, tUrl: string | null" in source
+    assert "if (ctTemplate) this.agentTemplates.set(3, ctTemplate);" in source
+    assert "if (tTemplate) this.agentTemplates.set(2, tTemplate);" in source
+    assert "agents.models.ct || agents.models.t" in frontend
+    assert "agents.models.ct || null, agents.models.t || null" in frontend
+
+
+def test_embedded_viewer_has_user_selectable_cs2_visual_mode():
+    html = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "index.html").read_text(encoding="utf-8")
+    frontend = FRONTEND.read_text(encoding="utf-8")
+    assert 'id="render-mode"' in html
+    assert "Режим CS2" in frontend
+    assert "Аналитический режим" in frontend
