@@ -45,6 +45,7 @@ jobs:
         run: |
           Push-Location tools/cs2-replay-viewer/frontend
           npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "3D viewer npm install failed" }
           if (-not (Test-Path ..\node_modules)) {
             New-Item -ItemType Junction -Path ..\node_modules -Target (Join-Path $PWD "node_modules") | Out-Null
           }
@@ -68,6 +69,7 @@ jobs:
       - name: Read version
         run: |
           $v = python -c "from vodcoach import __version__; print(__version__)"
+          if ($LASTEXITCODE -ne 0 -or -not $v) { throw "Could not read application version" }
           "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build EXE with PyInstaller
         run: pyinstaller vodcoach.spec --noconfirm
