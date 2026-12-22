@@ -197,6 +197,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 process.wait(timeout=5)
             except OSError:
                 log.warning("Ошибка ожидания Source2Viewer при завершении приложения", exc_info=True)
+        pro_knowledge.shutdown()
         manager.shutdown()
         local_training.close()
         store.close()
