@@ -76,8 +76,8 @@ def test_agent_export_filters_first_person_meshes_and_validates_glb():
 
 def test_source2_asset_cache_is_versioned_after_export_pipeline_change():
     server = SERVER.read_text(encoding="utf-8")
-    assert server.count('cache_key = f"v2-{stat.st_size}-{int(stat.st_mtime)}"') == 2
-    assert 'r"v2-[0-9]+-[0-9]+"' in server
+    assert server.count('cache_key = f"v3-{stat.st_size}-{stat.st_mtime_ns}"') == 2
+    assert 'r"(?:v3|v2)-[0-9]+-[0-9]+"' in server
 
 
 def test_clean_visual_mode_hides_tactical_labels_until_enabled():
