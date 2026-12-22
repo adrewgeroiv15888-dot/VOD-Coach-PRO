@@ -11,6 +11,9 @@ const roundSelect = $('round') as HTMLSelectElement;
 const playerSelect = $('player') as HTMLSelectElement;
 const clockLabel = $('clock');
 const scene = new ReplayScene(canvas);
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) scene.dispose();
+}, { once: true });
 
 let replay: ReplayData | null = null;
 let currentTick = 0;
