@@ -16,6 +16,7 @@ import {
   ACESFilmicToneMapping,
   PCFSoftShadowMap,
   Euler,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Line,
@@ -1518,8 +1519,12 @@ export class ReplayScene {
     this.muzzleFlashEvents.sort((a, b) => a.startTick - b.startTick);
     if (!this.muzzleFlashEvents.length) return;
 
+    const geometry = new SphereGeometry(0.075, 10, 8);
+    const vertexColors = new Float32Array(geometry.attributes.position.count * 3);
+    vertexColors.fill(1);
+    geometry.setAttribute('color', new Float32BufferAttribute(vertexColors, 3));
     const instances = new InstancedMesh(
-      new SphereGeometry(0.075, 10, 8),
+      geometry,
       new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, depthWrite: false }),
       this.muzzleFlashEvents.length
     );
