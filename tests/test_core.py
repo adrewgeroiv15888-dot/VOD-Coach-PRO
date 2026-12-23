@@ -373,15 +373,23 @@ def test_openai_responses_transport_uses_responses_api(monkeypatch):
 
 
 
-def test_settings_migrate_retired_ai_providers_to_deepseek(tmp_path):
+def test_settings_reject_unknown_ai_provider_and_clear_incompatible_key(tmp_path):
     from vodcoach.settings import Settings
 
     path = tmp_path / "settings.json"
-    path.write_text(json.dumps({"ai_provider": "groq", "ai_model": "openai/gpt-oss-120b", "role": "rifler"}), encoding="utf-8")
+    path.write_text(json.dumps({
+        "ai_provider": "unsupported-provider",
+        "ai_model": "unsupported-model",
+        "ai_api_key": "provider-specific-secret",
+        "role": "rifler",
+    }), encoding="utf-8")
     settings = Settings(path)
     assert settings.get()["ai_provider"] == "deepseek"
     assert settings.get()["ai_model"] == "deepseek-flash"
+    assert settings.get()["ai_api_key"] == ""
     assert settings.get()["role"] == "rifler"
+    persisted = json.loads(path.read_text(encoding="utf-8"))
+    assert persisted["ai_api_key"] == ""
 
 
 def test_settings_protect_api_key_at_rest_on_windows(tmp_path):
