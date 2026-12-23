@@ -46,7 +46,7 @@ def test_import_bundle_rejects_non_object_root_and_invalid_json(tmp_path):
     store = FakeStore()
     path = tmp_path / "bundle.json"
     path.write_text("[]", encoding="utf-8")
-    with pytest.raises(ValueError, match="JSON-объектом"):
+    with pytest.raises(TypeError, match="JSON-объектом"):
         import_bundle(store, path)
 
     path.write_text("{", encoding="utf-8")
