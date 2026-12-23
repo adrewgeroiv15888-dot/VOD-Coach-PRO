@@ -8,9 +8,9 @@ from __future__ import annotations
 import json
 import re
 import time
-from threading import Lock
 import uuid
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
