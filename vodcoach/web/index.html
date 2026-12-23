@@ -342,7 +342,7 @@ main .card,main .grid{min-width:0}
 </main></div>
 
 <script>
-const $=s=>document.querySelector(s), $=s=>[...document.querySelectorAll(s)];
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(url,opts={}){const r=await fetch(url,{method:opts.method||"GET",headers:opts.body?{"Content-Type":"application/json"}:{},body:opts.body?JSON.stringify(opts.body):undefined,signal:opts.signal});if(!r.ok){let msg=await r.text();try{msg=JSON.parse(msg).detail||msg}catch{}throw Error(msg)}return r.json()}
 async function pollApi(url,timeoutMs=8000){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);try{return await api(url,{signal:controller.signal})}finally{clearTimeout(timeout)}}
