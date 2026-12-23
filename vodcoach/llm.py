@@ -38,7 +38,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     elif provider == "deepseek":
         model_id = (model or "deepseek-flash").strip()
         url = "https://api.deepseek.com/chat/completions"
-        body = {"model": model_id, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}], "temperature": float((payload.get("options") or {}).get("temperature", 0.2)), "max_tokens": int(payload.get("max_output_tokens", 3072)), "stream": False}
+        body = {"model": model_id, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}], "temperature": float((payload.get("options") or {}).get("temperature", 0.2)), "max_tokens": int(payload.get("max_output_tokens", 3072)), "reasoning_effort": payload.get("reasoning_effort", "low"), "stream": False}
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     elif provider == "openai":
         # Use the current Responses API and keep the coaching rubric separate

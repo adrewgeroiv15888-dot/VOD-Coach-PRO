@@ -150,11 +150,13 @@ def test_deepseek_chat_completions_uses_server_side_key_and_model(monkeypatch):
         captured["body"] = json.loads(request.data.decode("utf-8"))
         return Response({"choices": [{"message": {"content": "Разбор капитана готов."}}]})
     monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
-    result = llm._cloud_text({"system": "Ты тренер.", "prompt": "Разбери Mirage."}, "sk-deepseek-test", "deepseek-flash", 60, provider="deepseek")
+    result = llm._cloud_text({"system": "Ты тренер.", "prompt": "Разбери Mirage.",
+                               "reasoning_effort": "low"}, "sk-deepseek-test", "deepseek-flash", 60, provider="deepseek")
     assert result == "Разбор капитана готов."
     assert captured["url"] == "https://api.deepseek.com/chat/completions"
     assert captured["auth"] == "Bearer sk-deepseek-test"
     assert captured["body"]["model"] == "deepseek-flash"
+    assert captured["body"]["reasoning_effort"] == "low"
     assert captured["body"]["messages"][0]["role"] == "system"
     assert captured["body"]["stream"] is False
 
