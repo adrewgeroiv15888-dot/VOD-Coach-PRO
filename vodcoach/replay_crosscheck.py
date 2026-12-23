@@ -1,13 +1,15 @@
-"""Independent CS2 tick-data diagnostics powered by the Rust demoparser2 engine.
+"""Optional independent CS2 tick-data diagnostics powered by demoparser2.
 
-This is deliberately a verification path: the Go parser remains authoritative for
-event ordering and the current replay schema until both engines are compared on
-real match demos.
+The Go parser remains authoritative for event ordering and the replay schema.
+This cross-check is deliberately optional and is not included in the release build.
+It uses only standard-library processing so the desktop app does not need pandas.
 """
 from __future__ import annotations
 
+import math
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 
@@ -20,7 +22,14 @@ def diagnose_demo(path: str | Path) -> dict[str, Any]:
 
     parser = DemoParser(str(demo))
     frame = parser.parse_ticks(["X", "Y", "Z", "yaw", "pitch", "health", "is_alive"])
-    if frame is None or len(frame) == 0:
+    if frame is None:
+        rows = []
+    elif hasattr(frame, "to_dict"):
+        rows = frame.to_dict("records")
+    else:
+        rows = list(frame)
+
+    if not rows:
         return {
             "engine": "demoparser2",
             "version": _version(),
@@ -34,39 +43,51 @@ def diagnose_demo(path: str | Path) -> dict[str, Any]:
         }
 
     required = {"tick", "steamid", "X", "Y", "Z"}
-    missing = required.difference(frame.columns)
+    missing = required.difference(rows[0])
     if missing:
         raise RuntimeError("demoparser2 missing expected fields: " + ", ".join(sorted(missing)))
 
-    import pandas as pd
+    valid: list[tuple[float, str, float, float, float]] = []
+    for row in rows:
+        try:
+            tick = float(row["tick"])
+            steamid = str(row["steamid"]).strip()
+            x, y, z = (float(row[axis]) for axis in ("X", "Y", "Z"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not steamid or not all(math.isfinite(value) for value in (tick, x, y, z)):
+            continue
+        valid.append((tick, steamid, x, y, z))
 
-    valid = frame.dropna(subset=["tick", "steamid", "X", "Y", "Z"]).copy()
-    if valid.empty:
+    if not valid:
         raise RuntimeError("demoparser2 returned no rows with valid player coordinates")
 
-    valid["tick"] = pd.to_numeric(valid["tick"], errors="coerce")
-    valid["X"] = pd.to_numeric(valid["X"], errors="coerce")
-    valid["Y"] = pd.to_numeric(valid["Y"], errors="coerce")
-    valid["Z"] = pd.to_numeric(valid["Z"], errors="coerce")
-    valid = valid.dropna(subset=["tick", "X", "Y", "Z"])
-    valid = valid.sort_values(["steamid", "tick"])
-    groups = valid.groupby("steamid", sort=False)
-    gaps = groups["tick"].diff().dropna()
-    dx = groups["X"].diff().fillna(0)
-    dy = groups["Y"].diff().fillna(0)
-    dz = groups["Z"].diff().fillna(0)
-    moving = (dx.abs() + dy.abs() + dz.abs()) > 0.05
-    moving_players = int(valid.loc[moving].groupby("steamid").ngroups)
+    valid.sort(key=lambda item: (item[1], item[0]))
+    player_ids: set[str] = set()
+    moving_ids: set[str] = set()
+    gaps: list[float] = []
+    previous: dict[str, tuple[float, float, float, float]] = {}
 
+    for tick, steamid, x, y, z in valid:
+        player_ids.add(steamid)
+        prior = previous.get(steamid)
+        if prior is not None:
+            prev_tick, prev_x, prev_y, prev_z = prior
+            gaps.append(tick - prev_tick)
+            if abs(x - prev_x) + abs(y - prev_y) + abs(z - prev_z) > 0.05:
+                moving_ids.add(steamid)
+        previous[steamid] = (tick, x, y, z)
+
+    ticks = [row[0] for row in valid]
     return {
         "engine": "demoparser2",
         "version": _version(),
         "frames": len(valid),
-        "players": int(valid["steamid"].nunique()),
-        "moving_players": moving_players,
-        "tick_min": int(valid["tick"].min()),
-        "tick_max": int(valid["tick"].max()),
-        "median_tick_gap": float(gaps.median()) if len(gaps) else None,
+        "players": len(player_ids),
+        "moving_players": len(moving_ids),
+        "tick_min": int(min(ticks)),
+        "tick_max": int(max(ticks)),
+        "median_tick_gap": float(median(gaps)) if gaps else None,
         "coordinate_rows": len(valid),
         "warning": None,
     }
