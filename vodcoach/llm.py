@@ -8,6 +8,8 @@ import subprocess
 import urllib.error
 import urllib.request
 
+from .reasoning_policy import choose_effort
+
 from .analyzers.coaching import (
     tactical_principles_for_context,
     tactical_scenarios_for_death,
@@ -236,7 +238,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "de
         + json.dumps(facts, ensure_ascii=False)
     )
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
-               "stream": False, "reasoning_effort": "low", "max_output_tokens": 1800, "options": {"temperature": 0.2}}
+               "stream": False, "reasoning_effort": choose_effort("death", facts), "max_output_tokens": 4096, "options": {"temperature": 0.2}}
     text = _cloud_text(payload, api_key, model, 180, provider, url)
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
 
@@ -271,7 +273,7 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     )
     prompt = "Разбери этот лучший момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
-               "stream": False, "reasoning_effort": "low", "max_output_tokens": 1200, "options": {"temperature": 0.15}}
+               "stream": False, "reasoning_effort": choose_effort("moment", facts), "max_output_tokens": 3072, "options": {"temperature": 0.15}}
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
     return {"text": answer, "model": model,
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
@@ -604,7 +606,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             + json.dumps(batch_facts, ensure_ascii=False)
         )
         batch_payload = {"model": model.strip(), "system": system, "prompt": batch_prompt,
-                         "stream": False, "reasoning_effort": "low", "max_output_tokens": 1800, "options": {"temperature": 0.2, "num_ctx": 32768}}
+                         "stream": False, "reasoning_effort": choose_effort("round_batch", batch_facts), "max_output_tokens": 4096, "options": {"temperature": 0.2, "num_ctx": 32768}}
         try:
             review_text = _cloud_text(batch_payload, api_key, model, 600, provider, url)
         except Exception as exc:
@@ -649,7 +651,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         + json.dumps(synthesis_facts, ensure_ascii=False)
     )
     payload = {"model": model.strip(), "system": final_system, "prompt": final_prompt,
-               "stream": False, "reasoning_effort": "low", "max_output_tokens": 2500, "options": {"temperature": 0.2, "num_ctx": 32768}}
+               "stream": False, "reasoning_effort": choose_effort("match_review", synthesis_facts), "max_output_tokens": 6144, "options": {"temperature": 0.2, "num_ctx": 32768}}
     answer = _cloud_text(payload, api_key, model, 600, provider, url)
     return {
         "text": answer, "model": model,
