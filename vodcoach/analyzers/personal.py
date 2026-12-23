@@ -178,10 +178,14 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
             else:
                 review_category = "Спорный момент"
                 review_category_reason = "Данных недостаточно для уверенного вердикта; исход размена и число живых не оцениваются отдельно от контекста."
+            clock_time = None
+            if ctx.time_in_round is not None:
+                remaining_seconds = max(0.0, 115.0 - ctx.time_in_round)
+                clock_time = f"{int(remaining_seconds) // 60:02d}:{int(remaining_seconds) % 60:02d}"
             reviews.append({
                 "review_category": review_category, "review_category_reason": review_category_reason,
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
-                "clock_time": (lambda seconds: f"{int(seconds)//60:02d}:{int(seconds)%60:02d}")(max(0.0, 115.0 - ctx.time_in_round)) if ctx.time_in_round is not None else None,
+                "clock_time": clock_time,
                 "map_name": match.map_name,
                 "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
                 "side": sides.get(rd.num), "killer": match.players.get(k.attacker, {}).get("name", "Неизвестный игрок"), "killer_weapon": weapon_label(k.weapon),
