@@ -37,10 +37,10 @@ def test_partial_local_agent_exports_are_supported():
     source = SCENE.read_text(encoding="utf-8")
     frontend = FRONTEND.read_text(encoding="utf-8")
     assert "ctUrl: string | null, tUrl: string | null" in source
-    assert "if (ctTemplate) {"
-    assert "this.agentTemplates.set(3, ctTemplate);" in source in source
-    assert "if (tTemplate) {"
-    assert "this.agentTemplates.set(2, tTemplate);" in source in source
+    assert "if (ctTemplate) {" in source
+    assert "this.agentTemplates.set(3, ctTemplate);" in source
+    assert "if (tTemplate) {" in source
+    assert "this.agentTemplates.set(2, tTemplate);" in source
     assert "agents.models.ct || agents.models.t" in frontend
     assert "agents.models.ct || null, agents.models.t || null" in frontend
 
