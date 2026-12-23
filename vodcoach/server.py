@@ -1208,8 +1208,25 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            payload = {"analysis": attach_shared_examples(req.analysis), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
-            result, cached = ai_cache.get_or_compute("demo", payload, lambda: llm.explain_demo(payload["analysis"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            analysis_payload = attach_shared_examples(req.analysis)
+            provider = cfg.get("ai_provider", "deepseek")
+            model = _configured_ai_model(cfg)
+            ollama_url = cfg.get("ollama_url", "http://127.0.0.1:11434")
+            # Hash a compact stable identity instead of serializing the entire DEM
+            # analysis twice. Bump this revision whenever the coaching prompt changes.
+            cache_identity = {
+                "match_id": str(req.analysis.get("match_id") or ""),
+                "steamid": str(req.analysis.get("steamid") or ""),
+                "map": str(req.analysis.get("map_name") or ""),
+                "provider": provider,
+                "model": model,
+                "prompt_revision": "full-match-review-v2",
+            }
+            result, cached = ai_cache.get_or_compute(
+                "demo", cache_identity,
+                lambda: llm.explain_demo(analysis_payload, url=ollama_url, model=model,
+                                         api_key=cfg.get("ai_api_key", ""), provider=provider)
+            )
             result["cache_hit"] = cached
             return result
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
