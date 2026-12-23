@@ -692,7 +692,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "error", "error": str(exc)}
 
     @app.post("/api/3d-viewer/map")
-    def prepare_3d_map(req: Map3DReq):
+    def prepare_3d_map(req: Map3DReq, status_only: bool = False):
         map_name = req.map_name.strip().lower()
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
             raise HTTPException(400, "Неподдерживаемое имя карты CS2")
@@ -705,6 +705,14 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if scene.is_file() and marker.is_file():
             return _map_result(map_name, cache_key)
         job_key = f"{map_name}:{cache_key}"
+        if status_only:
+            with map_preparation_lock:
+                job = map_preparation_jobs.get(job_key)
+                if job is not None:
+                    return {"status": job.get("status", "preparing"), "map_name": map_name,
+                            "job_id": cache_key, "error": job.get("error", "")}
+            return {"status": "error", "map_name": map_name, "job_id": cache_key,
+                    "error": "Подготовка карты была прервана. Запусти её повторно."}
         with map_preparation_lock:
             job = map_preparation_jobs.get(job_key)
             if job is None or job.get("status") == "error":
