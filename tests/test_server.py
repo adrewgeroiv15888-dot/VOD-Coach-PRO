@@ -78,15 +78,23 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
     vpk.write_bytes(b"map-vpk")
 
     calls = []
-    def fake_run(args, **kwargs):
-        calls.append(args)
-        cache = Path(args[args.index("-o") + 1])
-        scene = cache / "maps" / "de_mirage.gltf"
-        scene.parent.mkdir(parents=True, exist_ok=True)
-        scene.write_text('{"asset":{"version":"2.0"}}', encoding="utf-8")
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
 
-    monkeypatch.setattr(server, "_run_external_process", fake_run)
+    class FakeProcess:
+        def __init__(self, args, **kwargs):
+            calls.append(args)
+            cache = Path(args[args.index("-o") + 1])
+            scene = cache / "maps" / "de_mirage.gltf"
+            scene.parent.mkdir(parents=True, exist_ok=True)
+            scene.write_text('{"asset":{"version":"2.0"}}', encoding="utf-8")
+            self.returncode = 0
+
+        def communicate(self, timeout=None):
+            return "", ""
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(server.subprocess, "Popen", FakeProcess)
     c = TestClient(server.create_app(Store(tmp_path / "s.sqlite"), loader=lambda p: weak_opening_match()))
     response = c.post("/api/3d-viewer/map", json={
         "map_name": "de_mirage", "game_path": str(game_root)
