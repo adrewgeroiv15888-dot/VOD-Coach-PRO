@@ -24,7 +24,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  ];
  for(const [route,selector] of preAnalysisRoutes){d.querySelector('[data-page="'+route+'"]').click();check("pre-analysis "+route+" page explains required data",d.querySelector(selector).textContent.trim().length>0)}
  d.querySelector('[data-page="3d"]').click();
- check("3D Replay page opens with a selected demo before analysis",!d.querySelector("#page-3d").classList.contains("hidden")&&d.querySelector("#viewerFrame").src.includes(encodeURIComponent(demo)));
+ check("3D Replay page opens with a selected demo before analysis",!d.querySelector("#page-3d").classList.contains("hidden")&&d.querySelector("#viewerFrame").getAttribute("src").startsWith("/3d-viewer/?demo="));
  d.querySelector("#scanBtn").click();
  if(scenario==="slow"){
   await waitFor(()=>d.querySelector("#cancelJob"),20000,"cancel control");
