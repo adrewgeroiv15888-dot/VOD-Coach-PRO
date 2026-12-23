@@ -66,11 +66,38 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
             return answer
         if provider == "deepseek":
             choices = data.get("choices") or []
-            message = choices[0].get("message") if choices else {}
-            answer = message.get("content", "") if isinstance(message, dict) else ""
-            if not isinstance(answer, str) or not answer.strip():
-                raise RuntimeError("DeepSeek не вернул текст ответа.")
-            return answer.strip()
+            choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+            message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+            answer = message.get("content", "")
+            if isinstance(answer, list):
+                answer = "\\n".join(
+                    str(part.get("text") or "") for part in answer
+                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                )
+            if isinstance(answer, str) and answer.strip():
+                return answer.strip()
+            finish = str(choice.get("finish_reason") or "unknown")
+            refusal = str(message.get("refusal") or "").strip()
+            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+            completion_tokens = usage.get("completion_tokens")
+            prompt_tokens = usage.get("prompt_tokens")
+            if finish == "length":
+                detail = f"DeepSeek исчерпал max_tokens={body.get('max_tokens')} до выдачи итогового текста"
+            elif finish == "content_filter":
+                detail = "DeepSeek отфильтровал ответ (finish_reason=content_filter)"
+            elif finish == "insufficient_system_resource":
+                detail = "DeepSeek прервал генерацию из-за нехватки ресурсов на стороне сервиса"
+            elif finish == "aborted":
+                detail = "DeepSeek прервал генерацию"
+            elif finish == "tool_calls":
+                detail = "DeepSeek вернул вызов инструмента вместо текста"
+            else:
+                detail = f"DeepSeek вернул пустой content (finish_reason={finish})"
+            if refusal:
+                detail += f"; refusal: {refusal[:240]}"
+            if prompt_tokens is not None or completion_tokens is not None:
+                detail += f"; tokens: prompt={prompt_tokens}, completion={completion_tokens}"
+            raise RuntimeError(detail)
         answer = data.get("output_text", "")
         if not answer:
             chunks = []
@@ -388,6 +415,19 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             event_ticks.update(min(available_ticks, key=lambda tick: abs(tick - event_tick))
                                for event_tick in tuple(event_ticks))
         chosen_ticks = sorted(event_ticks)
+        if len(chosen_ticks) > 12:
+            priority_ticks = sorted({
+                int(event["tick"]) for event in (rd.get("kills") or [])
+                if event.get("tick") is not None and event.get("involves_player")
+            })
+            selected_ticks = priority_ticks[:8]
+            remaining_ticks = [tick for tick in chosen_ticks if tick not in set(selected_ticks)]
+            slots = max(0, 12 - len(selected_ticks))
+            if slots and remaining_ticks:
+                indexes = sorted({round(i * (len(remaining_ticks) - 1) / max(1, slots - 1))
+                                  for i in range(slots)})
+                selected_ticks.extend(remaining_ticks[index] for index in indexes)
+            chosen_ticks = sorted(set(selected_ticks[:12]))
         frames = []
         for tick in chosen_ticks:
             frame = [x for x in rows if int(x.get("tick", -1)) == tick]
@@ -440,21 +480,39 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         # Keep all event-adjacent ticks plus up to 24 evenly spaced background ticks.
         # Event-focused frames above retain the selected player and nearby opponents;
         # this compact roster trace avoids resending hundreds of near-identical frames.
-        position_rows = [
-            [int(row["tick"]), (roster.get(str(row.get("steamid") or ""), {}) or {}).get("name") or row.get("name") or "Игрок", round(float(row["x"]), 1),
-             round(float(row["y"]), 1), row.get("yaw"), row.get("side"), row.get("health"),
-             row.get("active_weapon"), row.get("armor")]
-            for row in rows
-            if row.get("tick") is not None and row.get("x") is not None and row.get("y") is not None
-        ]
-        important_ticks = set(event_ticks)
-        background_ticks = sorted({row[0] for row in position_rows if row[0] not in important_ticks})
-        if len(background_ticks) > 24:
-            indexes = sorted({round(i * (len(background_ticks) - 1) / 23) for i in range(24)})
+        important_ticks = set(chosen_ticks)
+        background_ticks = [tick for tick in available_ticks if tick not in important_ticks]
+        if len(background_ticks) > 8:
+            indexes = sorted({round(i * (len(background_ticks) - 1) / 7) for i in range(8)})
             background_ticks = [background_ticks[i] for i in indexes]
-        kept_ticks = important_ticks | set(background_ticks)
-        position_samples = [row for row in position_rows if row[0] in kept_ticks]
-        position_samples_total = len(position_rows)
+        position_samples = []
+        sample_ticks = sorted(important_ticks | set(background_ticks))
+        for tick in sample_ticks:
+            tick_rows = [row for row in rows if int(row.get("tick", -1)) == tick
+                         and row.get("x") is not None and row.get("y") is not None]
+            focus = next((row for row in tick_rows if str(row.get("steamid") or "") == sid), None)
+            if focus:
+                def sample_distance(row, focus=focus):
+                    return ((float(row["x"]) - float(focus["x"])) ** 2
+                            + (float(row["y"]) - float(focus["y"])) ** 2) ** 0.5
+                focus_side = str(focus.get("side") or "").lower()
+                allies = sorted((row for row in tick_rows if row is not focus
+                                 and str(row.get("side") or "").lower() == focus_side),
+                                key=sample_distance)[:2]
+                enemies = sorted((row for row in tick_rows if row is not focus
+                                  and str(row.get("side") or "").lower() != focus_side),
+                                 key=sample_distance)[:2]
+                selected_rows = [focus, *allies, *enemies]
+            else:
+                selected_rows = tick_rows[:5]
+            for row in selected_rows[:5]:
+                position_samples.append([
+                    tick, (roster.get(str(row.get("steamid") or ""), {}) or {}).get("name")
+                    or row.get("name") or "Игрок", round(float(row["x"]), 1),
+                    round(float(row["y"]), 1), row.get("yaw"), row.get("side"),
+                    row.get("health"), row.get("active_weapon"), row.get("armor")
+                ])
+        position_samples_total = len(rows)
         rounds.append({
             "round": rn, "side": rd.get("player_side"), "result": rd.get("won"),
             "position_samples": position_samples,
@@ -464,13 +522,13 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                         "enemy_buy": rd.get("enemy_buy"), "enemy_equipment": rd.get("enemy_equipment")},
             "kill_timeline": kills,
             "utility_timeline": nades,
-            "item_events": items_by_round.get(rn, []),
-            "shot_timeline": shots_by_round.get(rn, []),
-            "damage_timeline": damages_by_round.get(rn, []),
-            "bomb_timeline": bombs_by_round.get(rn, []),
-            "blind_timeline": blinds_by_round.get(rn, []),
-            "chat_timeline": chat_by_round.get(rn, []),
-            "additional_event_timeline": raw_events_by_round.get(rn, []),
+            "item_events": items_by_round.get(rn, [])[:48],
+            "shot_timeline": shots_by_round.get(rn, [])[:64],
+            "damage_timeline": damages_by_round.get(rn, [])[:48],
+            "bomb_timeline": bombs_by_round.get(rn, [])[:24],
+            "blind_timeline": blinds_by_round.get(rn, [])[:24],
+            "chat_timeline": chat_by_round.get(rn, [])[:16],
+            "additional_event_timeline": raw_events_by_round.get(rn, [])[:24],
             "observed_player_frames": frames,
             "situations": situations,
             "selected_player_death_review": [
@@ -605,7 +663,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             + json.dumps(batch_facts, ensure_ascii=False)
         )
         batch_payload = {"model": model.strip(), "system": system, "prompt": batch_prompt,
-                         "stream": False, "reasoning_effort": choose_effort("round_batch", batch_facts), "max_output_tokens": 4096, "options": {"temperature": 0.2, "num_ctx": 32768}}
+                         "stream": False, "reasoning_effort": choose_effort("round_batch", batch_facts), "max_output_tokens": 8192, "options": {"temperature": 0.2, "num_ctx": 32768}}
         try:
             review_text = _cloud_text(batch_payload, api_key, model, 600, provider, url)
         except Exception as exc:
@@ -650,7 +708,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         + json.dumps(synthesis_facts, ensure_ascii=False)
     )
     payload = {"model": model.strip(), "system": final_system, "prompt": final_prompt,
-               "stream": False, "reasoning_effort": choose_effort("match_review", synthesis_facts), "max_output_tokens": 6144, "options": {"temperature": 0.2, "num_ctx": 32768}}
+               "stream": False, "reasoning_effort": choose_effort("match_review", synthesis_facts), "max_output_tokens": 8192, "options": {"temperature": 0.2, "num_ctx": 32768}}
     answer = _cloud_text(payload, api_key, model, 600, provider, url)
     return {
         "text": answer, "model": model,
