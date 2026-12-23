@@ -138,176 +138,68 @@ main .empty{border-color:#314a65;color:#94aac2}
 iframe.viewer{max-width:100%;display:block}
 @media(max-width:560px){.layout{grid-template-columns:1fr}.aim-sidebar{height:auto;position:sticky;top:0;padding:7px 10px;border-right:0;border-bottom:1px solid #263f5a}.aim-brand,.aim-profile,.aim-connect,.aim-sidebar .nav-label{display:none}.aim-sidebar .nav{display:flex;overflow-x:auto;overflow-y:hidden;gap:4px}.aim-sidebar .nav button{flex:0 0 auto;width:auto;white-space:nowrap;padding:9px 11px}.aim-sidebar .nav button span:last-child{white-space:nowrap}.aim-sidebar .nav-subhead{display:none!important}}
 @media(max-width:700px){main{padding:0 12px 35px}.hud-topbar{height:52px;margin-bottom:15px}.hud-topmeta{font-size:9px}.aim-main-head{display:block}.aim-filters{margin-top:12px;justify-content:space-between}.aim-stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.aim-stat:nth-child(2n){border-right:0}.aim-stat:last-child{grid-column:span 2}.aim-dashboard-grid{grid-template-columns:minmax(0,1fr)}.aim-two-col{grid-template-columns:minmax(0,1fr)}.aim-right{display:grid;grid-template-columns:minmax(0,1fr)}.aim-plan{flex-wrap:wrap}.aim-plan .btn{margin-left:0}.intro{display:block}.intro .pill{display:inline-block;margin-top:10px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.field{min-width:100%}.map-viewport{max-height:62vh}iframe.viewer{height:65vh}}
-/* Layout fixes: keep workspace navigation/profile stable and the replay HUD inside the map */
-.aim-sidebar{display:flex;flex-direction:column;min-height:100vh;overflow:hidden}
-.aim-sidebar .nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#385575 transparent}
-.aim-sidebar .nav button{flex:0 0 auto}
+/* Single responsive workspace sizing contract.
+   Pages grow naturally; the document owns vertical scrolling.
+   This avoids a fixed-height main area clipping tab content on short displays. */
+.hud-chart-tooltip{position:absolute;z-index:8;display:none;max-width:225px;padding:8px 10px;border:1px solid #40533b;border-radius:7px;background:#080d0df2;color:#edf4e9;font-size:11px;line-height:1.45;white-space:pre-line;pointer-events:none;box-shadow:0 8px 24px #0008}
+html,body{width:100%;min-height:100%;margin:0;max-width:100%;overflow-x:hidden}
+body{min-height:100dvh;overflow-y:auto}
+.layout{display:grid;grid-template-columns:clamp(210px,18vw,264px) minmax(0,1fr);align-items:start;width:100%;max-width:100%;min-height:100dvh;overflow:visible}
+.aim-sidebar{position:sticky;top:0;align-self:start;display:flex;flex-direction:column;width:100%;height:100dvh;min-width:0;min-height:0;max-height:100dvh;overflow:hidden;padding:18px 12px;background:#091523;border-right:1px solid #213852;z-index:25}
+.aim-sidebar .nav{display:grid;flex:1 1 auto;min-height:0;gap:4px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#385575 transparent}
+.aim-sidebar .nav button{display:flex;flex:0 0 auto;align-items:center;gap:10px;width:100%;min-width:0;padding:10px 9px;line-height:1.3}
+.aim-sidebar .nav button .nav-icon{display:inline-grid;place-items:center;flex:0 0 20px;width:20px}
+.aim-sidebar .nav button span:last-child{min-width:0;white-space:normal;overflow-wrap:anywhere}
 .aim-profile{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:10px;align-items:center;flex:0 0 auto;min-width:0;margin-top:12px}
 .aim-avatar{float:none;grid-column:1;grid-row:1 / span 2;margin:0}
-.aim-profile-name{grid-column:2;min-width:0;max-width:none;padding-top:0;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
-.aim-profile-rank{grid-column:2;min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.aim-profile-name,.aim-profile-rank{grid-column:2;min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.aim-profile-name{padding-top:0}
 .aim-level,.aim-level-track{grid-column:1 / -1;width:100%;min-width:0}
 .aim-connect{flex:0 0 auto;min-width:0;overflow-wrap:anywhere}
-.map-viewport{position:relative;isolation:isolate;min-height:340px}
-.map-inner{flex:0 0 auto;min-width:0}
-.map-hud{position:absolute!important;top:14px!important;bottom:auto!important;right:14px!important;left:auto!important;z-index:10!important;max-width:min(360px,calc(100% - 28px));width:max-content;margin:0!important;align-self:auto!important}
-@media(max-width:560px){.aim-sidebar{min-height:0;overflow:visible}.aim-sidebar .nav{flex:0 1 auto;min-height:0;overflow-x:auto;overflow-y:hidden}.aim-profile,.aim-connect{display:none}}
-@media(max-width:700px){.map-viewport{min-height:280px}.map-hud{top:8px!important;right:8px!important;left:auto!important;max-width:calc(100% - 16px)}}
-@media(min-width:761px){html,body{width:100%;max-width:100%;overflow-x:hidden}.layout{width:100%;max-width:100vw;grid-template-columns:264px minmax(0,1fr);align-items:start;overflow-x:hidden}.aim-sidebar{min-width:0;width:100%;left:0}main{min-width:0;width:100%;max-width:none;overflow-x:hidden;margin:0}main>section{width:100%;min-width:0}main>section:not(.hidden){display:block}}
- .hud-chart-tooltip{position:absolute;z-index:8;display:none;max-width:225px;padding:8px 10px;border:1px solid #40533b;border-radius:7px;background:#080d0df2;color:#edf4e9;font-size:11px;line-height:1.45;white-space:pre-line;pointer-events:none;box-shadow:0 8px 24px #0008}
-
-/* Desktop workspace contract: sidebar and active page must be sibling grid columns. */
-@media (min-width: 561px) {
-  html, body { min-height:100%; width:100%; max-width:100%; overflow-x:hidden; }
-  body > .layout {
-    display:grid !important;
-    grid-template-columns:clamp(190px, 19vw, 244px) minmax(0,1fr) !important;
-    grid-template-rows:minmax(0,1fr) !important;
-    grid-template-areas:"sidebar workspace" !important;
-    align-items:stretch !important;
-    width:100% !important;
-    max-width:100vw !important;
-    min-height:100vh !important;
-    margin:0 !important;
-    overflow:clip !important;
-  }
-  body > .layout > .aim-sidebar {
-    grid-area:sidebar !important;
-    position:sticky !important;
-    inset-block-start:0 !important;
-    align-self:start !important;
-    width:100% !important;
-    min-width:0 !important;
-    max-width:none !important;
-    height:100vh !important;
-    min-height:100vh !important;
-    overflow-x:hidden !important;
-  }
-  body > .layout > main {
-    grid-area:workspace !important;
-    position:relative !important;
-    display:block !important;
-    align-self:stretch !important;
-    width:100% !important;
-    min-width:0 !important;
-    max-width:none !important;
-    margin:0 !important;
-    overflow-x:hidden !important;
-  }
+main{display:block;width:100%;max-width:none;min-width:0;min-height:100dvh;height:auto;margin:0;padding:clamp(14px,1.8vh,24px) clamp(18px,2.2vw,38px) 40px;overflow-x:hidden;overflow-y:visible}
+main>section{display:block;width:100%;max-width:none;min-width:0}
+main .card,main .grid{min-width:0}
+.hidden{display:none!important}
+.map-viewport{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center;width:100%;height:clamp(320px,65dvh,720px);min-height:320px;max-height:720px;overflow:hidden;padding:8px;background:#07111d!important;border-color:#2b4560!important}
+.map-inner{position:relative;flex:0 1 auto;width:min(100%,calc(65dvh - 32px));max-width:100%;height:auto;min-width:0;aspect-ratio:1;line-height:0}
+.map-inner img{object-fit:contain!important}
+.map-hud{position:absolute!important;top:14px!important;right:14px!important;bottom:auto!important;left:auto!important;z-index:10!important;width:max-content;max-width:min(360px,calc(100% - 28px));margin:0!important;align-self:auto!important}
+#page-replay>.intro,#page-3d>.intro{margin-bottom:12px}
+#page-replay .map-card{width:100%;max-width:none;padding:10px}
+#page-replay .map-head{margin-bottom:7px}
+#page-replay .timeline-row{gap:8px;margin-bottom:8px}
+#page-replay>.card:last-child{padding:10px 12px;margin-top:10px}
+#page-replay>.card:last-child h2{display:inline-block;margin:0 12px 0 0;font-size:12px}
+#page-replay>.card:last-child .rounds{display:inline-flex;vertical-align:middle}
+#page-3d iframe.viewer{display:block;width:100%;max-width:100%;height:clamp(420px,68dvh,900px);min-height:420px;border:1px solid var(--line);border-radius:12px;background:#080e16}
+@media(max-width:760px){
+ .layout{display:flex;flex-direction:column;align-items:stretch;width:100%;min-height:100dvh}
+ .aim-sidebar{position:sticky;top:0;z-index:25;width:100%;height:auto;min-height:0;max-height:none;overflow:visible;padding:7px 10px;border-right:0;border-bottom:1px solid #263f5a}
+ .aim-brand,.aim-profile,.aim-connect,.aim-sidebar .nav-label{display:none}
+ .aim-sidebar .nav{display:flex;flex:0 1 auto;min-height:0;gap:4px;overflow-x:auto;overflow-y:hidden}
+ .aim-sidebar .nav button{flex:0 0 auto;width:auto;white-space:nowrap;padding:9px 11px}
+ .aim-sidebar .nav button span:last-child{white-space:nowrap}
+ main{width:100%;min-height:0;height:auto;padding:14px 12px 35px;overflow:visible}
+ .aim-dashboard-grid,.aim-two-col{grid-template-columns:minmax(0,1fr)}
+ .aim-right{display:grid;grid-template-columns:minmax(0,1fr)}
+ .aim-plan{flex-wrap:wrap}
+ .aim-plan .btn{margin-left:0}
+ .intro{display:block}
+ .intro .pill{display:inline-block;margin-top:10px}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .field{min-width:100%}
+ .map-viewport{height:clamp(320px,62dvh,620px);min-height:320px}
+ .map-inner{width:min(100%,calc(62dvh - 32px))}
+ #page-3d iframe.viewer{height:68dvh;min-height:360px}
+ .round-buy-grid,.match-team-tables{grid-template-columns:1fr}
 }
-@media (max-width:560px) {
-  body > .layout { display:flex !important; flex-direction:column !important; width:100% !important; }
-  body > .layout > .aim-sidebar { position:sticky !important; inset-block-start:0 !important; width:100% !important; min-width:0 !important; max-width:none !important; height:auto !important; min-height:0 !important; }
-  body > .layout > main { width:100% !important; min-width:0 !important; max-width:none !important; margin:0 !important; }
-}
-
-/* Desktop viewport contract:
-   The app header (.top) is hidden in this dashboard, so the workspace itself
-   owns the viewport. Keep the shell fixed; only the main workspace scrolls. */
-@media (min-width:561px) {
-  html, body {
-    width:100%;
-    height:100%;
-    min-height:0;
-    max-width:100%;
-    overflow:hidden;
-  }
-  body { height:100dvh; }
-  body > .layout {
-    display:grid !important;
-    grid-template-columns:clamp(190px, 19vw, 264px) minmax(0,1fr) !important;
-    grid-template-rows:minmax(0,1fr) !important;
-    grid-template-areas:"sidebar workspace" !important;
-    align-items:stretch !important;
-    width:100%;
-    height:100%;
-    min-height:0 !important;
-    max-height:100%;
-    max-width:100vw;
-    margin:0;
-    overflow:hidden !important;
-  }
-  body > .layout > .aim-sidebar {
-    grid-area:sidebar !important;
-    position:relative !important;
-    inset-block-start:auto !important;
-    align-self:stretch !important;
-    width:100%;
-    height:100% !important;
-    min-width:0;
-    min-height:0 !important;
-    max-height:100%;
-    overflow:hidden;
-  }
-  body > .layout > .aim-sidebar > .nav {
-    flex:1 1 auto;
-    min-height:0;
-    overflow-x:hidden;
-    overflow-y:auto;
-  }
-  body > .layout > main {
-    grid-area:workspace !important;
-    position:relative !important;
-    display:block !important;
-    align-self:stretch !important;
-    width:100%;
-    height:100% !important;
-    min-width:0;
-    min-height:0 !important;
-    max-width:none;
-    max-height:100%;
-    margin:0;
-    padding:clamp(14px,1.8vh,24px) clamp(18px,2.2vw,38px) 32px;
-    overflow-x:hidden !important;
-    overflow-y:auto !important;
-    overscroll-behavior:contain;
-    scrollbar-gutter:stable;
-  }
-  body > .layout > main > .hud-topbar {
-    position:sticky;
-    top:0;
-    z-index:18;
-  }
-  body > .layout > main > section {
-    width:100%;
-    max-width:none;
-    min-width:0;
-  }
-  body > .layout > main .card,
-  body > .layout > main .grid {
-    min-width:0;
-  }
-  /* 2D and 3D canvases use the space left after their page controls. */
-  #page-replay > .intro { margin-bottom:12px; }
-  #page-replay .map-card { width:100%; max-width:none; padding:10px; }
-  #page-replay .map-head { margin-bottom:7px; }
-  #page-replay .timeline-row { gap:8px; margin-bottom:8px; }
-  #page-replay .map-viewport {
-    height:clamp(280px, calc(100dvh - 470px), 520px) !important;
-    min-height:280px !important;
-    max-height:520px !important;
-  }
-  #page-replay .map-inner {
-    height:100%;
-    width:auto;
-    max-width:100%;
-    aspect-ratio:1;
-  }
-  #page-replay > .card:last-child { padding:10px 12px; margin-top:10px; }
-  #page-replay > .card:last-child h2 {
-    display:inline-block;
-    margin:0 12px 0 0;
-    font-size:12px;
-  }
-  #page-replay > .card:last-child .rounds {
-    display:inline-flex;
-    vertical-align:middle;
-  }
-  #page-3d > .intro { margin-bottom:12px; }
-  #page-3d iframe.viewer {
-    height:clamp(320px, calc(100dvh - 250px), 720px) !important;
-    min-height:320px;
-  }
+@media(max-width:420px){
+ main{padding-inline:9px}
+ .card{padding:12px}
+ .map-head{align-items:flex-start;flex-direction:column}
+ .map-viewport{min-height:280px;height:58dvh}
+ .map-inner{width:min(100%,calc(58dvh - 24px))}
+ .map-hud{top:8px!important;right:8px!important;max-width:calc(100% - 16px)}
 }
 .timeline-row .replay-speed-label {
   font-size:10px;

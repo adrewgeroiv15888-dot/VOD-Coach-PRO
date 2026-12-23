@@ -11,6 +11,10 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  const w=dom.window,d=w.document;
  await waitFor(()=>d.querySelector("#demoPath")&&d.querySelector("#scanBtn"),15000,"new workspace");
  check("modern workspace and primary navigation render",d.querySelectorAll("#nav button").length>=5&&!!d.querySelector("#page-review"));
+ const mainStyle=w.getComputedStyle(d.querySelector("main"));
+ const layoutStyle=w.getComputedStyle(d.querySelector(".layout"));
+ check("workspace uses natural document height instead of a clipped fixed-height pane",mainStyle.height==="auto"&&mainStyle.overflowY!=="auto"&&layoutStyle.overflow!=="hidden");
+ check("active tab content is not constrained by a fixed maximum width or height",w.getComputedStyle(d.querySelector("#page-review")).maxHeight==="none"&&w.getComputedStyle(d.querySelector("#page-review")).maxWidth==="none");
  check("Training, AI Coach and Goals have separate routes",
    d.querySelector('[data-page="training"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page&&
    d.querySelector('[data-page="goals"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page);
