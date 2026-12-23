@@ -94,3 +94,5 @@ def test_engine_builds_tick_and_position_linked_error_timeline():
                        if row["source"] == "micro_telemetry")
     assert shot_signal["tick"] == 1102
     assert shot_signal["position"]["source"] == "shot_event"
+    assert shot_signal["time_in_round"] == 1.594
+    assert shot_signal["map_name"] == match.map_name
