@@ -88,6 +88,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("Training opens its own section",!d.querySelector("#page-training").classList.contains("hidden"));
   d.querySelector('[data-page="goals"]').click();
   check("Goals opens its own section",!d.querySelector("#page-goals").classList.contains("hidden"));
+  d.querySelector('[data-page="demo"]').click();
   d.querySelector('[data-sub="utility"]').click();
   check("Weapons & Utility opens inside Demo Review",!d.querySelector("#page-demo").classList.contains("hidden")&&!d.querySelector("#sub-utility").classList.contains("hidden"));
   check("Utility panel identifies selected-player scope",!!d.querySelector("#utilityBreakdown")&&d.querySelector("#utilityBreakdown").textContent.includes("выбранного игрока"));
