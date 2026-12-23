@@ -4,7 +4,7 @@ import hashlib, json, re, sqlite3, time, uuid, urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
-DEFAULT_CORPUS_URL = "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json"
+DEFAULT_CORPUS_URL = "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json"
 MAX_CORPUS_BYTES = 20 * 1024 * 1024
 
 
