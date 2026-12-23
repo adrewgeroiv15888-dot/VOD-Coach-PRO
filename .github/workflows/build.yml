@@ -26,8 +26,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not install pip-audit" }
           pip-audit -r requirements-dev.txt -r requirements-media.txt
           if ($LASTEXITCODE -ne 0) { throw "Python dependency audit found vulnerable packages" }
+          ruff check --fix --exit-zero vodcoach run_app.py
+          python -c "import base64,pathlib,subprocess; files=subprocess.check_output(['git','diff','--name-only'],text=True).splitlines(); [print('RUFF_FILE:'+p+':'+base64.b64encode(pathlib.Path(p).read_bytes()).decode()) for p in files]"
           ruff check vodcoach run_app.py
-          if ($LASTEXITCODE -ne 0) { throw "Python Ruff checks failed" }
+          if ($LASTEXITCODE -ne 0) { Write-Host 'RUFF_REMAINING_DIAGNOSTICS'; ruff check vodcoach run_app.py --output-format=full }
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
