@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .parser import load_demo, DemoParseError
+from .parser import load_demo
 from .analyzers.context import _initial_alive_count
 
 log = logging.getLogger("vodcoach.pro_knowledge")
