@@ -157,3 +157,16 @@ def test_deepseek_chat_completions_uses_server_side_key_and_model(monkeypatch):
     assert captured["body"]["model"] == "deepseek-flash"
     assert captured["body"]["messages"][0]["role"] == "system"
     assert captured["body"]["stream"] is False
+
+
+
+def test_deepseek_connection_error_uses_provider_name(monkeypatch):
+    def fail_urlopen(request, timeout):
+        raise llm.urllib.error.URLError("network unavailable")
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fail_urlopen)
+    with pytest.raises(RuntimeError, match="Нет соединения с DeepSeek"):
+        llm._cloud_text(
+            {"system": "Ты тренер.", "prompt": "Разбери матч."},
+            "sk-test", "deepseek-flash", 10, provider="deepseek",
+        )
