@@ -261,7 +261,6 @@ def test_database_location_copies_sqlite_and_telemetry_and_requires_restart(tmp_
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
     app = server.create_app(Store(tmp_path / "current.sqlite"), loader=lambda p: weak_opening_match())
     c = TestClient(app)
-    original = app.state.jobs.store if hasattr(app.state.jobs, "store") else None
     destination = tmp_path / "chosen-folder"
     response = c.post("/api/database/location", json={"path": str(destination)})
     assert response.status_code == 200
