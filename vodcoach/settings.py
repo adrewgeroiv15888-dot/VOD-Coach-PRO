@@ -85,7 +85,7 @@ DEFAULTS = {
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": False,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json",
-    "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "",
+    "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "", "database_path": "",
 }
 CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"deepseek", "ollama", "openai"}, "database_mode": {"local"}}
 
