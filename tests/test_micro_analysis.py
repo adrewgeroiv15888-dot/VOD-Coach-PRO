@@ -85,3 +85,12 @@ def test_engine_builds_tick_and_position_linked_error_timeline():
     assert item["position"]["x"] == 125.0
     assert item["position"]["source_tick"] == 1100
     assert item["replay"]["steamid"] == "1"
+
+    # The same pipeline must be wired into the public AnalysisResult, not just
+    # callable as a helper in isolation.
+    integrated = analyze(match, "1").to_dict()
+    assert "error_timeline" in integrated
+    shot_signal = next(row for row in integrated["error_timeline"]
+                       if row["source"] == "micro_telemetry")
+    assert shot_signal["tick"] == 1102
+    assert shot_signal["position"]["source"] == "shot_event"
