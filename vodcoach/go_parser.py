@@ -191,7 +191,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     micro_frames = []
     # The Go replay keeps 16 Hz frames for 3D. The 2D analysis payload only
     # needs 8 Hz snapshots: this halves retained JSON/IPC/store data on long demos.
-    snapshot_interval = max(1, int(round(tick_rate / 8)))
+    snapshot_interval = max(1, round(tick_rate / 8))
     last_snapshot_tick_by_round = {}
     sampled_ticks_by_round = {}
     for frame in frames:
