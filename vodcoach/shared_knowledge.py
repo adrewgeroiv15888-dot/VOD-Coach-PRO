@@ -136,7 +136,7 @@ class SharedKnowledge:
         self._last_sync_attempt = now
         try:
             return self.sync_from_url(url, timeout=4)
-        except Exception as exc:
+        except (OSError, ValueError, TypeError) as exc:
             self._sync_state = {"status": "error", "last_sync": now, "error": str(exc)[:300],
                                 "url": str(url)}
             return {"skipped": False, **self._sync_state}
