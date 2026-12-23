@@ -175,3 +175,50 @@ def test_3d_diagnostics_creates_temp_folder_for_compressed_demo(tmp_path, monkey
     assert observed["bytes"] == b"valid demo bytes"
     assert not observed["path"].exists()
     assert not list((tmp_path / "home" / "data" / "3d_replay").glob("crosscheck-*.dem"))
+
+def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tmp_path, monkeypatch):
+    import hashlib
+    from pathlib import Path
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    bundle = tmp_path / "bundle"
+    parser = bundle / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+    parser.parent.mkdir(parents=True)
+    parser.write_bytes(b"fake parser")
+    monkeypatch.setattr(server.sys, "_MEIPASS", str(bundle), raising=False)
+
+    demo = tmp_path / "match.dem"
+    demo_bytes = b"stable demo content for replay identity"
+    demo.write_bytes(demo_bytes)
+    expected_match_id = hashlib.sha1(demo_bytes).hexdigest()[:16]
+
+    class FakeProcessResult:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(args, **kwargs):
+        output = Path(args[args.index("--output") + 1])
+        output.write_bytes(b"protobuf replay bytes")
+        return FakeProcessResult()
+
+    monkeypatch.setattr(server, "_run_external_process", fake_run)
+    c = TestClient(server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match()))
+
+    parsed = c.post("/api/3d-viewer/parse", json={"path": str(demo)})
+    assert parsed.status_code == 200
+    assert parsed.content == b"protobuf replay bytes"
+    assert parsed.headers["X-VOD-Match-ID"] == expected_match_id
+    assert parsed.headers["X-VOD-Replay-Cache"] == "MISS"
+
+    demo.unlink()
+    reopened = c.get(f"/api/3d-viewer/replay/{expected_match_id}")
+    assert reopened.status_code == 200
+    assert reopened.content == b"protobuf replay bytes"
+    assert reopened.headers["X-VOD-Replay-Cache"] == "HIT"
+
+    reopened_via_post = c.post("/api/3d-viewer/parse", json={"match_id": expected_match_id})
+    assert reopened_via_post.status_code == 200
+    assert reopened_via_post.content == b"protobuf replay bytes"
+
