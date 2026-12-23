@@ -10,6 +10,18 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  python-lint:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", architecture: x64}
+      - name: Install lint dependencies
+        run: pip install ruff
+      - name: Ruff checks
+        run: ruff check vodcoach run_app.py
   windows:
     runs-on: windows-latest
     timeout-minutes: 45
@@ -26,8 +38,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not install pip-audit" }
           pip-audit -r requirements-dev.txt -r requirements-media.txt
           if ($LASTEXITCODE -ne 0) { throw "Python dependency audit found vulnerable packages" }
-          ruff check vodcoach run_app.py
-          if ($LASTEXITCODE -ne 0) { throw "Python Ruff checks failed" }
+
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
