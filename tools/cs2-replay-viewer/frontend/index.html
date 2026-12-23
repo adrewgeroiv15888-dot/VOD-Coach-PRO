@@ -60,6 +60,19 @@
 @media(max-width:900px){.hud-top{width:calc(100% - 24px);min-width:0;top:8px}.hud-roster{width:155px;top:66px}.hud-killfeed{top:70px;right:170px;width:min(220px,calc(100% - 340px))}.hud-team-label{font-size:8px;max-width:85px}.hud-side{padding:7px 9px;gap:6px}.hud-match-center{min-width:94px}.hud-event{display:none}.hud-score{font-size:22px}}
 @media(max-width:560px){.hud-roster{width:118px;padding:5px 6px}.hud-player{font-size:8px}.hud-player-name{max-width:70px}.hud-killfeed{display:none}.hud-top{top:6px}.hud-team-label{max-width:52px;font-size:7px}.hud-side{padding:6px}.hud-match-center{min-width:75px;padding:3px 6px}.hud-clock{font-size:18px}}
 
+
+/* Compact broadcast HUD and opaque failure state: never show placeholder rigs behind errors. */
+.loading{background:#080d14!important;opacity:1!important;backdrop-filter:none!important}
+.hud-top{width:min(560px,calc(100% - 24px))!important;min-width:260px!important}
+.hud-score{font-size:18px!important}
+.hud-side{padding:6px 10px!important;gap:8px!important}
+.hud-match-center{min-width:88px!important;padding:4px 8px!important}
+.hud-clock{font-size:18px!important}
+.hud-team-label{font-size:8px!important;max-width:100px!important}
+.hud-roster{width:172px!important;padding:6px 8px!important}
+.hud-player{padding:4px 0!important;font-size:9px!important}
+@media(max-width:720px){.hud-top{width:calc(100% - 16px)!important;min-width:0!important}.hud-score{font-size:15px!important}.hud-roster{width:124px!important}.hud-match-center{min-width:70px!important}.hud-clock{font-size:15px!important}}
+
 </style>
 </head>
 <body>
