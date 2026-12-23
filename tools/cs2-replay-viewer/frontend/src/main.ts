@@ -316,6 +316,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
     let map: { status: string; url?: string; map_name: string; job_id?: string; error?: string };
+    let mapGamePath: string | undefined;
     try {
       map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
     } catch (firstError) {
@@ -323,6 +324,7 @@ async function loadReplay(demoPath: string, matchId = '') {
         'Не удалось автоматически найти CS2. Укажи папку установки "Counter-Strike Global Offensive":'
       );
       if (!gamePath) throw firstError;
+      mapGamePath = gamePath;
       map = await postJson('/api/3d-viewer/map', {
         map_name: replay.header.mapName, game_path: gamePath
       });
@@ -335,13 +337,14 @@ async function loadReplay(demoPath: string, matchId = '') {
           ' в фоне… ' + Math.floor((Date.now() - started) / 1000) + ' сек.';
         await new Promise(resolve => window.setTimeout(resolve, 1500));
         map = await postJson('/api/3d-viewer/map?status_only=true', {
-          map_name: replay.header.mapName
+          map_name: replay.header.mapName, game_path: mapGamePath
         });
         if (map.status === 'ready') break;
         if (map.status === 'error') {
           const message = map.error || 'Не удалось подготовить 3D-карту.';
           if (statusRouteRecoveries++ === 0 && /не найдена|прервана/i.test(message)) {
-            map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
+            map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName, game_path: mapGamePath });
+            if (map.status === 'ready') break;
             continue;
           }
           throw new Error(message);
