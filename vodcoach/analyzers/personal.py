@@ -475,7 +475,7 @@ def build_personal_stats(match, sid: str) -> dict:
         g for g in match.grenade_trajectories
         if match.capabilities.get("grenades")
         and (str(g.get("thrower_steamid") or "") == str(sid)
-             or str(g.get("player") or "").strip().casefold() == player_name)
+             or (bool(player_name) and str(g.get("player") or "").strip().casefold() == player_name))
     ]
     utility_throw_events = []
     for event in match.raw_events:
