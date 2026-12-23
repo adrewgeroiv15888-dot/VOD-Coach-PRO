@@ -10,6 +10,7 @@ import subprocess
 import uuid
 import hashlib
 import threading
+import time
 from importlib.util import find_spec
 from pathlib import Path
 from urllib.error import HTTPError, URLError
