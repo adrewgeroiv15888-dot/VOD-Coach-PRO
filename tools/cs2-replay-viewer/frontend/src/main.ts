@@ -214,7 +214,7 @@ function setRound(roundNumber: number) {
   setTick(round.startTick);
 }
 
-async function loadReplay(demoPath: string) {
+async function loadReplay(demoPath: string, matchId = '') {
   activeDemoPath = demoPath;
   try {
     status.textContent = 'Подготовка демки…';
@@ -236,7 +236,7 @@ async function loadReplay(demoPath: string) {
       response = await fetch('/api/3d-viewer/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: demoPath }),
+        body: JSON.stringify(matchId ? { match_id: matchId } : { path: demoPath }),
         signal: parseController.signal,
       });
     } catch (error) {
@@ -254,6 +254,13 @@ async function loadReplay(demoPath: string) {
       throw new Error(detail);
     }
     const cacheHit = response.headers.get('X-VOD-Replay-Cache') === 'HIT';
+    const resolvedMatchId = response.headers.get('X-VOD-Match-ID') || matchId;
+    if (resolvedMatchId) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('match_id', resolvedMatchId);
+      if (demoPath) url.searchParams.set('demo', demoPath);
+      window.history.replaceState({}, '', url.toString());
+    }
     loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' :
       'Разбор завершён. Загружаю данные игроков…';
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -458,6 +465,8 @@ document.addEventListener('visibilitychange', () => { lastFrame = 0; });
 
 const params = new URLSearchParams(window.location.search);
 const demoPath = params.get('demo') || '';
-if (demoPath) void loadReplay(demoPath);
-else showError('Сначала открой демку в VOD Coach PRO, затем выбери «3D Replay».');
+const matchId = params.get('match_id') || '';
+if (matchId) void loadReplay(demoPath, matchId);
+else if (demoPath) void loadReplay(demoPath);
+else showError('Сначала открой матч в VOD Coach PRO, затем выбери «3D Replay».');
 window.addEventListener('beforeunload', () => scene.dispose());
