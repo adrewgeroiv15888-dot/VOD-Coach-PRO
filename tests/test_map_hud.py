@@ -38,7 +38,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="mapFloorPair"' in html and 'id="mapLowerPanel"' in html
     assert 'id="floorSelect"' not in html
     assert 'data-sub="player"' not in html
-    assert "function onFloor" in html and "verticalsections" in html
+    assert "const onFloor=" in html and "verticalsections" in html
     assert "function currentFrame()" in html
     assert "frameIndexAtTick" in html and "setReplayElapsed" in html
     assert 'aria-label="Время раунда в секундах"' in html
