@@ -20,6 +20,8 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
    d.querySelector('[data-page="goals"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page);
  check("Weapons & Utility is a single subtab inside the current demo",!!d.querySelector('[data-page="demo"]')&&!!d.querySelector('[data-sub="utility"]')&&!!d.querySelector("#sub-utility"));
  check("2D Replay exposes playback and round clock",!!d.querySelector("#play2d")&&!!d.querySelector("#tickLabel"));
+ check("both radar floors belong to the same grid",d.querySelector("#mapUpperPanel")?.parentElement===d.querySelector("#mapFloorPair")&&d.querySelector("#mapLowerPanel")?.parentElement===d.querySelector("#mapFloorPair"));
+ check("radar HUD and kill feed belong to replay card",d.querySelector("#mapHud")?.closest(".map-card")===d.querySelector("#mapFloorPair")?.closest(".map-card")&&d.querySelector("#replayKillFeed")?.closest(".map-card")===d.querySelector("#mapFloorPair")?.closest(".map-card"));
  d.querySelector("#demoPath").value=demo;
  const preAnalysisRoutes=[
   ["tactical","#roundStrip"],["episodes","#deathReviews"],["compare","#compareResult"],
@@ -27,6 +29,12 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   ["training","#trainingPlan"],["goals","#goalContent"]
  ];
  for(const [route,selector] of preAnalysisRoutes){d.querySelector('[data-page="'+route+'"]').click();check("pre-analysis "+route+" page explains required data",d.querySelector(selector).textContent.trim().length>0)}
+ d.querySelector('[data-page="3d"]').click();
+ for(const route of ["review","demo","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history","knowledge","settings"]){
+  d.querySelector('[data-page="'+route+'"]').click();
+  const visible=[...d.querySelectorAll("main > section[id^='page-']")].filter(x=>!x.hidden&&!x.classList.contains("hidden"));
+  check("navigation selects exactly one workspace: "+route,visible.length===1&&visible[0].id==="page-"+route);
+ }
  d.querySelector('[data-page="3d"]').click();
  check("3D Replay page opens with a selected demo before analysis",!d.querySelector("#page-3d").classList.contains("hidden")&&d.querySelector("#viewerFrame").getAttribute("src").startsWith("/3d-viewer/?demo="));
  d.querySelector("#scanBtn").click();
