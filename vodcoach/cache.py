@@ -99,7 +99,7 @@ def load(cache_dir: Path, path: str) -> Match | None:
         if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
         return _decode(data["match"])
-    except Exception as e:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
         log.warning("Кэш %s повреждён или устарел (%s) — удаляю", f.name, e)
         f.unlink(missing_ok=True)
         return None
