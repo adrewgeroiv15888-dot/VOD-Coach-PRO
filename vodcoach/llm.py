@@ -70,7 +70,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
             message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
             answer = message.get("content", "")
             if isinstance(answer, list):
-                answer = "\\n".join(
+                answer = " ".join(
                     str(part.get("text") or "") for part in answer
                     if isinstance(part, dict) and isinstance(part.get("text"), str)
                 )
@@ -395,8 +395,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     for rd in analysis.get("rounds", []):
         rn = int(rd.get("round") or 0)
         rows = by_round.get(rn, [])
-        # Preserve every observed event tick (kills, grenade launches and item events),
-        # then add evenly spaced positional samples to describe the rest of the round.
+        # Prioritize event-adjacent ticks for spatial context; complete event timelines remain below.
         event_ticks = {int(x["tick"]) for x in (rd.get("kills") or [])
                        if x.get("tick") is not None}
         event_ticks.update(int(g["start_tick"]) for g in grenades_by_round.get(rn, [])
@@ -443,7 +442,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                                   and str(x.get("side") or "").lower() != focus_side), key=distance)[:2]
                 selected = [focus, *allies, *enemies]
             else:
-                selected = frame[:10]
+                selected = frame[:5]
             frames.append({"tick": tick, "players": [compact_player(x) for x in selected
                 if x.get("x") is not None and x.get("y") is not None]})
 
