@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import bz2
 import gzip
-import shutil
 from pathlib import Path
 from typing import BinaryIO
 
