@@ -781,7 +781,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output)):
                 output.unlink(missing_ok=True)
             if not output.is_file():
-                last_error = "Модель не найдена в VPK, GLB без геометрии или без idle/walk/run"
+                last_error = "Модель не найдена в VPK или GLB без геометрии"
                 exported = False
                 for model_path in candidates:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
@@ -827,7 +827,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                             output.unlink(missing_ok=True)
                             last_error = (
                                 completed.stderr or completed.stdout or
-                                "Source 2 export did not produce a GLB with mesh geometry and idle/walk/run clips"
+                                "Source 2 export did not produce a GLB with mesh geometry"
                             ).strip()[-500:]
                         if exported or time.monotonic() >= export_deadline:
                             break
