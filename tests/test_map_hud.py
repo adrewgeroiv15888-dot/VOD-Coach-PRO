@@ -69,10 +69,12 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="page-training"' in html and 'id="page-goals"' in html
     assert '@media(max-width:560px)' in html
     assert '@media(max-width:1100px){.layout{grid-template-columns:1fr}' not in html
-    assert 'grid-template-areas:"sidebar workspace" !important' in html
-    assert 'grid-template-columns:clamp(190px, 19vw, 244px) minmax(0,1fr) !important' in html
-    assert 'grid-area:sidebar !important' in html
-    assert 'grid-area:workspace !important' in html
+    # Current workspace uses a two-column grid with a sticky sidebar;
+    # mobile layout intentionally switches to a stacked navigation row.
+    assert ".aim-sidebar{position:sticky;top:0" in html
+    assert ".layout{display:flex;flex-direction:column;align-items:stretch;width:100%;min-height:100dvh}" in html
+    assert "main{display:block;width:100%;max-width:none;min-width:0;min-height:100dvh;height:auto" in html
+    assert "grid-template-areas" not in html
     assert 'map-hud-rosters' in html
     assert 'map-hud-clock' in html
     # Regression: unavailable K/D must not be coerced from None to 0.
