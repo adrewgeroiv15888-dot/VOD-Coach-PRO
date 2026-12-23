@@ -553,12 +553,6 @@ def build_personal_stats(match, sid: str) -> dict:
     if adr == 0 and total_damage_hint is not None and total_damage_hint > 0:
         adr = None
     adr_from_parser = adr is not None
-    # Some parser exports contain the exact enemy damage and participation count
-    # but omit/zero the precomputed ADR field. Recover the same official metric
-    # from those two source fields before attempting the noisier event fallback.
-    if adr is None and total_damage_hint is not None and total_damage_hint > 0 and played_rounds > 0:
-        adr = round(total_damage_hint / played_rounds, 1)
-        adr_from_parser = True
     damage_total = 0.0
     damage_rows = 0
     for event in match.damage_events:
@@ -593,6 +587,12 @@ def build_personal_stats(match, sid: str) -> dict:
             damage_rows += 1
     if adr is None and damage_rows and played_rounds:
         adr = round(damage_total / played_rounds, 1)
+    # Prefer individually attributed enemy player_hurt events when present: they
+    # allow friendly-fire exclusion and auditable damage totals. Use the parser's
+    # aggregate only when the event stream is unavailable/incomplete.
+    if adr is None and not damage_rows and total_damage_hint is not None and total_damage_hint > 0 and played_rounds > 0:
+        adr = round(total_damage_hint / played_rounds, 1)
+        adr_from_parser = True
 
     # A team shares one 100-point pool; the selected player's points are their share.
     team_contribution = _team_contribution(match, sid)
