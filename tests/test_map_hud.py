@@ -62,6 +62,13 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "#page-3d iframe.viewer{display:block;width:100%;max-width:100%;height:clamp(420px,68dvh,900px)" in html
     assert "@media(max-width:760px)" in html
     assert "function drawMap()" in html
+    assert "function snapshotAlive(p)" in html
+    assert "freezeTick=Number(roundData.freeze_end_tick" in html
+    assert "snap<freezeTick" in html
+    assert 'id="sidebarToggle"' in html and 'id="primarySidebar"' in html
+    assert ".layout.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}" in html
+    assert "transform:translateX(-100%)" in html
+    assert ".map-viewport .map-hud{position:absolute!important;left:50%!important" in html
     assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
     assert "rounds.map((r,i)" in html
     assert "AI Coach" in html
