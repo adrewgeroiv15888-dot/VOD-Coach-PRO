@@ -57,7 +57,8 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'textContent=(snap<freezeTick?"BUY · ":"")+clock' in html
     assert "freezeTick=Number(roundData.freeze_end_tick" in html
     assert 'skull.textContent="☠"' in html
-    assert 'is_alive===false' in html
+    assert 'function snapshotAlive(p)' in html
+    assert 'p.is_alive===true||p.is_alive===1' in html
     assert "snapshotsByTick.get(t0)" in html and "snapshotsByRound.get(Number(x.round))" in html
     assert "replaySnapshots.filter(x=>Number(x.tick)===t0)" not in html
     assert 'id="sub-utility"' in html and 'data-sub="utility"' in html
