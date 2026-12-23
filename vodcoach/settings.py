@@ -109,7 +109,7 @@ class Settings:
                 if secret_name in cleaned:
                     try:
                         cleaned[secret_name] = _decode_secret(cleaned[secret_name])
-                    except Exception as secret_error:
+                    except (OSError, ValueError, UnicodeDecodeError) as secret_error:
                         log.warning("Не удалось расшифровать секрет %s: %s", secret_name, secret_error)
                         cleaned[secret_name] = ""
             self.data.update(cleaned)
