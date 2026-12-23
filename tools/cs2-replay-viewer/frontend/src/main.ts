@@ -355,11 +355,12 @@ async function loadReplay(demoPath: string, matchId = '') {
         map = await response.json() as typeof map;
         if (map.status === 'ready') break;
         if (map.status === 'error') {
-          if (statusRouteRecoveries++ === 0) {
+          const message = map.error || 'Не удалось подготовить 3D-карту.';
+          if (statusRouteRecoveries++ === 0 && /не найдена|прервана/i.test(message)) {
             map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
             continue;
           }
-          throw new Error(map.error || 'Не удалось подготовить 3D-карту.');
+          throw new Error(message);
         }
       }
     }
