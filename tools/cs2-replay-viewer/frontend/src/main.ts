@@ -307,7 +307,9 @@ async function loadReplay(demoPath: string, matchId = '') {
         (p.team === 3 ? 'CT · ' : 'T · ') + escapeHtml(p.name) + '</option>').join('');
     roundSelect.value = String(replay.rounds[0]?.roundNumber || 1);
     $('map-name').textContent = replay.header.mapName.toUpperCase();
-    setTick(replay.rounds[0]?.startTick || 0);
+    const requestedTick = Number(new URLSearchParams(window.location.search).get('tick'));
+    setTick(Number.isFinite(requestedTick) && requestedTick > 0
+      ? requestedTick : (replay.rounds[0]?.startTick || 0));
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 

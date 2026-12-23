@@ -9,6 +9,7 @@ from .analyzers.micro import build_micro_analysis
 from .analyzers.personal import build_personal_stats
 from .analyzers.rounds import review_rounds
 from .analyzers.team import analyze_team
+from .evidence_timeline import build_evidence_timeline
 from .models import Finding, Match, Role
 
 
@@ -28,6 +29,7 @@ class AnalysisResult:
     unknown_side_rounds: list = field(default_factory=list)
     personal_stats: dict = field(default_factory=dict)
     micro_analysis: dict = field(default_factory=dict)
+    error_timeline: list = field(default_factory=list)
     map_snapshots: list = field(default_factory=list)
     grenade_trajectories: list = field(default_factory=list)
     item_events: list = field(default_factory=list)
@@ -50,7 +52,7 @@ class AnalysisResult:
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
                 "rounds": self.rounds, "warnings": self.warnings,
                 "unknown_side_rounds": self.unknown_side_rounds, "personal_stats": self.personal_stats,
-                "micro_analysis": self.micro_analysis,
+                "micro_analysis": self.micro_analysis, "error_timeline": self.error_timeline,
                 "map_snapshots": self.map_snapshots, "grenade_trajectories": self.grenade_trajectories, "item_events": self.item_events, "player_stats": self.player_stats, "capabilities": self.capabilities, "kills": self.kills, "players": self.players, "kill_events": self.kill_events,
                 "shot_events": self.shot_events, "damage_events": self.damage_events, "bomb_events": self.bomb_events,
                 "blind_events": self.blind_events, "chat_events": self.chat_events,
@@ -75,6 +77,9 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
     warnings += [f"Противоречие в данных о сторонах: {c}" for c in info.conflicts]
     if role == Role.AUTO and not match.capabilities.get("weapon", True) and not match.awp_rounds_hint.get(steamid):
         warnings.append("Роль определена как rifler по умолчанию: недостаточно данных об оружии (нет kills.weapon, shots, item_events)")
+    micro_analysis = build_micro_analysis(match, steamid)
+    personal_stats = build_personal_stats(match, steamid)
+    error_timeline = build_evidence_timeline(match, steamid, findings, personal_stats, micro_analysis)
     return AnalysisResult(match_id=match.match_id, map_name=match.map_name, tick_rate=match.tick_rate, steamid=steamid,
                           player_name=match.players[steamid]["name"], role_requested=role.value, role_used=role_used,
                           team_analysis=team, findings=findings, rounds=review_rounds(match, steamid),

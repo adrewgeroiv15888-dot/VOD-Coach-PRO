@@ -36,7 +36,7 @@ log = logging.getLogger("vodcoach.store")
 
 
 TELEMETRY_FIELDS = (
-    "map_snapshots", "grenade_trajectories", "item_events", "player_stats",
+    "map_snapshots", "grenade_trajectories", "item_events", "player_stats", "error_timeline",
     "shot_events", "damage_events", "bomb_events", "blind_events",
     "chat_events", "raw_events", "event_counts", "kill_events",
 )
