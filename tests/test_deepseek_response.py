@@ -89,3 +89,32 @@ def test_deepseek_text_content_is_returned(monkeypatch):
         1,
         "deepseek",
     ) == "Разбор готов."
+
+
+def test_full_demo_review_uses_one_bounded_request_for_all_rounds(monkeypatch):
+    captured = []
+
+    def fake_cloud_text(payload, *_args, **_kwargs):
+        captured.append(payload)
+        return "Полный разбор готов."
+
+    monkeypatch.setattr(llm, "_cloud_text", fake_cloud_text)
+    rounds = [
+        {"round": number, "start_tick": number * 1000, "end_tick": number * 1000 + 500,
+         "kills": [], "won": number % 2 == 0}
+        for number in range(1, 42)
+    ]
+    result = llm.explain_demo(
+        {"rounds": rounds, "players": {}, "steamid": "1", "player_name": "Test",
+         "personal_stats": {}, "map_name": "de_mirage"},
+        api_key="test-key", provider="deepseek",
+    )
+
+    assert result["text"] == "Полный разбор готов."
+    assert result["coverage"]["rounds_total"] == 41
+    assert result["coverage"]["rounds_reviewed"] == 41
+    assert result["coverage"]["batches"] == 1
+    assert len(captured) == 1
+    assert '"round_coverage":[1,2,3' in captured[0]["prompt"]
+    assert '"round":41' in captured[0]["prompt"]
+    assert captured[0]["max_output_tokens"] == 8192
