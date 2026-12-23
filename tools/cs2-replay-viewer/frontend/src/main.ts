@@ -334,25 +334,9 @@ async function loadReplay(demoPath: string, matchId = '') {
         status.textContent = 'Подготавливаю карту ' + replay.header.mapName +
           ' в фоне… ' + Math.floor((Date.now() - started) / 1000) + ' сек.';
         await new Promise(resolve => window.setTimeout(resolve, 1500));
-        const response = await fetch('/api/3d-viewer/map/' +
-          encodeURIComponent(replay.header.mapName) + '/' + encodeURIComponent(map.job_id || ''));
-        if (!response.ok) {
-          let detail = response.statusText || 'ошибка сервера';
-          try {
-            const payload = await response.json() as { detail?: string; error?: string };
-            detail = payload.detail || payload.error || detail;
-          } catch {}
-          if (response.status === 404) {
-            // The local server may have restarted while the extraction worker was running.
-            // Re-register the same map job once instead of polling a stale job id forever.
-            if (statusRouteRecoveries++ === 0) {
-              map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
-              continue;
-            }
-          }
-          throw new Error('Статус подготовки 3D-карты: HTTP ' + response.status + ' · ' + detail);
-        }
-        map = await response.json() as typeof map;
+        map = await postJson('/api/3d-viewer/map?status_only=true', {
+          map_name: replay.header.mapName
+        });
         if (map.status === 'ready') break;
         if (map.status === 'error') {
           const message = map.error || 'Не удалось подготовить 3D-карту.';
