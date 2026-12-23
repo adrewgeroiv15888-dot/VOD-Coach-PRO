@@ -84,10 +84,9 @@ DEFAULTS = {
     "ai_provider": "deepseek", "ai_api_key": "", "faceit_api_key": "", "ai_model": "deepseek-flash",
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": False,
-    "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
+    "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json",
     "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "",
 }
-LEGACY_SHARED_KNOWLEDGE_URL = "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json"
 CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"deepseek", "ollama", "openai"}, "database_mode": {"local"}}
 
 
@@ -106,12 +105,6 @@ class Settings:
             if not isinstance(raw, dict):
                 raise TypeError("корень настроек должен быть объектом")
             cleaned = self._clean(raw)
-            if raw.get("ai_provider") == "groq":
-                # A stored Groq key is not valid for OpenAI or DeepSeek. Do not
-                # silently send it to another provider; require a fresh key.
-                cleaned["ai_provider"] = "deepseek"
-                cleaned["ai_model"] = "deepseek-flash"
-                cleaned["ai_api_key"] = ""
             for secret_name in ("ai_api_key", "faceit_api_key"):
                 if secret_name in cleaned:
                     try:
@@ -124,7 +117,7 @@ class Settings:
             if (os.name == "nt" and any(
                 raw.get(name) and not str(raw.get(name)).startswith("dpapi:v1:")
                 for name in ("ai_api_key", "faceit_api_key")
-            )) or raw.get("cloud_database_url") or raw.get("ai_provider") == "groq" or raw.get("shared_knowledge_url") == LEGACY_SHARED_KNOWLEDGE_URL:
+            )) or raw.get("cloud_database_url") or raw.get("ai_provider") == "groq":
                 self._write()
         except Exception as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
@@ -158,9 +151,6 @@ class Settings:
         # retaining unused connection strings (which may contain credentials).
         out["database_mode"] = "local"
         out["cloud_database_url"] = ""
-
-        if out.get("shared_knowledge_url") == LEGACY_SHARED_KNOWLEDGE_URL:
-            out["shared_knowledge_url"] = DEFAULTS["shared_knowledge_url"]
 
         provider = out.get("ai_provider", DEFAULTS["ai_provider"])
         # New installs and all DeepSeek settings use the selected Flash API ID.
