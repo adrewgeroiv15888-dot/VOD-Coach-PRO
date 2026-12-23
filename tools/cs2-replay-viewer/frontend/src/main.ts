@@ -88,7 +88,7 @@ function updateBroadcastHud(force = false) {
     (roundNumber >= 25 && Math.floor((roundNumber - 25) / 3) % 2 === 0);
   const teamAIsCTAtRound = (roundNumber: number) => firstSideOrientation(roundNumber) === firstTeamStartsCT;
   let firstTeamScore = 0, secondTeamScore = 0;
-  for (const item of rounds.filter(r => r.roundNumber <= activeRound)) {
+  for (const item of rounds.filter(r => r.roundNumber < activeRound || (r.roundNumber === activeRound && currentTick >= r.endTick))) {
     const teamAIsCT = teamAIsCTAtRound(item.roundNumber);
     if ((teamAIsCT && item.winnerTeam === 3) || (!teamAIsCT && item.winnerTeam === 2)) firstTeamScore++;
     else if ((teamAIsCT && item.winnerTeam === 2) || (!teamAIsCT && item.winnerTeam === 3)) secondTeamScore++;
@@ -129,7 +129,8 @@ function updateBroadcastHud(force = false) {
     return key;
   };
   const itemIcon = (item: string, label: string) => {
-    const file = iconFiles[cleanItem(item)];
+    const key = cleanItem(item);
+    const file = iconFiles[key] || Object.entries(iconFiles).find(([name]) => name.replace(/[^a-z0-9]/g, '') === key)?.[1];
     return file ? '<img class="hud-icon" src="/3d-viewer/equipment-icons/' + file +
       '" alt="' + escapeHtml(label) + '" title="' + escapeHtml(label) + '">' :
       '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
@@ -145,7 +146,7 @@ function updateBroadcastHud(force = false) {
       const dead = !f.isAlive;
       const weapon = f.weapon ? f.weapon.replace(/^weapon_/, '').replace(/_/g, ' ') : '';
       const inventory = f.utilities || [];
-      const hasHelmet = inventory.some(x => /helmet|kevlar \\+ helmet|assaultsuit/i.test(x));
+      const hasHelmet = inventory.some(x => /helmet|kevlar \+ helmet|assaultsuit/i.test(x));
       const armorKnown = Number.isFinite(f.armor) && f.armor >= 0;
       const armorIcon = hasHelmet ? 'armor_helmet.svg' : 'armor.svg';
       // PlayerFrame.Utilities also contains carried guns. Only grenades and
