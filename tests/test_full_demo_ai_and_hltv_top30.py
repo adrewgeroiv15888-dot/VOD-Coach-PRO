@@ -3,7 +3,7 @@ from tools import hltv_research
 from vodcoach.parser import project_match_to_radar
 
 
-def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
+def test_full_demo_coach_reviews_every_round_in_one_paid_request(monkeypatch):
     calls = []
 
     def fake_cloud(payload, api_key, model, timeout, provider, url):
@@ -42,12 +42,12 @@ def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
     assert result["coverage"]["rounds_total"] == 3
     assert result["coverage"]["rounds_reviewed"] == 3
     assert result["coverage"]["rounds"] == [1, 2, 3]
-    assert result["coverage"]["batches"] == 3
+    assert result["coverage"]["batches"] == 1
     assert result["coverage"]["position_samples"] == 1
-    assert len(calls) == 4  # three round batches plus final synthesis
+    assert len(calls) == 1  # one bounded request, no per-batch calls or synthesis request
     for n in range(1, 4):
-        assert any(f"round-evidence-{n}" in prompt for prompt in calls[:3])
-    assert "round_coverage" in calls[-1]
+        assert f"round-evidence-{n}" in calls[0]
+    assert "round_coverage" in calls[0]
     assert "position_samples" in calls[0]
     assert "replay_linked_moments" in calls[0]
     assert "moment-1" in calls[0]
