@@ -50,8 +50,8 @@ def test_gemini_requires_api_key():
 
 def test_blank_settings_form_does_not_erase_saved_cloud_key(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    settings.update({"ai_api_key": "secret", "ai_provider": "groq", "ai_model": "openai/gpt-oss-120b"})
-    settings.update({"ai_api_key": "", "ai_provider": "groq", "ai_model": "openai/gpt-oss-120b"})
+    settings.update({"ai_api_key": "secret", "ai_provider": "deepseek", "ai_model": "deepseek-flash"})
+    settings.update({"ai_api_key": "", "ai_provider": "deepseek", "ai_model": "deepseek-flash"})
     assert settings.get()["ai_api_key"] == "secret"
 
 
@@ -120,7 +120,7 @@ def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
 def test_explain_includes_shared_cases_as_reference_only(monkeypatch):
     captured = {}
 
-    def fake_cloud(payload, api_key, model, timeout, provider="groq", ollama_url="http://127.0.0.1:11434"):
+    def fake_cloud(payload, api_key, model, timeout, provider="deepseek", ollama_url="http://127.0.0.1:11434"):
         captured["prompt"] = payload["prompt"]
         return "Разбор с историческим контекстом."
 
