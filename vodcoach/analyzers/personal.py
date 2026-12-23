@@ -423,6 +423,8 @@ def build_personal_stats(match, sid: str) -> dict:
     total_damage_hint = official_stats.get("total_damage")
     try:
         total_damage_hint = float(total_damage_hint) if total_damage_hint is not None else None
+        if total_damage_hint is not None and (not math.isfinite(total_damage_hint) or total_damage_hint < 0):
+            total_damage_hint = None
     except (TypeError, ValueError):
         total_damage_hint = None
     try:
@@ -551,6 +553,12 @@ def build_personal_stats(match, sid: str) -> dict:
     if adr == 0 and total_damage_hint is not None and total_damage_hint > 0:
         adr = None
     adr_from_parser = adr is not None
+    # Some parser exports contain the exact enemy damage and participation count
+    # but omit/zero the precomputed ADR field. Recover the same official metric
+    # from those two source fields before attempting the noisier event fallback.
+    if adr is None and total_damage_hint is not None and total_damage_hint > 0 and played_rounds > 0:
+        adr = round(total_damage_hint / played_rounds, 1)
+        adr_from_parser = True
     damage_total = 0.0
     damage_rows = 0
     for event in match.damage_events:
