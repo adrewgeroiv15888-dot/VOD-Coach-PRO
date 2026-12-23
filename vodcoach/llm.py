@@ -86,7 +86,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     except urllib.error.HTTPError as error:
         try:
             obj = json.loads(error.read().decode("utf-8")); err = obj.get("error"); detail = err.get("message") if isinstance(err,dict) else err
-        except Exception: detail = None
+        except (ValueError, UnicodeDecodeError, AttributeError): detail = None
         name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI","deepseek":"DeepSeek"}.get(provider,provider)
         if error.code == 401: raise RuntimeError(f"{name}: API-ключ не принят. Проверьте ключ.") from error
         if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён." + (f" {detail}" if detail else "")) from error
@@ -102,9 +102,9 @@ def gpu_info() -> dict:
         return {"nvidia_gpu": False, "detail": "nvidia-smi не найден"}
     try:
         out = subprocess.run([exe, "--query-gpu=name,memory.total", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
+                             capture_output=True, text=True, timeout=5, check=False).stdout.strip()
         return {"nvidia_gpu": bool(out), "detail": out}
-    except Exception as e:
+    except (OSError, subprocess.SubprocessError) as e:
         return {"nvidia_gpu": False, "detail": str(e)}
 
 
@@ -116,7 +116,7 @@ def _ollama_error(error: Exception) -> str:
     if isinstance(error, urllib.error.HTTPError):
         try:
             detail = json.loads(error.read().decode("utf-8")).get("error")
-        except Exception:
+        except (ValueError, UnicodeDecodeError, AttributeError):
             detail = None
         return f"Ollama вернул HTTP {error.code}" + (f": {detail}" if detail else "")
     if isinstance(error, urllib.error.URLError):
@@ -135,7 +135,7 @@ def list_models(url: str = "http://127.0.0.1:11434") -> dict:
         models = data.get("models", [])
         names = [m.get("name") or m.get("model") for m in models if m.get("name") or m.get("model")]
         return {"available": True, "models": names, "error": None}
-    except Exception as e:
+    except (OSError, ValueError, TypeError, TimeoutError) as e:
         return {"available": False, "models": [], "error": _ollama_error(e)}
 
 
