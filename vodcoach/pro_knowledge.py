@@ -5,6 +5,7 @@ not label round wins as good decisions and does not require Ollama or network ac
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import logging
 import sqlite3
@@ -127,12 +128,17 @@ class ProKnowledge:
         self._worker: threading.Thread | None = None
         self._init_db()
 
+    @contextmanager
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=30)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA busy_timeout=30000")
-        db.execute("PRAGMA foreign_keys=ON")
-        return db
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA busy_timeout=30000")
+            db.execute("PRAGMA foreign_keys=ON")
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def _init_db(self):
         with self._connect() as db:
