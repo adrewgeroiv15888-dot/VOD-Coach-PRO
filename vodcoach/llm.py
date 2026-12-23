@@ -616,105 +616,99 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "3) Повторяющиеся паттерны; 4) Что игрок делает хорошо; 5) Три приоритетные корректировки и упражнения; "
         "6) Что нельзя достоверно установить по этой демке."
     )
-    # Hierarchical review: every round is sent to a model exactly once in a bounded batch,
-    # then all batch reviews are synthesized. This avoids silently dropping late rounds
-    # when a full demo exceeds one model context window.
-    round_batches, current, current_size = [], [], 0
+    # One bounded request for the complete match. The previous hierarchical
+    # strategy sent one paid request per batch plus a synthesis request; a 41-round
+    # match could therefore issue many slow calls without producing a user-visible
+    # result. Keep every round, but cap repetitive telemetry before serialization.
+    def bounded_rows(rows, limit, *, preserve_selected=False):
+        rows = list(rows or [])
+        if len(rows) <= limit:
+            return rows
+        if not preserve_selected:
+            return rows[:limit]
+        selected = [row for row in rows if row.get("involves_player")]
+        chosen = []
+        for row in [*selected[: max(1, limit // 2)], *rows[:1], *rows[-1:]]:
+            if row not in chosen:
+                chosen.append(row)
+        remaining = [row for row in rows if row not in chosen]
+        slots = max(0, limit - len(chosen))
+        if slots and remaining:
+            indexes = sorted({round(i * (len(remaining) - 1) / max(1, slots - 1))
+                              for i in range(slots)})
+            chosen.extend(remaining[index] for index in indexes)
+        return chosen[:limit]
+
+    compact_rounds = []
     for round_data in rounds:
-        encoded_size = len(json.dumps(round_data, ensure_ascii=False))
-        if current and current_size + encoded_size > 36000:
-            round_batches.append(current)
-            current, current_size = [], 0
-        current.append(round_data)
-        current_size += encoded_size
-    if current:
-        round_batches.append(current)
-
-    batch_reviews = []
-    for index, batch in enumerate(round_batches, 1):
-        batch_facts = {
-            "map": facts["map"], "selected_player": facts["selected_player"],
-            "role_estimate": facts["role_estimate"],
-            "selected_player_stats": facts["selected_player_stats"],
-            "selected_player_utility": facts["selected_player_utility"],
-            "selected_player_situations": facts["selected_player_situations"],
-            "shared_reference_cases": facts["shared_reference_cases"],
-            "unassigned_kill_events": facts["unassigned_kill_events"] if index == 1 else [],
-            "unassigned_event_rows": facts["unassigned_event_rows"] if index == 1 else [],
-            "rounds": batch,
-            "selected_player_micro": {
-                "summary": (facts.get("selected_player_micro") or {}).get("summary", {}),
-                "shots": [shot for shot in (facts.get("selected_player_micro") or {}).get("shots", [])
-                          if int(shot.get("round") or 0) in {int(item.get("round") or 0) for item in batch}][:64],
-                "sequences": [seq for seq in (facts.get("selected_player_micro") or {}).get("sequences", [])
-                              if int(seq.get("round") or 0) in {int(item.get("round") or 0) for item in batch}][:24],
-                "limitations": (facts.get("selected_player_micro") or {}).get("limitations", []),
-            },
-            "warnings": facts["warnings"],
-            "event_counts": facts["event_counts"],
-            "limitations": facts["limitations"],
+        compact = {
+            key: round_data.get(key)
+            for key in ("round", "side", "result", "winner_side", "economy", "flags")
+            if key in round_data
         }
-        batch_prompt = (
-            f"Пакет {index}/{len(round_batches)}. Проанализируй КАЖДЫЙ переданный раунд, "
-            "не пропускай события kill_timeline, utility_timeline и item_events. "
-            "Для каждого раунда верни компактную карточку: фактическая последовательность, "
-            "решения/последствия, сильные действия, возможные ошибки только при достаточных доказательствах; отдельно разберись с микро по переданным shot telemetry: движение в момент выстрела, braking-before-shot, ритм tap/burst/spray. Не объявляй выбранный режим ошибкой без контекста дуэли. "
-            "неизвестные данные. Сопоставляй pro reference cases только как исторические примеры, "
-            "не переноси их выводы на текущую демку без проверки. Не повторяй одинаковые советы.\n\n"
-            + json.dumps(batch_facts, ensure_ascii=False)
-        )
-        batch_payload = {"model": model.strip(), "system": system, "prompt": batch_prompt,
-                         "stream": False, "reasoning_effort": choose_effort("round_batch", batch_facts), "max_output_tokens": 8192, "options": {"temperature": 0.2, "num_ctx": 32768}}
-        try:
-            review_text = _cloud_text(batch_payload, api_key, model, 600, provider, url)
-        except Exception as exc:
-            raise RuntimeError(
-                f"AI не смог обработать пакет раундов {index}/{len(round_batches)} "
-                f"({batch[0].get('round')}–{batch[-1].get('round')}): {exc}"
-            ) from exc
-        batch_reviews.append({
-            "rounds": [item.get("round") for item in batch],
-            "review": review_text,
-        })
+        compact["kill_timeline"] = bounded_rows(round_data.get("kill_timeline"), 10, preserve_selected=True)
+        compact["utility_timeline"] = [
+            {**nade, "path_samples": bounded_rows(nade.get("path_samples"), 12)}
+            for nade in bounded_rows(round_data.get("utility_timeline"), 6)
+        ]
+        for key, limit in (
+            ("item_events", 8), ("shot_timeline", 8), ("damage_timeline", 8),
+            ("bomb_timeline", 4), ("blind_timeline", 4), ("chat_timeline", 3),
+            ("additional_event_timeline", 6), ("analysis_evidence", 4),
+            ("replay_linked_moments", 5), ("post_round_kills", 4),
+            ("selected_player_death_review", 3),
+        ):
+            compact[key] = bounded_rows(round_data.get(key), limit)
+        compact["observed_player_frames"] = bounded_rows(round_data.get("observed_player_frames"), 3)
+        compact["position_samples"] = bounded_rows(round_data.get("position_samples"), 8)
+        compact_rounds.append(compact)
 
-    synthesis_facts = {
-        "map": facts["map"], "selected_player": facts["selected_player"],
+    micro = facts.get("selected_player_micro") or {}
+    review_facts = {
+        "map": facts["map"],
+        "selected_player": facts["selected_player"],
         "role_estimate": facts["role_estimate"],
         "selected_player_stats": facts["selected_player_stats"],
         "selected_player_micro": {
-            "summary": (facts.get("selected_player_micro") or {}).get("summary", {}),
-            "limitations": (facts.get("selected_player_micro") or {}).get("limitations", []),
+            "summary": micro.get("summary", {}),
+            "sequences": bounded_rows(micro.get("sequences"), 32),
+            "limitations": micro.get("limitations", []),
         },
         "selected_player_utility": facts["selected_player_utility"],
         "selected_player_situations": facts["selected_player_situations"],
         "team_contribution_context": facts["team_contribution_context"],
-        "event_counts": facts["event_counts"], "event_coverage": facts["event_coverage"],
+        "shared_reference_cases": bounded_rows(facts["shared_reference_cases"], 8),
+        "round_coverage": [item.get("round") for item in compact_rounds],
+        "rounds": compact_rounds,
+        "event_counts": facts["event_counts"],
+        "event_coverage": facts["event_coverage"],
         "utility_telemetry": facts["utility_telemetry"],
-        "shared_reference_cases": facts["shared_reference_cases"],
-        "unassigned_kill_events": facts["unassigned_kill_events"],
-        "unassigned_event_rows": facts["unassigned_event_rows"],
-        "warnings": facts["warnings"], "limitations": facts["limitations"],
-        "round_coverage": [item.get("round") for item in rounds],
-        "round_batch_reviews": batch_reviews,
+        "warnings": facts["warnings"],
+        "limitations": facts["limitations"],
     }
-    final_system = system + (
-        " Ты уже получил отдельные разборы всех раундов. Синтезируй их без потери покрытия: "
-        "сверь причинно-следственные связи между раундами, не придумывай события, не объявляй "
-        "паттерн повторяющимся без нескольких подтверждённых эпизодов. В итоговом отчёте явно "
-        "укажи список/диапазон охваченных раундов и отдели факты от интерпретаций."
+    prompt = (
+        "Выполни полный персональный VOD review ВСЕХ раундов одним ответом. "
+        "Не пропускай номера раундов из round_coverage. Для каждого значимого раунда "
+        "укажи факты, решение, последствия и сильные действия; ошибкой называй только "
+        "то, что подтверждается несколькими независимыми фактами. Сопоставь повторяющиеся "
+        "паттерны, но не выдумывай видимость, коммуникацию, мышь или намерения. "
+        "Не делай вывод о tap/burst/spray как об ошибке без дистанции, оружия и контекста дуэли. "
+        "В конце дай 3 приоритета с конкретным триггером и упражнением, а также ограничения DEM. "
+        "Ответ по-русски, предметно, без пересказа всего killfeed. "
+        "Укажи, какие раунды реально охвачены.\n\n"
+        + json.dumps(review_facts, ensure_ascii=False, separators=(",", ":"))
     )
-    final_prompt = (
-        "Собери единый персональный VOD review по всем пакетам. Каждый раунд из round_coverage "
-        "должен быть учтён; не добавляй выводы, которых нет в данных или промежуточных разборах.\n\n"
-        + json.dumps(synthesis_facts, ensure_ascii=False)
-    )
-    payload = {"model": model.strip(), "system": final_system, "prompt": final_prompt,
-               "stream": False, "reasoning_effort": choose_effort("match_review", synthesis_facts), "max_output_tokens": 8192, "options": {"temperature": 0.2, "num_ctx": 32768}}
-    answer = _cloud_text(payload, api_key, model, 600, provider, url)
+    payload = {
+        "model": model.strip(), "system": system, "prompt": prompt,
+        "stream": False, "reasoning_effort": "low",
+        "max_output_tokens": 8192, "options": {"temperature": 0.15},
+    }
+    answer = _cloud_text(payload, api_key, model, 240, provider, url)
+    batch_reviews = [{"rounds": [item.get("round") for item in compact_rounds], "review": answer}]
     return {
         "text": answer, "model": model,
         "coverage": {"rounds_total": len(rounds), "rounds_reviewed": sum(len(x["rounds"]) for x in batch_reviews),
-                     "batches": len(batch_reviews), "rounds": [item.get("round") for item in rounds],
+                     "batches": 1, "rounds": [item.get("round") for item in rounds],
                      "kill_events": len(analysis.get("kill_events") or analysis.get("kills") or []),
                      "unassigned_kill_events": len(facts["unassigned_kill_events"]),
                      "utility_trajectories": len(trajectories),
