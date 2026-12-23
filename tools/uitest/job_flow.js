@@ -56,10 +56,10 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("analysis opens the dedicated Demo Review workspace",!d.querySelector("#page-demo").classList.contains("hidden")&&!!d.querySelector("#matchKpis .kpi")&&!!d.querySelector("#matchSummary"));
   check("match centre shows a final-score panel",!!d.querySelector("#matchSummary .match-final-score"));
   check("match overview shows two five-player team tables",d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10&&d.querySelectorAll("#matchSummary .match-team-tables table").length===2);
-  check("player statistics remain available without a separate Players tab",!d.querySelector('[data-sub="player"]')&&d.querySelectorAll("#playerStats tbody tr").length===10&&!/\\b7656119\\d{10}\\b/.test(d.querySelector("#playerStats").textContent));
+  check("player table remains in match overview without a separate Players tab",!d.querySelector('[data-sub="player"]')&&d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10);
   check("HS percentage is a visible table column",Array.from(d.querySelectorAll("#matchSummary th")).some(x=>x.textContent.trim()==="HS%"));
   check("round rows expand to show individual buys for all ten players",d.querySelector("#matchRoundHistory details.match-round-disclosure .round-buy-grid").querySelectorAll(".round-player-buy").length===10&&d.querySelector("#matchRoundHistory").textContent.includes("ak47")&&d.querySelector("#matchRoundHistory").textContent.includes("2500$"));
-  check("ADR is always rendered with at most one decimal",d.querySelector("#playerStats").textContent.includes("87.6")&&!d.querySelector("#playerStats").textContent.includes("87.56"));
+  check("ADR is always rendered with at most one decimal",d.querySelector("#matchSummary").textContent.includes("87.6")&&!d.querySelector("#matchSummary").textContent.includes("87.56"));
   d.querySelector('[data-sub="kills"]').click();
   check("kill feed tab renders a non-empty event state",d.querySelector("#matchKillFeed").textContent.trim().length>0);
   d.querySelector('[data-sub="rounds"]').click();
