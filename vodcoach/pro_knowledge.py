@@ -324,9 +324,9 @@ class ProKnowledge:
                     diff = int(alive.get("ct_alive_estimate", 0))-int(alive.get("t_alive_estimate", 0))
                     if abs(diff-int(target)) <= 1:
                         score += weight; matched.append("похожее соотношение живых")
-                elif key == "grenades":
-                    if abs(int(ep.get("grenades", 0))-int(target)) <= 2:
-                        score += weight; matched.append("похожее число гранат")
+                elif key == "grenades" and abs(int(ep.get("grenades", 0))-int(target)) <= 2:
+                    score += weight
+                    matched.append("похожее число гранат")
             confidence = round(score / possible, 3) if possible else 0.0
             ranked.append({"episode": ep, "similarity": confidence, "matched": matched})
         ranked.sort(key=lambda x: x["similarity"], reverse=True)
