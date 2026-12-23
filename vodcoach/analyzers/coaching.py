@@ -25,7 +25,6 @@ CS2_SOURCES = [
 
 def death_improvement(review: dict) -> dict:
     """Build an episode-specific evidence card; never recycle a generic coaching verdict."""
-    pc = review.get("position_context") or {}
     side = str(review.get("side") or "").upper()
     status = review.get("trade_status")
     elapsed = review.get("time_in_round")
