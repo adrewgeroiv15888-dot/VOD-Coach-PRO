@@ -617,7 +617,28 @@ function showRound(n){
  const result=typeof r.won==="boolean"?(r.won?"Ты выиграл раунд":"Ты проиграл раунд"):(winner&&sideA?(winner===sideA?ctx.labelA:ctx.labelB)+" выиграла раунд":"Результат для выбранного игрока неизвестен");
  const teamList=(label,items,cls)=>'<div class="round-team '+cls+'"><b>'+esc(label)+' · '+items.length+'</b><div>'+items.map(x=>'<span>'+esc(x.name||pname(x.steamid))+'</span>').join("")+'</div></div>';
  const economy='<details class="round-economy"><summary>Подробная закупка каждого игрока</summary>'+roundBuyDetailsHtml(n,ctx)+'</details>';
- $("#roundDetails").innerHTML='<div class="divider"></div><b>Раунд '+n+'</b><p class="muted small">Результат: <b>'+esc(result)+'</b></p>'+economy+'<div class="round-teams">'+teamList(labelForSide("T"),tt,"team-t")+teamList(labelForSide("CT"),ct,"team-ct")+'</div>'+kills.map(k=>'<div class="evidence fact"><b>'+esc(pname(k.attacker))+' → '+esc(pname(k.victim))+'</b><p>'+esc(clock(k.tick))+' · '+esc(k.weapon||"Оружие неизвестно")+'</p></div>').join("")+nades.map(g=>'<div class="evidence"><b>'+esc(g.type||"Граната")+' · '+esc(g.player||pname(g.thrower_steamid))+'</b><p>'+esc(clock(g.start_tick))+' · точек траектории: '+(g.points||[]).length+'</p></div>').join("");
+ // Reconstruct the round's man-advantage timeline from observed alive snapshots and kill events.
+ // If a side's starting roster cannot be established, leave its count unknown instead of assuming 5v5.
+ const firstFrameByPlayer=new Map();
+ for(const snap of snaps.filter(x=>Number(x.tick)>=freezeTick).sort((a,b)=>Number(a.tick)-Number(b.tick))){
+  const id=String(snap.steamid);if(!firstFrameByPlayer.has(id))firstFrameByPlayer.set(id,snap);
+ }
+ const aliveStart={T:0,CT:0};
+ for(const snap of firstFrameByPlayer.values()){const side=normSideForTrend(snap.side);if(side&&snapshotAlive(snap))aliveStart[side]++}
+ const aliveKnown={T:aliveStart.T>0,CT:aliveStart.CT>0};
+ const alive={T:aliveKnown.T?aliveStart.T:null,CT:aliveKnown.CT?aliveStart.CT:null};
+ const orderedKills=kills.filter(k=>k.is_duel!==false).slice().sort((a,b)=>Number(a.tick||0)-Number(b.tick||0));
+ const killTimeline=orderedKills.map(k=>{
+  const victimSide=normSideForTrend(k.victim_side);
+  if(victimSide&&alive[victimSide]!==null)alive[victimSide]=Math.max(0,alive[victimSide]-1);
+  const advantage=alive.T!==null&&alive.CT!==null?(alive.T===alive.CT?"Равный состав":alive.T>alive.CT?"Преимущество T":"Преимущество CT"):"Численность после контакта не установлена";
+  const trade=k.traded?" · размен отмечен парсером":"";
+  return '<div class="evidence fact"><b>'+esc(clock(k.tick))+' · '+esc(pname(k.attacker))+' → '+esc(pname(k.victim))+'</b><p>'+esc(k.weapon||"Оружие неизвестно")+' · '+esc(advantage)+esc(trade)+'</p></div>';
+ }).join("");
+ const firstContact=orderedKills[0];
+ const firstContactHtml=firstContact?'<p class="muted small">Первый зарегистрированный фраг: <b>'+esc(pname(firstContact.attacker))+'</b> убил <b>'+esc(pname(firstContact.victim))+'</b> ('+esc(clock(firstContact.tick))+'). Это начало kill timeline, а не доказательство правильности или ошибки решения.</p>':'<p class="muted small">В раунде нет зарегистрированных kill events.</p>';
+ const roundFlags=(r.flags||[]).length?'<p class="muted small">Метки раунда: '+esc(r.flags.join(" · "))+'</p>':'';
+ $("#roundDetails").innerHTML='<div class="divider"></div><b>Раунд '+n+'</b><p class="muted small">Результат: <b>'+esc(result)+'</b> · причина: '+esc(r.win_reason||"не определена")+'</p>'+roundFlags+economy+'<div class="round-teams">'+teamList(labelForSide("T"),tt,"team-t")+teamList(labelForSide("CT"),ct,"team-ct")+'</div><h3>Как менялась численность</h3>'+firstContactHtml+(aliveKnown.T&&aliveKnown.CT?'<p class="muted small">Состав на первых доступных живых снапшотах после freeze time: T '+aliveStart.T+' · CT '+aliveStart.CT+'.</p>':'<p class="muted small">Начальная численность не показана: в DEM нет надёжного снапшота обеих сторон после freeze time.</p>')+(killTimeline||'<div class="empty">Нет последовательности убийств для реконструкции преимущества.</div>')+'<h3>Utility по раунду</h3>'+nades.map(g=>'<div class="evidence"><b>'+esc(g.type||"Граната")+' · '+esc(g.player||pname(g.thrower_steamid))+'</b><p>'+esc(clock(g.start_tick))+' · точек траектории: '+(g.points||[]).length+'</p></div>').join("");
  if(snaps.length){replaySnapshots=snaps;snapshotsByTick=new Map();for(const row of replaySnapshots){const tick=Number(row.tick);if(!Number.isFinite(tick))continue;if(!snapshotsByTick.has(tick))snapshotsByTick.set(tick,[]);snapshotsByTick.get(tick).push(row)}frameTicks=[...snapshotsByTick.keys()].sort((a,b)=>a-b);configureReplayTimeline(n);if(mapInfo)drawMap()}
 }
 
