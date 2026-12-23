@@ -704,7 +704,7 @@ function renderCoachAnswer(r){
  let list=null;
  for(const raw of String(r.text||"Ответ не получен.").split(/\r?\n/)){
    let s=raw.trim();if(!s||/^[*_=\-\s]{3,}$/.test(s)){list=null;continue}
-   const heading=s.match(/^#{1,6}\s+(.+)$/);
+   const heading=s.match(/^#{1,6}\s+(.+)$/)||s.match(/^((?:Итог|Сильные стороны|Ошибки|Разбор раундов|Приоритеты|Ограничения))[:：]?$/i);
    const item=s.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
    if(heading){list=null;const h=document.createElement("h3");inline(h,heading[1]);body.append(h)}
    else if(item){if(!list){list=document.createElement("ul");body.append(list)}const li=document.createElement("li");inline(li,item[1]);list.append(li)}
