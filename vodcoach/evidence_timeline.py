@@ -116,15 +116,7 @@ def build_evidence_timeline(match, steamid: str, findings: list, personal_stats:
             "hypothesis" if is_error else "fact", None, 0.65 if is_error else 0.2, is_error,
             review.get("time_in_round"), "death_review")
 
-    for shot in (micro_analysis or {}).get("shots", []) or []:
-        if shot.get("moving_at_shot") is not True:
-            continue
-        rnd, tick = shot.get("round"), shot.get("tick")
-        speed = shot.get("horizontal_speed")
-        threshold = shot.get("movement_threshold")
-        add("micro_telemetry", "mechanics_signal", rnd, tick,
-            "Выстрел при движении",
-            f"{shot.get('weapon') or 'Оружие неизвестно'} · скорость {speed} ед./с при ориентировочном пороге {threshold} ед./с. Это измеренный сигнал, а не автоматический вердикт о причине промаха.",
-            "fact", 1.0, 0.35, False, None, "movement")
+    # Sparse position samples cannot establish movement errors at a shot tick.
+    # Keep shot cadence in the mechanics report, but do not turn it into an error event.
 
     return sorted(entries, key=lambda row: (row["tick"], row["source"], row["id"]))
