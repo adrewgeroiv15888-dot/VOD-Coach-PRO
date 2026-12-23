@@ -6,7 +6,6 @@ only observed shot timing and does not infer tap/burst/spray intent.
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from statistics import median
 
 
