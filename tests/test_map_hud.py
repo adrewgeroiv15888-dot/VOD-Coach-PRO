@@ -97,6 +97,8 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="deathReviews"' in html
     assert 'id="coachEpisodes"' in html and "function renderCoachEpisodes()" in html
     assert "function renderDeathReviews()" in html and "function renderCoachEpisodes()" in html
+    assert "Как менялась численность" in html and "Численность после контакта не установлена" in html
+    assert "Первый зарегистрированный фраг" in html and "Результат раунда сам по себе" in html
     assert "data-key-moment-tick" in html and "data-coach-episode-tick" in html
     assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)
     # The 3D scene is hidden behind an opaque error/loading layer, not fake white placeholders.
