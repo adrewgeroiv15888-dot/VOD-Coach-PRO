@@ -236,7 +236,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       response = await fetch('/api/3d-viewer/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(matchId ? { match_id: matchId } : { path: demoPath }),
+        body: JSON.stringify(matchId ? { match_id: matchId, ...(demoPath ? { path: demoPath } : {}) } : { path: demoPath }),
         signal: parseController.signal,
       });
     } catch (error) {

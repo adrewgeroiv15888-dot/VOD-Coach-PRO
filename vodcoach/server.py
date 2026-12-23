@@ -378,13 +378,16 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         # deliberately not required once the protobuf has been committed.
         if req.match_id:
             cached = replay_cache_path(req.match_id)
-            if not cached.is_file() or cached.stat().st_size <= 0:
-                raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены")
-            return FileResponse(
-                cached, media_type="application/octet-stream",
-                headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",
-                         "X-VOD-Match-ID": req.match_id},
-            )
+            if cached.is_file() and cached.stat().st_size > 0:
+                return FileResponse(
+                    cached, media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",
+                             "X-VOD-Match-ID": req.match_id},
+                )
+            # A deep link may carry both the stable ID and original source path.
+            # If this is the first 3D open, parse the source and verify its identity below.
+            if not req.path:
+                raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены; открой исходную демку один раз")
 
         if not req.path:
             raise HTTPException(400, "Укажи путь к демке или match_id")
@@ -412,6 +415,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(chunk)
             match_id = digest.hexdigest()[:16]
+            if req.match_id and req.match_id != match_id:
+                raise HTTPException(409, "Переданная демка не соответствует match_id выбранного анализа")
             cached = replay_cache_path(match_id)
             if cached.is_file() and cached.stat().st_size > 0:
                 return FileResponse(
