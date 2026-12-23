@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -80,9 +81,12 @@ def load_manifest(cache_dir: str | Path | None = None, *, force_refresh: bool = 
             parsed = json.loads(payload.decode("utf-8"))
             if not isinstance(parsed.get("maps"), dict):
                 raise TypeError("manifest maps must be a dictionary")
-            tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(payload)
-            tmp.replace(path)
+            tmp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+            try:
+                tmp.write_bytes(payload)
+                tmp.replace(path)
+            finally:
+                tmp.unlink(missing_ok=True)
         except Exception as exc:
             if not path.is_file():
                 raise MapAssetUnavailable(f"Не удалось получить каталог радаров CS2: {exc}") from exc
@@ -128,9 +132,12 @@ def get_map_asset(map_name: str, *, lower: bool = False,
             payload = _read_url(url)
             if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise ValueError("downloaded radar is not PNG")
-            tmp = target.with_suffix(".tmp")
-            tmp.write_bytes(payload)
-            tmp.replace(target)
+            tmp = target.with_name(target.name + "." + uuid.uuid4().hex + ".tmp")
+            try:
+                tmp.write_bytes(payload)
+                tmp.replace(target)
+            finally:
+                tmp.unlink(missing_ok=True)
         except Exception as exc:
             raise MapAssetUnavailable(f"Не удалось загрузить радар {name}: {exc}") from exc
     return {
