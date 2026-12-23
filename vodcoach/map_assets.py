@@ -80,7 +80,7 @@ def load_manifest(cache_dir: str | Path | None = None, *, force_refresh: bool = 
             payload = _read_url(MANIFEST_URL, timeout=15, max_bytes=MAX_MANIFEST_BYTES)
             parsed = json.loads(payload.decode("utf-8"))
             if not isinstance(parsed.get("maps"), dict):
-                raise ValueError("manifest has no maps dictionary")
+                raise TypeError("manifest maps must be a dictionary")
             tmp = path.with_suffix(".tmp")
             tmp.write_bytes(payload)
             tmp.replace(path)
