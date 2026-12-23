@@ -420,7 +420,18 @@ def build_personal_stats(match, sid: str) -> dict:
     # objects without it fall back to the full match round count rather than guessing
     # participation from sparse kills or sampled positions.
     rounds_played_value = official_stats.get("rounds_played")
-    played_rounds = int(rounds_played_value if rounds_played_value is not None else total_rounds)
+    total_damage_hint = official_stats.get("total_damage")
+    try:
+        total_damage_hint = float(total_damage_hint) if total_damage_hint is not None else None
+    except (TypeError, ValueError):
+        total_damage_hint = None
+    try:
+        played_rounds = int(rounds_played_value) if rounds_played_value is not None else total_rounds
+    except (TypeError, ValueError):
+        played_rounds = total_rounds
+    # A zero ADR alongside positive recorded damage means the parser aggregate is incomplete.
+    if played_rounds <= 0 and total_damage_hint and total_damage_hint > 0:
+        played_rounds = total_rounds
     weapon_classes = {}
     for cls, v in sorted(by_class.items()):
         weapon_classes[cls] = {
@@ -537,6 +548,9 @@ def build_personal_stats(match, sid: str) -> dict:
             adr = round(value, 1) if math.isfinite(value) and value >= 0 else None
     except (TypeError, ValueError):
         adr = None
+    if adr == 0 and total_damage_hint is not None and total_damage_hint > 0:
+        adr = None
+    adr_from_parser = adr is not None
     damage_total = 0.0
     damage_rows = 0
     for event in match.damage_events:
@@ -581,7 +595,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "adr": adr,
         "damage_total": round(damage_total, 1) if damage_rows else None,
         "damage_events_used": damage_rows,
-        "adr_source": ("parser_stats" if official_stats.get("adr") is not None else
+        "adr_source": ("parser_stats" if adr_from_parser else
                        "player_hurt" if adr is not None else "unavailable"),
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,
