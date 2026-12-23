@@ -6,8 +6,8 @@ import hashlib
 import json
 import logging
 import os
-import sqlite3
 import shutil
+import sqlite3
 import threading
 import time
 import uuid
@@ -90,8 +90,10 @@ class Store:
         if target.exists():
             raise FileExistsError(f"Файл базы уже существует: {target}")
         telemetry_target = target.parent / (target.name + ".telemetry")
-        if telemetry_target.exists() and any(telemetry_target.iterdir()):
-            raise FileExistsError(f"Папка телеметрии уже существует и не пуста: {telemetry_target}")
+        if telemetry_target.exists():
+            if any(telemetry_target.iterdir()):
+                raise FileExistsError(f"Папка телеметрии уже существует и не пуста: {telemetry_target}")
+            telemetry_target.rmdir()
         temp_target = target.with_name(target.name + ".moving")
         temp_telemetry = telemetry_target.with_name(telemetry_target.name + ".moving")
         try:
