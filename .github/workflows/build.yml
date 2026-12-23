@@ -125,7 +125,8 @@ jobs:
             if (-not $url) { if (Test-Path $log) { Get-Content $log }; throw "GUI did not start the local server within 90 s" }
             $sys = Invoke-RestMethod ($url + "api/system"); $sys | ConvertTo-Json
             $viewer = Invoke-RestMethod ($url + "api/3d-viewer/status"); $viewer | ConvertTo-Json
-            foreach ($part in "frontend","parser","extractor","icons","secondary_parser") { if (-not $viewer.$part) { throw "3D replay package missing: $part" } }
+            # The independent demoparser2 cross-check is optional and intentionally excluded from the release build.
+            foreach ($part in "frontend","parser","extractor","icons") { if (-not $viewer.$part) { throw "3D replay package missing: $part" } }
             $viewerPage = Invoke-WebRequest ($url + "3d-viewer/") -UseBasicParsing
             if ($viewerPage.StatusCode -ne 200) { throw "3D viewer page did not return HTTP 200" }
             foreach ($d in "data","reports","logs") { if (-not (Test-Path (Join-Path $home_ $d))) { throw "missing folder $d" } }
