@@ -32,6 +32,11 @@ def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
         "event_counts": {"bomb_planted": 1},
         "capabilities": {"grenades": False}, "warnings": [],
         "shared_reference_cases": [{"source": "HLTV", "map": "de_mirage"}],
+        "error_timeline": [{"round": 1, "tick": 100, "id": "moment-1", "source": "finding",
+            "kind": "analysis_finding", "title": "Проверка таймлайна", "summary": "Есть позиция",
+            "level": "conclusion", "confidence": 0.9, "severity": 0.8, "is_error": True,
+            "position": {"x": 12.5, "y": 45.0},
+            "replay": {"match_id": "m1", "round": 1, "tick": 100, "steamid": "1"}}],
     }, api_key="test", provider="groq")
 
     assert result["coverage"]["rounds_total"] == 3
@@ -44,6 +49,9 @@ def test_full_demo_coach_batches_every_round_and_reports_coverage(monkeypatch):
         assert any(f"round-evidence-{n}" in prompt for prompt in calls[:3])
     assert "round_coverage" in calls[-1]
     assert "position_samples" in calls[0]
+    assert "replay_linked_moments" in calls[0]
+    assert "moment-1" in calls[0]
+    assert "Проверка таймлайна" in calls[0]
 
 
 def test_hltv_team_id_extraction_is_unique_and_top30_filter_is_explicit(monkeypatch):

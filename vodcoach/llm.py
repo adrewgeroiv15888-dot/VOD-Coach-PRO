@@ -340,6 +340,16 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                     "summary": finding.get("summary"), "evidence": evidence.get("text"),
                 })
 
+    replay_moments_by_round = {}
+    for moment in analysis.get("error_timeline") or []:
+        if moment.get("round") is None or moment.get("tick") is None:
+            continue
+        compact_moment = {key: moment.get(key) for key in (
+            "id", "source", "kind", "tick", "title", "summary", "level",
+            "confidence", "severity", "is_error", "position", "replay",
+        )}
+        replay_moments_by_round.setdefault(int(moment["round"]), []).append(compact_moment)
+
     def compact_player(row):
         return {
             "player": row.get("name") or "Игрок",
@@ -469,6 +479,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                 for d in death_reviews if int(d.get("round") or 0) == rn
             ],
             "analysis_evidence": findings_by_round.get(rn, [])[:12],
+            "replay_linked_moments": replay_moments_by_round.get(rn, [])[:24],
             "post_round_kills": rd.get("post_round_kills") or [],
             "flags": rd.get("flags") or [],
         })
@@ -529,7 +540,9 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "сохранение/потерю пространства, клатчи и повторяющиеся решения. "
         "Не делай вывод о контроле конкретной зоны карты без надёжной разметки координат. "
         "Используй coach_method_references как методические источники капитана: цитируй только релевантные фрагменты, указывай название и таймкод, но проверяй применимость к фактам текущей демки. Не выдавай мнение из видео за факт матча и не копируй тактику без учёта стороны, экономики, состава и информации. "
-        "Не объявляй решение ошибкой только по смерти или проигрышу раунда; оценивай доступную игроку информацию до контакта. "
+        "Не объявляй решение ошибкой только по смерти или проигрышу раунда; оценивай доступную игроку информацию до контакта. " +
+        "Используй replay_linked_moments как точные адреса эпизодов: называй раунд и tick, учитывай координаты только если они переданы. " +
+        "is_error=false означает измеренный сигнал или нейтральный эпизод, а не доказанную ошибку; не повышай его статус без независимых фактов. "
         "Не выдумывай видимость, звук, коммуникацию, цель выхода, plant/defuse, урон гранат или экономику игрока. "
         "Если данные позволяют только гипотезу, так и маркируй её и объясни, какие данные отсутствуют. "
         "Damage, flash/blind, bomb plant/defuse/drop, chat и raw game events разбирай по точному tick, участникам и последствиям; пустые датасеты не трактуй как ноль, если capability отсутствует. "
