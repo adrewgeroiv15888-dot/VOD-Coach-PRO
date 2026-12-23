@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-from bisect import bisect_left, bisect_right
 import json
 import os
 import shutil
@@ -11,10 +10,11 @@ import sys
 import tempfile
 import threading
 import time
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
-from .models import Econ, Kill, Match, Round
 from .demo_files import DemoSizeLimitError, prepare_demo_file
+from .models import Econ, Kill, Match, Round
 
 
 class GoParserError(RuntimeError):

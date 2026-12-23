@@ -5,18 +5,18 @@ not label round wins as good decisions and does not require Ollama or network ac
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 import json
 import logging
 import sqlite3
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from .parser import load_demo
 from .analyzers.context import _initial_alive_count
+from .parser import load_demo
 
 log = logging.getLogger("vodcoach.pro_knowledge")
 DEMO_SUFFIXES = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")

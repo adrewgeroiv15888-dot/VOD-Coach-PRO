@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Optional
 
 from ..models import Kill, Match
 
@@ -16,7 +15,7 @@ class KillCtx:
     kill: Kill
     t_before: int
     ct_before: int
-    time_in_round: Optional[float]  # None when the round's freeze_end_tick is unknown
+    time_in_round: float | None  # None when the round's freeze_end_tick is unknown
     traded: bool  # an enemy-caused death avenged by a teammate within TRADE_WINDOW_S
     teammates_alive_before: int
 
@@ -86,7 +85,7 @@ def round_timeline(match: Match, rnd_num: int) -> list[KillCtx]:
     return out
 
 
-def first_duel(tl: list[KillCtx]) -> Optional[KillCtx]:
+def first_duel(tl: list[KillCtx]) -> KillCtx | None:
     """First kill of the round between two enemy players (skips suicides / world / team kills)."""
     return next((c for c in tl if c.is_duel), None)
 
@@ -176,7 +175,7 @@ def player_side_by_round(match: Match, sid: str) -> dict[int, str]:
     return player_side_info(match, sid).sides
 
 
-def fmt_time(sec: Optional[float]) -> str:
+def fmt_time(sec: float | None) -> str:
     if sec is None:
         return "?"
     return f"{int(sec // 60)}:{int(sec % 60):02d}"

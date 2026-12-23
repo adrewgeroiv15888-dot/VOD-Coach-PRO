@@ -94,7 +94,7 @@ class Store:
             return self._save(result, source_path)
 
     def _telemetry_path(self, match_id: str, steamid: str, token: str | None = None) -> Path:
-        key = hashlib.sha256(f"{match_id}|{steamid}".encode("utf-8")).hexdigest()
+        key = hashlib.sha256(f"{match_id}|{steamid}".encode()).hexdigest()
         suffix = f"-{token}" if token else ""
         return self.telemetry_dir / f"{key}{suffix}.json.gz"
 

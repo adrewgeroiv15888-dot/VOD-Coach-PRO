@@ -1,14 +1,14 @@
 """User settings persisted between runs (settings.json). Atomic writes; a corrupt file is set aside, never crashes the app."""
 from __future__ import annotations
 
-import json
-import logging
 import base64
 import ctypes
-from ctypes import wintypes
+import json
+import logging
 import os
 import threading
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 log = logging.getLogger("vodcoach.settings")

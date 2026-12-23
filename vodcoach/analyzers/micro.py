@@ -10,7 +10,6 @@ from bisect import bisect_right
 from collections import defaultdict
 from statistics import median
 
-
 # Approximate standing max speeds in Source units/sec. Used only to normalize movement;
 # weapon-specific values are deliberately conservative and can be calibrated later.
 WEAPON_MAX_SPEED = {

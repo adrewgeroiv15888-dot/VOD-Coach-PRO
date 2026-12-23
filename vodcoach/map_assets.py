@@ -6,7 +6,6 @@ MurkyYT/cs2-map-icons. The cache keeps existing maps usable while offline.
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 from pathlib import Path

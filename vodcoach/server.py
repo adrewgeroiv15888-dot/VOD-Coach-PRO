@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-import logging
 import base64
-import re
-import os
-import sys
-import json
-import subprocess
-import uuid
 import hashlib
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
 import threading
 import time
+import uuid
 from importlib.util import find_spec
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -22,24 +22,24 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import __version__, llm, parser
+from . import __version__, llm
+from .ai_cache import AICache
+from .coach_library import CoachLibrary
+from .demo_files import DemoSizeLimitError, prepare_demo_file
 from .jobs import JobBusy, JobManager
-from .perf import machine_info
+from .local_training import LocalTrainingData
 from .paths import ensure_dirs, is_portable
+from .perf import machine_info
+from .pro_knowledge import ProKnowledge
+from .recurring import recurring_patterns
+from .replay_crosscheck import diagnose_demo
 from .report import save_report
 from .settings import Settings
-from .ai_cache import AICache
-from .recurring import recurring_patterns
+from .shared_knowledge import SharedKnowledge
+from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
 from .store import Store
 from .sync import export_bundle, import_bundle
 from .training import build_plan
-from .local_training import LocalTrainingData
-from .pro_knowledge import ProKnowledge
-from .coach_library import CoachLibrary
-from .shared_knowledge import SharedKnowledge
-from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
-from .replay_crosscheck import diagnose_demo
-from .demo_files import DemoSizeLimitError, prepare_demo_file
 
 
 def web_dir() -> Path:
@@ -905,7 +905,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(400, "unknown folder")
         path = (dirs["data"] / "pro_demos") if req.name == "pro_demos" else dirs[req.name]
         if sys.platform == "win32":
-            os.startfile(path)  # noqa: S606 - fixed whitelist of app folders
+            os.startfile(path)
         return {"path": str(path)}
 
     @app.get("/pro-knowledge.js")

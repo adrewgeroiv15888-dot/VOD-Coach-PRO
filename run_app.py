@@ -33,7 +33,11 @@ def selftest(out: str, expect_frozen: bool) -> int:
             parser.load_demo(bad); r["go_parser_rejects_garbage"] = False
         except parser.DemoParseError as e:
             r["go_parser_rejects_garbage"] = "демка не прочитана" in str(e).lower()
-        import urllib.request, socket, uvicorn
+        import socket
+        import urllib.request
+
+        import uvicorn
+
         from vodcoach.server import create_app
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
         srv = uvicorn.Server(uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_config=None))

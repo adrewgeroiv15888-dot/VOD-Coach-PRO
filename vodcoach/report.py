@@ -14,7 +14,7 @@ def _safe_markdown_text(value) -> str:
 
 
 def build_markdown(res: dict) -> str:
-    out = [f"# VOD Coach PRO — отчёт", "",
+    out = ["# VOD Coach PRO — отчёт", "",
            f"- Игрок: **{_safe_markdown_text(res['player_name'])}** ({_safe_markdown_text(res['steamid'])})", f"- Карта: {_safe_markdown_text(res['map_name'])}",
            f"- Роль: {_safe_markdown_text(res['role_used'])} (запрошено: {_safe_markdown_text(res['role_requested'])})",
            f"- Командный анализ: {'вкл' if res['team_analysis'] else 'выкл'}", ""]

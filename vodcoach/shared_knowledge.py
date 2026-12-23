@@ -1,6 +1,13 @@
 """Shared CS2 knowledge foundation with explicit privacy boundaries."""
 from __future__ import annotations
-import hashlib, json, re, sqlite3, time, uuid, urllib.request
+
+import hashlib
+import json
+import re
+import sqlite3
+import time
+import urllib.request
+import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 

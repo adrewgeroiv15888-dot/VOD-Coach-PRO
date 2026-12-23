@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import argparse
-import multiprocessing
 import json
+import multiprocessing
 import os
 import socket
 import sys
@@ -16,11 +16,13 @@ def _free_port() -> int:
 
 def run_gui() -> int:
     import logging
+
     import uvicorn
+
+    from . import __version__
     from .logging_setup import setup_logging, show_fatal
     from .paths import ensure_dirs
     from .settings import Settings
-    from . import __version__
     dirs = ensure_dirs()
     log_path = setup_logging(dirs["logs"])
     log = logging.getLogger("vodcoach")

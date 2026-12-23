@@ -61,13 +61,13 @@ def diagnose_demo(path: str | Path) -> dict[str, Any]:
     return {
         "engine": "demoparser2",
         "version": _version(),
-        "frames": int(len(valid)),
+        "frames": len(valid),
         "players": int(valid["steamid"].nunique()),
         "moving_players": moving_players,
         "tick_min": int(valid["tick"].min()),
         "tick_max": int(valid["tick"].max()),
         "median_tick_gap": float(gaps.median()) if len(gaps) else None,
-        "coordinate_rows": int(len(valid)),
+        "coordinate_rows": len(valid),
         "warning": None,
     }
 

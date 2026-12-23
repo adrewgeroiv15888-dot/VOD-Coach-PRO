@@ -1,9 +1,8 @@
 """Core data types. Everything the analyzers emit is a Finding with an explicit epistemic level."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Optional
 
 
 class Level(str, Enum):
@@ -21,8 +20,8 @@ class Role(str, Enum):
 @dataclass
 class Evidence:
     round: int
-    tick: Optional[int]
-    time_in_round: Optional[float]
+    tick: int | None
+    time_in_round: float | None
     text: str
 
 
@@ -31,12 +30,12 @@ class Finding:
     key: str
     title: str
     level: Level
-    confidence: Optional[float]  # FACT: 1.0 (measured); CONCLUSION: computed posterior probability; HYPOTHESIS: None
+    confidence: float | None  # FACT: 1.0 (measured); CONCLUSION: computed posterior probability; HYPOTHESIS: None
     summary: str
     category: str
     evidence: list = field(default_factory=list)
     alternatives: list = field(default_factory=list)
-    side: Optional[str] = None
+    side: str | None = None
     metrics: dict = field(default_factory=dict)
     severity: float = 0.0
     is_issue: bool = False
@@ -64,27 +63,27 @@ class Finding:
 class Round:
     num: int
     start_tick: int
-    freeze_end_tick: Optional[int]  # None when the parser did not provide it -> no in-round times
+    freeze_end_tick: int | None  # None when the parser did not provide it -> no in-round times
     end_tick: int
-    winner_side: Optional[str]  # "T" / "CT"
-    official_end_tick: Optional[int] = None
+    winner_side: str | None  # "T" / "CT"
+    official_end_tick: int | None = None
 
 
 @dataclass
 class Kill:
     tick: int
-    round: Optional[int]
-    attacker: Optional[str]
-    victim: Optional[str]
-    attacker_side: Optional[str]
-    victim_side: Optional[str]
+    round: int | None
+    attacker: str | None
+    victim: str | None
+    attacker_side: str | None
+    victim_side: str | None
     weapon: str = ""
     headshot: bool = False
     thrusmoke: bool = False
     attackerblind: bool = False
     noscope: bool = False
     penetrated: int = 0
-    assister: Optional[str] = None
+    assister: str | None = None
 
     @property
     def is_duel(self) -> bool:
@@ -134,7 +133,7 @@ class Match:
     raw_events: list = field(default_factory=list)  # additional high-value raw game events
     event_counts: dict = field(default_factory=dict)  # event names/counts present in the demo
 
-    def round_by_num(self, n: int) -> Optional[Round]:
+    def round_by_num(self, n: int) -> Round | None:
         for r in self.rounds:
             if r.num == n:
                 return r

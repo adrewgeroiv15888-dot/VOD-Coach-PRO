@@ -1,13 +1,12 @@
 """Player-centric match statistics derived only from events present in the demo."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from bisect import bisect_right
 import math
+from bisect import bisect_right
+from collections import Counter, defaultdict
 
+from .coaching import build_coaching_summary, death_improvement, meta_lessons
 from .context import first_duel, player_side_by_round, round_timeline
-from .coaching import death_improvement, build_coaching_summary, meta_lessons
-
 
 RIFLES = {"ak47", "m4a1", "m4a1_silencer", "galilar", "famas", "aug", "sg556"}
 PISTOLS = {"glock", "hkp2000", "usp_silencer", "p250", "tec9", "fiveseven",

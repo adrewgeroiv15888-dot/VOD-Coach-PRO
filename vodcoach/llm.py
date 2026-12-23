@@ -2,13 +2,16 @@
 It explains structured parsed demo data on demand; deterministic analysis works without network access."""
 from __future__ import annotations
 
-from .analyzers.coaching import tactical_principles_for_context, tactical_scenarios_for_death
-
 import json
 import shutil
 import subprocess
-import urllib.request
 import urllib.error
+import urllib.request
+
+from .analyzers.coaching import (
+    tactical_principles_for_context,
+    tactical_scenarios_for_death,
+)
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 

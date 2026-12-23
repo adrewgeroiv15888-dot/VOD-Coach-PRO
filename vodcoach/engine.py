@@ -5,11 +5,11 @@ from dataclasses import dataclass, field
 from .analyzers.awp import analyze_awp, detect_role
 from .analyzers.context import player_side_info
 from .analyzers.duels import analyze_duels
+from .analyzers.micro import build_micro_analysis
+from .analyzers.personal import build_personal_stats
 from .analyzers.rounds import review_rounds
 from .analyzers.team import analyze_team
 from .models import Finding, Match, Role
-from .analyzers.personal import build_personal_stats
-from .analyzers.micro import build_micro_analysis
 
 
 @dataclass

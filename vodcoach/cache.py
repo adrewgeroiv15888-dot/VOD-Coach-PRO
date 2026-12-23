@@ -7,7 +7,6 @@ import logging
 import os
 from dataclasses import asdict
 from pathlib import Path
-from typing import Optional
 
 from . import __version__
 from .models import Econ, Kill, Match, Round
@@ -87,7 +86,7 @@ def _decode(d: dict) -> Match:
     )
 
 
-def load(cache_dir: Path, path: str) -> Optional[Match]:
+def load(cache_dir: Path, path: str) -> Match | None:
     try:
         f = Path(cache_dir) / f"{_key(path)}.json"
     except OSError:

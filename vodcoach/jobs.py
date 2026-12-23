@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import atexit
 import importlib
-import json
 import inspect
+import json
 import logging
 import multiprocessing
 import os
@@ -378,7 +378,7 @@ class JobManager:
                 if job.kind != "analyze":
                     job.result = result
                 job.status = status = "done"
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log.exception("Задача %s: не удалось сохранить результат", job.id[:8])
                 error = f"Анализ выполнен, но результат не сохранён в базу: {e}"
         elif kind == "cancelled":
