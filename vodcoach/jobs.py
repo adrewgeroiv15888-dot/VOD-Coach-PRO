@@ -260,8 +260,8 @@ class JobManager:
             if q is not None:
                 try:
                     q.close(); q.join_thread()
-                except Exception:  # noqa: BLE001
-                    pass
+                except (OSError, ValueError) as exc:
+                    log.debug("Не удалось закрыть очередь фонового процесса: %s", exc)
             peak = sampler.stop() if sampler._thread.is_alive() or sampler.peak_bytes else None
             shutil.rmtree(workdir, ignore_errors=True)
         self._finish(job, terminal, peak)
