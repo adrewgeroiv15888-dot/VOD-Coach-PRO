@@ -184,6 +184,26 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                     buy_type=_buy_type(round_num, value), n_players=count,
                 )
 
+    item_events = []
+    for raw_round in data.get("Rounds") or []:
+        round_num = int(raw_round.get("RoundNumber") or 0)
+        freeze_tick = int(raw_round.get("FreezetimeEndTick") or 0)
+        for buy in raw_round.get("PlayerBuys") or []:
+            sid = str(buy.get("SteamID") or "")
+            if not sid or not round_num:
+                continue
+            item_events.append({
+                "event": "round_buy", "tick": freeze_tick, "round": round_num,
+                "fields": {
+                    "steamid": sid, "name": str(buy.get("Name") or ""),
+                    "side": _side(buy.get("Team")), "money": int(buy.get("Money") or 0),
+                    "equipment_value": int(buy.get("EquipmentValue") or 0),
+                    "armor": int(buy.get("Armor") or 0), "helmet": bool(buy.get("Helmet")),
+                    "defuse_kit": bool(buy.get("DefuseKit")),
+                    "weapons": [str(item) for item in (buy.get("Weapons") or []) if item],
+                },
+            })
+
     frames = data.get("PlayerFrames") or []
     players = {}
     frame_by_player = {}
@@ -414,11 +434,11 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         unassigned_kills=outside, capabilities={
             "weapon": bool(raw_kills), "positions": bool(snapshots),
             "grenades": bool(trajectories), "damage_events": bool(damage_events),
-            "player_stats": bool(player_stats), "round_economy": bool(econ), "shot_events": bool(shot_events),
+            "player_stats": bool(player_stats), "round_economy": bool(econ), "round_player_buys": bool(item_events), "shot_events": bool(shot_events),
             "radar_projection": False, "flash_events": bool(flash_events),
             "micro_movement": bool(micro_frames),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
-        grenade_trajectories=trajectories, micro_frames=micro_frames, blind_events=flash_events,
+        grenade_trajectories=trajectories, micro_frames=micro_frames, blind_events=flash_events, item_events=item_events,
         bomb_events=[{
             "tick": int(raw.get("Tick") or 0),
             "round": round_num_for_tick(int(raw.get("Tick") or 0)),

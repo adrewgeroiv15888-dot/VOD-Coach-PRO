@@ -73,6 +73,19 @@ type RoundData struct {
 	TeamTPlayers         int
 	TeamCTPlayers        int
 	EconomyKnown         bool
+	PlayerBuys           []PlayerBuy
+}
+
+type PlayerBuy struct {
+	SteamID        uint64
+	Name           string
+	Team           int
+	Money          int
+	EquipmentValue int
+	Armor          int
+	Helmet         bool
+	DefuseKit      bool
+	Weapons        []string
 }
 
 type KillEvent struct {
@@ -698,18 +711,35 @@ func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 	r.currentRound.FreezetimeEndTick = p.CurrentFrame()
 	r.observeInitialRoundInventory(p)
 	var tValue, ctValue, tPlayers, ctPlayers int
+	r.currentRound.PlayerBuys = make([]PlayerBuy, 0, 10)
 	for _, player := range p.GameState().Participants().All() {
 		if player == nil || player.SteamID64 == 0 {
 			continue
 		}
-		switch int(player.Team) {
+		team := int(player.Team)
+		switch team {
 		case 2:
 			tValue += player.EquipmentValueFreezeTimeEnd()
 			tPlayers++
 		case 3:
 			ctValue += player.EquipmentValueFreezeTimeEnd()
 			ctPlayers++
+		default:
+			continue
 		}
+		buy := PlayerBuy{
+			SteamID: player.SteamID64, Name: player.Name, Team: team,
+			Money: player.Money(), EquipmentValue: player.EquipmentValueFreezeTimeEnd(),
+			Armor: player.Armor(), Helmet: player.HasHelmet(), DefuseKit: player.HasDefuseKit(),
+			Weapons: make([]string, 0, 8),
+		}
+		for _, equipment := range player.Weapons() {
+			if equipment != nil && (isShootingWeapon(equipment) || isInventoryUtility(equipment)) {
+				buy.Weapons = append(buy.Weapons, equipment.String())
+			}
+		}
+		sort.Strings(buy.Weapons)
+		r.currentRound.PlayerBuys = append(r.currentRound.PlayerBuys, buy)
 	}
 	if tPlayers > 0 && ctPlayers > 0 && tValue+ctValue > 0 {
 		r.currentRound.TeamTEquipmentValue = tValue / tPlayers

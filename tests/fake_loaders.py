@@ -6,7 +6,22 @@ from conftest import kill, make
 
 
 def _match():
-    return make(2, [kill(1, 10, "1", "6"), kill(2, 10, "6", "1", side_att="CT")], {1: "T", 2: "CT"})
+    match = make(2, [kill(1, 10, "1", "6"), kill(2, 10, "6", "1", side_att="CT")], {1: "T", 2: "CT"})
+    match.player_stats = {"1": {"adr": 87.56}, "6": {"adr": 43.21}}
+    match.item_events = []
+    for round_num in (1, 2):
+        for sid in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10"):
+            team_a = sid in ("1", "2", "3", "4", "5")
+            match.item_events.append({
+                "event": "round_buy", "round": round_num, "tick": round_num * 10000,
+                "fields": {
+                    "steamid": sid, "name": "P" + sid, "side": "T" if team_a else "CT",
+                    "money": 2500 if sid == "1" else 800, "equipment_value": 4200 if sid == "1" else 1800,
+                    "armor": 100, "helmet": sid in ("1", "2"), "defuse_kit": sid == "6",
+                    "weapons": ["ak47", "flashbang"] if sid == "1" else ["m4a1"],
+                },
+            })
+    return match
 
 
 def ok(path, progress=None):

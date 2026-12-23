@@ -11,13 +11,13 @@ from pathlib import Path
 from . import __version__
 from .models import Econ, Kill, Match, Round
 
-CACHE_VERSION = 12
+CACHE_VERSION = 13
 KEEP = 5
 log = logging.getLogger("vodcoach.cache")
 
 
 def _parser_version() -> str:
-    return "demoinfocs-golang-v5-json-v10-shot-angles"
+    return "demoinfocs-golang-v5-json-v11-round-player-buys"
 
 
 def _key(path: str) -> str:
