@@ -17,6 +17,7 @@ pip-audit -r requirements-dev.txt -r requirements-media.txt || exit /b 1
 ruff check vodcoach run_app.py || exit /b 1
 
 pushd tools\cs2-replay-viewer\backend
+go mod tidy || exit /b 1
 go test ./... || exit /b 1
 go vet ./... || exit /b 1
 go build -trimpath -ldflags "-s -w" -o ..\cs2-parser.exe . || exit /b 1
@@ -25,6 +26,9 @@ popd
 pushd tools\cs2-replay-viewer\frontend
 npm install --no-audit --no-fund || exit /b 1
 npm audit --audit-level=high || exit /b 1
+if not exist ..\node_modules (
+  mklink /J ..\node_modules "%CD%\node_modules" || exit /b 1
+)
 npm run typecheck || exit /b 1
 npm run build || exit /b 1
 popd
