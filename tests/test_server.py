@@ -236,6 +236,10 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     assert first_deep_link.headers["X-VOD-Match-ID"] == expected_match_id
     assert first_deep_link.headers["X-VOD-Replay-Cache"] == "MISS"
 
+    mismatch = c.post("/api/3d-viewer/parse",
+                      json={"match_id": "0" * 16, "path": str(demo)})
+    assert mismatch.status_code == 409
+
     demo.unlink()
     reopened = c.get(f"/api/3d-viewer/replay/{expected_match_id}")
     assert reopened.status_code == 200
