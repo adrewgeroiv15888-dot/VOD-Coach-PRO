@@ -60,7 +60,7 @@ def import_bundle(store: Store, path: str | Path) -> int:
                 raise ValueError(f"В analyses[{index}].result.findings[{finding_index}] отсутствуют обязательные поля")
         source_path = row.get("source_path", "")
         if not isinstance(source_path, str):
-            raise ValueError(f"В analyses[{index}].source_path должен быть строкой")
+            raise TypeError(f"В analyses[{index}].source_path должен быть строкой")
         validated.append((result, source_path))
     for result, source_path in validated:
         store.save(result, source_path)
