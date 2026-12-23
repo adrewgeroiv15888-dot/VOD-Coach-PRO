@@ -100,6 +100,8 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "Как менялась численность" in html and "Численность после контакта не установлена" in html
     assert "Первый зарегистрированный фраг" in html and "Это начало kill timeline" in html
     assert "data-key-moment-tick" in html and "data-coach-episode-tick" in html
+    assert "data-training-tick" in html and "Открыть исходный эпизод" in html
+    assert "prompt_revision" not in html
     assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)
     # The 3D scene is hidden behind an opaque error/loading layer, not fake white placeholders.
     viewer_html = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "index.html").read_text(encoding="utf-8")
