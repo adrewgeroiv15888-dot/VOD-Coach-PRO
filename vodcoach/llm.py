@@ -8,12 +8,11 @@ import subprocess
 import urllib.error
 import urllib.request
 
-from .reasoning_policy import choose_effort
-
 from .analyzers.coaching import (
     tactical_principles_for_context,
     tactical_scenarios_for_death,
 )
+from .reasoning_policy import choose_effort
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 
