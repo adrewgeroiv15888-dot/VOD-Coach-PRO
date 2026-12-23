@@ -37,7 +37,7 @@ def import_bundle(store: Store, path: str | Path) -> int:
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"Файл бандла содержит некорректный JSON: {exc}") from exc
     if not isinstance(data, dict):
-        raise TypeError("Корень бандла должен быть JSON-объектом")
+        raise ValueError("Корень бандла должен быть JSON-объектом")
     if data.get("version") != BUNDLE_VERSION:
         raise ValueError(f"Неподдерживаемая версия бандла: {data.get('version')}")
     analyses = data.get("analyses")
