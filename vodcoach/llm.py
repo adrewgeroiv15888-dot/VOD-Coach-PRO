@@ -40,6 +40,8 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         model_id = (model or "deepseek-flash").strip()
         url = "https://api.deepseek.com/chat/completions"
         body = {"model": model_id, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}], "temperature": float((payload.get("options") or {}).get("temperature", 0.2)), "max_tokens": int(payload.get("max_output_tokens", 3072)), "reasoning_effort": payload.get("reasoning_effort", "low"), "stream": False}
+        if provider == "deepseek":
+            body["thinking"] = payload.get("thinking", {"type": "disabled"})
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     elif provider == "openai":
         # Use the current Responses API and keep the coaching rubric separate
@@ -643,9 +645,9 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "selected_player_micro": {
                 "summary": (facts.get("selected_player_micro") or {}).get("summary", {}),
                 "shots": [shot for shot in (facts.get("selected_player_micro") or {}).get("shots", [])
-                          if int(shot.get("round") or 0) in {int(item.get("round") or 0) for item in batch}],
+                          if int(shot.get("round") or 0) in {int(item.get("round") or 0) for item in batch}][:64],
                 "sequences": [seq for seq in (facts.get("selected_player_micro") or {}).get("sequences", [])
-                              if int(seq.get("round") or 0) in {int(item.get("round") or 0) for item in batch}],
+                              if int(seq.get("round") or 0) in {int(item.get("round") or 0) for item in batch}][:24],
                 "limitations": (facts.get("selected_player_micro") or {}).get("limitations", []),
             },
             "warnings": facts["warnings"],
