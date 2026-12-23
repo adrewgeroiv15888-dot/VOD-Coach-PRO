@@ -85,7 +85,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'main{width:100%!important;max-width:none!important;margin:0!important' in html
     assert '#page-3d .viewer{height:calc(100vh - 145px)!important' in html
     assert '.map-floor-pair.has-lower-floor{grid-template-columns:repeat(2,minmax(0,1fr))}' in html
-    assert '#page-replay .map-hud{max-width:min(300px' in html
+    assert '#page-replay .map-viewport .map-hud{width:min(820px,calc(100% - 24px))!important;max-width:calc(100% - 24px)!important' in html
     assert "function renderMicroMechanics()" in html
     assert "u/s" not in html and "mode_observed" not in html
     assert 'data-sub="player"' not in html
