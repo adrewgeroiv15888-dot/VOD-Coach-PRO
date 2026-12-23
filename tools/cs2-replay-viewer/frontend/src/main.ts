@@ -348,8 +348,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     canvas.focus();
 
     // Player-agent models are exported from the user's own CS2 pak01 VPK.
-    // If the local build lacks suitable idle/walk/run clips, keep the animated
-    // tactical fallback rather than showing frozen or incorrectly rigged meshes.
+    // Preserve original CS2 meshes even when this game build exposes no usable clips.
     try {
       status.textContent = 'Проверяю локальные модели агентов CS2…';
       const agents = await postJson<{
@@ -361,9 +360,9 @@ async function loadReplay(demoPath: string, matchId = '') {
         const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null);
         status.textContent = loaded
           ? (agents.models.ct && agents.models.t
-            ? 'Оригинальные модели CT/T загружены · карта, анимация и реплей готовы'
+            ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
             : 'Оригинальная модель одной стороны загружена; для второй используется резервная модель.')
-          : 'Для экспортированных агентов не найдены совместимые idle/walk/run клипы; используется резервная модель.';
+          : 'Не удалось загрузить геометрию оригинальных агентов CS2; проверь установку игры и журнал экспорта.';
       } else {
         status.textContent = 'Оригинальные агенты недоступны: ' +
           (agents.warnings || []).join(' · ') + ' · используется тактическая модель.';
