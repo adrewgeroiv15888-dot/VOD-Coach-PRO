@@ -621,13 +621,9 @@ export class ReplayScene {
     if (t) this.trackAgentTextures(t.scene);
     const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>> | null) => {
       if (!gltf) return null;
-      const clips = gltf.animations || [];
-      const hasIdle = clips.some((clip) => /idle|stand/i.test(clip.name));
-      const hasMovement = clips.some((clip) => /walk|run|move/i.test(clip.name));
-      if (!hasIdle || !hasMovement) {
-        this.disposeObject(gltf.scene);
-        return null;
-      }
+      // Keep genuine CS2 agent geometry even when Source2Viewer cannot export
+      // compatible animation clips for this game build. A static original agent
+      // is preferable to silently replacing it with the synthetic capsule rig.
       return { scene: gltf.scene, animations: clips };
     };
     const ctTemplate = prepare(ct);
@@ -690,9 +686,9 @@ export class ReplayScene {
     visual.agentSide = side;
     const mixer = new AnimationMixer(model);
     const clips = template.animations;
-    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name)) || clips[0];
-    const walkClip = clips.find((clip) => /walk/i.test(clip.name));
-    const runClip = clips.find((clip) => /run/i.test(clip.name)) || walkClip;
+    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name)) || clips[0] || null;
+    const walkClip = clips.find((clip) => /walk/i.test(clip.name)) || idleClip;
+    const runClip = clips.find((clip) => /run/i.test(clip.name)) || walkClip || idleClip;
     visual.agentMixer = mixer;
     visual.agentActions = {
       idle: idleClip ? mixer.clipAction(idleClip) : null,
