@@ -68,7 +68,8 @@ def test_engine_builds_tick_and_position_linked_error_timeline():
     ]
     match.shot_events = [
         {"round": 1, "tick": 1102, "fields": {"steamid": "1", "weapon": "ak47",
-         "x": 125.0, "y": -40.0, "z": 12.0}},
+         "x": 125.0, "y": -40.0, "z": 12.0,
+         "has_eye_position": True, "eye_x": 126.0, "eye_y": -41.0, "eye_z": 64.0}},
     ]
     match.kills = []
     finding = Finding(
@@ -93,6 +94,7 @@ def test_engine_builds_tick_and_position_linked_error_timeline():
     shot_signal = next(row for row in integrated["error_timeline"]
                        if row["source"] == "micro_telemetry")
     assert shot_signal["tick"] == 1102
-    assert shot_signal["position"]["source"] == "shot_event"
+    assert shot_signal["position"]["source"] == "shot_eye_position"
+    assert shot_signal["position"]["x"] == 126.0
     assert shot_signal["time_in_round"] == 1.594
     assert shot_signal["map_name"] == match.map_name

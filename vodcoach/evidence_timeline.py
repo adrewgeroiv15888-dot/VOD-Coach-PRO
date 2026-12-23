@@ -32,10 +32,11 @@ def build_evidence_timeline(match, steamid: str, findings: list, personal_stats:
             continue
         tick = int(event.get("tick") or 0)
         rnd = event.get("round")
-        if tick and rnd is not None and all(fields.get(k) is not None for k in ("x", "y", "z")):
+        if (tick and rnd is not None and fields.get("has_eye_position")
+                and all(fields.get(k) is not None for k in ("eye_x", "eye_y", "eye_z"))):
             shot_positions[(int(rnd), tick)] = {
-                "x": float(fields["x"]), "y": float(fields["y"]), "z": float(fields["z"]),
-                "source": "shot_event", "source_tick": tick, "age_ticks": 0,
+                "x": float(fields["eye_x"]), "y": float(fields["eye_y"]), "z": float(fields["eye_z"]),
+                "source": "shot_eye_position", "source_tick": tick, "age_ticks": 0,
                 "yaw": fields.get("yaw"),
             }
 
