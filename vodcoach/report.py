@@ -33,6 +33,32 @@ def build_markdown(res: dict) -> str:
             if f["alternatives"]:
                 out += ["", "Альтернативы:"] + [f"- {_safe_markdown_text(a)}" for a in f["alternatives"]]
             out.append(f"\n*Метод: {_safe_markdown_text(f['method'])}*")
+    timeline = res.get("error_timeline") or []
+    if timeline:
+        out += ["", "## Моменты для Replay"]
+        for moment in timeline:
+            label = "Сигнал ошибки" if moment.get("is_error") else "Измеренный сигнал / эпизод"
+            clock = (f", {float(moment['time_in_round']):.2f} с от начала раунда"
+                     if moment.get("time_in_round") is not None else "")
+            out.append(
+                f"- **Раунд {int(moment.get('round') or 0)}, тик {int(moment.get('tick') or 0)}{clock}** "
+                f"— {_safe_markdown_text(label)}: {_safe_markdown_text(moment.get('title'))}. "
+                f"{_safe_markdown_text(moment.get('summary'))}"
+            )
+            position = moment.get("position") or {}
+            if position.get("x") is not None and position.get("y") is not None:
+                z = f", z={float(position['z']):.1f}" if position.get("z") is not None else ""
+                out.append(
+                    f"  - Координаты: x={float(position['x']):.1f}, y={float(position['y']):.1f}{z} "
+                    f"(источник: {_safe_markdown_text(position.get('source'))}, "
+                    f"кадр {int(position.get('source_tick') or 0)})."
+                )
+            replay = moment.get("replay") or {}
+            if replay.get("match_id"):
+                out.append(
+                    f"  - Адрес эпизода: match_id={_safe_markdown_text(replay.get('match_id'))}, "
+                    f"steamid={_safe_markdown_text(replay.get('steamid'))}."
+                )
     return "\n".join(out) + "\n"
 
 
