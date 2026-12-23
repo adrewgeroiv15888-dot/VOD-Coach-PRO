@@ -58,3 +58,27 @@ func TestIsTradeKillRequiresAvengingThePreviousKiller(t *testing.T) {
 		t.Fatal("an event before the previous kill must not count as a trade")
 	}
 }
+
+func TestParticipatedInRoundExcludesDisconnectedInactiveRosterEntries(t *testing.T) {
+	stats := &roundStats{
+		kills:   map[uint64]bool{10: true},
+		assists: map[uint64]bool{},
+		deaths:  map[uint64]bool{20: true},
+		trades:  map[uint64]bool{},
+	}
+	if !participatedInRound(stats, 10, false) {
+		t.Fatal("player with a kill must count as having played the round")
+	}
+	if !participatedInRound(stats, 20, false) {
+		t.Fatal("player who died during the round must count as having played it")
+	}
+	if !participatedInRound(stats, 30, true) {
+		t.Fatal("player alive at round end must count as having played it")
+	}
+	if participatedInRound(stats, 40, false) {
+		t.Fatal("inactive disconnected roster entry must not inflate rounds played")
+	}
+	if participatedInRound(nil, 40, false) {
+		t.Fatal("missing round stats and no alive state must not count")
+	}
+}
