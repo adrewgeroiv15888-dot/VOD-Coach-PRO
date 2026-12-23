@@ -173,7 +173,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     dirs = ensure_dirs()
     settings = Settings(dirs["home"] / "settings.json")
-    store = store or Store()
+    configured_db = str(settings.get().get("database_path") or "").strip()
+    database_file = Path(configured_db).expanduser() if configured_db else dirs["data"] / "vodcoach.sqlite"
+    store = store or Store(database_file)
     kw = {"max_seconds": max_job_seconds} if max_job_seconds else {}
     pro_knowledge = ProKnowledge(dirs["data"] / "pro_knowledge.sqlite3", dirs["data"] / "pro_demos")
     coach_library = CoachLibrary(dirs["data"] / "coach_library.sqlite3", dirs["data"] / "coach_media")
@@ -943,6 +945,35 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             rows = list(pool.map(resolve_one, steamids))
         return {"configured": True, "players": {sid: profile for sid, profile in rows if profile}}
 
+    @app.post("/api/database/location")
+    def set_database_location(req: PathReq):
+        raw = str(req.path or "").strip()
+        if not raw:
+            raise HTTPException(400, "Выбери папку для локальной базы данных")
+        folder = Path(raw).expanduser()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            folder = folder.resolve(strict=True)
+            if not folder.is_dir():
+                raise HTTPException(400, "Нужно выбрать папку, а не файл")
+            target = folder / "vodcoach.sqlite"
+            if target.resolve() == Path(store.path).resolve():
+                settings.update({"database_path": str(target)})
+                return {"ok": True, "path": str(target), "restart_required": False, "message": "Эта папка уже используется."}
+            probe = folder / ".vodcoach_write_test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            copied = store.backup_to(target)
+            settings.update({"database_path": str(copied)})
+            return {"ok": True, "path": str(copied), "restart_required": True,
+                    "message": "База и файлы телеметрии скопированы. Перезапусти VOD Coach PRO, чтобы переключиться на новое расположение."}
+        except HTTPException:
+            raise
+        except FileExistsError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(400, f"Не удалось использовать выбранную папку: {exc}") from exc
+
     @app.get("/api/settings")
     def get_settings():
         return public_settings()
@@ -1054,7 +1085,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(cfg.get("ai_api_key")), "db": store.path,
                 "database_mode": "local", "cloud_database_configured": False,
                 "cloud_backend_ready": False, "local_training_db": local_training.path,
-                "home": str(dirs["home"]), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
+                "home": str(dirs["home"]), "configured_database": str(cfg.get("database_path") or store.path), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
 
     def submit(kind: str, spec: dict):
         try:
