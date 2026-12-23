@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from contextlib import asynccontextmanager
 import hashlib
 import json
 import logging
@@ -163,7 +164,12 @@ def _configured_ai_model(config: dict, task: str = "demo") -> str:
 
 def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
                max_job_seconds: float | None = None) -> FastAPI:
-    app = FastAPI(title="VOD Coach PRO", version=__version__)
+    @asynccontextmanager
+    async def lifespan(_app):
+        yield
+        shutdown_resources()
+
+    app = FastAPI(title="VOD Coach PRO", version=__version__, lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     dirs = ensure_dirs()
     settings = Settings(dirs["home"] / "settings.json")
@@ -180,7 +186,6 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
     app.state.jobs = manager
 
-    @app.on_event("shutdown")
     def shutdown_resources():
         external_process_shutdown_event.set()
         with external_process_lock:
