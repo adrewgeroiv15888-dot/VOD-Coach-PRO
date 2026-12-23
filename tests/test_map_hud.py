@@ -52,12 +52,15 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'data-speed="2"' in html and 'data-speed="4"' in html and 'data-speed="8"' in html
     assert 'function startReplay2D()' in html and 'frameTick+0.12*replay2dSpeed' in html
     assert 'setupReplay().then(()=>startReplay2D())' in html
-    # Desktop shell uses the viewport as its containing block; the workspace scrolls internally.
-    assert "body { height:100dvh; }" in html
-    assert "body > .layout" in html and "height:100%;" in html
-    assert "min-height:0 !important;" in html
-    assert "overflow-y:auto !important;" in html
-    assert "height:clamp(280px, calc(100dvh - 470px), 520px) !important;" in html
+    # Responsive workspace: document owns vertical scrolling and pages grow naturally.
+    assert "body{min-height:100dvh;overflow-y:auto}" in html
+    assert ".layout{display:grid;grid-template-columns:clamp(210px,18vw,264px) minmax(0,1fr)" in html
+    assert "main{display:block;width:100%;max-width:none;min-width:0;min-height:100dvh;height:auto" in html
+    assert "main>section{display:block;width:100%;max-width:none;min-width:0}" in html
+    assert ".map-viewport{position:relative;isolation:isolate;display:flex" in html
+    assert "height:clamp(320px,65dvh,720px)" in html
+    assert "#page-3d iframe.viewer{display:block;width:100%;max-width:100%;height:clamp(420px,68dvh,900px)" in html
+    assert "@media(max-width:760px)" in html
     assert "function drawMap()" in html
     assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
     assert "rounds.map((r,i)" in html
