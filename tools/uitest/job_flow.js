@@ -54,7 +54,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("match overview shows two five-player team tables",d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10&&d.querySelectorAll("#matchSummary .match-team-tables table").length===2);
   check("player tab shows two team tables and no SteamID values",d.querySelectorAll("#playerStats tbody tr").length===10&&!/\\b7656119\\d{10}\\b/.test(d.querySelector("#playerStats").textContent));
   check("HS percentage is a visible table column",Array.from(d.querySelectorAll("#matchSummary th")).some(x=>x.textContent.trim()==="HS%"));
-  check("round rows expand to show individual buys for all ten players",d.querySelectorAll("#matchRoundHistory details.match-round-disclosure .round-player-buy").length===10&&d.querySelector("#matchRoundHistory").textContent.includes("ak47")&&d.querySelector("#matchRoundHistory").textContent.includes("2500$"));
+  check("round rows expand to show individual buys for all ten players",d.querySelector("#matchRoundHistory details.match-round-disclosure .round-buy-grid").querySelectorAll(".round-player-buy").length===10&&d.querySelector("#matchRoundHistory").textContent.includes("ak47")&&d.querySelector("#matchRoundHistory").textContent.includes("2500$"));
   check("ADR is always rendered with at most one decimal",d.querySelector("#playerStats").textContent.includes("87.6")&&!d.querySelector("#playerStats").textContent.includes("87.56"));
   d.querySelector('[data-sub="kills"]').click();
   check("kill feed tab renders a non-empty event state",d.querySelector("#matchKillFeed").textContent.trim().length>0);
