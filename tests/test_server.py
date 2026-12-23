@@ -272,3 +272,16 @@ def test_database_location_copies_sqlite_and_telemetry_and_requires_restart(tmp_
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert (destination / "vodcoach.sqlite.telemetry").is_dir()
     assert c.get("/api/settings").json()["database_path"] == str(target)
+
+
+
+def test_demo_ai_cache_identity_requires_verified_match_id():
+    from vodcoach.server import _demo_ai_cache_identity
+
+    base = {"steamid": "76561198000000000", "map_name": "de_mirage"}
+    assert _demo_ai_cache_identity(base, "deepseek", "deepseek-flash") is None
+    assert _demo_ai_cache_identity(
+        {**base, "match_id": "match-a"}, "deepseek", "deepseek-flash"
+    ) != _demo_ai_cache_identity(
+        {**base, "match_id": "match-b"}, "deepseek", "deepseek-flash"
+    )
