@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sqlite3
+import shutil
 import threading
 import time
 import uuid
@@ -79,6 +80,35 @@ class Store:
                         path.unlink(missing_ok=True)
                 except OSError:
                     log.warning("Не удалось удалить осиротевший файл телеметрии %s", path, exc_info=True)
+
+    def backup_to(self, destination: str | Path) -> Path:
+        """Create a consistent copy of the match database and telemetry sidecars."""
+        target = Path(destination).expanduser().resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target == Path(self.path).resolve():
+            return target
+        if target.exists():
+            raise FileExistsError(f"Файл базы уже существует: {target}")
+        telemetry_target = target.parent / (target.name + ".telemetry")
+        if telemetry_target.exists() and any(telemetry_target.iterdir()):
+            raise FileExistsError(f"Папка телеметрии уже существует и не пуста: {telemetry_target}")
+        temp_target = target.with_name(target.name + ".moving")
+        temp_telemetry = telemetry_target.with_name(telemetry_target.name + ".moving")
+        try:
+            with self._lock:
+                with sqlite3.connect(str(temp_target)) as destination_db:
+                    self.db.backup(destination_db)
+                if self.telemetry_dir.is_dir():
+                    shutil.copytree(self.telemetry_dir, temp_telemetry, dirs_exist_ok=True)
+            temp_target.replace(target)
+            if temp_telemetry.exists():
+                temp_telemetry.replace(telemetry_target)
+            return target
+        except Exception:
+            temp_target.unlink(missing_ok=True)
+            if temp_telemetry.is_dir():
+                shutil.rmtree(temp_telemetry, ignore_errors=True)
+            raise
 
     def close(self) -> None:
         """Close the persistent SQLite connection during application shutdown."""
