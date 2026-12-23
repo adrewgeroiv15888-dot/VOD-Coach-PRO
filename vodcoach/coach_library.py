@@ -368,7 +368,7 @@ class CoachLibrary:
                 row["score"] = score
                 row["timestamp"] = row["start_seconds"]
                 scored.append(row)
-        scored.sort(key=lambda x: (x["score"], x["updated_at"] if "updated_at" in x else 0), reverse=True)
+        scored.sort(key=lambda x: (x["score"], x.get("updated_at", 0)), reverse=True)
         return scored[:limit]
 
     def context_for_analysis(self, analysis: dict, limit: int = 6):
