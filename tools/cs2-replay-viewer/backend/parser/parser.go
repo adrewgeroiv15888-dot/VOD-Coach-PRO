@@ -2149,7 +2149,8 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	replay.Noises = r.noises
 	replay.Bombs = r.bombs
 	replay.DroppedEquipment = r.droppedEquipment
-	replay.Rounds = clampRoundEndTicks(removeInitialKnifeRound(r.rounds))
+	// Preserve the first recorded round: early inventory snapshots can resemble a knife round.
+	replay.Rounds = clampRoundEndTicks(r.rounds)
 	replay.PlayerFrames = r.playerFrames
 
 	replay.Map = MapData{
