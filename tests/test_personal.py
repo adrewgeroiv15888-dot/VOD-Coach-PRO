@@ -174,3 +174,15 @@ def test_position_context_index_is_reused_and_returns_nearest_prior_frame():
     assert match._position_context_index is index
     assert first["snapshot_tick"] == death_tick - 8
     assert second["nearest_enemy_distance"] == 300
+
+
+
+def test_personal_stats_recover_adr_from_parser_damage_and_participation():
+    match = make(10, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
+    match.player_stats["1"] = {
+        "adr": 0, "total_damage": 160, "rounds_played": 10
+    }
+    stats = build_personal_stats(match, "1")
+    assert stats["adr"] == 16.0
+    assert stats["adr_source"] == "parser_stats"
+    assert stats["damage_total"] is None
