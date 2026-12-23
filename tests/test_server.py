@@ -198,12 +198,31 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
         stdout = ""
         stderr = ""
 
-    def fake_run(args, **kwargs):
-        output = Path(args[args.index("--output") + 1])
-        output.write_bytes(b"protobuf replay bytes")
-        return FakeProcessResult()
+    class FakePopen:
+        def __init__(self, args, **kwargs):
+            self.args = args
+            self.returncode = 0
 
-    monkeypatch.setattr(server, "_run_external_process", fake_run)
+        def communicate(self, timeout=None):
+            output = Path(self.args[self.args.index("--output") + 1])
+            output.write_bytes(b"protobuf replay bytes")
+            return "", ""
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = -1
+
+        def kill(self):
+            self.returncode = -9
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    # _run_external_process is intentionally scoped inside create_app().
+    # Exercise that real wrapper by replacing only its subprocess boundary.
+    monkeypatch.setattr(server.subprocess, "Popen", FakePopen)
     c = TestClient(server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match()))
 
     parsed = c.post("/api/3d-viewer/parse", json={"path": str(demo)})
