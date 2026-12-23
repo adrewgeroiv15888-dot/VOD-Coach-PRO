@@ -95,6 +95,9 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="page-tactical"' in html and 'id="tacticalInsights"' in html
     assert "firstDuels" not in html or "tacticalInsights" in html
     assert 'id="deathReviews"' in html
+    assert 'id="coachEpisodes"' in html and "function renderCoachEpisodes()" in html
+    assert "function renderDeathReviews()" in html and "function renderCoachEpisodes()" in html
+    assert "data-key-moment-tick" in html and "data-coach-episode-tick" in html
     assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)
     # The 3D scene is hidden behind an opaque error/loading layer, not fake white placeholders.
     viewer_html = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "index.html").read_text(encoding="utf-8")
