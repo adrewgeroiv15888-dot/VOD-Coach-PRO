@@ -922,6 +922,9 @@ export class ReplayScene {
       const player = this.replay.players.find((candidate) => candidate.steamId === steamId);
       const team = a.team || (player?.team ?? 2);
       this.attachAgentModel(visual, team);
+      // Do not display synthetic white capsule characters as if they were CS2 agents.
+      // Keep the player hidden until an original local agent model has loaded.
+      visual.body.visible = visual.agentModel !== null;
       const teamColor = team === 3 ? CT_COLOR : T_COLOR;
       visual.bodyMaterial.color.setHex(alive ? teamColor : DEAD_COLOR);
       visual.bodyMaterial.transparent = !alive;
