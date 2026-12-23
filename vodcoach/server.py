@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-from contextlib import asynccontextmanager
 import hashlib
 import json
 import logging
@@ -12,6 +11,7 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import asynccontextmanager
 from importlib.util import find_spec
 from pathlib import Path
 from urllib.error import HTTPError, URLError
