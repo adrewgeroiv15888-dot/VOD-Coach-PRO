@@ -86,7 +86,7 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
         scene.write_text('{"asset":{"version":"2.0"}}', encoding="utf-8")
         return SimpleNamespace(returncode=0, stderr="", stdout="")
 
-    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    monkeypatch.setattr(server, "_run_external_process", fake_run)
     c = TestClient(server.create_app(Store(tmp_path / "s.sqlite"), loader=lambda p: weak_opening_match()))
     response = c.post("/api/3d-viewer/map", json={
         "map_name": "de_mirage", "game_path": str(game_root)
