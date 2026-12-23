@@ -778,7 +778,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         for side, candidates in model_paths.items():
             export_deadline = time.monotonic() + 900
             output = cache / f"{side}.glb"
-            if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output) or not glb_has_agent_animations(output)):
+            if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output)):
                 output.unlink(missing_ok=True)
             if not output.is_file():
                 last_error = "Модель не найдена в VPK, GLB без геометрии или без idle/walk/run"
