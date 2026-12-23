@@ -36,7 +36,7 @@ class LocalTrainingData:
         evidence = item.get("evidence") or {}
         output = str(item.get("coach_output") or "").strip()
         if not isinstance(evidence, dict):
-            raise ValueError("evidence должен быть JSON-объектом")
+            raise TypeError("evidence должен быть JSON-объектом")
         if not output:
             raise ValueError("Добавь проверенный вывод тренера")
         if len(output) > 20000:
