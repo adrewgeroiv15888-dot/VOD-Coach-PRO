@@ -105,9 +105,13 @@ class Settings:
             if not isinstance(raw, dict):
                 raise TypeError("корень настроек должен быть объектом")
             cleaned = self._clean(raw)
-            # Clear credentials only when migrating a persisted legacy Groq
-            # configuration. A blank settings form must not erase a saved key.
-            if raw.get("ai_provider") == "groq":
+            # Unknown or retired providers may have provider-specific credentials.
+            # Never reuse those credentials with the default provider.
+            provider_migration = (
+                "ai_provider" in raw
+                and raw.get("ai_provider") not in CHOICES["ai_provider"]
+            )
+            if provider_migration:
                 cleaned["ai_api_key"] = ""
             for secret_name in ("ai_api_key", "faceit_api_key"):
                 if secret_name in cleaned:
@@ -121,7 +125,7 @@ class Settings:
             if (os.name == "nt" and any(
                 raw.get(name) and not str(raw.get(name)).startswith("dpapi:v1:")
                 for name in ("ai_api_key", "faceit_api_key")
-            )) or raw.get("cloud_database_url") or raw.get("ai_provider") == "groq":
+            )) or raw.get("cloud_database_url") or provider_migration:
                 self._write()
         except (OSError, ValueError, TypeError) as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
@@ -143,14 +147,10 @@ class Settings:
             if k in CHOICES and v not in CHOICES[k]:
                 continue
             out[k] = v
-        # Groq credentials are provider-specific and cannot authenticate to
-        # DeepSeek. Migrate the retired provider to the configured default and
-        # require the user to enter a valid DeepSeek API key.
-        if raw.get("ai_provider") == "groq":
+        # Fall back cleanly when settings contain an unsupported provider.
+        if "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "deepseek"
             out["ai_model"] = "deepseek-flash"
-        elif "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
-            out["ai_provider"] = "deepseek"
 
         # Cloud database storage has no adapter yet. Discard legacy URLs rather than
         # retaining unused connection strings (which may contain credentials).
