@@ -282,14 +282,14 @@ export class ReplayScene {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.scene.background = new Color(0x090d12);
-    this.scene.add(new AmbientLight(0xffffff, 0.42));
-    this.scene.add(new HemisphereLight(0xdce9ff, 0x655747, 1.05));
-    this.sunLight = new DirectionalLight(0xfff2dc, 2.1);
+    this.scene.add(new AmbientLight(0xffffff, 0.3));
+    this.scene.add(new HemisphereLight(0xdce9ff, 0x655747, 0.55));
+    this.sunLight = new DirectionalLight(0xfff2dc, 1.25);
     this.sunLight.position.set(1000, 2200, 600);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
