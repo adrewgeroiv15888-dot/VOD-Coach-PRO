@@ -81,7 +81,7 @@ def run_job_payload(kind: str, spec: dict, loader, cache_dir, workdir, progress)
         if cache_dir is not None:
             try:
                 match_cache.save(cache_dir, spec["path"], match)
-            except Exception as e:  # cache is an optimisation, never a failure
+            except (OSError, ValueError, TypeError) as e:  # cache is an optimisation, never a failure
                 log.warning("Не удалось сохранить кэш: %s", e)
     if hit:   # the stored timings belong to the ORIGINAL parse, not to this run: keep them separate
         perf["parse_perf_from_cache"] = match.perf or {}
