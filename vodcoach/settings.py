@@ -103,7 +103,7 @@ class Settings:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
-                raise ValueError("корень не объект")
+                raise TypeError("корень настроек должен быть объектом")
             cleaned = self._clean(raw)
             if raw.get("ai_provider") == "groq":
                 # A stored Groq key is not valid for OpenAI or DeepSeek. Do not
