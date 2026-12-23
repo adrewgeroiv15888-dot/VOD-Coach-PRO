@@ -48,7 +48,7 @@ def import_bundle(store: Store, path: str | Path) -> int:
     validated = []
     for index, row in enumerate(analyses):
         if not isinstance(row, dict) or not isinstance(row.get("result"), dict):
-            raise ValueError(f"Некорректная запись analyses[{index}]")
+            raise TypeError(f"Некорректная запись analyses[{index}]")
         result = row["result"]
         if not all(isinstance(result.get(key), str) and result.get(key) for key in ("match_id", "steamid", "map_name", "player_name", "role_used")):
             raise ValueError(f"В analyses[{index}].result отсутствуют обязательные строковые поля")
