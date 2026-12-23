@@ -594,6 +594,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "kd": round(len(kills) / len(deaths), 2) if deaths else None,
         "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
         "rounds_total": total_rounds,
+        "rounds_played": played_rounds,
         "rounds_with_kill_or_death": len({k.round for k in kills + deaths if k.round is not None}),
         "kills_per_round": round(len(kills) / total_rounds, 2) if total_rounds else None,
         "opening": opening,
