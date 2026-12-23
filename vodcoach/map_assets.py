@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from threading import Lock
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
@@ -19,6 +20,8 @@ MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_RADAR_BYTES = 32 * 1024 * 1024
 ASSET_HOST = "raw.githubusercontent.com"
 ASSET_PATH_PREFIX = "/MurkyYT/cs2-map-icons/"
+# Serialize cache publication within the local server, including on Windows.
+_CACHE_WRITE_LOCK = Lock()
 
 
 class MapAssetError(RuntimeError):
@@ -84,7 +87,8 @@ def load_manifest(cache_dir: str | Path | None = None, *, force_refresh: bool = 
             tmp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
             try:
                 tmp.write_bytes(payload)
-                tmp.replace(path)
+                with _CACHE_WRITE_LOCK:
+                    tmp.replace(path)
             finally:
                 tmp.unlink(missing_ok=True)
         except Exception as exc:
@@ -135,7 +139,10 @@ def get_map_asset(map_name: str, *, lower: bool = False,
             tmp = target.with_name(target.name + "." + uuid.uuid4().hex + ".tmp")
             try:
                 tmp.write_bytes(payload)
-                tmp.replace(target)
+                with _CACHE_WRITE_LOCK:
+                    # Another request may have published the same asset while we downloaded.
+                    if not target.is_file():
+                        tmp.replace(target)
             finally:
                 tmp.unlink(missing_ok=True)
         except Exception as exc:
