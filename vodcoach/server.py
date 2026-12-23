@@ -768,10 +768,18 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 return False
 
         model_paths = {
-            "ct": ("agents/models/ctm_sas/ctm_sas_variantf.vmdl_c",
-                   "agents/models/ctm_sas/ctm_sas.vmdl_c"),
-            "t": ("agents/models/tm_leet/tm_leet_varianta.vmdl_c",
-                  "agents/models/tm_phoenix/tm_phoenix.vmdl_c"),
+            "ct": (
+                "agents/models/ctm_sas/ctm_sas_variantf.vmdl_c",
+                "agents/models/ctm_sas/ctm_sas.vmdl_c",
+                "agents/models/ctm_swat/ctm_swat.vmdl_c",
+                "agents/models/ctm_fbi/ctm_fbi.vmdl_c",
+            ),
+            "t": (
+                "agents/models/tm_leet/tm_leet_varianta.vmdl_c",
+                "agents/models/tm_leet/tm_leet.vmdl_c",
+                "agents/models/tm_phoenix/tm_phoenix.vmdl_c",
+                "agents/models/tm_anarchist/tm_anarchist.vmdl_c",
+            ),
         }
         available = {}
         warnings = []
