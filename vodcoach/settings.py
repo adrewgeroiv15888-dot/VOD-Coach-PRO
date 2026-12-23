@@ -119,7 +119,7 @@ class Settings:
                 for name in ("ai_api_key", "faceit_api_key")
             )) or raw.get("cloud_database_url") or raw.get("ai_provider") == "groq":
                 self._write()
-        except Exception as e:
+        except (OSError, ValueError, TypeError) as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
             try:
                 os.replace(self.path, bad)
