@@ -381,7 +381,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         # The parser version belongs in the cache filename so format changes invalidate old data.
         if not re.fullmatch(r"[0-9a-f]{16}", match_id):
             raise HTTPException(400, "Некорректный match_id")
-        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v5.pb"
+        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v6.pb"
 
     @app.get("/api/3d-viewer/replay/{match_id}")
     def get_3d_replay(match_id: str):
