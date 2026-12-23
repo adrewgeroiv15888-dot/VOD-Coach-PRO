@@ -116,8 +116,10 @@ def test_3d_viewer_persists_and_reopens_replay_using_match_id():
 
 
 
-def test_3d_button_can_open_cached_match_without_source_demo():
+def test_3d_navigation_and_key_moment_links_open_cached_match_without_source_demo():
     html = (ROOT / "vodcoach" / "web" / "index.html").read_text(encoding="utf-8")
-    assert 'if(!demo&&!analysis?.match_id)' in html
+    assert 'data-page="3d"' in html
+    assert 'function openReplayAtTick(tick)' in html
     assert 'page("3d")' in html
-    assert '"/3d-viewer/?demo="+encodeURIComponent(demo);page("3d")' not in html
+    assert '"/3d-viewer/?match_id="+encodeURIComponent(analysis.match_id)' in html
+    assert '"/3d-viewer/?demo="+encodeURIComponent(demo)' in html
