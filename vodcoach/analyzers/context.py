@@ -152,21 +152,49 @@ def player_side_info(match: Match, sid: str) -> SideInfo:
             if not uf.union(a_sid, p_sid, 0 if p_side == a_side else 1):
                 conflicts.append(f"раунд {rn}: стороны игроков {a_sid} и {p_sid} противоречат составам команд из других раундов")
     info = SideInfo(conflicts=conflicts)
-    if sid not in uf.parent:
-        info.unknown_rounds = [r.num for r in match.rounds]
-        return info
-    root, my_par = uf.find(sid), uf.par[sid]
-    for rd in match.rounds:
-        votes = Counter()
-        for p_sid, p_side in obs.get(rd.num, {}).items():
-            if uf.find(p_sid) != root:
-                continue
-            votes[p_side if (uf.par[p_sid] ^ my_par) == 0 else FLIP[p_side]] += 1
-        if len(votes) == 1:
-            info.sides[rd.num] = next(iter(votes))
-        elif len(votes) > 1:
-            info.sides[rd.num] = votes.most_common(1)[0][0]
-            info.conflicts.append(f"раунд {rd.num}: наблюдения дают разные стороны игрока {sid}: {dict(votes)}")
+
+    # Killfeed cannot reveal a player's side in a round with no recorded kills.
+    # The parser also stores direct team observations in sampled player frames;
+    # use those only as a fallback, and never let them silently override a
+    # contradictory side reconstructed from kill events.
+    frame_sides: dict[int, set[str]] = {}
+    for row in getattr(match, "map_snapshots", []) or []:
+        if str(row.get("steamid") or "") != str(sid):
+            continue
+        side = str(row.get("side") or "").upper()
+        if side in ("T", "CT") and row.get("round") is not None:
+            frame_sides.setdefault(int(row["round"]), set()).add(side)
+
+    if sid in uf.parent:
+        root, my_par = uf.find(sid), uf.par[sid]
+        for rd in match.rounds:
+            votes = Counter()
+            for p_sid, p_side in obs.get(rd.num, {}).items():
+                if uf.find(p_sid) != root:
+                    continue
+                votes[p_side if (uf.par[p_sid] ^ my_par) == 0 else FLIP[p_side]] += 1
+            if len(votes) == 1:
+                info.sides[rd.num] = next(iter(votes))
+            elif len(votes) > 1:
+                info.sides[rd.num] = votes.most_common(1)[0][0]
+                info.conflicts.append(f"раунд {rd.num}: наблюдения дают разные стороны игрока {sid}: {dict(votes)}")
+
+    for round_num, observed_sides in frame_sides.items():
+        if len(observed_sides) != 1:
+            info.conflicts.append(
+                f"раунд {round_num}: позиционные кадры дают разные стороны игрока {sid}: {sorted(observed_sides)}"
+            )
+            continue
+        frame_side = next(iter(observed_sides))
+        kill_side = info.sides.get(round_num)
+        if kill_side is None:
+            info.sides[round_num] = frame_side
+        elif kill_side != frame_side:
+            info.conflicts.append(
+                f"раунд {round_num}: сторона игрока {sid} по killfeed ({kill_side}) "
+                f"не совпадает с позиционными кадрами ({frame_side}); сохранена сторона killfeed"
+            )
+
     info.unknown_rounds = [r.num for r in match.rounds if r.num not in info.sides]
     return info
 
