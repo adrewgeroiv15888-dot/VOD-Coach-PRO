@@ -31,7 +31,7 @@ class KillCtx:
 
 
 def _initial_alive_count(match: Match, rnd_num: int, side: str) -> int:
-    economy = match.econ.get((rnd_num, side))
+    economy = getattr(match, "econ", {}).get((rnd_num, side))
     if economy is not None and int(economy.n_players) > 0:
         return int(economy.n_players)
 
@@ -53,8 +53,9 @@ def _initial_alive_count(match: Match, rnd_num: int, side: str) -> int:
         f"Раунд {rnd_num}: стартовая численность {side} не извлечена из экономики или позиций; "
         "для расчёта численного преимущества используется допущение 5v5."
     )
-    if warning not in match.warnings:
-        match.warnings.append(warning)
+    warnings = getattr(match, "warnings", None)
+    if isinstance(warnings, list) and warning not in warnings:
+        warnings.append(warning)
     return 5
 
 
