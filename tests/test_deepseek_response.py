@@ -27,11 +27,12 @@ def test_deepseek_empty_content_reports_token_limit(monkeypatch):
         }],
         "usage": {"prompt_tokens": 12000, "completion_tokens": 4096},
     }
-    monkeypatch.setattr(
-        llm.urllib.request,
-        "urlopen",
-        lambda *_args, **_kwargs: FakeResponse(payload),
-    )
+    captured = []
+    def fake_urlopen(request, **_kwargs):
+        captured.append(json.loads(request.data.decode("utf-8")))
+        return FakeResponse(payload)
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
 
     with pytest.raises(RuntimeError, match="исчерпал max_tokens"):
         llm._cloud_text(
@@ -41,6 +42,8 @@ def test_deepseek_empty_content_reports_token_limit(monkeypatch):
             1,
             "deepseek",
         )
+    assert captured[0]["thinking"] == {"type": "disabled"}
+    assert captured[0]["max_tokens"] == 4096
 
 
 def test_deepseek_content_filter_is_not_reported_as_missing_text(monkeypatch):
