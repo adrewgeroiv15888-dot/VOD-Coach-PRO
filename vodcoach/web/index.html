@@ -541,10 +541,6 @@ function playerTableHtml(teamKey,ctx){
  if(!rows.length)return '<section class="round-team"><b>'+esc(label)+'</b><div class="empty">Состав этой команды не удалось определить по демке.</div></section>';
  return '<section class="round-team"><b>'+esc(label)+' · '+rows.length+'/5 игроков</b><div class="table-wrap"><table><thead><tr><th>Игрок</th><th>K</th><th>D</th><th>A</th><th>HS%</th><th>ADR</th><th>K/D</th></tr></thead><tbody>'+rows.map(p=>'<tr><td><b>'+esc(p.name)+'</b>'+(String(p.id)===String(selected)?' <span class="tag">Выбран</span>':'')+'</td><td>'+esc(p.kills)+'</td><td>'+esc(p.deaths)+'</td><td>'+esc(p.assists)+'</td><td><b class="hs-emphasis">'+(p.hsPct==null?"—":esc(p.hsPct)+"%")+'</b></td><td>'+esc(p.adr??"—")+'</td><td>'+esc(p.kd)+'</td></tr>').join("")+'</tbody></table></div></section>';
 }
-function renderPlayerStats(){
- const host=$("#playerStats");if(!host)return;if(!analysis){host.innerHTML='<div class="empty">Сначала загрузи демку и выбери игрока для анализа.</div>';return}
- const ctx=buildMatchTeamContext();host.innerHTML='<div class="match-team-tables">'+playerTableHtml("A",ctx)+playerTableHtml("B",ctx)+'</div><p class="muted small">HS% — доля убийств в голову среди убийств игрока. ADR показывается только если он получен из таблицы статистики демки.</p>';
-}
 function roundPlayerBuyGroups(roundNumber,ctx){
  const grouped={A:[],B:[]},sideA=ctx.sideAByRound.get(Number(roundNumber));
  const events=(analysis?.item_events||[]).filter(e=>e&&e.event==="round_buy"&&Number(e.round)===Number(roundNumber));
@@ -591,7 +587,6 @@ function renderMatchCenter(){
  $("#matchSummary").innerHTML='<div class="match-final-score"><div><small>ИТОГОВЫЙ СЧЁТ · '+rounds.length+' РАУНДОВ</small><div class="match-score-line">'+sideCard("A",ctx.labelA,scoreA)+'<div class="match-score-separator">—</div>'+sideCard("B",ctx.labelB,scoreB)+'</div>'+roundsLabel+'</div></div><p><b>'+esc(analysis.map_name||"Карта неизвестна")+'</b> · '+Object.keys(players).length+' игроков · '+rounds.length+' раундов</p><div class="match-team-tables">'+playerTableHtml("A",ctx)+playerTableHtml("B",ctx)+'</div><p class="muted small">В таблицах — до пяти игроков каждой команды. SteamID скрыты. HS% рассчитан по kill events; ADR отображается только при наличии статистики парсера.</p><div class="divider"></div><h3>Utility выбранного игрока: '+esc(playerName)+'</h3><p class="muted small">Показатели ниже относятся только к выбранному игроку, а не ко всей команде и не ко всему матчу.</p><p>Бросков: <b>'+esc(utility.available?(utility.throws??0):"нет данных")+'</b> · раундов с бросками: <b>'+esc(utility.available?(utility.rounds_with_throws??0):"нет данных")+'</b></p>';
  $("#matchRoundHistory").innerHTML=roundRows?'<div class="match-round-list">'+roundRows+'</div>':'<div class="empty">Нет данных о раундах.</div>';
  $("#matchKillFeed").innerHTML=feed?'<div class="match-kill-list">'+feed+'</div>':'<div class="empty">В демке нет kill events.</div>';
- renderPlayerStats();
 }
 function renderRounds(){
  const rounds=analysis?.rounds||[],kills=analysis?.kills||[],snapshots=analysis?.map_snapshots||[],ctx=buildMatchTeamContext();
