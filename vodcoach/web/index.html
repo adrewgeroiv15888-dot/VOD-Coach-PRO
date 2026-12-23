@@ -548,9 +548,9 @@ function buildMatchTeamContext(){
   else if(previousA){if(n===13)previousA=previousA==="T"?"CT":"T";sideAByRound.set(n,previousA)}
  }
  const selectedTeam=teamForPlayer[String(selected||"")];
- const hasRealNames=namedTeams.length===2;
- const labelA=hasRealNames?namedTeams[0]:(selectedTeam==="A"?"Твоя команда":selectedTeam==="B"?"Соперник":"Команда на стороне T первой половины");
- const labelB=hasRealNames?namedTeams[1]:(selectedTeam==="B"?"Твоя команда":selectedTeam==="A"?"Соперник":"Команда на стороне CT первой половины");
+ const hasRealNames=namedTeams.length===2&&!namedTeams.every(x=>["a","b","team a","team b","team a name","team b name"].includes(x.toLowerCase()));
+ const labelA=hasRealNames?namedTeams[0]:(selectedTeam==="A"?"Твоя команда":selectedTeam==="B"?"Соперник":"Сторона T первой половины");
+ const labelB=hasRealNames?namedTeams[1]:(selectedTeam==="B"?"Твоя команда":selectedTeam==="A"?"Соперник":"Сторона CT первой половины");
  return {teamForPlayer,sideAByRound,ids,labelA,labelB,hasRealNames};
 }
 function playerTableRows(teamKey,ctx){
