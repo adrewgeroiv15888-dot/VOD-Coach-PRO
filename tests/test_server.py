@@ -62,7 +62,6 @@ def test_errors_are_reported_not_swallowed(tmp_path):
 
 def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatch):
     from pathlib import Path
-    from types import SimpleNamespace
     import vodcoach.server as server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
