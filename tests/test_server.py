@@ -193,11 +193,6 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     demo.write_bytes(demo_bytes)
     expected_match_id = hashlib.sha1(demo_bytes).hexdigest()[:16]
 
-    class FakeProcessResult:
-        returncode = 0
-        stdout = ""
-        stderr = ""
-
     class FakePopen:
         def __init__(self, args, **kwargs):
             self.args = args
