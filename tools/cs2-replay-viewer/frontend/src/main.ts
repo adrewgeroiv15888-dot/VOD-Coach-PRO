@@ -39,6 +39,7 @@ function escapeHtml(value: unknown): string {
 }
 
 function showError(message: string) {
+  canvas.style.visibility = "hidden";
   loading.hidden = false;
   loading.innerHTML = '<div class="error"></div>';
   loading.querySelector('.error')!.textContent = message;
@@ -217,6 +218,7 @@ function setRound(roundNumber: number) {
 async function loadReplay(demoPath: string, matchId = '') {
   activeDemoPath = demoPath;
   try {
+    canvas.style.visibility = "visible";
     status.textContent = 'Подготовка демки…';
     loading.hidden = false;
     loading.textContent = 'Первый раз разбираю демку. Готовый разбор будет сохранён — следующие открытия быстрее.';
@@ -327,16 +329,38 @@ async function loadReplay(demoPath: string, matchId = '') {
     }
     if (map.status !== 'ready') {
       const started = Date.now();
+      let statusRouteRecoveries = 0;
       while (Date.now() - started < 1_800_000) {
         status.textContent = 'Подготавливаю карту ' + replay.header.mapName +
           ' в фоне… ' + Math.floor((Date.now() - started) / 1000) + ' сек.';
         await new Promise(resolve => window.setTimeout(resolve, 1500));
         const response = await fetch('/api/3d-viewer/map/' +
           encodeURIComponent(replay.header.mapName) + '/' + encodeURIComponent(map.job_id || ''));
-        if (!response.ok) throw new Error('Не удалось получить статус подготовки 3D-карты.');
+        if (!response.ok) {
+          let detail = response.statusText || 'ошибка сервера';
+          try {
+            const payload = await response.json() as { detail?: string; error?: string };
+            detail = payload.detail || payload.error || detail;
+          } catch {}
+          if (response.status === 404) {
+            // The local server may have restarted while the extraction worker was running.
+            // Re-register the same map job once instead of polling a stale job id forever.
+            if (statusRouteRecoveries++ === 0) {
+              map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
+              continue;
+            }
+          }
+          throw new Error('Статус подготовки 3D-карты: HTTP ' + response.status + ' · ' + detail);
+        }
         map = await response.json() as typeof map;
         if (map.status === 'ready') break;
-        if (map.status === 'error') throw new Error(map.error || 'Не удалось подготовить 3D-карту.');
+        if (map.status === 'error') {
+          if (statusRouteRecoveries++ === 0) {
+            map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
+            continue;
+          }
+          throw new Error(map.error || 'Не удалось подготовить 3D-карту.');
+        }
       }
     }
     if (map.status !== 'ready' || !map.url) {
@@ -361,14 +385,14 @@ async function loadReplay(demoPath: string, matchId = '') {
         status.textContent = loaded
           ? (agents.models.ct && agents.models.t
             ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
-            : 'Оригинальная модель одной стороны загружена; для второй используется резервная модель.')
+            : 'Оригинальная модель одной стороны загружена; игроки второй стороны скрыты, пока не найден оригинальный CS2-модельный файл.')
           : 'Не удалось загрузить геометрию оригинальных агентов CS2; проверь установку игры и журнал экспорта.';
       } else {
         status.textContent = 'Оригинальные агенты недоступны: ' +
-          (agents.warnings || []).join(' · ') + ' · используется тактическая модель.';
+          (agents.warnings || []).join(' · ') + ' · синтетические модели не показываются.';
       }
     } catch (modelError) {
-      status.textContent = 'Модели агентов не загружены; используется тактическая модель. ' +
+      status.textContent = 'Модели агентов не загружены; игроки без оригинальной модели скрыты. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
   } catch (error) {
