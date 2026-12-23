@@ -52,9 +52,12 @@ def prepare_demo_file(source: str | Path, destination: str | Path) -> Path:
                 _copy_bounded(stream, output)
         elif name.endswith((".dem.zst", ".dem.zstd")):
             import zstandard
-            with source.open("rb") as compressed, destination.open("wb") as output:
-                with zstandard.ZstdDecompressor().stream_reader(compressed) as stream:
-                    _copy_bounded(stream, output)
+            with (
+                source.open("rb") as compressed,
+                zstandard.ZstdDecompressor().stream_reader(compressed) as stream,
+                destination.open("wb") as output,
+            ):
+                _copy_bounded(stream, output)
         else:
             raise ValueError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
         return destination
