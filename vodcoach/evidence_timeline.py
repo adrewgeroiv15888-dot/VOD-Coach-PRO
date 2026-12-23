@@ -36,6 +36,7 @@ def build_evidence_timeline(match, steamid: str, findings: list, personal_stats:
             shot_positions[(int(rnd), tick)] = {
                 "x": float(fields["x"]), "y": float(fields["y"]), "z": float(fields["z"]),
                 "source": "shot_event", "source_tick": tick, "age_ticks": 0,
+                "yaw": fields.get("yaw"),
             }
 
     def position_at(rnd, tick):
@@ -60,6 +61,9 @@ def build_evidence_timeline(match, steamid: str, findings: list, personal_stats:
             result["z"] = float(row["z"])
         if row.get("yaw") is not None:
             result["yaw"] = float(row["yaw"])
+        for field in ("side", "health", "active_weapon", "is_alive"):
+            if row.get(field) is not None:
+                result[field] = row[field]
         return result
 
     entries = []
@@ -72,6 +76,11 @@ def build_evidence_timeline(match, steamid: str, findings: list, personal_stats:
         rnd, tick = int(rnd), int(tick)
         if tick < 0:
             return
+        if time_in_round is None:
+            round_info = match.round_by_num(rnd)
+            freeze_tick = getattr(round_info, "freeze_end_tick", None) if round_info else None
+            if freeze_tick is not None:
+                time_in_round = round((tick - int(freeze_tick)) / (match.tick_rate or 64), 3)
         identity = f"{match.match_id}|{sid}|{source}|{rnd}|{tick}|{title}"
         event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
         if event_id in seen:
@@ -79,7 +88,8 @@ def build_evidence_timeline(match, steamid: str, findings: list, personal_stats:
         seen.add(event_id)
         entries.append({
             "id": event_id, "source": source, "kind": kind, "round": rnd, "tick": tick,
-            "time_in_round": time_in_round, "title": str(title), "summary": str(summary or ""),
+            "time_in_round": time_in_round, "map_name": str(match.map_name),
+            "title": str(title), "summary": str(summary or ""),
             "level": str(level), "confidence": confidence, "severity": float(severity or 0),
             "is_error": bool(is_error), "category": category,
             "position": position_at(rnd, tick),
