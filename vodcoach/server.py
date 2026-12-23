@@ -785,7 +785,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 exported = False
                 for model_path in candidates:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
-                        for animation_filter in ("idle,walk,run", None, "disabled"):
+                        for animation_filter in ("idle,walk,run", "disabled", None):
                             remaining = export_deadline - time.monotonic()
                             if remaining <= 0:
                                 last_error = "Экспорт модели превысил общий лимит 15 минут"
