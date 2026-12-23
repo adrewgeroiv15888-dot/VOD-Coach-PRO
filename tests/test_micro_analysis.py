@@ -83,8 +83,9 @@ def test_engine_builds_tick_and_position_linked_error_timeline():
     assert timeline
     item = next(row for row in timeline if row["source"] == "finding")
     assert item["tick"] == 1102 and item["round"] == 1
-    assert item["position"]["x"] == 125.0
-    assert item["position"]["source_tick"] == 1100
+    assert item["position"]["x"] == 126.0
+    assert item["position"]["source"] == "shot_eye_position"
+    assert item["position"]["source_tick"] == 1102
     assert item["replay"]["steamid"] == "1"
 
     # The same pipeline must be wired into the public AnalysisResult, not just
