@@ -250,3 +250,26 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     assert reopened_via_post.status_code == 200
     assert reopened_via_post.content == b"protobuf replay bytes"
 
+
+
+
+def test_database_location_copies_sqlite_and_telemetry_and_requires_restart(tmp_path, monkeypatch):
+    from pathlib import Path
+    import sqlite3
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
+    app = server.create_app(Store(tmp_path / "current.sqlite"), loader=lambda p: weak_opening_match())
+    c = TestClient(app)
+    original = app.state.jobs.store if hasattr(app.state.jobs, "store") else None
+    destination = tmp_path / "chosen-folder"
+    response = c.post("/api/database/location", json={"path": str(destination)})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["restart_required"] is True
+    target = destination / "vodcoach.sqlite"
+    assert target.is_file()
+    with sqlite3.connect(target) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert (destination / "vodcoach.sqlite.telemetry").is_dir()
+    assert c.get("/api/settings").json()["database_path"] == str(target)
