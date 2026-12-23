@@ -87,6 +87,7 @@ DEFAULTS = {
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
     "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "",
 }
+LEGACY_SHARED_KNOWLEDGE_URL = "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json"
 CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"deepseek", "ollama", "openai"}, "database_mode": {"local"}}
 
 
@@ -123,7 +124,7 @@ class Settings:
             if (os.name == "nt" and any(
                 raw.get(name) and not str(raw.get(name)).startswith("dpapi:v1:")
                 for name in ("ai_api_key", "faceit_api_key")
-            )) or raw.get("cloud_database_url") or raw.get("ai_provider") == "groq":
+            )) or raw.get("cloud_database_url") or raw.get("ai_provider") == "groq" or raw.get("shared_knowledge_url") == LEGACY_SHARED_KNOWLEDGE_URL:
                 self._write()
         except Exception as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
@@ -157,6 +158,9 @@ class Settings:
         # retaining unused connection strings (which may contain credentials).
         out["database_mode"] = "local"
         out["cloud_database_url"] = ""
+
+        if out.get("shared_knowledge_url") == LEGACY_SHARED_KNOWLEDGE_URL:
+            out["shared_knowledge_url"] = DEFAULTS["shared_knowledge_url"]
 
         provider = out.get("ai_provider", DEFAULTS["ai_provider"])
         # New installs and all DeepSeek settings use the selected Flash API ID.
