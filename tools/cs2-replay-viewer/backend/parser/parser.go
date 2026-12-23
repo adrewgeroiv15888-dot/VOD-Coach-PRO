@@ -649,6 +649,17 @@ func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 	}
 }
 
+func participatedInRound(stats *roundStats, steamID uint64, aliveAtRoundEnd bool) bool {
+	if aliveAtRoundEnd {
+		return true
+	}
+	if stats == nil {
+		return false
+	}
+	return stats.kills[steamID] || stats.assists[steamID] ||
+		stats.trades[steamID] || stats.deaths[steamID]
+}
+
 func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	if r.currentRound == nil {
 		return
@@ -686,12 +697,16 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	}
 
 	if !r.currentRound.KnifeOnly {
-		// For every player who participated, check contribution
+		// Participants.All() may retain disconnected players. Count only players
+		// with an observed round event or who are still alive at round end.
 		for _, player := range p.GameState().Participants().All() {
 			if player == nil || player.SteamID64 == 0 || (int(player.Team) != 2 && int(player.Team) != 3) {
 				continue
 			}
 			steamID := player.SteamID64
+			if !participatedInRound(stats, steamID, player.IsAlive()) {
+				continue
+			}
 			r.playerTotalRounds[steamID]++
 
 			contributed := stats.kills[steamID] || stats.assists[steamID] || stats.trades[steamID] || !stats.deaths[steamID]
