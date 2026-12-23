@@ -290,7 +290,7 @@ main{width:100%!important;max-width:none!important;margin:0!important;padding:24
 .map-floor-panel .map-inner{flex:none;position:relative}
 .map-floor-panel svg{pointer-events:auto}
 #mapHud{z-index:5;pointer-events:none}
-@media(max-width:900px){.map-floor-pair.has-lower-floor{grid-template-columns:1fr}.map-floor-panel .map-viewport{height:56vh;min-height:300px}}
+@media(max-width:900px){.map-floor-pair.has-lower-floor{grid-template-columns:repeat(2,minmax(320px,1fr));overflow-x:auto;overscroll-behavior-x:contain}.map-floor-panel .map-viewport{height:56vh;min-height:300px}}
 
 </style>
 </head>
