@@ -139,11 +139,13 @@ class Settings:
             if k in CHOICES and v not in CHOICES[k]:
                 continue
             out[k] = v
-        # Groq was retired from the release UI. Keep old settings on the
-        # OpenAI-compatible path rather than silently sending its key to DeepSeek.
+        # Groq credentials are not valid for the replacement provider.
+        # Move the configuration to DeepSeek, but require the user to enter
+        # a fresh API key instead of reusing the retired Groq secret.
         if raw.get("ai_provider") == "groq":
-            out["ai_provider"] = "openai"
-            out["ai_model"] = "gpt-6.2-sol"
+            out["ai_provider"] = "deepseek"
+            out["ai_model"] = "deepseek-flash"
+            out["ai_api_key"] = ""
         elif "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "deepseek"
 
