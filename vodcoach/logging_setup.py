@@ -40,5 +40,5 @@ def show_fatal(message: str, log_path: Path | None = None) -> None:
             ctypes.windll.user32.MessageBoxW(0, text, "VOD Coach PRO — ошибка", 0x10)
             return
         except (OSError, AttributeError) as exc:
-            lg.debug("Не удалось показать системное окно ошибки: %s", exc)
+            logging.getLogger(LOGGER).debug("Не удалось показать системное окно ошибки: %s", exc)
     print(text, file=sys.stderr)
