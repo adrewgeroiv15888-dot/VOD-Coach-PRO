@@ -94,12 +94,13 @@ def test_clean_visual_mode_hides_tactical_labels_until_enabled():
     assert "scene.setAnalysisOverlays((e.target as HTMLInputElement).checked);" in frontend
 
 
-def test_agent_glb_must_include_idle_and_movement_clips():
+def test_agent_glb_accepts_static_geometry_when_animation_export_is_unavailable():
     server = SERVER.read_text(encoding="utf-8")
     assert "def glb_has_agent_animations" in server
     assert "any(re.search(r\"idle|stand\", name)" in server
     assert "any(re.search(r\"walk|run|move\", name)" in server
-    assert "glb_has_meshes(output) and glb_has_agent_animations(output)" in server
+    assert "glb_has_meshes(output)" in server
+    assert '(animation_filter == "disabled" or glb_has_agent_animations(output))' in server
     assert 'return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]' in server
 
 def test_3d_viewer_persists_and_reopens_replay_using_match_id():
