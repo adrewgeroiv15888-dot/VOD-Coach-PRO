@@ -63,7 +63,7 @@ def selftest(out: str, expect_frozen: bool) -> int:
         jr = mgr.get(job.id)
         r["worker_job_status"], r["worker_job_error"] = jr["status"], (jr["error"] or "")[:120]
         r["worker_process_job"] = jr["status"] == "error" and "демка не прочитана" in (jr["error"] or "").lower()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level GUI boundary must show unexpected startup failures
         import traceback
         r["error"] = f"{type(e).__name__}: {e}"; r["trace"] = traceback.format_exc()
     checks = ["dirs_created", "log_written", "settings_persist", "go_parser_rejects_garbage", "ui_served", "api_settings",
