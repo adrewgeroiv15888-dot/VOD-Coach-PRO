@@ -101,3 +101,14 @@ def test_agent_glb_must_include_idle_and_movement_clips():
     assert "any(re.search(r\"walk|run|move\", name)" in server
     assert "glb_has_meshes(output) and glb_has_agent_animations(output)" in server
     assert 'return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]' in server
+
+def test_3d_viewer_persists_and_reopens_replay_using_match_id():
+    frontend = FRONTEND.read_text(encoding="utf-8")
+    server = SERVER.read_text(encoding="utf-8")
+    assert "X-VOD-Match-ID" in frontend
+    assert "url.searchParams.set('match_id', resolvedMatchId)" in frontend
+    assert "params.get('match_id')" in frontend
+    assert '@app.get("/api/3d-viewer/replay/{match_id}")' in server
+    assert 'f"replay-{match_id}-v5.pb"' in server
+    assert 'headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",' in server
+
