@@ -37,7 +37,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="mapInner"' in html and 'id="mapInnerLower"' in html
     assert 'id="mapFloorPair"' in html and 'id="mapLowerPanel"' in html
     assert 'id="floorSelect"' not in html
-    assert 'data-sub="player"' not in html
+    assert 'data-sub="player"' not in html and 'id="sub-player"' not in html
     assert "const onFloor=" in html and "verticalsections" in html
     assert "function currentFrame()" in html
     assert "frameIndexAtTick" in html and "setReplayElapsed" in html
@@ -48,7 +48,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="zoomIn2d"' in html and 'id="zoomOut2d"' in html
     assert 'id="resetReplayZoom"' in html
     assert 'svg.style.cssText="position:absolute;inset:0;width:100%;height:100%;overflow:visible"' in html
-    assert 'mapInfoLower?await api' in html and 'drawMapSingle(mapInfoLower,true,"mapInnerLower","lower")' in html
+    assert 'mapInfoUpper.has_lower_level?await api' in html and 'drawMapSingle(mapInfoLower,true,"mapInnerLower","lower")' in html
     assert 'classList.toggle("has-lower-floor",!!mapInfoLower)' in html
     assert '"radar_x","radar_y"' in html
     assert 'style.aspectRatio=width+"/"+height' in html
