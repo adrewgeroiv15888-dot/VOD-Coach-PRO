@@ -2,6 +2,7 @@
   VODCoachPRO.exe                              -> GUI (normal use)
   VOD Coach PRO.exe --selftest out.json [--expect-frozen]   -> verifies the bundle (used by CI)"""
 import json
+import logging
 import multiprocessing
 import sys
 import tempfile
@@ -24,7 +25,9 @@ def selftest(out: str, expect_frozen: bool) -> int:
         dirs = ensure_dirs()
         r["dirs_created"] = all((dirs[k]).is_dir() for k in ("data", "reports", "logs"))
         logp = setup_logging(dirs["logs"])
-        import logging; logging.getLogger("vodcoach").info("selftest"); [h.flush() for h in logging.getLogger("vodcoach").handlers]
+        logging.getLogger("vodcoach").info("selftest")
+        for handler in logging.getLogger("vodcoach").handlers:
+            handler.flush()
         r["log_written"] = logp.exists() and "selftest" in logp.read_text(encoding="utf-8")
         st = Settings(dirs["home"] / "settings.json"); st.update({"role": "awper", "team_analysis": True})
         r["settings_persist"] = Settings(dirs["home"] / "settings.json").get()["role"] == "awper"
