@@ -15,13 +15,18 @@ def test_demoparser2_reports_tick_density_and_player_motion(tmp_path, monkeypatc
         {"tick": 101, "steamid": 22, "X": 50.0, "Y": 0.0, "Z": 0.0, "yaw": 0.0, "pitch": 0.0, "health": 100, "is_alive": True},
     ]
 
+    class FakeFrame:
+        def to_dict(self, orient):
+            assert orient == "records"
+            return rows
+
     class FakeParser:
         def __init__(self, path):
             assert path == str(demo)
 
         def parse_ticks(self, props):
             assert {"X", "Y", "Z", "yaw", "pitch"}.issubset(set(props))
-            return rows
+            return FakeFrame()
 
     monkeypatch.setitem(sys.modules, "demoparser2", types.SimpleNamespace(DemoParser=FakeParser))
     result = diagnose_demo(demo)
