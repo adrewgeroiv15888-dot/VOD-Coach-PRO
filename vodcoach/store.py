@@ -98,8 +98,13 @@ class Store:
         temp_telemetry = telemetry_target.with_name(telemetry_target.name + ".moving")
         try:
             with self._lock:
-                with sqlite3.connect(str(temp_target)) as destination_db:
+                destination_db = sqlite3.connect(str(temp_target))
+                try:
                     self.db.backup(destination_db)
+                    destination_db.commit()
+                finally:
+                    # Windows cannot atomically rename an open SQLite file.
+                    destination_db.close()
                 if self.telemetry_dir.is_dir():
                     shutil.copytree(self.telemetry_dir, temp_telemetry, dirs_exist_ok=True)
             temp_target.replace(target)
