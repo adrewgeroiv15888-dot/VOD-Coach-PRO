@@ -92,7 +92,6 @@ def extract_episodes(match, source_file: str, team: str = "") -> list[dict]:
         # A kill is an observable contact, not automatically a mistake or a good decision.
         for index, kill in enumerate(round_kills):
             before = [s for s in round_snaps if int(s.get("tick", 0)) <= kill.tick]
-            after = [s for s in round_snaps if int(s.get("tick", 0)) > kill.tick]
             victim_sid = str(kill.victim or "")
             victim_before = [s for s in before if str(s.get("steamid", s.get("player_steamid", ""))) == victim_sid]
             last = max(victim_before, key=lambda s: int(s.get("tick", 0))) if victim_before else None
