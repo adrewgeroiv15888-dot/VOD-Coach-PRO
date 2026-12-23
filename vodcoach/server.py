@@ -1097,7 +1097,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
-        except Exception as e:
+        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
             raise HTTPException(503, f"Облачный AI недоступен: {e}")
 
     @app.post("/api/explain-moment")
@@ -1108,7 +1108,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
-        except Exception as e:
+        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
             raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
 
     @app.post("/api/explain-demo")
@@ -1119,7 +1119,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             result, cached = ai_cache.get_or_compute("demo", payload, lambda: llm.explain_demo(payload["analysis"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
-        except Exception as e:
+        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
             raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
     @app.post("/api/export")
