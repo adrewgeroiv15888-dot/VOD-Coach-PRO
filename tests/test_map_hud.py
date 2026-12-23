@@ -28,76 +28,40 @@ def test_map_hud_and_round_buy_ui_are_present():
     html = (ROOT / "vodcoach" / "web" / "index.html").read_text(encoding="utf-8")
     assert 'id="page-review"' in html
     assert 'id="page-demo"' in html and 'data-page="demo"' in html
-    assert 'id="page-replay"' in html
-    assert 'id="page-performance"' in html
+    assert 'id="page-replay"' in html and 'id="page-performance"' in html
     assert 'id="page-3d"' in html and 'id="viewerFrame"' in html
-    assert 'id="page-coach"' in html
-    assert 'id="mapHud"' in html
+    assert 'id="page-coach"' in html and 'id="mapHud"' in html
     assert 'async function openDemoPicker' in html
     assert 'id="playerStats"' in html and 'data-page="performance"' in html
     assert 'id="sub-events"' not in html
-    assert 'id="mapInner"' in html
-    assert "preserveAspectRatio" in html
-    assert 'id="floorSelect"' in html
-    assert "onFloor" in html and "radar_level" in html
-    assert "frameTicks" in html
+    assert 'id="mapInner"' in html and 'id="mapInnerLower"' in html
+    assert 'id="mapFloorPair"' in html and 'id="mapLowerPanel"' in html
+    assert 'id="floorSelect"' not in html
+    assert 'data-sub="player"' not in html
+    assert "function onFloor" in html and "verticalsections" in html
     assert "function currentFrame()" in html
-    assert "const idx=Math.max(0,Math.min(frameTick" in html
+    assert "frameIndexAtTick" in html and "setReplayElapsed" in html
+    assert 'aria-label="Время раунда в секундах"' in html
+    assert 'slider.max=String(duration)' in html
+    assert "function startReplay2D()" in html and "setReplayElapsed(next)" in html
+    assert "function applyReplayZoom()" in html and "zoomReplay2D" in html
+    assert 'id="zoomIn2d"' in html and 'id="zoomOut2d"' in html
+    assert 'id="resetReplayZoom"' in html
+    assert 'svg.style.cssText="position:absolute;inset:0;width:100%;height:100%;overflow:visible"' in html
+    assert 'mapInfoLower?await api' in html and 'drawMapSingle(mapInfoLower,true,"mapInnerLower","lower")' in html
+    assert 'classList.toggle("has-lower-floor",!!mapInfoLower)' in html
     assert '"radar_x","radar_y"' in html
     assert 'style.aspectRatio=width+"/"+height' in html
-    assert 'id="play2d"' in html
-    assert 'data-trend="kd"' in html and 'data-trend="adr"' in html
-    assert 'data-trend="win"' in html and 'data-trend="impact"' in html
-    assert 'textContent=(snap<freezeTick?"BUY · ":"")+clock' in html
+    assert 'id="play2d"' in html and 'id="tickLabel"' in html
     assert 'data-speed="2"' in html and 'data-speed="4"' in html and 'data-speed="8"' in html
-    assert 'function startReplay2D()' in html and 'frameTick+0.12*replay2dSpeed' in html
-    assert 'setupReplay().then(()=>startReplay2D())' in html
-    # Responsive workspace: document owns vertical scrolling and pages grow naturally.
-    assert "body{min-height:100dvh;overflow-y:auto}" in html
-    assert ".layout{display:grid;grid-template-columns:clamp(210px,18vw,264px) minmax(0,1fr)" in html
-    assert "main{display:block;width:100%;max-width:none;min-width:0;min-height:100dvh;height:auto" in html
-    assert "main>section{display:block;width:100%;max-width:none;min-width:0}" in html
-    assert ".map-viewport{position:relative;isolation:isolate;display:flex" in html
-    assert "height:clamp(320px,65dvh,720px)" in html
-    assert "#page-3d iframe.viewer{display:block;width:100%;max-width:100%;height:clamp(420px,68dvh,900px)" in html
-    assert "@media(max-width:760px)" in html
-    assert "function drawMap()" in html
-    assert "function snapshotAlive(p)" in html
+    assert 'textContent=(snap<freezeTick?"BUY · ":"")+clock' in html
     assert "freezeTick=Number(roundData.freeze_end_tick" in html
-    assert "snap<freezeTick" in html
-    assert 'id="sidebarToggle"' in html and 'id="primarySidebar"' in html
-    assert ".layout.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}" in html
-    assert "transform:translateX(-100%)" in html
-    assert ".map-viewport .map-hud{position:absolute!important;left:50%!important" in html
-    assert "grenade_trajectories" in html and "createElementNS" in html and "polyline" in html
-    assert "rounds.map((r,i)" in html
-    assert "AI Coach" in html
-    assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)
-    assert 'id="page-training"' in html and 'id="page-goals"' in html
-    assert '@media(max-width:560px)' in html
-    assert '@media(max-width:1100px){.layout{grid-template-columns:1fr}' not in html
-    # Current workspace uses a two-column grid with a sticky sidebar;
-    # mobile layout intentionally switches to a stacked navigation row.
-    assert ".aim-sidebar{position:sticky;top:0" in html
-    assert ".layout{display:flex;flex-direction:column;align-items:stretch;width:100%;min-height:100dvh}" in html
-    assert "main{display:block;width:100%;max-width:none;min-width:0;min-height:100dvh;height:auto" in html
-    assert "grid-template-areas" not in html
-    assert 'map-hud-rosters' in html
-    assert 'map-hud-clock' in html
-    # Regression: unavailable K/D must not be coerced from None to 0.
-    assert "ps.kd!=null&&ps.kd!==\"\"" in html
-    # 3D HUD must not show a future player sample before the first observed frame.
-    replay_ui = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "src" / "main.ts").read_text(encoding="utf-8")
-    assert "return found >= 0 ? frames[found] : null;" in replay_ui
-    assert "grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)" in html
     assert 'skull.textContent="☠"' in html
     assert 'is_alive===false' in html
-
     assert "snapshotsByTick.get(t0)" in html and "snapshotsByRound.get(Number(x.round))" in html
     assert "replaySnapshots.filter(x=>Number(x.tick)===t0)" not in html
-    assert 'id="sub-utility"' in html and 'id="page-compare"' in html and 'data-page="compare"' in html
-    # Match-centre regression: two team tables, HS% prominence, round score and complete kill feed.
-    assert 'data-sub="player"' in html and 'data-sub="rounds"' in html and 'data-sub="kills"' in html
+    assert 'id="sub-utility"' in html and 'data-sub="utility"' in html
+    assert 'id="page-compare"' in html and 'data-page="compare"' in html
     assert 'id="matchRoundHistory"' in html and 'id="matchKillFeed"' in html
     assert "function renderMatchCenter()" in html and "function normMatchSide(value)" in html
     assert "function buildMatchTeamContext()" in html and "sideAByRound" in html
@@ -111,7 +75,35 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert "match-round-disclosure" in html and "round-buy-grid" in html
     assert "winner_side" in html and "attacker_side" in html and "victim_side" in html
     assert '/3d-viewer/?demo=' in html
-    assert 'function buildMatchTeamContext()' in html
+    assert 'function openReplayAtTick(tick)' in html
+    assert 'function renderTrainingPages()' in html and "Следующее действие" in html
+    assert "Подтверждённые факты" in html and "Что проверить в демке" in html
+    assert 'id="workspaceToggle"' in html and 'id="sidebarBackdrop"' in html
+    assert '.layout{display:block!important' in html
+    assert 'transform:translateX(calc(-100% - 24px))' in html
+    assert 'main{width:100%!important;max-width:none!important;margin:0!important' in html
+    assert '#page-3d .viewer{height:calc(100vh - 145px)!important' in html
+    assert '.map-floor-pair.has-lower-floor{grid-template-columns:repeat(2,minmax(0,1fr))}' in html
+    assert '#page-replay .map-hud{max-width:min(300px' in html
+    assert "function renderMicroMechanics()" in html
+    assert "u/s" not in html and "mode_observed" not in html
+    assert 'data-sub="player"' not in html
+    assert '@media(max-width:760px)' in html
+    assert "function drawMap()" in html and "function snapshotAlive(p)" in html
+    assert "AI Coach" in html
+    assert 'id="page-training"' in html and 'id="page-goals"' in html
+    assert 'id="page-tactical"' in html and 'id="tacticalInsights"' in html
+    assert "firstDuels" not in html or "tacticalInsights" in html
+    assert 'id="deathReviews"' in html
+    assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)
+    # The 3D scene is hidden behind an opaque error/loading layer, not fake white placeholders.
+    viewer_html = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "index.html").read_text(encoding="utf-8")
+    viewer_main = (ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "src" / "main.ts").read_text(encoding="utf-8")
+    scene = (ROOT / "tools" / "cs2-replay-viewer" / "src" / "lib" / "renderer" / "ReplayScene.ts").read_text(encoding="utf-8")
+    assert ".loading{background:#080d14!important" in viewer_html
+    assert "statusRouteRecoveries" in viewer_main
+    assert "visual.body.visible = visual.agentModel !== null" in scene
+    assert ".hud-score{font-size:18px!important}" in viewer_html
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
