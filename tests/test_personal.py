@@ -120,6 +120,19 @@ def test_personal_stats_fallback_adr_requires_attributed_damage_events():
     assert stats["adr"] == 21.0
 
 
+def test_personal_stats_recover_adr_when_parser_round_count_is_missing():
+    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
+    match.player_stats["1"] = {"adr": 0, "total_damage": 42, "rounds_played": 0}
+    match.damage_events = [
+        {"round": 1, "tick": 100, "fields": {"attacker_steamid": "1", "dmg_health": 42}},
+    ]
+    stats = build_personal_stats(match, "1")
+    assert stats["adr"] == 21.0
+    assert stats["adr_source"] == "player_hurt"
+    assert stats["damage_total"] == 42.0
+    assert stats["damage_events_used"] == 1
+
+
 def test_personal_stats_fallback_adr_matches_attacker_name_when_steamid_missing():
     match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
     match.damage_events = [
