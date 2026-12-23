@@ -379,7 +379,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             frame = [x for x in rows if int(x.get("tick", -1)) == tick]
             focus = next((x for x in frame if str(x.get("steamid") or "") == sid), None)
             if focus:
-                def distance(row):
+                def distance(row, focus=focus):
                     return ((float(row["x"]) - float(focus["x"])) ** 2
                             + (float(row["y"]) - float(focus["y"])) ** 2) ** 0.5
                 focus_side = str(focus.get("side") or "").lower()
