@@ -43,7 +43,10 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   await waitFor(()=>!d.querySelector("#analysisOverview").classList.contains("hidden")&&!d.querySelector("#page-demo").classList.contains("hidden"),35000,"analysis completion");
   check("analysis opens the dedicated Demo Review workspace",!d.querySelector("#page-demo").classList.contains("hidden")&&!!d.querySelector("#matchKpis .kpi")&&!!d.querySelector("#matchSummary"));
   check("match centre shows a final-score panel",!!d.querySelector("#matchSummary .match-final-score"));
-  check("match centre renders an individual card for every roster player",d.querySelectorAll("#playerStats .match-player-card").length===10);
+  check("match overview shows two five-player team tables",d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10&&d.querySelectorAll("#matchSummary .match-team-tables table").length===2);
+  check("player tab shows two team tables and no SteamID values",d.querySelectorAll("#playerStats tbody tr").length===10&&!/\\b7656119\\d{10}\\b/.test(d.querySelector("#playerStats").textContent));
+  check("HS percentage is a visible table column",Array.from(d.querySelectorAll("#matchSummary th")).some(x=>x.textContent.trim()==="HS%"));
+  check("round rows expand to show team buys and equipment balance",d.querySelectorAll("#matchRoundHistory details.match-round-disclosure .round-buy-grid").length>0);
   d.querySelector('[data-sub="kills"]').click();
   check("kill feed tab renders a non-empty event state",d.querySelector("#matchKillFeed").textContent.trim().length>0);
   d.querySelector('[data-sub="rounds"]').click();
@@ -51,7 +54,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector('[data-sub="player"]').click();
   check("Demo Review hides technical telemetry quality details",!d.querySelector("#dataQuality")&&!!d.querySelector("#matchSummary"));
   d.querySelector('[data-page="tactical"]').click();
-  check("tactical analysis is a standalone page",!d.querySelector("#page-tactical").classList.contains("hidden")&&!!d.querySelector("#roundStrip"));
+  check("tactical analysis renders round buttons and details",!d.querySelector("#page-tactical").classList.contains("hidden")&&d.querySelectorAll("#roundStrip .round").length>0&&d.querySelector("#roundDetails").textContent.trim().length>0);
   d.querySelector('[data-page="performance"]').click();
   check("Performance is separate from the current demo detail",!d.querySelector("#page-performance").classList.contains("hidden")&&!d.querySelector("#page-performance #playerStats"));
   check("Performance page shows current-match metrics",d.querySelector("#performanceMetrics .kpi")!==null);
@@ -75,10 +78,14 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("Goals opens its own section",!d.querySelector("#page-goals").classList.contains("hidden"));
   d.querySelector('[data-subnav="utility"]').click();
   check("Weapons & Utility opens inside Demo Review",!d.querySelector("#page-demo").classList.contains("hidden")&&!d.querySelector("#sub-utility").classList.contains("hidden"));
-  check("Utility panel renders a real state",!!d.querySelector("#utilityBreakdown")&&d.querySelector("#utilityBreakdown").textContent.length>0);
+  check("Utility panel identifies selected-player scope",!!d.querySelector("#utilityBreakdown")&&d.querySelector("#utilityBreakdown").textContent.includes("выбранного игрока"));
   d.querySelector('[data-page="compare"]').click();
   check("Compare is a standalone sidebar page",!d.querySelector("#page-compare").classList.contains("hidden"));
   check("Compare offers every player in the loaded demo fixture",d.querySelectorAll("#compareA option").length>=2&&d.querySelectorAll("#compareB option").length===d.querySelectorAll("#compareA option").length);
+  d.querySelector('[data-page="episodes"]').click();
+  check("Key moments page renders evidence for the selected player",d.querySelector("#deathReviews").textContent.trim().length>0);
+  d.querySelector('[data-page="coach"]').click();
+  check("AI Coach page exposes its analysis action",!!d.querySelector("#coachBtn")&&d.querySelector("#coachOutput").textContent.trim().length>0);
  }
  check("no unexpected JavaScript errors",errors.length===0,errors.join(" | "));
  const failed=checks.filter(x=>!x.ok);console.log(JSON.stringify({scenario,checks,jsdomErrors:errors}));process.exit(failed.length?1:0);
