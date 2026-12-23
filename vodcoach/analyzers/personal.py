@@ -419,7 +419,8 @@ def build_personal_stats(match, sid: str) -> dict:
     # The Go parser supplies exact per-player participation. Legacy/synthetic Match
     # objects without it fall back to the full match round count rather than guessing
     # participation from sparse kills or sampled positions.
-    played_rounds = int(official_stats.get("rounds_played") or total_rounds)
+    rounds_played_value = official_stats.get("rounds_played")
+    played_rounds = int(rounds_played_value if rounds_played_value is not None else total_rounds)
     weapon_classes = {}
     for cls, v in sorted(by_class.items()):
         weapon_classes[cls] = {
