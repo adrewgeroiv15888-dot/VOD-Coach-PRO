@@ -105,6 +105,10 @@ class Settings:
             if not isinstance(raw, dict):
                 raise TypeError("корень настроек должен быть объектом")
             cleaned = self._clean(raw)
+            # Clear credentials only when migrating a persisted legacy Groq
+            # configuration. A blank settings form must not erase a saved key.
+            if raw.get("ai_provider") == "groq":
+                cleaned["ai_api_key"] = ""
             for secret_name in ("ai_api_key", "faceit_api_key"):
                 if secret_name in cleaned:
                     try:
@@ -145,7 +149,6 @@ class Settings:
         if raw.get("ai_provider") == "groq":
             out["ai_provider"] = "deepseek"
             out["ai_model"] = "deepseek-flash"
-            out["ai_api_key"] = ""
         elif "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
             out["ai_provider"] = "deepseek"
 
