@@ -621,6 +621,7 @@ export class ReplayScene {
     if (t) this.trackAgentTextures(t.scene);
     const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>> | null) => {
       if (!gltf) return null;
+      const clips = gltf.animations || [];
       // Keep genuine CS2 agent geometry even when Source2Viewer cannot export
       // compatible animation clips for this game build. A static original agent
       // is preferable to silently replacing it with the synthetic capsule rig.
