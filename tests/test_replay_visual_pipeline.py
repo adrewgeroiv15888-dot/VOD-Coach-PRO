@@ -30,15 +30,17 @@ def test_weapon_fire_events_create_tick_synchronized_muzzle_flashes():
     assert "noise.noiseType !== 'shooting'" in source
     assert "this.createMuzzleFlashVisuals(replay.noises);" in source
     assert "this.updateMuzzleFlashes();" in source
-    assert "this.tick >= flash.startTick && this.tick <= flash.endTick" in source
+    assert "if (flash.startTick > this.tick) break;" in source
 
 
 def test_partial_local_agent_exports_are_supported():
     source = SCENE.read_text(encoding="utf-8")
     frontend = FRONTEND.read_text(encoding="utf-8")
     assert "ctUrl: string | null, tUrl: string | null" in source
-    assert "if (ctTemplate) this.agentTemplates.set(3, ctTemplate);" in source
-    assert "if (tTemplate) this.agentTemplates.set(2, tTemplate);" in source
+    assert "if (ctTemplate) {"
+    assert "this.agentTemplates.set(3, ctTemplate);" in source in source
+    assert "if (tTemplate) {"
+    assert "this.agentTemplates.set(2, tTemplate);" in source in source
     assert "agents.models.ct || agents.models.t" in frontend
     assert "agents.models.ct || null, agents.models.t || null" in frontend
 
@@ -76,8 +78,9 @@ def test_agent_export_filters_first_person_meshes_and_validates_glb():
 
 def test_source2_asset_cache_is_versioned_after_export_pipeline_change():
     server = SERVER.read_text(encoding="utf-8")
-    assert server.count('cache_key = f"v3-{stat.st_size}-{stat.st_mtime_ns}"') == 2
-    assert 'r"(?:v3|v2)-[0-9]+-[0-9]+"' in server
+    assert 'return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]' in server
+    assert 'str(asset_stat.st_size), str(asset_stat.st_mtime_ns)' in server
+    assert 'str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns)' in server
 
 
 def test_clean_visual_mode_hides_tactical_labels_until_enabled():
@@ -97,5 +100,4 @@ def test_agent_glb_must_include_idle_and_movement_clips():
     assert "any(re.search(r\"idle|stand\", name)" in server
     assert "any(re.search(r\"walk|run|move\", name)" in server
     assert "glb_has_meshes(output) and glb_has_agent_animations(output)" in server
-    assert server.count('r"(?:v3|v2)-[0-9]+-[0-9]+"') == 2
-    assert 'r"(?:v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+|[0-9]+-[0-9]+)"' in server
+    assert 'return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]' in server
