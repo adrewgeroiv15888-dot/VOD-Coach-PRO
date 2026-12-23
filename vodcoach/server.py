@@ -43,6 +43,25 @@ from .sync import export_bundle, import_bundle
 from .training import build_plan
 
 
+def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict | None:
+    """Return a cache key only when the parsed match has a verified unique identity.
+
+    Older/imported analysis payloads may not contain match_id. Caching those by
+    player+map can return another match's coaching report, so they must bypass cache.
+    """
+    match_id = str(analysis.get("match_id") or "").strip()
+    steamid = str(analysis.get("steamid") or "").strip()
+    if not match_id or not steamid:
+        return None
+    return {
+        "match_id": match_id,
+        "steamid": steamid,
+        "provider": provider,
+        "model": model,
+        "prompt_revision": "full-match-review-v3",
+    }
+
+
 def web_dir() -> Path:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
     p = base / "vodcoach" / "web"
@@ -1212,21 +1231,17 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             provider = cfg.get("ai_provider", "deepseek")
             model = _configured_ai_model(cfg)
             ollama_url = cfg.get("ollama_url", "http://127.0.0.1:11434")
-            # Hash a compact stable identity instead of serializing the entire DEM
-            # analysis twice. Bump this revision whenever the coaching prompt changes.
-            cache_identity = {
-                "match_id": str(req.analysis.get("match_id") or ""),
-                "steamid": str(req.analysis.get("steamid") or ""),
-                "map": str(req.analysis.get("map_name") or ""),
-                "provider": provider,
-                "model": model,
-                "prompt_revision": "full-match-review-v2",
-            }
-            result, cached = ai_cache.get_or_compute(
-                "demo", cache_identity,
-                lambda: llm.explain_demo(analysis_payload, url=ollama_url, model=model,
-                                         api_key=cfg.get("ai_api_key", ""), provider=provider)
+            # Cache only when the source demo has a verified match identity.
+            # Player+map alone is not unique and can leak a previous match review.
+            cache_identity = _demo_ai_cache_identity(req.analysis, provider, model)
+            compute = lambda: llm.explain_demo(
+                analysis_payload, url=ollama_url, model=model,
+                api_key=cfg.get("ai_api_key", ""), provider=provider
             )
+            if cache_identity is None:
+                result, cached = compute(), False
+            else:
+                result, cached = ai_cache.get_or_compute("demo", cache_identity, compute)
             result["cache_hit"] = cached
             return result
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
