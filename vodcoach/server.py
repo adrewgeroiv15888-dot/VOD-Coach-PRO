@@ -785,7 +785,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 exported = False
                 for model_path in candidates:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
-                        for animation_filter in ("idle,walk,run", None):
+                        for animation_filter in ("idle,walk,run", None, "disabled"):
                             remaining = export_deadline - time.monotonic()
                             if remaining <= 0:
                                 last_error = "Экспорт модели превысил общий лимит 15 минут"
@@ -795,9 +795,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                                 str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
                                 "--game", str(pak.parent),
                                 "--gltf_export_format", "glb", "--gltf_export_materials",
-                                "--gltf_export_animations", "--gltf_textures_adapt",
+                                "--gltf_textures_adapt",
                             ]
-                            if animation_filter:
+                            if animation_filter != "disabled":
+                                args.append("--gltf_export_animations")
+                            if animation_filter and animation_filter != "disabled":
                                 args.extend(["--gltf_animation_list", animation_filter])
                             if mesh_filter:
                                 args.extend(["--gltf_mesh_list", mesh_filter])
@@ -816,7 +818,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                             if (
                                 completed.returncode == 0 and output.is_file() and
                                 0 < output.stat().st_size <= 100 * 1024 * 1024 and
-                                glb_has_meshes(output) and glb_has_agent_animations(output)
+                                glb_has_meshes(output) and
+                                (animation_filter == "disabled" or glb_has_agent_animations(output))
                             ):
                                 last_error = ""
                                 exported = True
@@ -833,10 +836,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 if last_error:
                     warnings.append(f"{side.upper()}: {last_error}")
                     continue
-            if (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output) or
-                    not glb_has_agent_animations(output)):
+            if output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output):
                 output.unlink(missing_ok=True)
-                warnings.append(f"{side.upper()}: GLB без геометрии/idle-walk-run или экспорт превышает лимит 100 MiB")
+                warnings.append(f"{side.upper()}: GLB без геометрии или экспорт превышает лимит 100 MiB")
                 continue
             available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
         return {"available": bool(available), "models": available, "warnings": warnings,
