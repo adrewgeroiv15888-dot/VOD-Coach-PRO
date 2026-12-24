@@ -1,7 +1,5 @@
 import sys
 import types
-
-import pandas as pd
 import pytest
 
 from vodcoach.replay_crosscheck import diagnose_demo
@@ -10,12 +8,17 @@ from vodcoach.replay_crosscheck import diagnose_demo
 def test_demoparser2_reports_tick_density_and_player_motion(tmp_path, monkeypatch):
     demo = tmp_path / "match.dem"
     demo.write_bytes(b"demo")
-    rows = pd.DataFrame([
+    rows = [
         {"tick": 100, "steamid": 11, "X": 0.0, "Y": 0.0, "Z": 0.0, "yaw": 0.0, "pitch": 0.0, "health": 100, "is_alive": True},
         {"tick": 101, "steamid": 11, "X": 8.0, "Y": 0.0, "Z": 0.0, "yaw": 1.0, "pitch": 0.0, "health": 100, "is_alive": True},
         {"tick": 100, "steamid": 22, "X": 50.0, "Y": 0.0, "Z": 0.0, "yaw": 0.0, "pitch": 0.0, "health": 100, "is_alive": True},
         {"tick": 101, "steamid": 22, "X": 50.0, "Y": 0.0, "Z": 0.0, "yaw": 0.0, "pitch": 0.0, "health": 100, "is_alive": True},
-    ])
+    ]
+
+    class FakeFrame:
+        def to_dict(self, orient):
+            assert orient == "records"
+            return rows
 
     class FakeParser:
         def __init__(self, path):
@@ -23,7 +26,7 @@ def test_demoparser2_reports_tick_density_and_player_motion(tmp_path, monkeypatc
 
         def parse_ticks(self, props):
             assert {"X", "Y", "Z", "yaw", "pitch"}.issubset(set(props))
-            return rows
+            return FakeFrame()
 
     monkeypatch.setitem(sys.modules, "demoparser2", types.SimpleNamespace(DemoParser=FakeParser))
     result = diagnose_demo(demo)

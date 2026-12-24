@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import sqlite3
 import threading
 import time
@@ -26,6 +27,7 @@ CREATE TABLE IF NOT EXISTS analyses(
 CREATE TABLE IF NOT EXISTS findings(
   match_id TEXT, steamid TEXT, key TEXT, level TEXT, confidence REAL, is_issue INTEGER, severity REAL, payload TEXT);
 CREATE INDEX IF NOT EXISTS ix_f ON findings(steamid, key);
+CREATE INDEX IF NOT EXISTS ix_findings_steam_issue_match ON findings(steamid, is_issue, match_id);
 """
 
 
@@ -35,7 +37,7 @@ log = logging.getLogger("vodcoach.store")
 
 
 TELEMETRY_FIELDS = (
-    "map_snapshots", "grenade_trajectories", "item_events", "player_stats",
+    "map_snapshots", "grenade_trajectories", "item_events", "player_stats", "error_timeline",
     "shot_events", "damage_events", "bomb_events", "blind_events",
     "chat_events", "raw_events", "event_counts", "kill_events",
 )
@@ -52,6 +54,73 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
+        self._cleanup_orphan_telemetry()
+
+    def _cleanup_orphan_telemetry(self) -> None:
+        """Remove stale sidecars left behind by a crash, without touching recent writes."""
+        with self._lock:
+            rows = self.db.execute("SELECT payload FROM analyses").fetchall()
+            referenced = set()
+            for row in rows:
+                try:
+                    filename = json.loads(row["payload"]).get("_telemetry_file")
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(filename, str) and Path(filename).name == filename and "/" not in filename and "\\" not in filename:
+                    referenced.add(filename)
+
+            cutoff = time.time() - 24 * 60 * 60
+            for path in self.telemetry_dir.iterdir():
+                if not path.is_file() or path.name in referenced:
+                    continue
+                if not (path.name.endswith(".tmp") or path.name.endswith(".json.gz")):
+                    continue
+                try:
+                    if path.stat().st_mtime < cutoff:
+                        path.unlink(missing_ok=True)
+                except OSError:
+                    log.warning("Не удалось удалить осиротевший файл телеметрии %s", path, exc_info=True)
+
+    def backup_to(self, destination: str | Path) -> Path:
+        """Create a consistent copy of the match database and telemetry sidecars."""
+        target = Path(destination).expanduser().resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target == Path(self.path).resolve():
+            return target
+        if target.exists():
+            raise FileExistsError(f"Файл базы уже существует: {target}")
+        telemetry_target = target.parent / (target.name + ".telemetry")
+        if telemetry_target.exists():
+            if any(telemetry_target.iterdir()):
+                raise FileExistsError(f"Папка телеметрии уже существует и не пуста: {telemetry_target}")
+            telemetry_target.rmdir()
+        temp_target = target.with_name(target.name + ".moving")
+        temp_telemetry = telemetry_target.with_name(telemetry_target.name + ".moving")
+        try:
+            with self._lock:
+                destination_db = sqlite3.connect(str(temp_target))
+                try:
+                    self.db.backup(destination_db)
+                    destination_db.commit()
+                finally:
+                    # Windows cannot atomically rename an open SQLite file.
+                    destination_db.close()
+                if self.telemetry_dir.is_dir():
+                    shutil.copytree(self.telemetry_dir, temp_telemetry, dirs_exist_ok=True)
+            temp_target.replace(target)
+            if temp_telemetry.exists():
+                temp_telemetry.replace(telemetry_target)
+            return target
+        except Exception:
+            temp_target.unlink(missing_ok=True)
+            if temp_telemetry.is_dir():
+                shutil.rmtree(temp_telemetry, ignore_errors=True)
+            raise
+
+    def close(self) -> None:
+        """Close the persistent SQLite connection during application shutdown."""
+        with self._lock:
+            self.db.close()
 
     def integrity_check(self) -> list:
         with self._lock:
@@ -62,7 +131,7 @@ class Store:
             return self._save(result, source_path)
 
     def _telemetry_path(self, match_id: str, steamid: str, token: str | None = None) -> Path:
-        key = hashlib.sha256(f"{match_id}|{steamid}".encode("utf-8")).hexdigest()
+        key = hashlib.sha256(f"{match_id}|{steamid}".encode()).hexdigest()
         suffix = f"-{token}" if token else ""
         return self.telemetry_dir / f"{key}{suffix}.json.gz"
 

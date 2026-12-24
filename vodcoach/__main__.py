@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import argparse
-import multiprocessing
 import json
+import multiprocessing
+import os
 import socket
 import sys
 import threading
@@ -15,11 +16,13 @@ def _free_port() -> int:
 
 def run_gui() -> int:
     import logging
+
     import uvicorn
+
+    from . import __version__
     from .logging_setup import setup_logging, show_fatal
     from .paths import ensure_dirs
     from .settings import Settings
-    from . import __version__
     dirs = ensure_dirs()
     log_path = setup_logging(dirs["logs"])
     log = logging.getLogger("vodcoach")
@@ -33,7 +36,8 @@ def run_gui() -> int:
         # log_config=None: uvicorn's default console logging crashes in a windowed EXE (sys.stdout is None)
         app = create_app()
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None))
-        threading.Thread(target=server.run, daemon=True, name="uvicorn").start()
+        server_thread = threading.Thread(target=server.run, daemon=True, name="uvicorn")
+        server_thread.start()
         for _ in range(100):
             if server.started:
                 break
@@ -56,9 +60,14 @@ def run_gui() -> int:
                                   js_api=Api(), background_color="#0f1115")
             webview.start(private_mode=False, storage_path=str(dirs["home"] / "webview"))
             log.info("Окно закрыто пользователем")
-            app.state.jobs.shutdown()   # stop a running analysis and remove its work dir
+            server.should_exit = True
+            server_thread.join(timeout=10)
+            if server_thread.is_alive():
+                log.warning("Локальный сервер не завершился за 10 секунд после закрытия окна")
         except Exception:
             log.exception("Встроенное окно недоступно (нет WebView2?) — открываю в браузере")
+            if os.environ.get("VODCOACH_REQUIRE_WEBVIEW") == "1":
+                raise
             import webbrowser
             webbrowser.open(url)
             while True:

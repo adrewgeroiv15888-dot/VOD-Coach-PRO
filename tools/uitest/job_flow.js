@@ -11,12 +11,32 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  const w=dom.window,d=w.document;
  await waitFor(()=>d.querySelector("#demoPath")&&d.querySelector("#scanBtn"),15000,"new workspace");
  check("modern workspace and primary navigation render",d.querySelectorAll("#nav button").length>=5&&!!d.querySelector("#page-review"));
+ const mainStyle=w.getComputedStyle(d.querySelector("main"));
+ const layoutStyle=w.getComputedStyle(d.querySelector(".layout"));
+ check("workspace uses natural document height instead of a clipped fixed-height pane",mainStyle.height==="auto"&&mainStyle.overflowY!=="auto"&&layoutStyle.overflow!=="hidden");
+ check("active tab content is not constrained by a fixed maximum width or height",w.getComputedStyle(d.querySelector("#page-review")).maxHeight==="none"&&w.getComputedStyle(d.querySelector("#page-review")).maxWidth==="none");
  check("Training, AI Coach and Goals have separate routes",
    d.querySelector('[data-page="training"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page&&
    d.querySelector('[data-page="goals"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page);
- check("Weapons & Utility is grouped under current demo",!!d.querySelector('[data-subnav="utility"]')&&!!d.querySelector("#sub-utility"));
+ check("Weapons & Utility is a single subtab inside the current demo",!!d.querySelector('[data-page="demo"]')&&!!d.querySelector('[data-sub="utility"]')&&!!d.querySelector("#sub-utility"));
  check("2D Replay exposes playback and round clock",!!d.querySelector("#play2d")&&!!d.querySelector("#tickLabel"));
+ check("both radar floors belong to the same grid",d.querySelector("#mapUpperPanel")?.parentElement===d.querySelector("#mapFloorPair")&&d.querySelector("#mapLowerPanel")?.parentElement===d.querySelector("#mapFloorPair"));
+ check("radar HUD and kill feed belong to replay card",d.querySelector("#mapHud")?.closest(".map-card")===d.querySelector("#mapFloorPair")?.closest(".map-card")&&d.querySelector("#replayKillFeed")?.closest(".map-card")===d.querySelector("#mapFloorPair")?.closest(".map-card"));
  d.querySelector("#demoPath").value=demo;
+ const preAnalysisRoutes=[
+  ["tactical","#roundStrip"],["episodes","#deathReviews"],["compare","#compareResult"],
+  ["replay","#mapInner"],["coach","#coachOutput"],["performance","#performanceMetrics"],
+  ["training","#trainingPlan"],["goals","#goalContent"]
+ ];
+ for(const [route,selector] of preAnalysisRoutes){d.querySelector('[data-page="'+route+'"]').click();check("pre-analysis "+route+" page explains required data",d.querySelector(selector).textContent.trim().length>0)}
+ d.querySelector('[data-page="3d"]').click();
+ for(const route of ["review","demo","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history","knowledge","settings"]){
+  d.querySelector('[data-page="'+route+'"]').click();
+  const visible=[...d.querySelectorAll("main > section[id^='page-']")].filter(x=>!x.hidden&&!x.classList.contains("hidden"));
+  check("navigation selects exactly one workspace: "+route,visible.length===1&&visible[0].id==="page-"+route);
+ }
+ d.querySelector('[data-page="3d"]').click();
+ check("3D Replay page opens with a selected demo before analysis",!d.querySelector("#page-3d").classList.contains("hidden")&&d.querySelector("#viewerFrame").getAttribute("src").startsWith("/3d-viewer/?demo="));
  d.querySelector("#scanBtn").click();
  if(scenario==="slow"){
   await waitFor(()=>d.querySelector("#cancelJob"),20000,"cancel control");
@@ -43,15 +63,18 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   await waitFor(()=>!d.querySelector("#analysisOverview").classList.contains("hidden")&&!d.querySelector("#page-demo").classList.contains("hidden"),35000,"analysis completion");
   check("analysis opens the dedicated Demo Review workspace",!d.querySelector("#page-demo").classList.contains("hidden")&&!!d.querySelector("#matchKpis .kpi")&&!!d.querySelector("#matchSummary"));
   check("match centre shows a final-score panel",!!d.querySelector("#matchSummary .match-final-score"));
-  check("match centre renders an individual card for every roster player",d.querySelectorAll("#playerStats .match-player-card").length===10);
+  check("match overview shows two five-player team tables",d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10&&d.querySelectorAll("#matchSummary .match-team-tables table").length===2);
+  check("player table remains in match overview without a separate Players tab",!d.querySelector('[data-sub="player"]')&&d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10);
+  check("HS percentage is a visible table column",Array.from(d.querySelectorAll("#matchSummary th")).some(x=>x.textContent.trim()==="HS%"));
+  check("round rows expand to show individual buys for all ten players",d.querySelector("#matchRoundHistory details.match-round-disclosure .round-buy-grid").querySelectorAll(".round-player-buy").length===10&&d.querySelector("#matchRoundHistory").textContent.includes("ak47")&&d.querySelector("#matchRoundHistory").textContent.includes("2500$"));
+  check("ADR is always rendered with at most one decimal",d.querySelector("#matchSummary").textContent.includes("87.6")&&!d.querySelector("#matchSummary").textContent.includes("87.56"));
   d.querySelector('[data-sub="kills"]').click();
   check("kill feed tab renders a non-empty event state",d.querySelector("#matchKillFeed").textContent.trim().length>0);
   d.querySelector('[data-sub="rounds"]').click();
   check("rounds tab renders round results",d.querySelector("#matchRoundHistory").textContent.trim().length>0);
-  d.querySelector('[data-sub="player"]').click();
   check("Demo Review hides technical telemetry quality details",!d.querySelector("#dataQuality")&&!!d.querySelector("#matchSummary"));
   d.querySelector('[data-page="tactical"]').click();
-  check("tactical analysis is a standalone page",!d.querySelector("#page-tactical").classList.contains("hidden")&&!!d.querySelector("#roundStrip"));
+  check("tactical analysis renders round buttons and details",!d.querySelector("#page-tactical").classList.contains("hidden")&&d.querySelectorAll("#roundStrip .round").length>0&&d.querySelector("#roundDetails").textContent.trim().length>0);
   d.querySelector('[data-page="performance"]').click();
   check("Performance is separate from the current demo detail",!d.querySelector("#page-performance").classList.contains("hidden")&&!d.querySelector("#page-performance #playerStats"));
   check("Performance page shows current-match metrics",d.querySelector("#performanceMetrics .kpi")!==null);
@@ -67,18 +90,23 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector('[data-page="replay"]').click();
   await waitFor(()=>d.querySelector("#replayTitle").textContent.length>0,15000,"replay");
   check("2D replay page opens with timeline and map viewport",!!d.querySelector("#mapInner")&&!!d.querySelector("#tickSlider"));
-  d.querySelector("#open3d").click();
+  d.querySelector('[data-page="3d"]').click();
   check("3D Replay stays inside the app",!d.querySelector("#page-3d").classList.contains("hidden")&&d.querySelector("#viewerFrame").src.includes("/3d-viewer/?demo=")&&d.querySelector("#viewerFrame").src.includes(encodeURIComponent(demo)));
   d.querySelector('[data-page="training"]').click();
   check("Training opens its own section",!d.querySelector("#page-training").classList.contains("hidden"));
   d.querySelector('[data-page="goals"]').click();
   check("Goals opens its own section",!d.querySelector("#page-goals").classList.contains("hidden"));
-  d.querySelector('[data-subnav="utility"]').click();
+  d.querySelector('[data-page="demo"]').click();
+  d.querySelector('[data-sub="utility"]').click();
   check("Weapons & Utility opens inside Demo Review",!d.querySelector("#page-demo").classList.contains("hidden")&&!d.querySelector("#sub-utility").classList.contains("hidden"));
-  check("Utility panel renders a real state",!!d.querySelector("#utilityBreakdown")&&d.querySelector("#utilityBreakdown").textContent.length>0);
+  check("Utility panel identifies selected-player scope",!!d.querySelector("#utilityBreakdown")&&d.querySelector("#utilityBreakdown").textContent.includes("выбранного игрока"));
   d.querySelector('[data-page="compare"]').click();
   check("Compare is a standalone sidebar page",!d.querySelector("#page-compare").classList.contains("hidden"));
   check("Compare offers every player in the loaded demo fixture",d.querySelectorAll("#compareA option").length>=2&&d.querySelectorAll("#compareB option").length===d.querySelectorAll("#compareA option").length);
+  d.querySelector('[data-page="episodes"]').click();
+  check("Key moments page renders evidence for the selected player",d.querySelector("#deathReviews").textContent.trim().length>0);
+  d.querySelector('[data-page="coach"]').click();
+  check("AI Coach page exposes its analysis action",!!d.querySelector("#coachBtn")&&d.querySelector("#coachOutput").textContent.trim().length>0);
  }
  check("no unexpected JavaScript errors",errors.length===0,errors.join(" | "));
  const failed=checks.filter(x=>!x.ok);console.log(JSON.stringify({scenario,checks,jsdomErrors:errors}));process.exit(failed.length?1:0);

@@ -50,8 +50,8 @@ def test_gemini_requires_api_key():
 
 def test_blank_settings_form_does_not_erase_saved_cloud_key(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    settings.update({"ai_api_key": "secret", "ai_provider": "groq", "ai_model": "openai/gpt-oss-120b"})
-    settings.update({"ai_api_key": "", "ai_provider": "groq", "ai_model": "openai/gpt-oss-120b"})
+    settings.update({"ai_api_key": "secret", "ai_provider": "deepseek", "ai_model": "deepseek-flash"})
+    settings.update({"ai_api_key": "", "ai_provider": "deepseek", "ai_model": "deepseek-flash"})
     assert settings.get()["ai_api_key"] == "secret"
 
 
@@ -79,12 +79,19 @@ def test_openai_responses_api_uses_server_side_key_and_selected_model(monkeypatc
     assert captured["timeout"] == 120
 
 
-def test_settings_default_to_local_ollama_provider_and_manual_knowledge_sync(tmp_path):
+def test_settings_default_to_deepseek_and_manual_knowledge_sync(tmp_path):
     settings = Settings(tmp_path / "settings.json")
-    assert settings.get()["ai_provider"] == "ollama"
+    assert settings.get()["ai_provider"] == "deepseek"
+    assert settings.get()["ai_model"] == "deepseek-flash"
     assert settings.get()["ollama_model"] == "qwen2.5:7b-instruct"
     assert settings.get()["shared_knowledge_auto_sync"] is False
-    assert settings.get()["ai_model"] == "gpt-6.2-sol"
+
+
+def test_legacy_deepseek_model_migrates_to_flash(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ai_provider": "deepseek", "ai_model": "deepseek-chat"}), encoding="utf-8")
+    settings = Settings(path)
+    assert settings.get()["ai_model"] == "deepseek-flash"
 
 
 def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
@@ -113,7 +120,7 @@ def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
 def test_explain_includes_shared_cases_as_reference_only(monkeypatch):
     captured = {}
 
-    def fake_cloud(payload, api_key, model, timeout, provider="groq", ollama_url="http://127.0.0.1:11434"):
+    def fake_cloud(payload, api_key, model, timeout, provider="deepseek", ollama_url="http://127.0.0.1:11434"):
         captured["prompt"] = payload["prompt"]
         return "Разбор с историческим контекстом."
 
@@ -129,3 +136,39 @@ def test_explain_includes_shared_cases_as_reference_only(monkeypatch):
     assert result["text"] == "Разбор с историческим контекстом."
     assert "shared_reference_cases" in captured["prompt"]
     assert "не доказательство для текущего эпизода" in captured["prompt"]
+
+
+def test_shared_knowledge_default_url_uses_existing_corpus_ref(tmp_path):
+    settings = Settings(tmp_path / "settings.json")
+    assert "/feature/cs2-replay-final-check/research-data/knowledge.json" in settings.get()["shared_knowledge_url"]
+
+def test_deepseek_chat_completions_uses_server_side_key_and_model(monkeypatch):
+    captured = {}
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["auth"] = request.get_header("Authorization")
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return Response({"choices": [{"message": {"content": "Разбор капитана готов."}}]})
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    result = llm._cloud_text({"system": "Ты тренер.", "prompt": "Разбери Mirage.",
+                               "reasoning_effort": "low"}, "sk-deepseek-test", "deepseek-flash", 60, provider="deepseek")
+    assert result == "Разбор капитана готов."
+    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["auth"] == "Bearer sk-deepseek-test"
+    assert captured["body"]["model"] == "deepseek-flash"
+    assert captured["body"]["reasoning_effort"] == "low"
+    assert captured["body"]["messages"][0]["role"] == "system"
+    assert captured["body"]["stream"] is False
+
+
+
+def test_deepseek_connection_error_uses_provider_name(monkeypatch):
+    def fail_urlopen(request, timeout):
+        raise llm.urllib.error.URLError("network unavailable")
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fail_urlopen)
+    with pytest.raises(RuntimeError, match="Нет соединения с DeepSeek"):
+        llm._cloud_text(
+            {"system": "Ты тренер.", "prompt": "Разбери матч."},
+            "sk-test", "deepseek-flash", 10, provider="deepseek",
+        )

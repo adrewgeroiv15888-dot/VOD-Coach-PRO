@@ -1,13 +1,12 @@
 """Player-centric match statistics derived only from events present in the demo."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from bisect import bisect_right
 import math
+from bisect import bisect_right
+from collections import Counter, defaultdict
 
+from .coaching import build_coaching_summary, death_improvement, meta_lessons
 from .context import first_duel, player_side_by_round, round_timeline
-from .coaching import death_improvement, build_coaching_summary, meta_lessons
-
 
 RIFLES = {"ak47", "m4a1", "m4a1_silencer", "galilar", "famas", "aug", "sg556"}
 PISTOLS = {"glock", "hkp2000", "usp_silencer", "p250", "tec9", "fiveseven",
@@ -102,7 +101,7 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
     side = (player.get("side") or "").lower()
     allies, enemies = [], []
     for other in frame:
-        if other.get("steamid") == sid:
+        if other.get("steamid") == sid or other.get("is_alive") is False:
             continue
         item = {"name": other.get("name") or other.get("steamid"),
                 "steamid": other.get("steamid"), "distance": distance(player, other)}
@@ -111,7 +110,8 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
             allies.append(item)
         elif side and other_side and other_side != side:
             enemies.append(item)
-    killer_row = next((row for row in frame if row.get("steamid") == killer), None)
+    killer_row = next((row for row in frame
+                        if row.get("steamid") == killer and row.get("is_alive") is not False), None)
     return {
         "snapshot_tick": snap_tick,
         "snapshot_age_seconds": round((tick - snap_tick) / (match.tick_rate or 64), 2),
@@ -178,10 +178,14 @@ def _round_death_reviews(match, sid: str) -> list[dict]:
             else:
                 review_category = "Спорный момент"
                 review_category_reason = "Данных недостаточно для уверенного вердикта; исход размена и число живых не оцениваются отдельно от контекста."
+            clock_time = None
+            if ctx.time_in_round is not None:
+                remaining_seconds = max(0.0, 115.0 - ctx.time_in_round)
+                clock_time = f"{int(remaining_seconds) // 60:02d}:{int(remaining_seconds) % 60:02d}"
             reviews.append({
                 "review_category": review_category, "review_category_reason": review_category_reason,
                 "round": rd.num, "tick": k.tick, "time_in_round": ctx.time_in_round,
-                "clock_time": (lambda seconds: f"{int(seconds)//60:02d}:{int(seconds)%60:02d}")(max(0.0, 115.0 - ctx.time_in_round)) if ctx.time_in_round is not None else None,
+                "clock_time": clock_time,
                 "map_name": match.map_name,
                 "enemies_alive": ctx.ct_before if k.victim_side == "T" else ctx.t_before,
                 "side": sides.get(rd.num), "killer": match.players.get(k.attacker, {}).get("name", "Неизвестный игрок"), "killer_weapon": weapon_label(k.weapon),
@@ -415,7 +419,21 @@ def build_personal_stats(match, sid: str) -> dict:
     # The Go parser supplies exact per-player participation. Legacy/synthetic Match
     # objects without it fall back to the full match round count rather than guessing
     # participation from sparse kills or sampled positions.
-    played_rounds = int(official_stats.get("rounds_played") or total_rounds)
+    rounds_played_value = official_stats.get("rounds_played")
+    total_damage_hint = official_stats.get("total_damage")
+    try:
+        total_damage_hint = float(total_damage_hint) if total_damage_hint is not None else None
+        if total_damage_hint is not None and (not math.isfinite(total_damage_hint) or total_damage_hint < 0):
+            total_damage_hint = None
+    except (TypeError, ValueError):
+        total_damage_hint = None
+    try:
+        played_rounds = int(rounds_played_value) if rounds_played_value is not None else total_rounds
+    except (TypeError, ValueError):
+        played_rounds = total_rounds
+    # A zero ADR alongside positive recorded damage means the parser aggregate is incomplete.
+    if played_rounds <= 0 and total_damage_hint and total_damage_hint > 0:
+        played_rounds = total_rounds
     weapon_classes = {}
     for cls, v in sorted(by_class.items()):
         weapon_classes[cls] = {
@@ -474,7 +492,7 @@ def build_personal_stats(match, sid: str) -> dict:
         g for g in match.grenade_trajectories
         if match.capabilities.get("grenades")
         and (str(g.get("thrower_steamid") or "") == str(sid)
-             or str(g.get("player") or "").strip().casefold() == player_name)
+             or (bool(player_name) and str(g.get("player") or "").strip().casefold() == player_name))
     ]
     utility_throw_events = []
     for event in match.raw_events:
@@ -532,6 +550,9 @@ def build_personal_stats(match, sid: str) -> dict:
             adr = round(value, 1) if math.isfinite(value) and value >= 0 else None
     except (TypeError, ValueError):
         adr = None
+    if adr == 0 and total_damage_hint is not None and total_damage_hint > 0:
+        adr = None
+    adr_from_parser = adr is not None
     damage_total = 0.0
     damage_rows = 0
     for event in match.damage_events:
@@ -566,6 +587,12 @@ def build_personal_stats(match, sid: str) -> dict:
             damage_rows += 1
     if adr is None and damage_rows and played_rounds:
         adr = round(damage_total / played_rounds, 1)
+    # Prefer individually attributed enemy player_hurt events when present: they
+    # allow friendly-fire exclusion and auditable damage totals. Use the parser's
+    # aggregate only when the event stream is unavailable/incomplete.
+    if adr is None and not damage_rows and total_damage_hint is not None and total_damage_hint > 0 and played_rounds > 0:
+        adr = round(total_damage_hint / played_rounds, 1)
+        adr_from_parser = True
 
     # A team shares one 100-point pool; the selected player's points are their share.
     team_contribution = _team_contribution(match, sid)
@@ -576,7 +603,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "adr": adr,
         "damage_total": round(damage_total, 1) if damage_rows else None,
         "damage_events_used": damage_rows,
-        "adr_source": ("parser_stats" if official_stats.get("adr") is not None else
+        "adr_source": ("parser_stats" if adr_from_parser else
                        "player_hurt" if adr is not None else "unavailable"),
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,
@@ -590,6 +617,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "kd": round(len(kills) / len(deaths), 2) if deaths else None,
         "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
         "rounds_total": total_rounds,
+        "rounds_played": played_rounds,
         "rounds_with_kill_or_death": len({k.round for k in kills + deaths if k.round is not None}),
         "kills_per_round": round(len(kills) / total_rounds, 2) if total_rounds else None,
         "opening": opening,

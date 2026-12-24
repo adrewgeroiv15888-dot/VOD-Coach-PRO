@@ -11,10 +11,12 @@ import sqlite3
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from .parser import load_demo, DemoParseError
+from .analyzers.context import _initial_alive_count
+from .parser import load_demo
 
 log = logging.getLogger("vodcoach.pro_knowledge")
 DEMO_SUFFIXES = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
@@ -33,11 +35,13 @@ def _round_state(match, round_no: int) -> dict:
     if rd is None:
         return {}
     kills = [k for k in match.kills if k.round == round_no and k.is_duel]
-    ct_dead = {k.victim for k in kills if k.victim_side == "CT"}
-    t_dead = {k.victim for k in kills if k.victim_side == "T"}
+    all_deaths = [k for k in match.kills if k.round == round_no and k.victim
+                  and k.victim_side in {"CT", "T"}]
+    ct_dead = {k.victim for k in all_deaths if k.victim_side == "CT"}
+    t_dead = {k.victim for k in all_deaths if k.victim_side == "T"}
     return {
-        "ct_alive_estimate": max(0, 5 - len(ct_dead)),
-        "t_alive_estimate": max(0, 5 - len(t_dead)),
+        "ct_alive_estimate": max(0, _initial_alive_count(match, round_no, "CT") - len(ct_dead)),
+        "t_alive_estimate": max(0, _initial_alive_count(match, round_no, "T") - len(t_dead)),
         "kills_recorded": len(kills),
         "winner_side": rd.winner_side,
         "round_start_tick": rd.start_tick,
@@ -46,7 +50,7 @@ def _round_state(match, round_no: int) -> dict:
 
 
 def extract_episodes(match, source_file: str, team: str = "") -> list[dict]:
-    """Build round, engagement and utility episodes from facts already normalized by Awpy."""
+    """Build round, engagement and utility episodes from facts normalized by the DEM parser."""
     episodes: list[dict] = []
     tick_rate = float(match.tick_rate or 64.0)
     snapshots = match.map_snapshots or []
@@ -88,7 +92,6 @@ def extract_episodes(match, source_file: str, team: str = "") -> list[dict]:
         # A kill is an observable contact, not automatically a mistake or a good decision.
         for index, kill in enumerate(round_kills):
             before = [s for s in round_snaps if int(s.get("tick", 0)) <= kill.tick]
-            after = [s for s in round_snaps if int(s.get("tick", 0)) > kill.tick]
             victim_sid = str(kill.victim or "")
             victim_before = [s for s in before if str(s.get("steamid", s.get("player_steamid", ""))) == victim_sid]
             last = max(victim_before, key=lambda s: int(s.get("tick", 0))) if victim_before else None
@@ -120,15 +123,26 @@ class ProKnowledge:
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._job: dict | None = None
+        self._shutdown_event = threading.Event()
+        self._worker: threading.Thread | None = None
         self._init_db()
 
+    @contextmanager
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=30)
-        db.row_factory = sqlite3.Row
-        return db
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA busy_timeout=30000")
+            db.execute("PRAGMA foreign_keys=ON")
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def _init_db(self):
         with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute("""CREATE TABLE IF NOT EXISTS demos (
                 match_id TEXT PRIMARY KEY, source_file TEXT NOT NULL, map_name TEXT,
                 parsed_at REAL NOT NULL, team TEXT, rounds INTEGER NOT NULL,
@@ -139,7 +153,9 @@ class ProKnowledge:
                 payload TEXT NOT NULL,
                 FOREIGN KEY(match_id) REFERENCES demos(match_id) ON DELETE CASCADE)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind ON episodes(map_name, kind)")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind_round_tick ON episodes(map_name, kind, round_no, tick)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_match ON episodes(match_id)")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_demo_parsed_at ON demos(parsed_at)")
 
     def status(self) -> dict:
         with self._connect() as db:
@@ -164,55 +180,89 @@ class ProKnowledge:
         if not files:
             raise ValueError(f"В папке нет демок .dem/.dem.gz/.dem.bz2/.dem.zst: {target}")
         with self._lock:
+            if self._worker and self._worker.is_alive():
+                raise RuntimeError("Предыдущий импорт ещё завершает работу")
             if self._job and self._job.get("status") == "running":
                 raise RuntimeError("Импорт уже выполняется")
+            self._shutdown_event.clear()
             job_id = uuid.uuid4().hex[:12]
             self._job = {"job_id": job_id, "status": "running", "total": len(files),
                          "processed": 0, "imported": 0, "skipped": 0, "failed": 0,
                          "current": "", "errors": [], "started_at": time.time()}
-        threading.Thread(target=self._run_import, args=(files,), daemon=True,
-                         name=f"pro-knowledge-{job_id}").start()
-        return dict(self._job)
+        worker = threading.Thread(target=self._run_import, args=(files,), daemon=True,
+                                   name=f"pro-knowledge-{job_id}")
+        with self._lock:
+            self._worker = worker
+        try:
+            worker.start()
+        except RuntimeError as exc:
+            with self._lock:
+                if self._job and self._job.get("job_id") == job_id:
+                    self._job.update({"status": "failed", "error": str(exc)[:500],
+                                      "finished_at": time.time()})
+                    self._worker = None
+            raise ValueError("Не удалось запустить импорт базы знаний.") from exc
+        with self._lock:
+            return dict(self._job)
 
     def _run_import(self, files: list[Path]):
-        for path in files:
+        try:
+            for path in files:
+                with self._lock:
+                    if self._shutdown_event.is_set() or not self._job or self._job["status"] != "running":
+                        return
+                    self._job["current"] = path.name
+                try:
+                    match = load_demo(path)
+                    episodes = extract_episodes(match, str(path))
+                    with self._connect() as db:
+                        exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
+                        if exists:
+                            with self._lock:
+                                self._job["skipped"] += 1
+                        else:
+                            db.execute("INSERT INTO demos VALUES (?,?,?,?,?,?,?,?)", (
+                                match.match_id, str(path), match.map_name, time.time(), "",
+                                len(match.rounds), len(episodes), _json(match.warnings)))
+                            db.executemany("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)", [
+                                (e["episode_id"], match.match_id, e.get("map"), e.get("round"),
+                                 e.get("kind"), e.get("team"), e.get("start_tick"), _json(e))
+                                for e in episodes
+                            ])
+                            with self._lock:
+                                self._job["imported"] += 1
+                except Exception as exc:
+                    if not self._shutdown_event.is_set():
+                        log.exception("Tier-1 demo import failed: %s", path)
+                        with self._lock:
+                            self._job["failed"] += 1
+                            self._job["errors"].append({"file": path.name, "error": str(exc)[:500]})
+                            self._job["errors"] = self._job["errors"][-20:]
+                finally:
+                    with self._lock:
+                        if self._job:
+                            self._job["processed"] += 1
+        finally:
             with self._lock:
-                if not self._job or self._job["status"] != "running":
-                    return
-                self._job["current"] = path.name
-            try:
-                match = load_demo(path)
-                episodes = extract_episodes(match, str(path))
-                with self._connect() as db:
-                    exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
-                    if exists:
-                        with self._lock:
-                            self._job["skipped"] += 1
-                    else:
-                        db.execute("INSERT INTO demos VALUES (?,?,?,?,?,?,?,?)", (
-                            match.match_id, str(path), match.map_name, time.time(), "",
-                            len(match.rounds), len(episodes), _json(match.warnings)))
-                        db.executemany("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)", [
-                            (e["episode_id"], match.match_id, e.get("map"), e.get("round"),
-                             e.get("kind"), e.get("team"), e.get("start_tick"), _json(e))
-                            for e in episodes
-                        ])
-                        with self._lock:
-                            self._job["imported"] += 1
-            except Exception as exc:
-                log.exception("Tier-1 demo import failed: %s", path)
-                with self._lock:
-                    self._job["failed"] += 1
-                    self._job["errors"].append({"file": path.name, "error": str(exc)[:500]})
-                    self._job["errors"] = self._job["errors"][-20:]
-            finally:
-                with self._lock:
-                    self._job["processed"] += 1
+                if self._job:
+                    if self._shutdown_event.is_set():
+                        self._job["status"] = "cancelled"
+                    elif self._job.get("status") == "running":
+                        self._job["status"] = "completed"
+                    self._job["finished_at"] = time.time()
+                    self._job["current"] = ""
+                self._worker = None
+
+    def shutdown(self) -> None:
+        self._shutdown_event.set()
         with self._lock:
-            if self._job:
-                self._job["status"] = "completed"
-                self._job["finished_at"] = time.time()
-                self._job["current"] = ""
+            if self._job and self._job.get("status") == "running":
+                self._job["status"] = "cancelled"
+            worker = self._worker
+        from .go_parser import shutdown_parser_processes
+        shutdown_parser_processes()
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=5)
 
     def learn_file(self, source_file: str, match=None) -> dict:
         """Automatically learn factual episodes from a demo after a successful player analysis.
@@ -242,19 +292,22 @@ class ProKnowledge:
 
     def list_episodes(self, map_name: str = "", kind: str = "", limit: int = 100) -> list[dict]:
         limit = max(1, min(int(limit), 300))
-        query = "SELECT payload FROM episodes WHERE 1=1"
+        query = "SELECT e.payload FROM episodes e JOIN demos d ON d.match_id=e.match_id WHERE 1=1"
         args: list = []
         if map_name:
-            query += " AND map_name=?"; args.append(map_name)
+            query += " AND e.map_name=?"; args.append(map_name)
         if kind:
-            query += " AND kind=?"; args.append(kind)
-        query += " ORDER BY match_id, round_no, tick LIMIT ?"; args.append(limit)
+            query += " AND e.kind=?"; args.append(kind)
+        query += " ORDER BY d.parsed_at DESC, e.round_no DESC, e.tick DESC LIMIT ?"; args.append(limit)
         with self._connect() as db:
             return [json.loads(r[0]) for r in db.execute(query, args)]
 
     def find_similar(self, context: dict, limit: int = 5) -> dict:
         """Transparent weighted matching over known fields; unknown values are not treated as matches."""
-        candidates = self.list_episodes(kind="round_context", limit=300)
+        map_name = str(context.get("map") or "")
+        candidates = self.list_episodes(map_name=map_name, kind="round_context", limit=300) if map_name else []
+        if not candidates:
+            candidates = self.list_episodes(kind="round_context", limit=300)
         weights = {"map": 4.0, "alive_diff": 2.0, "grenades": 0.5}
         ranked = []
         for ep in candidates:
@@ -271,9 +324,9 @@ class ProKnowledge:
                     diff = int(alive.get("ct_alive_estimate", 0))-int(alive.get("t_alive_estimate", 0))
                     if abs(diff-int(target)) <= 1:
                         score += weight; matched.append("похожее соотношение живых")
-                elif key == "grenades":
-                    if abs(int(ep.get("grenades", 0))-int(target)) <= 2:
-                        score += weight; matched.append("похожее число гранат")
+                elif key == "grenades" and abs(int(ep.get("grenades", 0))-int(target)) <= 2:
+                    score += weight
+                    matched.append("похожее число гранат")
             confidence = round(score / possible, 3) if possible else 0.0
             ranked.append({"episode": ep, "similarity": confidence, "matched": matched})
         ranked.sort(key=lambda x: x["similarity"], reverse=True)

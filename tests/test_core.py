@@ -266,7 +266,7 @@ def test_sync_roundtrip(tmp_path):
 # ---------- Cloud AI (mocked transport; no real API key or network) ----------
 def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypatch):
     seen = {"payloads": []}
-    def fake_cloud(payload, api_key, model, timeout, provider="groq", ollama_url="http://127.0.0.1:11434"):
+    def fake_cloud(payload, api_key, model, timeout, provider="deepseek", ollama_url="http://127.0.0.1:11434"):
         seen["payloads"].append(payload)
         seen["api_key"] = api_key
         seen["model"] = model
@@ -305,7 +305,7 @@ def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypat
 
 def test_llm_explain_moment_uses_positive_decision_system_prompt(monkeypatch):
     seen = {}
-    def fake_cloud(payload, api_key, model, timeout, provider="groq", ollama_url="http://127.0.0.1:11434"):
+    def fake_cloud(payload, api_key, model, timeout, provider="deepseek", ollama_url="http://127.0.0.1:11434"):
         seen["payload"] = payload
         return "Хорошая серия."
     monkeypatch.setattr(llm, "_cloud_text", fake_cloud)
@@ -320,7 +320,7 @@ def test_llm_explain_moment_uses_positive_decision_system_prompt(monkeypatch):
 
 def test_llm_explain_against_mock_cloud_transport(monkeypatch):
     seen = {}
-    def fake_cloud(payload, api_key, model, timeout, provider="groq", ollama_url="http://127.0.0.1:11434"):
+    def fake_cloud(payload, api_key, model, timeout, provider="deepseek", ollama_url="http://127.0.0.1:11434"):
         seen["payload"] = payload
         return "Пересказ."
     monkeypatch.setattr(llm, "_cloud_text", fake_cloud)
@@ -373,15 +373,23 @@ def test_openai_responses_transport_uses_responses_api(monkeypatch):
 
 
 
-def test_settings_migrate_retired_ai_providers_to_openai(tmp_path):
+def test_settings_reject_unknown_ai_provider_and_clear_incompatible_key(tmp_path):
     from vodcoach.settings import Settings
 
     path = tmp_path / "settings.json"
-    path.write_text(json.dumps({"ai_provider": "groq", "ai_model": "openai/gpt-oss-120b", "role": "rifler"}), encoding="utf-8")
+    path.write_text(json.dumps({
+        "ai_provider": "unsupported-provider",
+        "ai_model": "unsupported-model",
+        "ai_api_key": "provider-specific-secret",
+        "role": "rifler",
+    }), encoding="utf-8")
     settings = Settings(path)
-    assert settings.get()["ai_provider"] == "openai"
-    assert settings.get()["ai_model"] == "gpt-6.2-sol"
+    assert settings.get()["ai_provider"] == "deepseek"
+    assert settings.get()["ai_model"] == "deepseek-flash"
+    assert settings.get()["ai_api_key"] == ""
     assert settings.get()["role"] == "rifler"
+    persisted = json.loads(path.read_text(encoding="utf-8"))
+    assert persisted["ai_api_key"] == ""
 
 
 def test_settings_protect_api_key_at_rest_on_windows(tmp_path):

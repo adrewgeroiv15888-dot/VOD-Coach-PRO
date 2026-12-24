@@ -3,8 +3,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .map_assets import (
+    MapAssetError,
+    get_map_asset,
+    project_world_to_radar,
+    radar_level,
+)
 from .models import Match
-from .map_assets import MapAssetError, get_map_asset, project_world_to_radar, radar_level
 
 
 class DemoParseError(Exception):

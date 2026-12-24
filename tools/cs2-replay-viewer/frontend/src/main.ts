@@ -11,6 +11,9 @@ const roundSelect = $('round') as HTMLSelectElement;
 const playerSelect = $('player') as HTMLSelectElement;
 const clockLabel = $('clock');
 const scene = new ReplayScene(canvas);
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) scene.dispose();
+});
 
 let replay: ReplayData | null = null;
 let currentTick = 0;
@@ -36,6 +39,7 @@ function escapeHtml(value: unknown): string {
 }
 
 function showError(message: string) {
+  canvas.style.visibility = "hidden";
   loading.hidden = false;
   loading.innerHTML = '<div class="error"></div>';
   loading.querySelector('.error')!.textContent = message;
@@ -84,7 +88,7 @@ function updateBroadcastHud(force = false) {
     (roundNumber >= 25 && Math.floor((roundNumber - 25) / 3) % 2 === 0);
   const teamAIsCTAtRound = (roundNumber: number) => firstSideOrientation(roundNumber) === firstTeamStartsCT;
   let firstTeamScore = 0, secondTeamScore = 0;
-  for (const item of rounds.filter(r => r.roundNumber <= activeRound)) {
+  for (const item of rounds.filter(r => r.roundNumber < activeRound || (r.roundNumber === activeRound && currentTick >= r.endTick))) {
     const teamAIsCT = teamAIsCTAtRound(item.roundNumber);
     if ((teamAIsCT && item.winnerTeam === 3) || (!teamAIsCT && item.winnerTeam === 2)) firstTeamScore++;
     else if ((teamAIsCT && item.winnerTeam === 2) || (!teamAIsCT && item.winnerTeam === 3)) secondTeamScore++;
@@ -125,7 +129,8 @@ function updateBroadcastHud(force = false) {
     return key;
   };
   const itemIcon = (item: string, label: string) => {
-    const file = iconFiles[cleanItem(item)];
+    const key = cleanItem(item);
+    const file = iconFiles[key] || Object.entries(iconFiles).find(([name]) => name.replace(/[^a-z0-9]/g, '') === key)?.[1];
     return file ? '<img class="hud-icon" src="/3d-viewer/equipment-icons/' + file +
       '" alt="' + escapeHtml(label) + '" title="' + escapeHtml(label) + '">' :
       '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
@@ -141,7 +146,7 @@ function updateBroadcastHud(force = false) {
       const dead = !f.isAlive;
       const weapon = f.weapon ? f.weapon.replace(/^weapon_/, '').replace(/_/g, ' ') : '';
       const inventory = f.utilities || [];
-      const hasHelmet = inventory.some(x => /helmet|kevlar \\+ helmet|assaultsuit/i.test(x));
+      const hasHelmet = inventory.some(x => /helmet|kevlar \+ helmet|assaultsuit/i.test(x));
       const armorKnown = Number.isFinite(f.armor) && f.armor >= 0;
       const armorIcon = hasHelmet ? 'armor_helmet.svg' : 'armor.svg';
       // PlayerFrame.Utilities also contains carried guns. Only grenades and
@@ -178,8 +183,159 @@ function updateBroadcastHud(force = false) {
   }).join('');
 }
 
+// Local synthesized replay cues. Voice packets are not decoded by this module.
+let audio: AudioContext | null = null;
+let audioEnabled = false;
+let audioCursor = 0;
+type AudioCue = { tick: number; kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade'; x: number; y: number };
+let audioCues: AudioCue[] = [];
+function indexAudioCues(data: ReplayData) {
+  audioCues = [];
+  for (const n of data.noises) {
+    const kind = n.noiseType === 'shooting' ? 'shot' : n.noiseType === 'running' ? 'step' : n.noiseType === 'weapon_reload' ? 'reload' : null;
+    if (kind) audioCues.push({tick: n.tick, kind, x: n.x, y: n.y});
+  }
+  for (const b of data.bombs) audioCues.push({tick: b.tick, kind: 'bomb', x: b.x, y: b.y});
+  for (const n of data.nades) if (n.detonationTick > 0) audioCues.push({tick: n.detonationTick, kind: 'nade', x: n.endX, y: n.endY});
+  audioCues.sort((a,b) => a.tick - b.tick);
+}
+function firstCueAfter(tick: number): number {
+  let lo = 0, hi = audioCues.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (audioCues[mid].tick <= tick) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+const activeSounds = new Set<AudioScheduledSourceNode>();
+const soundButton = document.createElement('button');
+soundButton.type = 'button';
+soundButton.textContent = 'Звук: выкл';
+soundButton.title = 'Синтезированные игровые сигналы; голосовой чат не включён';
+$('play').parentElement!.appendChild(soundButton);
+function stopSounds() {
+  for (const source of activeSounds) { try { source.stop(); } catch {} }
+  activeSounds.clear();
+}
+soundButton.addEventListener('click', async () => {
+  if (audioEnabled) {
+    audioEnabled = false; stopSounds(); soundButton.textContent = 'Звук: выкл'; return;
+  }
+  try {
+    audio ??= new AudioContext();
+    await audio.resume();
+    audioEnabled = true; audioCursor = currentTick;
+    soundButton.textContent = 'Звук: вкл';
+  } catch { soundButton.textContent = 'Звук недоступен'; }
+});
+function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number) {
+  if (!audio || !audioEnabled || audio.state !== 'running') return;
+  const ctx = audio, now = ctx.currentTime;
+  const duration = kind === 'shot' ? 0.13 : kind === 'step' ? 0.09 : 0.16;
+  const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2);
+  const source = ctx.createBufferSource(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
+  source.buffer = buffer;
+  filter.type = 'lowpass';
+  filter.frequency.value = kind === 'shot' ? 2800 : kind === 'step' ? 450 : 1200;
+  gain.gain.value = kind === 'shot' ? 0.22 : 0.08;
+  const pan = ctx.createStereoPanner();
+  let attenuation = 1;
+  const listener = selectedPlayer === null ? null : latestFrameAt(framesByPlayer.get(selectedPlayer) || [], currentTick);
+  if (listener && x !== undefined && y !== undefined) {
+    const dx = x - listener.x, dy = y - listener.y, distance = Math.hypot(dx, dy);
+    const yaw = listener.yaw * Math.PI / 180;
+    pan.pan.value = Math.max(-1, Math.min(1, (dx * Math.sin(yaw) - dy * Math.cos(yaw)) / Math.max(100, distance)));
+    attenuation = 1 / (1 + distance / 900);
+  }
+  gain.gain.value *= attenuation;
+  source.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(ctx.destination);
+  activeSounds.add(source);
+  source.onended = () => { activeSounds.delete(source); source.disconnect(); filter.disconnect(); gain.disconnect(); pan.disconnect(); };
+  source.start(now);
+}
+function advanceAudio(tick: number) {
+  if (!replay || !audioEnabled) { audioCursor = tick; return; }
+  if (tick < audioCursor || tick - audioCursor > tickRate * 0.5) {
+    stopSounds(); audioCursor = tick; return;
+  }
+  let count = 0;
+  for (let i = firstCueAfter(audioCursor); i < audioCues.length && audioCues[i].tick <= tick && count < 12; i++, count++) {
+    const event = audioCues[i]; cue(event.kind, event.x, event.y);
+  }
+  audioCursor = tick;
+}
+
+// Voice tracks use demo-relative timestamps from the local extractor.
+type VoiceTrack = { steam_id: string; url: string; audio: HTMLAudioElement };
+let voiceTracks: VoiceTrack[] = [];
+let voiceEnabled = false;
+const voiceButton = document.createElement('button');
+voiceButton.type = 'button';
+voiceButton.textContent = 'Загрузить голоса';
+$('play').parentElement!.appendChild(voiceButton);
+const voiceMode = document.createElement('select');
+voiceMode.title = 'Кого слушать';
+voiceMode.innerHTML = '<option value="all">Все голоса</option><option value="selected">Выбранный игрок</option><option value="team">Команда игрока</option>';
+$('play').parentElement!.appendChild(voiceMode);
+const voiceVolume = document.createElement('input');
+voiceVolume.type = 'range'; voiceVolume.min = '0'; voiceVolume.max = '100'; voiceVolume.value = '75';
+voiceVolume.title = 'Громкость голосов'; voiceVolume.style.width = '75px';
+$('play').parentElement!.appendChild(voiceVolume);
+function pauseVoice() { for (const track of voiceTracks) track.audio.pause(); }
+function syncVoice(force = false) {
+  if (!voiceEnabled) return;
+  const seconds = currentTick / Math.max(1, tickRate);
+  const selectedTeam = replay?.players.find(p => p.steamId === selectedPlayer)?.team;
+  for (const track of voiceTracks) {
+    const id = BigInt(track.steam_id);
+    const allowed = voiceMode.value === 'all' ||
+      (voiceMode.value === 'selected' && id === selectedPlayer) ||
+      (voiceMode.value === 'team' && selectedTeam !== undefined &&
+       replay?.players.find(p => p.steamId === id)?.team === selectedTeam);
+    const a = track.audio;
+    a.volume = Number(voiceVolume.value) / 100;
+    a.playbackRate = Math.max(0.5, Math.min(4, speed));
+    if (!playing || !allowed || (Number.isFinite(a.duration) && seconds >= a.duration)) { a.pause(); continue; }
+    if (force || Math.abs(a.currentTime - seconds) > 0.18) {
+      try { a.currentTime = seconds; } catch {}
+    }
+    if (a.paused) void a.play().catch(() => {});
+  }
+}
+voiceButton.addEventListener('click', async () => {
+  if (voiceTracks.length) {
+    voiceEnabled = !voiceEnabled;
+    if (!voiceEnabled) pauseVoice(); else syncVoice(true);
+    voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Голоса: выкл';
+    return;
+  }
+  const id = new URLSearchParams(window.location.search).get('match_id');
+  if (!id) { voiceButton.textContent = 'Сначала открой 3D Replay'; return; }
+  voiceButton.disabled = true; voiceButton.textContent = 'Извлекаю голоса…';
+  try {
+    const result = await postJson<{status: string; tracks: {steam_id: string; url: string}[]}>(
+      '/api/3d-viewer/voice', { ...(activeDemoPath ? { path: activeDemoPath } : {}), match_id: id });
+    if (result.status !== 'ready') {
+      voiceButton.textContent = result.status === 'extractor_missing' ? 'Нет модуля голосов' :
+        result.status === 'no_voice' ? 'Голосов в демке нет' : 'Нужна исходная демка';
+      return;
+    }
+    voiceTracks = result.tracks.filter(t => /^[0-9]{17}$/.test(t.steam_id)).map(t => {
+      const a = new Audio(t.url); a.preload = 'metadata';
+      return {...t, audio: a};
+    });
+    voiceEnabled = voiceTracks.length > 0;
+    voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Голосов нет';
+    syncVoice(true);
+  } catch (e) {
+    voiceButton.textContent = 'Ошибка голосов — повторить';
+    voiceButton.title = e instanceof Error ? e.message : String(e);
+  } finally { voiceButton.disabled = false; }
+});
+
 function setTick(value: number) {
+  if (!playing || Math.abs(value - currentTick) > tickRate * 0.5) { stopSounds(); audioCursor = value; }
   currentTick = Math.max(0, Math.min(maxTick, value));
+  syncVoice(!playing);
   scene.setTick(currentTick);
   tickInput.value = String(Math.floor(currentTick));
   const seconds = currentTick / Math.max(1, tickRate);
@@ -208,12 +364,14 @@ function setRound(roundNumber: number) {
   const round = replay?.rounds.find(r => r.roundNumber === roundNumber);
   if (!round) return;
   activeRound = roundNumber;
-  setTick(round.startTick);
+  stopSounds(); audioCursor = round.startTick;
+  setTick(round.startTick); syncVoice(true);
 }
 
-async function loadReplay(demoPath: string) {
+async function loadReplay(demoPath: string, matchId = '') {
   activeDemoPath = demoPath;
   try {
+    canvas.style.visibility = "visible";
     status.textContent = 'Подготовка демки…';
     loading.hidden = false;
     loading.textContent = 'Первый раз разбираю демку. Готовый разбор будет сохранён — следующие открытия быстрее.';
@@ -233,7 +391,7 @@ async function loadReplay(demoPath: string) {
       response = await fetch('/api/3d-viewer/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: demoPath }),
+        body: JSON.stringify(matchId ? { match_id: matchId, ...(demoPath ? { path: demoPath } : {}) } : { path: demoPath }),
         signal: parseController.signal,
       });
     } catch (error) {
@@ -251,6 +409,13 @@ async function loadReplay(demoPath: string) {
       throw new Error(detail);
     }
     const cacheHit = response.headers.get('X-VOD-Replay-Cache') === 'HIT';
+    const resolvedMatchId = response.headers.get('X-VOD-Match-ID') || matchId;
+    if (resolvedMatchId) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('match_id', resolvedMatchId);
+      if (demoPath) url.searchParams.set('demo', demoPath);
+      window.history.replaceState({}, '', url.toString());
+    }
     loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' :
       'Разбор завершён. Загружаю данные игроков…';
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -278,11 +443,16 @@ async function loadReplay(demoPath: string) {
       f.tick >= firstRound.startTick && f.tick <= firstRound.endTick && (f.team === 2 || f.team === 3)) : null;
     firstTeamStartsCT = firstRoundFrame ? firstRoundFrame.team === 3 : orientationPlayer?.team === 3;
 
+    indexAudioCues(replay);
     scene.setReplay(replay);
-    scene.setAnalysisMode(true);
+    scene.setAnalysisMode(false);
+    analysisView = false;
+    renderModeButton.classList.add('active');
+    renderModeButton.textContent = 'Режим CS2';
+    scene.setAnalysisOverlays(false);
     scene.setSightSettings(false, 650, 5, 0.5);
     scene.setPlayerEquipmentSettings(true, true, true);
-    scene.setDroppedEquipmentSettings(true, true, true, true);
+    scene.setDroppedEquipmentSettings(false, false, false, false);
 
     roundSelect.innerHTML = replay.rounds.map(r =>
       '<option value="' + r.roundNumber + '">Раунд ' + r.roundNumber + '</option>'
@@ -291,13 +461,16 @@ async function loadReplay(demoPath: string) {
       .filter(p => p.team === 2 || p.team === 3)
       .map(p => '<option value="' + p.steamId.toString() + '">' +
         (p.team === 3 ? 'CT · ' : 'T · ') + escapeHtml(p.name) + '</option>').join('');
-    roundSelect.value = String(replay.rounds[0]?.roundNumber || 1);
+    roundSelect.value = String(firstRound?.roundNumber || 1);
     $('map-name').textContent = replay.header.mapName.toUpperCase();
-    setTick(replay.rounds[0]?.startTick || 0);
+    const requestedTick = Number(new URLSearchParams(window.location.search).get('tick'));
+    setTick(Number.isFinite(requestedTick) && requestedTick > 0
+      ? requestedTick : (firstRound?.startTick || 0));
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
     let map: { status: string; url?: string; map_name: string; job_id?: string; error?: string };
+    let mapGamePath: string | undefined;
     try {
       map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
     } catch (firstError) {
@@ -305,22 +478,31 @@ async function loadReplay(demoPath: string) {
         'Не удалось автоматически найти CS2. Укажи папку установки "Counter-Strike Global Offensive":'
       );
       if (!gamePath) throw firstError;
+      mapGamePath = gamePath;
       map = await postJson('/api/3d-viewer/map', {
         map_name: replay.header.mapName, game_path: gamePath
       });
     }
     if (map.status !== 'ready') {
       const started = Date.now();
+      let statusRouteRecoveries = 0;
       while (Date.now() - started < 1_800_000) {
         status.textContent = 'Подготавливаю карту ' + replay.header.mapName +
           ' в фоне… ' + Math.floor((Date.now() - started) / 1000) + ' сек.';
         await new Promise(resolve => window.setTimeout(resolve, 1500));
-        const response = await fetch('/api/3d-viewer/map/' +
-          encodeURIComponent(replay.header.mapName) + '/' + encodeURIComponent(map.job_id || ''));
-        if (!response.ok) throw new Error('Не удалось получить статус подготовки 3D-карты.');
-        map = await response.json() as typeof map;
+        map = await postJson('/api/3d-viewer/map?status_only=true', {
+          map_name: replay.header.mapName, game_path: mapGamePath
+        });
         if (map.status === 'ready') break;
-        if (map.status === 'error') throw new Error(map.error || 'Не удалось подготовить 3D-карту.');
+        if (map.status === 'error') {
+          const message = map.error || 'Не удалось подготовить 3D-карту.';
+          if (statusRouteRecoveries++ === 0 && /не найдена|прервана/i.test(message)) {
+            map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName, game_path: mapGamePath });
+            if (map.status === 'ready') break;
+            continue;
+          }
+          throw new Error(message);
+        }
       }
     }
     if (map.status !== 'ready' || !map.url) {
@@ -332,8 +514,7 @@ async function loadReplay(demoPath: string) {
     canvas.focus();
 
     // Player-agent models are exported from the user's own CS2 pak01 VPK.
-    // If the local build lacks suitable idle/walk/run clips, keep the animated
-    // tactical fallback rather than showing frozen or incorrectly rigged meshes.
+    // Preserve original CS2 meshes even when this game build exposes no usable clips.
     try {
       status.textContent = 'Проверяю локальные модели агентов CS2…';
       const agents = await postJson<{
@@ -341,17 +522,19 @@ async function loadReplay(demoPath: string) {
         models: { ct?: string; t?: string };
         warnings: string[];
       }>('/api/3d-viewer/agents', { map_name: replay.header.mapName });
-      if (agents.available && agents.models.ct && agents.models.t) {
-        const loaded = await scene.loadPlayerModels(agents.models.ct, agents.models.t);
+      if (agents.available && (agents.models.ct || agents.models.t)) {
+        const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null);
         status.textContent = loaded
-          ? 'CS2 agent models loaded · map, animation and replay ready'
-          : 'Для этих агентов не найдены подходящие idle/walk/run клипы; используется тактическая модель.';
+          ? (agents.models.ct && agents.models.t
+            ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
+            : 'Оригинальная модель одной стороны загружена; игроки второй стороны скрыты, пока не найден оригинальный CS2-модельный файл.')
+          : 'Не удалось загрузить геометрию оригинальных агентов CS2; проверь установку игры и журнал экспорта.';
       } else {
         status.textContent = 'Оригинальные агенты недоступны: ' +
-          (agents.warnings || []).join(' · ') + ' · используется тактическая модель.';
+          (agents.warnings || []).join(' · ') + ' · синтетические модели не показываются.';
       }
     } catch (modelError) {
-      status.textContent = 'Модели агентов не загружены; используется тактическая модель. ' +
+      status.textContent = 'Модели агентов не загружены; игроки без оригинальной модели скрыты. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
   } catch (error) {
@@ -364,9 +547,11 @@ function animationFrame(now: number) {
     if (lastFrame) {
       const deltaSeconds = Math.max(0, (now - lastFrame) / 1000);
       const nextTick = currentTick + deltaSeconds * tickRate * speed;
+      advanceAudio(Math.min(nextTick, maxTick));
       if (nextTick >= maxTick) {
         setTick(maxTick);
         playing = false;
+        stopSounds(); pauseVoice();
         $('play').textContent = '▶';
       } else {
         setTick(nextTick);
@@ -378,6 +563,19 @@ function animationFrame(now: number) {
   }
   requestAnimationFrame(animationFrame);
 }
+
+let analysisView = false;
+const renderModeButton = $('render-mode') as HTMLButtonElement;
+renderModeButton.classList.add('active');
+renderModeButton.addEventListener('click', () => {
+  analysisView = !analysisView;
+  scene.setAnalysisMode(analysisView);
+  renderModeButton.classList.toggle('active', !analysisView);
+  renderModeButton.textContent = analysisView ? 'Аналитический режим' : 'Режим CS2';
+  status.textContent = analysisView
+    ? 'Аналитический режим: упрощённые материалы для читаемости'
+    : 'Визуальный режим: PBR-материалы, освещение и тени';
+});
 
 $('crosscheck').addEventListener('click', async () => {
   if (!activeDemoPath) return;
@@ -406,6 +604,8 @@ $('crosscheck').addEventListener('click', async () => {
 $('play').addEventListener('click', () => {
   if (!replay) return;
   playing = !playing;
+  audioCursor = currentTick;
+  if (!playing) { stopSounds(); pauseVoice(); } else syncVoice(true);
   $('play').textContent = playing ? 'Ⅱ' : '▶';
   lastFrame = 0;
 });
@@ -413,8 +613,9 @@ $('back').addEventListener('click', () => setTick(currentTick - tickRate));
 $('forward').addEventListener('click', () => setTick(currentTick + tickRate));
 $('speed').addEventListener('change', e => {
   speed = Number((e.target as HTMLSelectElement).value) || 1;
+  syncVoice(true);
 });
-tickInput.addEventListener('input', () => setTick(Number(tickInput.value)));
+tickInput.addEventListener('input', () => { setTick(Number(tickInput.value)); syncVoice(true); });
 roundSelect.addEventListener('change', () => setRound(Number(roundSelect.value)));
 playerSelect.addEventListener('change', () => {
   const value = playerSelect.value;
@@ -423,6 +624,9 @@ playerSelect.addEventListener('change', () => {
 $('free').addEventListener('click', () => setCamera('free'));
 $('follow').addEventListener('click', () => setCamera('follow'));
 $('pov').addEventListener('click', () => setCamera('player'));
+$('analysis-overlays').addEventListener('change', e => {
+  scene.setAnalysisOverlays((e.target as HTMLInputElement).checked);
+});
 $('sight').addEventListener('change', e => {
   sightVisible = (e.target as HTMLInputElement).checked;
   scene.setSightSettings(sightVisible, 650, 5, 0.5);
@@ -433,6 +637,8 @@ document.addEventListener('visibilitychange', () => { lastFrame = 0; });
 
 const params = new URLSearchParams(window.location.search);
 const demoPath = params.get('demo') || '';
-if (demoPath) void loadReplay(demoPath);
-else showError('Сначала открой демку в VOD Coach PRO, затем выбери «3D Replay».');
+const matchId = params.get('match_id') || '';
+if (matchId) void loadReplay(demoPath, matchId);
+else if (demoPath) void loadReplay(demoPath);
+else showError('Сначала открой матч в VOD Coach PRO, затем выбери «3D Replay».');
 window.addEventListener('beforeunload', () => scene.dispose());

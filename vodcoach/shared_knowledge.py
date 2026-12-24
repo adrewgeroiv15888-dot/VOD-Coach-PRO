@@ -1,6 +1,13 @@
 """Shared CS2 knowledge foundation with explicit privacy boundaries."""
 from __future__ import annotations
-import json, sqlite3, time, uuid, urllib.request
+
+import hashlib
+import json
+import re
+import sqlite3
+import time
+import urllib.request
+import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -12,27 +19,36 @@ def _dump(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
+_PRIVATE_EPISODE_KEYS = {
+    "sourcefile", "sourcepath", "demopath", "demofile", "filepath", "filename",
+    "steamid", "steamid64", "steamid2", "playersteamid", "attackersteamid",
+    "victimsteamid", "assistersteamid", "playersteamid64", "attackersteamid64",
+    "victimsteamid64", "assistersteamid64", "userid", "accountid", "playerid",
+    "playername", "displayname", "name", "attacker", "victim", "assister",
+    "player", "team", "teamname", "teamid", "profileurl", "faceitid",
+    "faceiturl", "useremail", "email", "discordid", "ipaddress",
+}
+
+
+def _public_value(value):
+    if isinstance(value, dict):
+        clean = {}
+        for key, item in value.items():
+            normalized = re.sub(r"[^a-z0-9]", "", str(key).lower())
+            if normalized in _PRIVATE_EPISODE_KEYS:
+                continue
+            clean[key] = _public_value(item)
+        return clean
+    if isinstance(value, list):
+        return [_public_value(item) for item in value]
+    if isinstance(value, str):
+        return re.sub(r"\b\d{17}\b", "[redacted-id]", value)
+    return value
+
+
 def _public_episode(raw):
-    episode = dict(raw)
-    for key in ("source_file", "team", "attacker", "victim", "assister", "steamid",
-                "player_name", "name", "player_steamid"):
-        episode.pop(key, None)
-    snap = episode.get("victim_last_snapshot")
-    if isinstance(snap, dict):
-        episode["victim_last_snapshot"] = {k:v for k,v in snap.items()
-            if k not in {"steamid", "player_steamid", "name", "player_name"}}
-    facts = episode.get("facts")
-    if isinstance(facts, dict):
-        facts = dict(facts)
-        for key in ("kill_events", "purchase_events"):
-            clean = []
-            for event in facts.get(key, []):
-                if isinstance(event, dict):
-                    excluded = {"attacker","victim","assister","steamid","player_name","name","player"}
-                    clean.append({k:v for k,v in event.items() if k not in excluded})
-            facts[key] = clean
-        episode["facts"] = facts
-    return episode
+    """Recursively remove player identity and local file metadata before export."""
+    return _public_value(dict(raw))
 
 
 class SharedKnowledge:
@@ -92,15 +108,18 @@ class SharedKnowledge:
             total = db.execute("SELECT COUNT(*) FROM shared_matches").fetchone()[0]
             maps = [r[0] for r in db.execute("SELECT DISTINCT map_name FROM shared_matches WHERE map_name<>'' ORDER BY map_name")]
         return {"matches": total, "by_source": {r["source"]:r["n"] for r in rows},
-                "maps": maps, "pending_contributions": pending, "sync_mode":"automatic_public_corpus_refresh",
+                "maps": maps, "pending_contributions": pending, "sync_mode":"opt_in_public_corpus_refresh",
                 "privacy":"Локальные демки не отправляются автоматически.", "remote_sync":dict(self._sync_state)}
 
     def sync_from_url(self, url=DEFAULT_CORPUS_URL, timeout=25):
         parsed = urlparse(str(url))
-        if parsed.scheme != "https" or parsed.hostname != "raw.githubusercontent.com":
+        if parsed.scheme != "https" or parsed.hostname != "raw.githubusercontent.com" or parsed.port not in (None, 443):
             raise ValueError("Общая база должна загружаться только по HTTPS с raw.githubusercontent.com")
         request = urllib.request.Request(str(url), headers={"User-Agent": "VODCoachPRO/1.0", "Accept": "application/json"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
+            final_url = urlparse(getattr(response, "geturl", lambda: str(url))())
+            if final_url.scheme != "https" or final_url.hostname != "raw.githubusercontent.com":
+                raise ValueError("Перенаправление за пределы raw.githubusercontent.com запрещено")
             raw = response.read(MAX_CORPUS_BYTES + 1)
         if len(raw) > MAX_CORPUS_BYTES:
             raise ValueError("Общий корпус превышает лимит 20 MiB")
@@ -117,7 +136,7 @@ class SharedKnowledge:
         self._last_sync_attempt = now
         try:
             return self.sync_from_url(url, timeout=4)
-        except Exception as exc:
+        except (OSError, ValueError, TypeError) as exc:
             self._sync_state = {"status": "error", "last_sync": now, "error": str(exc)[:300],
                                 "url": str(url)}
             return {"skipped": False, **self._sync_state}
@@ -132,8 +151,11 @@ class SharedKnowledge:
         if not safe:
             raise ValueError("Нет подходящих эпизодов round_context")
         cid = uuid.uuid4().hex
+        opaque_match_id = str(match_id).strip()
+        if not re.fullmatch(r"[a-fA-F0-9]{32,64}", opaque_match_id):
+            opaque_match_id = hashlib.sha256(opaque_match_id.encode("utf-8")).hexdigest()
         bundle = {"schema_version":1,"contribution_id":cid,"source":"user_submission",
-                  "source_match_id":match_id,"rounds":safe,"requires_review":True,
+                  "source_match_id":opaque_match_id,"rounds":safe,"requires_review":True,
                   "notice":"Обезличенные факты; перед публикацией нужна проверка и разрешение на распространение."}
         with self._connect() as db:
             db.execute("INSERT INTO contributions VALUES (?,?,?,0)",(cid,_dump(bundle),time.time()))

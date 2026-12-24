@@ -17,6 +17,7 @@ def _result():
         "item_events": [], "player_stats": {"76561198000000000": {"adr": 84.2}},
         "shot_events": [], "damage_events": [], "bomb_events": [], "blind_events": [],
         "chat_events": [], "raw_events": [], "event_counts": {}, "kill_events": [],
+        "error_timeline": [{"round": 1, "tick": 100, "title": "signal"}],
         "rounds": [], "kills": [], "players": {}, "personal_stats": {}, "capabilities": {},
     }
 
@@ -36,6 +37,7 @@ def test_large_telemetry_is_offloaded_and_hydrated(tmp_path):
     assert loaded["map_snapshots"] == result["map_snapshots"]
     assert loaded["grenade_trajectories"] == result["grenade_trajectories"]
     assert loaded["player_stats"] == result["player_stats"]
+    assert loaded["error_timeline"] == result["error_timeline"]
 
     exported = store.export_rows()
     assert exported[0]["result"]["map_snapshots"] == result["map_snapshots"]
@@ -47,12 +49,13 @@ def test_small_result_without_telemetry_stays_in_sqlite(tmp_path):
     result = _result()
     for key in ("map_snapshots", "grenade_trajectories", "item_events", "player_stats",
                 "shot_events", "damage_events", "bomb_events", "blind_events",
-                "chat_events", "raw_events", "event_counts", "kill_events"):
+                "chat_events", "raw_events", "event_counts", "kill_events", "error_timeline"):
         result[key] = {} if key in ("player_stats", "event_counts") else []
     store.save(result)
     loaded = store.get("match-1", "76561198000000000")
     assert loaded["map_snapshots"] == []
     assert loaded["player_stats"] == {}
+    assert loaded["error_timeline"] == []
 
 
 

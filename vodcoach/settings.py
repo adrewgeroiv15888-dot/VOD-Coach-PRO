@@ -1,14 +1,14 @@
 """User settings persisted between runs (settings.json). Atomic writes; a corrupt file is set aside, never crashes the app."""
 from __future__ import annotations
 
-import json
-import logging
 import base64
 import ctypes
-from ctypes import wintypes
+import json
+import logging
 import os
 import threading
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 log = logging.getLogger("vodcoach.settings")
@@ -81,13 +81,13 @@ def _decode_secret(value: str) -> str:
 DEFAULTS = {
     "schema": 1, "last_demo": "", "last_steamid": "", "role": "auto", "team_analysis": False,
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
-    "ai_provider": "ollama", "ai_api_key": "", "faceit_api_key": "", "ai_model": "gpt-6.2-sol",
+    "ai_provider": "deepseek", "ai_api_key": "", "faceit_api_key": "", "ai_model": "deepseek-flash",
     "window_width": 1280, "window_height": 820,
     "shared_knowledge_auto_sync": False,
-    "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/coach-knowledge/research-data/knowledge.json",
-    "cs2_game_path": "",
+    "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json",
+    "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "", "database_path": "",
 }
-CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"openai", "ollama"}}
+CHOICES = {"role": {"auto", "rifler", "awper"}, "ai_provider": {"deepseek", "ollama", "openai"}, "database_mode": {"local"}}
 
 
 class Settings:
@@ -103,23 +103,31 @@ class Settings:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
-                raise ValueError("корень не объект")
+                raise TypeError("корень настроек должен быть объектом")
             cleaned = self._clean(raw)
+            # Unknown or retired providers may have provider-specific credentials.
+            # Never reuse those credentials with the default provider.
+            provider_migration = (
+                "ai_provider" in raw
+                and raw.get("ai_provider") not in CHOICES["ai_provider"]
+            )
+            if provider_migration:
+                cleaned["ai_api_key"] = ""
             for secret_name in ("ai_api_key", "faceit_api_key"):
                 if secret_name in cleaned:
                     try:
                         cleaned[secret_name] = _decode_secret(cleaned[secret_name])
-                    except Exception as secret_error:
+                    except (OSError, ValueError, UnicodeDecodeError) as secret_error:
                         log.warning("Не удалось расшифровать секрет %s: %s", secret_name, secret_error)
                         cleaned[secret_name] = ""
             self.data.update(cleaned)
             # Migrate plaintext keys from earlier builds to Windows DPAPI.
-            if os.name == "nt" and any(
+            if (os.name == "nt" and any(
                 raw.get(name) and not str(raw.get(name)).startswith("dpapi:v1:")
                 for name in ("ai_api_key", "faceit_api_key")
-            ):
+            )) or raw.get("cloud_database_url") or provider_migration:
                 self._write()
-        except Exception as e:
+        except (OSError, ValueError, TypeError) as e:
             bad = self.path.with_suffix(f".corrupt-{int(time.time())}")
             try:
                 os.replace(self.path, bad)
@@ -139,21 +147,32 @@ class Settings:
             if k in CHOICES and v not in CHOICES[k]:
                 continue
             out[k] = v
-        # Migrate provider choices removed from the release UI.
+        # Fall back cleanly when settings contain an unsupported provider.
         if "ai_provider" in raw and out.get("ai_provider") not in CHOICES["ai_provider"]:
-            out["ai_provider"] = "openai"
-            out["ai_model"] = "gpt-6.2-sol"
+            out["ai_provider"] = "deepseek"
+            out["ai_model"] = "deepseek-flash"
+
+        # Cloud database storage has no adapter yet. Discard legacy URLs rather than
+        # retaining unused connection strings (which may contain credentials).
+        out["database_mode"] = "local"
+        out["cloud_database_url"] = ""
+
+        provider = out.get("ai_provider", DEFAULTS["ai_provider"])
+        # New installs and all DeepSeek settings use the selected Flash API ID.
+        if provider == "deepseek":
+            out["ai_model"] = "deepseek-flash"
+        elif provider == "openai":
+            model = str(out.get("ai_model") or "").strip()
+            if model in {"", "gpt-6-luna", "openai/gpt-oss-120b", "deepseek-chat", "deepseek-reasoner", "deepseek-flash"}:
+                out["ai_model"] = "gpt-6.2-sol"
         # Older builds stored the Ollama model in ai_model. Preserve custom local
         # model names while keeping the cloud model independently configured.
         if raw.get("ai_provider") == "ollama" and "ollama_model" not in raw:
             legacy_model = str(raw.get("ai_model") or "").strip()
-            cloud_models = {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"}
+            cloud_models = {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "deepseek-chat", "deepseek-reasoner", "deepseek-flash"}
             if legacy_model and legacy_model not in cloud_models:
                 out["ollama_model"] = legacy_model
                 out["ai_model"] = "gpt-6.2-sol"
-        elif raw.get("ai_provider") == "openai" and raw.get("ai_model") == "gpt-6-luna":
-            # Move the former default to the cost-efficient general-purpose model.
-            out["ai_model"] = "gpt-6.2-sol"
         return out
 
     def get(self) -> dict:
@@ -162,7 +181,7 @@ class Settings:
 
     def update(self, patch: dict) -> dict:
         with self._lock:
-            cleaned = self._clean(patch)
+            cleaned = self._clean({**self.data, **patch})
             if "ai_api_key" in cleaned and not cleaned["ai_api_key"].strip():
                 cleaned.pop("ai_api_key")
             self.data.update(cleaned)

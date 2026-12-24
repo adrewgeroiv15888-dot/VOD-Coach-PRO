@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import atexit
 import importlib
-import json
 import inspect
+import json
 import logging
 import multiprocessing
 import os
 import queue
 import re
 import shutil
+import subprocess
 import threading
 import time
 import traceback
@@ -80,7 +81,7 @@ def run_job_payload(kind: str, spec: dict, loader, cache_dir, workdir, progress)
         if cache_dir is not None:
             try:
                 match_cache.save(cache_dir, spec["path"], match)
-            except Exception as e:  # cache is an optimisation, never a failure
+            except (OSError, ValueError, TypeError) as e:  # cache is an optimisation, never a failure
                 log.warning("Не удалось сохранить кэш: %s", e)
     if hit:   # the stored timings belong to the ORIGINAL parse, not to this run: keep them separate
         perf["parse_perf_from_cache"] = match.perf or {}
@@ -259,8 +260,8 @@ class JobManager:
             if q is not None:
                 try:
                     q.close(); q.join_thread()
-                except Exception:  # noqa: BLE001
-                    pass
+                except (OSError, ValueError) as exc:
+                    log.debug("Не удалось закрыть очередь фонового процесса: %s", exc)
             peak = sampler.stop() if sampler._thread.is_alive() or sampler.peak_bytes else None
             shutil.rmtree(workdir, ignore_errors=True)
         self._finish(job, terminal, peak)
@@ -310,7 +311,36 @@ class JobManager:
     @staticmethod
     def _kill(proc) -> None:
         if proc.is_alive():
-            proc.terminate()
+            # The worker may have spawned demoparser/ffmpeg/other native tools.
+            # Terminating only the Python worker can orphan those child processes.
+            if os.name == "nt":
+                try:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                        capture_output=True, text=True, timeout=5, check=False,
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            else:
+                try:
+                    import psutil
+                    parent = psutil.Process(proc.pid)
+                    children = parent.children(recursive=True)
+                    for child in children:
+                        try:
+                            child.terminate()
+                        except psutil.Error:
+                            pass
+                    _gone, alive = psutil.wait_procs(children, timeout=3)
+                    for child in alive:
+                        try:
+                            child.kill()
+                        except psutil.Error:
+                            pass
+                except (ImportError, OSError):
+                    pass
+            if proc.is_alive():
+                proc.terminate()
             proc.join(5)
             if proc.is_alive():
                 proc.kill()
@@ -348,7 +378,7 @@ class JobManager:
                 if job.kind != "analyze":
                     job.result = result
                 job.status = status = "done"
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log.exception("Задача %s: не удалось сохранить результат", job.id[:8])
                 error = f"Анализ выполнен, но результат не сохранён в базу: {e}"
         elif kind == "cancelled":

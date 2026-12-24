@@ -62,7 +62,6 @@ def test_errors_are_reported_not_swallowed(tmp_path):
 
 def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatch):
     from pathlib import Path
-    from types import SimpleNamespace
     import vodcoach.server as server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
@@ -76,17 +75,26 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
     vpk = game_root / "game" / "csgo" / "maps" / "de_mirage.vpk"
     vpk.parent.mkdir(parents=True)
     vpk.write_bytes(b"map-vpk")
+    (game_root / "game" / "csgo" / "gameinfo.gi").write_text("test gameinfo", encoding="utf-8")
 
     calls = []
-    def fake_run(args, **kwargs):
-        calls.append(args)
-        cache = Path(args[args.index("-o") + 1])
-        scene = cache / "maps" / "de_mirage.gltf"
-        scene.parent.mkdir(parents=True, exist_ok=True)
-        scene.write_text('{"asset":{"version":"2.0"}}', encoding="utf-8")
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
 
-    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    class FakeProcess:
+        def __init__(self, args, **kwargs):
+            calls.append(args)
+            cache = Path(args[args.index("-o") + 1])
+            scene = cache / "maps" / "de_mirage.gltf"
+            scene.parent.mkdir(parents=True, exist_ok=True)
+            scene.write_text('{"asset":{"version":"2.0"}}', encoding="utf-8")
+            self.returncode = 0
+
+        def communicate(self, timeout=None):
+            return "", ""
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(server.subprocess, "Popen", FakeProcess)
     c = TestClient(server.create_app(Store(tmp_path / "s.sqlite"), loader=lambda p: weak_opening_match()))
     response = c.post("/api/3d-viewer/map", json={
         "map_name": "de_mirage", "game_path": str(game_root)
@@ -128,3 +136,213 @@ def test_faceit_lookup_without_key_is_optional(tmp_path):
     response = c.post("/api/faceit/resolve", json={"steamids": ["76561198000000000"]})
     assert response.status_code == 200
     assert response.json() == {"configured": False, "players": {}}
+
+
+def test_ollama_model_discovery_ignores_untrusted_request_url(tmp_path, monkeypatch):
+    import vodcoach.server as server
+
+    requested = {}
+    monkeypatch.setattr(server.llm, "list_models", lambda url: requested.update(url=url) or {"available": True, "models": [], "error": None})
+    response = client(tmp_path, weak_opening_match()).get(
+        "/api/ollama/models?url=http://169.254.169.254/latest/meta-data/"
+    )
+
+    assert response.status_code == 200
+    assert requested["url"] == "http://127.0.0.1:11434"
+
+
+def test_3d_diagnostics_creates_temp_folder_for_compressed_demo(tmp_path, monkeypatch):
+    import gzip
+    from pathlib import Path
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
+    demo = tmp_path / "compressed.dem.gz"
+    with gzip.open(demo, "wb") as stream:
+        stream.write(b"valid demo bytes")
+
+    observed = {}
+    def fake_diagnose(path):
+        observed["path"] = Path(path)
+        observed["bytes"] = Path(path).read_bytes()
+        return {"engine": "test", "frames": 0}
+
+    monkeypatch.setattr(server, "diagnose_demo", fake_diagnose)
+    response = client(tmp_path, weak_opening_match()).post(
+        "/api/3d-viewer/diagnostics", json={"path": str(demo)}
+    )
+
+    assert response.status_code == 200
+    assert observed["bytes"] == b"valid demo bytes"
+    assert not observed["path"].exists()
+    assert not list((tmp_path / "home" / "data" / "3d_replay").glob("crosscheck-*.dem"))
+
+def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tmp_path, monkeypatch):
+    import hashlib
+    from pathlib import Path
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    bundle = tmp_path / "bundle"
+    parser = bundle / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+    parser.parent.mkdir(parents=True)
+    parser.write_bytes(b"fake parser")
+    monkeypatch.setattr(server.sys, "_MEIPASS", str(bundle), raising=False)
+
+    demo = tmp_path / "match.dem"
+    demo_bytes = b"stable demo content for replay identity"
+    demo.write_bytes(demo_bytes)
+    expected_match_id = hashlib.sha1(demo_bytes).hexdigest()[:16]
+
+    class FakePopen:
+        def __init__(self, args, **kwargs):
+            self.args = args
+            self.returncode = 0
+
+        def communicate(self, timeout=None):
+            output = Path(self.args[self.args.index("--output") + 1])
+            output.write_bytes(b"protobuf replay bytes")
+            return "", ""
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = -1
+
+        def kill(self):
+            self.returncode = -9
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    # _run_external_process is intentionally scoped inside create_app().
+    # Exercise that real wrapper by replacing only its subprocess boundary.
+    monkeypatch.setattr(server.subprocess, "Popen", FakePopen)
+    c = TestClient(server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match()))
+
+    parsed = c.post("/api/3d-viewer/parse", json={"path": str(demo)})
+    assert parsed.status_code == 200
+    assert parsed.content == b"protobuf replay bytes"
+    assert parsed.headers["X-VOD-Match-ID"] == expected_match_id
+    assert parsed.headers["X-VOD-Replay-Cache"] == "MISS"
+
+    # First-time deep links carry both match_id and source path. If no cache
+    # exists yet, the server must parse and verify the source instead of 404.
+    cache_file = tmp_path / "app-data" / "data" / "3d_replay" / f"replay-{expected_match_id}-v6.pb"
+    cache_file.unlink()
+    first_deep_link = c.post("/api/3d-viewer/parse",
+                             json={"match_id": expected_match_id, "path": str(demo)})
+    assert first_deep_link.status_code == 200
+    assert first_deep_link.headers["X-VOD-Match-ID"] == expected_match_id
+    assert first_deep_link.headers["X-VOD-Replay-Cache"] == "MISS"
+
+    mismatch = c.post("/api/3d-viewer/parse",
+                      json={"match_id": "0" * 16, "path": str(demo)})
+    assert mismatch.status_code == 409
+
+    demo.unlink()
+    reopened = c.get(f"/api/3d-viewer/replay/{expected_match_id}")
+    assert reopened.status_code == 200
+    assert reopened.content == b"protobuf replay bytes"
+    assert reopened.headers["X-VOD-Replay-Cache"] == "HIT"
+
+    reopened_via_post = c.post("/api/3d-viewer/parse", json={"match_id": expected_match_id})
+    assert reopened_via_post.status_code == 200
+    assert reopened_via_post.content == b"protobuf replay bytes"
+
+
+
+
+def test_database_location_copies_sqlite_and_telemetry_and_requires_restart(tmp_path, monkeypatch):
+    from pathlib import Path
+    import sqlite3
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
+    app = server.create_app(Store(tmp_path / "current.sqlite"), loader=lambda p: weak_opening_match())
+    c = TestClient(app)
+    destination = tmp_path / "chosen-folder"
+    response = c.post("/api/database/location", json={"path": str(destination)})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["restart_required"] is True
+    target = destination / "vodcoach.sqlite"
+    assert target.is_file()
+    with sqlite3.connect(target) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert (destination / "vodcoach.sqlite.telemetry").is_dir()
+    assert c.get("/api/settings").json()["database_path"] == str(target)
+
+
+
+def test_demo_ai_cache_identity_requires_verified_match_id():
+    from vodcoach.server import _demo_ai_cache_identity
+
+    base = {"steamid": "76561198000000000", "map_name": "de_mirage"}
+    assert _demo_ai_cache_identity(base, "deepseek", "deepseek-flash") is None
+    assert _demo_ai_cache_identity(
+        {**base, "match_id": "match-a"}, "deepseek", "deepseek-flash"
+    ) != _demo_ai_cache_identity(
+        {**base, "match_id": "match-b"}, "deepseek", "deepseek-flash"
+    )
+
+
+def test_3d_voice_cache_reopens_without_source_or_extractor(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    match_id = "0123456789abcdef"
+    steam_id = "76561198000000000"
+    app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
+    root = Path(server.ensure_dirs()["data"]) / "3d_voice" / match_id
+    root.mkdir(parents=True)
+    (root / f"{steam_id}.wav").write_bytes(b"RIFF" + b"0" * 64)
+    (root / "complete.json").write_text(json.dumps([steam_id]), encoding="utf-8")
+
+    response = TestClient(app).post("/api/3d-viewer/voice", json={"match_id": match_id})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "tracks": [{"steam_id": steam_id, "url": f"/api/3d-viewer/voice/{match_id}/{steam_id}"}],
+    }
+    audio = TestClient(app).get(f"/api/3d-viewer/voice/{match_id}/{steam_id}")
+    assert audio.status_code == 200
+    assert audio.content.startswith(b"RIFF")
+
+
+def test_3d_voice_cache_reports_empty_completed_extraction_without_source(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    match_id = "0123456789abcdef"
+    app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
+    root = Path(app.state.dirs["data"]) / "3d_voice" / match_id
+    root.mkdir(parents=True)
+    (root / "complete.json").write_text(json.dumps([]), encoding="utf-8")
+
+    response = TestClient(app).post("/api/3d-viewer/voice", json={"match_id": match_id})
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "no_voice", "tracks": []}
+
+
+def test_3d_voice_without_cache_requires_source_demo(tmp_path, monkeypatch):
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
+
+    response = TestClient(app).post(
+        "/api/3d-viewer/voice", json={"match_id": "0123456789abcdef"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "source_missing", "tracks": []}
+
+

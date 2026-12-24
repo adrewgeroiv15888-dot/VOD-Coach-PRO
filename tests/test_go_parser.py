@@ -8,7 +8,15 @@ def _sample():
         "Rounds": [{"RoundNumber": 1, "StartTick": 100, "EndTick": 200,
                     "FreezetimeEndTick": 120, "WinnerTeam": 3, "EconomyKnown": True,
                     "TeamTEquipmentValue": 800, "TeamCTEquipmentValue": 4500,
-                    "TeamTPlayers": 1, "TeamCTPlayers": 1}],
+                    "TeamTPlayers": 1, "TeamCTPlayers": 1,
+                    "PlayerBuys": [
+                        {"SteamID": 76561198000000001, "Name": "Alpha", "Team": 2,
+                         "Money": 3500, "EquipmentValue": 4200, "Armor": 100,
+                         "Helmet": True, "DefuseKit": False, "Weapons": ["ak47", "flashbang"]},
+                        {"SteamID": 76561198000000002, "Name": "Bravo", "Team": 3,
+                         "Money": 1200, "EquipmentValue": 1800, "Armor": 100,
+                         "Helmet": False, "DefuseKit": True, "Weapons": ["m4a1"]},
+                    ]}],
         "Players": [
             {"SteamID": 76561198000000001, "Name": "Alpha", "Team": 2,
              "Kills": 1, "Deaths": 0, "ADR": 87.5, "KAST": 100, "TotalDamage": 175,
@@ -71,6 +79,12 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
     assert match.damage_events[0]["fields"]["dmg_health_taken"] == 35
     assert match.econ[(1, "T")].buy_type == "pistol"
     assert match.econ[(1, "CT")].buy_type == "full"
+    assert match.item_events[0]["event"] == "round_buy"
+    assert match.item_events[0]["fields"]["steamid"] == "76561198000000001"
+    assert match.item_events[0]["fields"]["weapons"] == ["ak47", "flashbang"]
+    assert match.item_events[1]["fields"]["side"] == "CT"
+    assert match.item_events[1]["fields"]["defuse_kit"] is True
+    assert match.capabilities["round_player_buys"] is True
     assert match.capabilities["round_economy"] is True
     assert match.capabilities["shot_events"] is True
     assert match.shot_events[0]["fields"]["yaw"] == 15
@@ -93,6 +107,7 @@ def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
     assert loaded.shot_events == match.shot_events
     assert loaded.awp_shots == match.awp_shots
     assert loaded.econ == match.econ
+    assert loaded.item_events == match.item_events
     assert loaded.map_snapshots == match.map_snapshots
     assert loaded.micro_frames == match.micro_frames
 

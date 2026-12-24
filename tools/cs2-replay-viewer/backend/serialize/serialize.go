@@ -1,12 +1,17 @@
 package serialize
 
 import (
+	"errors"
+
 	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/parser"
 	pb "github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/protobuf"
 	"google.golang.org/protobuf/proto"
 )
 
 func ReplayDataToProto(replay *parser.ReplayData) ([]byte, error) {
+	if replay == nil {
+		return nil, errors.New("replay data is nil")
+	}
 	pbReplay := &pb.ReplayData{
 		Header:           convertHeader(&replay.Header),
 		Map:              convertMap(&replay.Map),

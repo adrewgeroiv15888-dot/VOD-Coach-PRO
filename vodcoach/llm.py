@@ -2,20 +2,24 @@
 It explains structured parsed demo data on demand; deterministic analysis works without network access."""
 from __future__ import annotations
 
-from .analyzers.coaching import tactical_principles_for_context, tactical_scenarios_for_death
-
 import json
 import shutil
 import subprocess
-import urllib.request
 import urllib.error
+import urllib.request
+
+from .analyzers.coaching import (
+    tactical_principles_for_context,
+    tactical_scenarios_for_death,
+)
+from .reasoning_policy import choose_effort
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 
 def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "openai", ollama_url: str = "http://127.0.0.1:11434") -> str:
     """Call selected cloud provider; API keys stay on the local app server."""
     key = (api_key or "").strip()
-    provider = (provider or "groq").strip().lower()
+    provider = (provider or "openai").strip().lower()
     if provider != "ollama" and not key:
         raise RuntimeError("Добавьте API-ключ выбранного AI-провайдера в Настройки.")
     system, user_prompt = payload.get("system", ""), payload.get("prompt", "")
@@ -32,6 +36,13 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
         generation.setdefault("temperature", 0.2)
         body = {"systemInstruction":{"parts":[{"text":system}]},"contents":[{"role":"user","parts":[{"text":user_prompt}]}],"generationConfig":generation}
         headers = {"Content-Type":"application/json","x-goog-api-key":key}
+    elif provider == "deepseek":
+        model_id = (model or "deepseek-flash").strip()
+        url = "https://api.deepseek.com/chat/completions"
+        body = {"model": model_id, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}], "temperature": float((payload.get("options") or {}).get("temperature", 0.2)), "max_tokens": int(payload.get("max_output_tokens", 3072)), "reasoning_effort": payload.get("reasoning_effort", "low"), "stream": False}
+        if provider == "deepseek":
+            body["thinking"] = payload.get("thinking", {"type": "disabled"})
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     elif provider == "openai":
         # Use the current Responses API and keep the coaching rubric separate
         # from the user-provided evidence.
@@ -41,7 +52,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
                 "reasoning": {"effort": payload.get("reasoning_effort", "low")}, "max_output_tokens": int(payload.get("max_output_tokens", 3072))}
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     else:
-        raise RuntimeError("Неизвестный AI-провайдер. Выберите OpenAI или Ollama.")
+        raise RuntimeError("Неизвестный AI-провайдер. Выберите DeepSeek, OpenAI или Ollama.")
     req = urllib.request.Request(url, method="POST", headers=headers, data=json.dumps(body,ensure_ascii=False).encode("utf-8"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response: data = json.loads(response.read().decode("utf-8"))
@@ -55,6 +66,40 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
             answer = "\n".join(p.get("text","") for p in parts if isinstance(p.get("text"),str)).strip()
             if not answer: raise RuntimeError("Google Gemini не вернул текст ответа.")
             return answer
+        if provider == "deepseek":
+            choices = data.get("choices") or []
+            choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+            message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+            answer = message.get("content", "")
+            if isinstance(answer, list):
+                answer = " ".join(
+                    str(part.get("text") or "") for part in answer
+                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                )
+            if isinstance(answer, str) and answer.strip():
+                return answer.strip()
+            finish = str(choice.get("finish_reason") or "unknown")
+            refusal = str(message.get("refusal") or "").strip()
+            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+            completion_tokens = usage.get("completion_tokens")
+            prompt_tokens = usage.get("prompt_tokens")
+            if finish == "length":
+                detail = f"DeepSeek исчерпал max_tokens={body.get('max_tokens')} до выдачи итогового текста"
+            elif finish == "content_filter":
+                detail = "DeepSeek отфильтровал ответ (finish_reason=content_filter)"
+            elif finish == "insufficient_system_resource":
+                detail = "DeepSeek прервал генерацию из-за нехватки ресурсов на стороне сервиса"
+            elif finish == "aborted":
+                detail = "DeepSeek прервал генерацию"
+            elif finish == "tool_calls":
+                detail = "DeepSeek вернул вызов инструмента вместо текста"
+            else:
+                detail = f"DeepSeek вернул пустой content (finish_reason={finish})"
+            if refusal:
+                detail += f"; refusal: {refusal[:240]}"
+            if prompt_tokens is not None or completion_tokens is not None:
+                detail += f"; tokens: prompt={prompt_tokens}, completion={completion_tokens}"
+            raise RuntimeError(detail)
         answer = data.get("output_text", "")
         if not answer:
             chunks = []
@@ -71,14 +116,14 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     except urllib.error.HTTPError as error:
         try:
             obj = json.loads(error.read().decode("utf-8")); err = obj.get("error"); detail = err.get("message") if isinstance(err,dict) else err
-        except Exception: detail = None
-        name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI"}.get(provider,provider)
+        except (ValueError, UnicodeDecodeError, AttributeError): detail = None
+        name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI","deepseek":"DeepSeek"}.get(provider,provider)
         if error.code == 401: raise RuntimeError(f"{name}: API-ключ не принят. Проверьте ключ.") from error
         if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён." + (f" {detail}" if detail else "")) from error
         if error.code == 429: raise RuntimeError(f"{name}: превышен лимит запросов или недоступна квота/баланс." + (f" {detail}" if detail else "")) from error
         raise RuntimeError(f"{name} API (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
     except urllib.error.URLError as error:
-        name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI"}.get(provider,provider)
+        name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI","deepseek":"DeepSeek"}.get(provider,provider)
         raise RuntimeError(f"Нет соединения с {name}: {error.reason}") from error
 
 def gpu_info() -> dict:
@@ -87,9 +132,9 @@ def gpu_info() -> dict:
         return {"nvidia_gpu": False, "detail": "nvidia-smi не найден"}
     try:
         out = subprocess.run([exe, "--query-gpu=name,memory.total", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
+                             capture_output=True, text=True, timeout=5, check=False).stdout.strip()
         return {"nvidia_gpu": bool(out), "detail": out}
-    except Exception as e:
+    except (OSError, subprocess.SubprocessError) as e:
         return {"nvidia_gpu": False, "detail": str(e)}
 
 
@@ -101,7 +146,7 @@ def _ollama_error(error: Exception) -> str:
     if isinstance(error, urllib.error.HTTPError):
         try:
             detail = json.loads(error.read().decode("utf-8")).get("error")
-        except Exception:
+        except (ValueError, UnicodeDecodeError, AttributeError):
             detail = None
         return f"Ollama вернул HTTP {error.code}" + (f": {detail}" if detail else "")
     if isinstance(error, urllib.error.URLError):
@@ -120,7 +165,7 @@ def list_models(url: str = "http://127.0.0.1:11434") -> dict:
         models = data.get("models", [])
         names = [m.get("name") or m.get("model") for m in models if m.get("name") or m.get("model")]
         return {"available": True, "models": names, "error": None}
-    except Exception as e:
+    except (OSError, ValueError, TypeError, TimeoutError) as e:
         return {"available": False, "models": [], "error": _ollama_error(e)}
 
 
@@ -135,7 +180,7 @@ def _friendly_distance(value):
     return round(float(value) * 0.0254, 1)
 
 
-def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gpt-6.2-sol", api_key: str = "", provider: str = "openai") -> dict:
+def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "deepseek-flash", api_key: str = "", provider: str = "deepseek") -> dict:
     required = ("title", "level", "summary", "metrics", "alternatives")
     missing = [k for k in required if k not in finding]
     if missing:
@@ -144,6 +189,8 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gp
     facts = {k: finding[k] for k in required}
     if finding.get("shared_reference_cases"):
         facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
+    if finding.get("coach_method_references"):
+        facts["coach_method_references"] = finding["coach_method_references"][:4]
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
     if finding.get("round") is not None:
         facts["round"] = finding["round"]
@@ -219,13 +266,13 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "gp
         + json.dumps(facts, ensure_ascii=False)
     )
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
-               "stream": False, "reasoning_effort": "low", "max_output_tokens": 1800, "options": {"temperature": 0.2}}
+               "stream": False, "reasoning_effort": choose_effort("death", facts), "max_output_tokens": 4096, "options": {"temperature": 0.2}}
     text = _cloud_text(payload, api_key, model, 180, provider, url)
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
 
 
 def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
-                   model: str = "gpt-6.2-sol", api_key: str = "", provider: str = "openai") -> dict:
+                   model: str = "deepseek-flash", api_key: str = "", provider: str = "deepseek") -> dict:
     """Explain a positive multi-kill sequence without treating outcome as proof of perfect decisions."""
     required = ("title", "level", "summary", "metrics", "alternatives", "evidence")
     missing = [k for k in required if k not in finding]
@@ -234,6 +281,8 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     facts = {k: finding[k] for k in required}
     if finding.get("shared_reference_cases"):
         facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
+    if finding.get("coach_method_references"):
+        facts["coach_method_references"] = finding["coach_method_references"][:4]
     for key in ("round", "time_in_round", "side", "map_name", "position_context", "position_samples",
                 "grenade_events", "round_kills"):
         if finding.get(key) is not None:
@@ -252,13 +301,13 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     )
     prompt = "Разбери этот лучший момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system, "prompt": prompt,
-               "stream": False, "reasoning_effort": "low", "max_output_tokens": 1200, "options": {"temperature": 0.15}}
+               "stream": False, "reasoning_effort": choose_effort("moment", facts), "max_output_tokens": 3072, "options": {"temperature": 0.15}}
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
     return {"text": answer, "model": model,
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
-                 model: str = "gpt-6.2-sol", api_key: str = "", provider: str = "openai") -> dict:
+                 model: str = "deepseek-flash", api_key: str = "", provider: str = "deepseek") -> dict:
     """Coach the full match from round timelines, player frames, utility and player-specific patterns."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
@@ -321,6 +370,16 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                     "summary": finding.get("summary"), "evidence": evidence.get("text"),
                 })
 
+    replay_moments_by_round = {}
+    for moment in analysis.get("error_timeline") or []:
+        if moment.get("round") is None or moment.get("tick") is None:
+            continue
+        compact_moment = {key: moment.get(key) for key in (
+            "id", "source", "kind", "tick", "title", "summary", "level",
+            "confidence", "severity", "is_error", "position", "replay",
+        )}
+        replay_moments_by_round.setdefault(int(moment["round"]), []).append(compact_moment)
+
     def compact_player(row):
         return {
             "player": row.get("name") or "Игрок",
@@ -338,8 +397,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
     for rd in analysis.get("rounds", []):
         rn = int(rd.get("round") or 0)
         rows = by_round.get(rn, [])
-        # Preserve every observed event tick (kills, grenade launches and item events),
-        # then add evenly spaced positional samples to describe the rest of the round.
+        # Prioritize event-adjacent ticks for spatial context; complete event timelines remain below.
         event_ticks = {int(x["tick"]) for x in (rd.get("kills") or [])
                        if x.get("tick") is not None}
         event_ticks.update(int(g["start_tick"]) for g in grenades_by_round.get(rn, [])
@@ -358,12 +416,25 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             event_ticks.update(min(available_ticks, key=lambda tick: abs(tick - event_tick))
                                for event_tick in tuple(event_ticks))
         chosen_ticks = sorted(event_ticks)
+        if len(chosen_ticks) > 12:
+            priority_ticks = sorted({
+                int(event["tick"]) for event in (rd.get("kills") or [])
+                if event.get("tick") is not None and event.get("involves_player")
+            })
+            selected_ticks = priority_ticks[:8]
+            remaining_ticks = [tick for tick in chosen_ticks if tick not in set(selected_ticks)]
+            slots = max(0, 12 - len(selected_ticks))
+            if slots and remaining_ticks:
+                indexes = sorted({round(i * (len(remaining_ticks) - 1) / max(1, slots - 1))
+                                  for i in range(slots)})
+                selected_ticks.extend(remaining_ticks[index] for index in indexes)
+            chosen_ticks = sorted(set(selected_ticks[:12]))
         frames = []
         for tick in chosen_ticks:
             frame = [x for x in rows if int(x.get("tick", -1)) == tick]
             focus = next((x for x in frame if str(x.get("steamid") or "") == sid), None)
             if focus:
-                def distance(row):
+                def distance(row, focus=focus):
                     return ((float(row["x"]) - float(focus["x"])) ** 2
                             + (float(row["y"]) - float(focus["y"])) ** 2) ** 0.5
                 focus_side = str(focus.get("side") or "").lower()
@@ -373,7 +444,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                                   and str(x.get("side") or "").lower() != focus_side), key=distance)[:2]
                 selected = [focus, *allies, *enemies]
             else:
-                selected = frame[:10]
+                selected = frame[:5]
             frames.append({"tick": tick, "players": [compact_player(x) for x in selected
                 if x.get("x") is not None and x.get("y") is not None]})
 
@@ -410,21 +481,39 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         # Keep all event-adjacent ticks plus up to 24 evenly spaced background ticks.
         # Event-focused frames above retain the selected player and nearby opponents;
         # this compact roster trace avoids resending hundreds of near-identical frames.
-        position_rows = [
-            [int(row["tick"]), (roster.get(str(row.get("steamid") or ""), {}) or {}).get("name") or row.get("name") or "Игрок", round(float(row["x"]), 1),
-             round(float(row["y"]), 1), row.get("yaw"), row.get("side"), row.get("health"),
-             row.get("active_weapon"), row.get("armor")]
-            for row in rows
-            if row.get("tick") is not None and row.get("x") is not None and row.get("y") is not None
-        ]
-        important_ticks = set(event_ticks)
-        background_ticks = sorted({row[0] for row in position_rows if row[0] not in important_ticks})
-        if len(background_ticks) > 24:
-            indexes = sorted({round(i * (len(background_ticks) - 1) / 23) for i in range(24)})
+        important_ticks = set(chosen_ticks)
+        background_ticks = [tick for tick in available_ticks if tick not in important_ticks]
+        if len(background_ticks) > 8:
+            indexes = sorted({round(i * (len(background_ticks) - 1) / 7) for i in range(8)})
             background_ticks = [background_ticks[i] for i in indexes]
-        kept_ticks = important_ticks | set(background_ticks)
-        position_samples = [row for row in position_rows if row[0] in kept_ticks]
-        position_samples_total = len(position_rows)
+        position_samples = []
+        sample_ticks = sorted(important_ticks | set(background_ticks))
+        for tick in sample_ticks:
+            tick_rows = [row for row in rows if int(row.get("tick", -1)) == tick
+                         and row.get("x") is not None and row.get("y") is not None]
+            focus = next((row for row in tick_rows if str(row.get("steamid") or "") == sid), None)
+            if focus:
+                def sample_distance(row, focus=focus):
+                    return ((float(row["x"]) - float(focus["x"])) ** 2
+                            + (float(row["y"]) - float(focus["y"])) ** 2) ** 0.5
+                focus_side = str(focus.get("side") or "").lower()
+                allies = sorted((row for row in tick_rows if row is not focus
+                                 and str(row.get("side") or "").lower() == focus_side),
+                                key=sample_distance)[:2]
+                enemies = sorted((row for row in tick_rows if row is not focus
+                                  and str(row.get("side") or "").lower() != focus_side),
+                                 key=sample_distance)[:2]
+                selected_rows = [focus, *allies, *enemies]
+            else:
+                selected_rows = tick_rows[:5]
+            for row in selected_rows[:5]:
+                position_samples.append([
+                    tick, (roster.get(str(row.get("steamid") or ""), {}) or {}).get("name")
+                    or row.get("name") or "Игрок", round(float(row["x"]), 1),
+                    round(float(row["y"]), 1), row.get("yaw"), row.get("side"),
+                    row.get("health"), row.get("active_weapon"), row.get("armor")
+                ])
+        position_samples_total = len(rows)
         rounds.append({
             "round": rn, "side": rd.get("player_side"), "result": rd.get("won"),
             "position_samples": position_samples,
@@ -434,13 +523,13 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                         "enemy_buy": rd.get("enemy_buy"), "enemy_equipment": rd.get("enemy_equipment")},
             "kill_timeline": kills,
             "utility_timeline": nades,
-            "item_events": items_by_round.get(rn, []),
-            "shot_timeline": shots_by_round.get(rn, []),
-            "damage_timeline": damages_by_round.get(rn, []),
-            "bomb_timeline": bombs_by_round.get(rn, []),
-            "blind_timeline": blinds_by_round.get(rn, []),
-            "chat_timeline": chat_by_round.get(rn, []),
-            "additional_event_timeline": raw_events_by_round.get(rn, []),
+            "item_events": items_by_round.get(rn, [])[:48],
+            "shot_timeline": shots_by_round.get(rn, [])[:64],
+            "damage_timeline": damages_by_round.get(rn, [])[:48],
+            "bomb_timeline": bombs_by_round.get(rn, [])[:24],
+            "blind_timeline": blinds_by_round.get(rn, [])[:24],
+            "chat_timeline": chat_by_round.get(rn, [])[:16],
+            "additional_event_timeline": raw_events_by_round.get(rn, [])[:24],
             "observed_player_frames": frames,
             "situations": situations,
             "selected_player_death_review": [
@@ -450,6 +539,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                 for d in death_reviews if int(d.get("round") or 0) == rn
             ],
             "analysis_evidence": findings_by_round.get(rn, [])[:12],
+            "replay_linked_moments": replay_moments_by_round.get(rn, [])[:24],
             "post_round_kills": rd.get("post_round_kills") or [],
             "flags": rd.get("flags") or [],
         })
@@ -483,6 +573,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                                    if event.get("phase") == "unassigned"],
         "unassigned_event_rows": unassigned_event_rows,
         "shared_reference_cases": analysis.get("shared_reference_cases") or [],
+        "coach_method_references": analysis.get("coach_method_references") or [],
         "limitations": [
             "Это реконструкция по событиям и позиционным снимкам, не просмотр видео или аудио.",
             "Позиционные кадры дискретные; между ними точный маршрут, видимость и коммуникация не подтверждены.",
@@ -490,7 +581,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "Текстовый чат включается только если он записан в демке; голосовые коммуникации и настоящий игровой звук не восстанавливаются.",
             "Счётчики raw game events показывают наличие типа события, но не заменяют аудио, POV или анализ того, что игрок мог услышать.",
             "Не приписывай игрокам намерения. Отделяй факт, тактическую интерпретацию и неизвестное. " +
-        "Разбирай микро отдельно от макро: скорость при выстреле, торможение перед выстрелом, наблюдаемый tap/burst/spray cadence. " +
+        "Микро-анализ ограничен интервалами между событиями WeaponFire. Не оценивай скорость движения, counter-strafe, tap/burst/spray, crosshair placement или качество наведения: DEM не содержит достаточных данных. " +
         "Не называй spray ошибкой без дистанции, оружия, состояния цели и контекста дуэли. DEM не содержит raw mouse/keyboard input; не выдумывай crosshair placement, видимость или точный counter-strafe input.",
         ],
     }
@@ -499,7 +590,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "Разбери матч как тренер после VOD review: сначала восстанови, что команда пыталась сделать в каждом значимом раунде, "
         "затем найди решения, которые изменили вероятность победы. Не пересказывай killfeed и не заполняй текст водой. "
         "Для каждого вывода указывай конкретные раунды, игроков, тайминг и подтверждающие события. "
-        "Микро анализируй отдельно от макро: оцени скорость в момент выстрела, измеренное торможение перед выстрелом и фактическую последовательность tap/burst/spray. " +
+        "Микро-анализируй только фактический ритм событий WeaponFire. Не классифицируй tap/burst/spray и не оценивай counter-strafe или скорость движения по дискретным кадрам DEM. " +
         "Не называй spray ошибкой и не советуй tap вместо burst без дистанции, оружия, состояния цели и контекста конкретной дуэли. " +
         "Не утверждай плохой crosshair placement, реакцию, mouse control или точный counter-strafe input по DEM: этих исходных данных в нём нет. " +
         "Сопоставляй стартовые закупы, первые дуэли, численность, размены, utility, позиции, перемещения между наблюдаемыми кадрами, "
@@ -508,7 +599,10 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "В итоговом отчёте дай краткую матрицу этих направлений: что подтверждено, что смешанное, что нельзя оценить по демке. "
         "сохранение/потерю пространства, клатчи и повторяющиеся решения. "
         "Не делай вывод о контроле конкретной зоны карты без надёжной разметки координат. "
-        "Не объявляй решение ошибкой только по смерти или проигрышу раунда; оценивай доступную игроку информацию до контакта. "
+        "Используй coach_method_references как методические источники капитана: цитируй только релевантные фрагменты, указывай название и таймкод, но проверяй применимость к фактам текущей демки. Не выдавай мнение из видео за факт матча и не копируй тактику без учёта стороны, экономики, состава и информации. "
+        "Не объявляй решение ошибкой только по смерти или проигрышу раунда; оценивай доступную игроку информацию до контакта. " +
+        "Используй replay_linked_moments как точные адреса эпизодов: называй раунд и tick, учитывай координаты только если они переданы. " +
+        "is_error=false означает измеренный сигнал или нейтральный эпизод, а не доказанную ошибку; не повышай его статус без независимых фактов. "
         "Не выдумывай видимость, звук, коммуникацию, цель выхода, plant/defuse, урон гранат или экономику игрока. "
         "Если данные позволяют только гипотезу, так и маркируй её и объясни, какие данные отсутствуют. "
         "Damage, flash/blind, bomb plant/defuse/drop, chat и raw game events разбирай по точному tick, участникам и последствиям; пустые датасеты не трактуй как ноль, если capability отсутствует. "
@@ -522,105 +616,104 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "3) Повторяющиеся паттерны; 4) Что игрок делает хорошо; 5) Три приоритетные корректировки и упражнения; "
         "6) Что нельзя достоверно установить по этой демке."
     )
-    # Hierarchical review: every round is sent to a model exactly once in a bounded batch,
-    # then all batch reviews are synthesized. This avoids silently dropping late rounds
-    # when a full demo exceeds one model context window.
-    round_batches, current, current_size = [], [], 0
+    # One bounded request for the complete match. The previous hierarchical
+    # strategy sent one paid request per batch plus a synthesis request; a 41-round
+    # match could therefore issue many slow calls without producing a user-visible
+    # result. Keep every round, but cap repetitive telemetry before serialization.
+    def bounded_rows(rows, limit, *, preserve_selected=False):
+        rows = list(rows or [])
+        if len(rows) <= limit:
+            return rows
+        if not preserve_selected:
+            return rows[:limit]
+        selected = [row for row in rows if row.get("involves_player")]
+        chosen = []
+        for row in [*selected[: max(1, limit // 2)], *rows[:1], *rows[-1:]]:
+            if row not in chosen:
+                chosen.append(row)
+        remaining = [row for row in rows if row not in chosen]
+        slots = max(0, limit - len(chosen))
+        if slots and remaining:
+            indexes = sorted({round(i * (len(remaining) - 1) / max(1, slots - 1))
+                              for i in range(slots)})
+            chosen.extend(remaining[index] for index in indexes)
+        return chosen[:limit]
+
+    compact_rounds = []
     for round_data in rounds:
-        encoded_size = len(json.dumps(round_data, ensure_ascii=False))
-        if current and current_size + encoded_size > 36000:
-            round_batches.append(current)
-            current, current_size = [], 0
-        current.append(round_data)
-        current_size += encoded_size
-    if current:
-        round_batches.append(current)
-
-    batch_reviews = []
-    for index, batch in enumerate(round_batches, 1):
-        batch_facts = {
-            "map": facts["map"], "selected_player": facts["selected_player"],
-            "role_estimate": facts["role_estimate"],
-            "selected_player_stats": facts["selected_player_stats"],
-            "selected_player_utility": facts["selected_player_utility"],
-            "selected_player_situations": facts["selected_player_situations"],
-            "shared_reference_cases": facts["shared_reference_cases"],
-            "unassigned_kill_events": facts["unassigned_kill_events"] if index == 1 else [],
-            "unassigned_event_rows": facts["unassigned_event_rows"] if index == 1 else [],
-            "rounds": batch,
-            "selected_player_micro": {
-                "summary": (facts.get("selected_player_micro") or {}).get("summary", {}),
-                "shots": [shot for shot in (facts.get("selected_player_micro") or {}).get("shots", [])
-                          if int(shot.get("round") or 0) in {int(item.get("round") or 0) for item in batch}],
-                "sequences": [seq for seq in (facts.get("selected_player_micro") or {}).get("sequences", [])
-                              if int(seq.get("round") or 0) in {int(item.get("round") or 0) for item in batch}],
-                "limitations": (facts.get("selected_player_micro") or {}).get("limitations", []),
-            },
-            "warnings": facts["warnings"],
-            "event_counts": facts["event_counts"],
-            "limitations": facts["limitations"],
+        compact = {
+            key: round_data.get(key)
+            for key in ("round", "side", "result", "winner_side", "economy", "flags")
+            if key in round_data
         }
-        batch_prompt = (
-            f"Пакет {index}/{len(round_batches)}. Проанализируй КАЖДЫЙ переданный раунд, "
-            "не пропускай события kill_timeline, utility_timeline и item_events. "
-            "Для каждого раунда верни компактную карточку: фактическая последовательность, "
-            "решения/последствия, сильные действия, возможные ошибки только при достаточных доказательствах; отдельно разберись с микро по переданным shot telemetry: движение в момент выстрела, braking-before-shot, ритм tap/burst/spray. Не объявляй выбранный режим ошибкой без контекста дуэли. "
-            "неизвестные данные. Сопоставляй pro reference cases только как исторические примеры, "
-            "не переноси их выводы на текущую демку без проверки. Не повторяй одинаковые советы.\n\n"
-            + json.dumps(batch_facts, ensure_ascii=False)
-        )
-        batch_payload = {"model": model.strip(), "system": system, "prompt": batch_prompt,
-                         "stream": False, "reasoning_effort": "low", "max_output_tokens": 1800, "options": {"temperature": 0.2, "num_ctx": 32768}}
-        try:
-            review_text = _cloud_text(batch_payload, api_key, model, 600, provider, url)
-        except Exception as exc:
-            raise RuntimeError(
-                f"AI не смог обработать пакет раундов {index}/{len(round_batches)} "
-                f"({batch[0].get('round')}–{batch[-1].get('round')}): {exc}"
-            ) from exc
-        batch_reviews.append({
-            "rounds": [item.get("round") for item in batch],
-            "review": review_text,
-        })
+        compact["kill_timeline"] = bounded_rows(round_data.get("kill_timeline"), 10, preserve_selected=True)
+        compact["utility_timeline"] = [
+            {**nade, "path_samples": bounded_rows(nade.get("path_samples"), 12)}
+            for nade in bounded_rows(round_data.get("utility_timeline"), 6)
+        ]
+        for key, limit in (
+            ("item_events", 8), ("shot_timeline", 8), ("damage_timeline", 8),
+            ("bomb_timeline", 4), ("blind_timeline", 4), ("chat_timeline", 3),
+            ("additional_event_timeline", 6), ("analysis_evidence", 4),
+            ("replay_linked_moments", 5), ("post_round_kills", 4),
+            ("selected_player_death_review", 3),
+        ):
+            compact[key] = bounded_rows(round_data.get(key), limit)
+        compact["observed_player_frames"] = bounded_rows(round_data.get("observed_player_frames"), 3)
+        compact["position_samples"] = bounded_rows(round_data.get("position_samples"), 8)
+        compact_rounds.append(compact)
 
-    synthesis_facts = {
-        "map": facts["map"], "selected_player": facts["selected_player"],
+    micro = facts.get("selected_player_micro") or {}
+    review_facts = {
+        "map": facts["map"],
+        "selected_player": facts["selected_player"],
         "role_estimate": facts["role_estimate"],
         "selected_player_stats": facts["selected_player_stats"],
         "selected_player_micro": {
-            "summary": (facts.get("selected_player_micro") or {}).get("summary", {}),
-            "limitations": (facts.get("selected_player_micro") or {}).get("limitations", []),
+            "summary": micro.get("summary", {}),
+            "sequences": bounded_rows(micro.get("sequences"), 32),
+            "limitations": micro.get("limitations", []),
         },
         "selected_player_utility": facts["selected_player_utility"],
         "selected_player_situations": facts["selected_player_situations"],
         "team_contribution_context": facts["team_contribution_context"],
-        "event_counts": facts["event_counts"], "event_coverage": facts["event_coverage"],
+        "shared_reference_cases": bounded_rows(facts["shared_reference_cases"], 8),
+        "round_coverage": [item.get("round") for item in compact_rounds],
+        "rounds": compact_rounds,
+        "event_counts": facts["event_counts"],
+        "event_coverage": facts["event_coverage"],
         "utility_telemetry": facts["utility_telemetry"],
-        "shared_reference_cases": facts["shared_reference_cases"],
-        "unassigned_kill_events": facts["unassigned_kill_events"],
-        "unassigned_event_rows": facts["unassigned_event_rows"],
-        "warnings": facts["warnings"], "limitations": facts["limitations"],
-        "round_coverage": [item.get("round") for item in rounds],
-        "round_batch_reviews": batch_reviews,
+        "warnings": facts["warnings"],
+        "limitations": facts["limitations"],
     }
-    final_system = system + (
-        " Ты уже получил отдельные разборы всех раундов. Синтезируй их без потери покрытия: "
-        "сверь причинно-следственные связи между раундами, не придумывай события, не объявляй "
-        "паттерн повторяющимся без нескольких подтверждённых эпизодов. В итоговом отчёте явно "
-        "укажи список/диапазон охваченных раундов и отдели факты от интерпретаций."
+    prompt = (
+        "Выполни полный персональный VOD review ВСЕХ раундов одним ответом. "
+        "Не пропускай номера раундов из round_coverage. Для каждого значимого раунда "
+        "укажи факты, решение, последствия и сильные действия; ошибкой называй только "
+        "то, что подтверждается несколькими независимыми фактами. Сопоставь повторяющиеся "
+        "паттерны, но не выдумывай видимость, коммуникацию, мышь или намерения. "
+        "Не делай вывод о tap/burst/spray как об ошибке без дистанции, оружия и контекста дуэли. "
+        "В конце дай 3 приоритета с конкретным триггером и упражнением, а также ограничения DEM. "
+        "Ответ по-русски, предметно, без пересказа всего killfeed. "
+        "Оформление: короткие заголовки строкой без символов Markdown: Итог, Сильные стороны, Ошибки, "
+        "Разбор раундов, Приоритеты, Ограничения. Между разделами пустая строка. "
+        "Под заголовками короткие пункты с дефисом, один тезис на пункт, максимум 2-3 предложения. "
+        "Для раунда начинай пункт с 'Раунд N —'. Не используй таблицы, звёздочки, декоративные разделители, "
+        "слеши для перечислений и длинные сплошные абзацы. Не повторяй один вывод в разных разделах. "
+        "Укажи, какие раунды реально охвачены.\n\n"
+        + json.dumps(review_facts, ensure_ascii=False, separators=(",", ":"))
     )
-    final_prompt = (
-        "Собери единый персональный VOD review по всем пакетам. Каждый раунд из round_coverage "
-        "должен быть учтён; не добавляй выводы, которых нет в данных или промежуточных разборах.\n\n"
-        + json.dumps(synthesis_facts, ensure_ascii=False)
-    )
-    payload = {"model": model.strip(), "system": final_system, "prompt": final_prompt,
-               "stream": False, "reasoning_effort": "low", "max_output_tokens": 2500, "options": {"temperature": 0.2, "num_ctx": 32768}}
-    answer = _cloud_text(payload, api_key, model, 600, provider, url)
+    payload = {
+        "model": model.strip(), "system": system, "prompt": prompt,
+        "stream": False, "reasoning_effort": "low",
+        "max_output_tokens": 8192, "options": {"temperature": 0.15},
+    }
+    answer = _cloud_text(payload, api_key, model, 240, provider, url)
+    batch_reviews = [{"rounds": [item.get("round") for item in compact_rounds], "review": answer}]
     return {
         "text": answer, "model": model,
         "coverage": {"rounds_total": len(rounds), "rounds_reviewed": sum(len(x["rounds"]) for x in batch_reviews),
-                     "batches": len(batch_reviews), "rounds": [item.get("round") for item in rounds],
+                     "batches": 1, "rounds": [item.get("round") for item in rounds],
                      "kill_events": len(analysis.get("kill_events") or analysis.get("kills") or []),
                      "unassigned_kill_events": len(facts["unassigned_kill_events"]),
                      "utility_trajectories": len(trajectories),

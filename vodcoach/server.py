@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-import logging
 import base64
-import re
-import os
-import sys
-import json
-import subprocess
-import uuid
-import gzip
-import bz2
-import shutil
 import hashlib
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
 import threading
+import time
+import uuid
+from contextlib import asynccontextmanager
 from importlib.util import find_spec
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -24,21 +23,43 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import __version__, llm, parser
+from . import __version__, llm
+from .ai_cache import AICache
+from .coach_library import CoachLibrary
+from .demo_files import DemoSizeLimitError, prepare_demo_file
 from .jobs import JobBusy, JobManager
-from .perf import machine_info
+from .local_training import LocalTrainingData
 from .paths import ensure_dirs, is_portable
+from .perf import machine_info
+from .pro_knowledge import ProKnowledge
+from .recurring import recurring_patterns
+from .replay_crosscheck import diagnose_demo
 from .report import save_report
 from .settings import Settings
-from .ai_cache import AICache
-from .recurring import recurring_patterns
+from .shared_knowledge import SharedKnowledge
+from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
 from .store import Store
 from .sync import export_bundle, import_bundle
 from .training import build_plan
-from .pro_knowledge import ProKnowledge
-from .shared_knowledge import SharedKnowledge
-from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
-from .replay_crosscheck import diagnose_demo
+
+
+def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict | None:
+    """Return a cache key only when the parsed match has a verified unique identity.
+
+    Older/imported analysis payloads may not contain match_id. Caching those by
+    player+map can return another match's coaching report, so they must bypass cache.
+    """
+    match_id = str(analysis.get("match_id") or "").strip()
+    steamid = str(analysis.get("steamid") or "").strip()
+    if not match_id or not steamid:
+        return None
+    return {
+        "match_id": match_id,
+        "steamid": steamid,
+        "provider": provider,
+        "model": model,
+        "prompt_revision": "full-match-review-v3",
+    }
 
 
 def web_dir() -> Path:
@@ -79,7 +100,8 @@ class DemoExplainReq(BaseModel):
 
 
 class PathReq(BaseModel):
-    path: str
+    path: str = ""
+    match_id: str = ""
 
 
 class Map3DReq(BaseModel):
@@ -109,6 +131,31 @@ class ProSearchReq(BaseModel):
     limit: int = 5
 
 
+class TrainingExampleReq(BaseModel):
+    example: dict
+
+
+class CoachYouTubeReq(BaseModel):
+    url: str
+
+
+class CoachVideoReq(BaseModel):
+    path: str
+
+
+class CoachTranscriptReq(BaseModel):
+    title: str
+    text: str
+    source_url: str = ""
+    segments: list[dict] = []
+    tags: list[str] = []
+
+
+class CoachSearchReq(BaseModel):
+    query: str
+    limit: int = 8
+
+
 log = logging.getLogger('vodcoach.server')
 DEMO_SUFFIXES = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
 
@@ -125,6 +172,8 @@ def _drives() -> list:
 def _configured_ai_model(config: dict, task: str = "demo") -> str:
     if config.get("ai_provider") == "ollama":
         return str(config.get("ollama_model") or "qwen2.5:7b-instruct")
+    if config.get("ai_provider") == "deepseek":
+        return str(config.get("ai_model") or "deepseek-flash")
     selected = str(config.get("ai_model") or "gpt-6.2-sol")
     # Use Luna for a short single-finding explanation when Sol is the default.
     if selected == "gpt-6.2-sol" and task == "finding":
@@ -134,13 +183,21 @@ def _configured_ai_model(config: dict, task: str = "demo") -> str:
 
 def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
                max_job_seconds: float | None = None) -> FastAPI:
-    app = FastAPI(title="VOD Coach PRO", version=__version__)
+    @asynccontextmanager
+    async def lifespan(_app):
+        yield
+        shutdown_resources()
+
+    app = FastAPI(title="VOD Coach PRO", version=__version__, lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     dirs = ensure_dirs()
     settings = Settings(dirs["home"] / "settings.json")
-    store = store or Store()
+    configured_db = str(settings.get().get("database_path") or "").strip()
+    database_file = Path(configured_db).expanduser() if configured_db else dirs["data"] / "vodcoach.sqlite"
+    store = store or Store(database_file)
     kw = {"max_seconds": max_job_seconds} if max_job_seconds else {}
     pro_knowledge = ProKnowledge(dirs["data"] / "pro_knowledge.sqlite3", dirs["data"] / "pro_demos")
+    coach_library = CoachLibrary(dirs["data"] / "coach_library.sqlite3", dirs["data"] / "coach_media")
     if loader is not None:      # injected loader (tests/dev): thread mode, cannot be interrupted mid-parse
         manager = JobManager(store, dirs, mode="thread", loader=loader,
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
@@ -149,11 +206,43 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                              loader_spec=loader_spec or "vodcoach.parser:load_demo",
                              on_analysis_saved=pro_knowledge.learn_file, **kw)
     app.state.jobs = manager
+
+    def shutdown_resources():
+        external_process_shutdown_event.set()
+        with external_process_lock:
+            active_extractors = list(external_processes)
+        for process in active_extractors:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                except OSError:
+                    log.warning("Не удалось остановить Source2Viewer при завершении приложения", exc_info=True)
+        for process in active_extractors:
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+            except OSError:
+                log.warning("Ошибка ожидания Source2Viewer при завершении приложения", exc_info=True)
+        pro_knowledge.shutdown()
+        manager.shutdown()
+        local_training.close()
+        store.close()
     faceit_cache: dict[str, tuple[float, dict | None]] = {}
     faceit_cache_lock = threading.Lock()
     map_preparation_lock = threading.Lock()
+    source2viewer_lock = threading.Lock()
+    external_process_lock = threading.Lock()
+    external_processes: set[subprocess.Popen] = set()
+    external_process_shutdown_event = threading.Event()
+    agent_preparation_lock = threading.Lock()
+    replay_parse_lock = threading.Lock()
     map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
+    app.state.coach_library = coach_library
+    local_training = LocalTrainingData(dirs['data'] / 'local_training.sqlite3')
+    app.state.local_training = local_training
     shared_knowledge = SharedKnowledge(dirs["data"] / "shared_knowledge.sqlite3")
     ai_cache = AICache(dirs["data"] / "ai_cache.sqlite3")
     app.state.ai_cache = ai_cache
@@ -177,12 +266,17 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
              "evidence_note": "Исторический пример из общей базы; не доказательство для текущего эпизода."}
             for row in found["matches"] if row["similarity"] > 0
         ][:3]
+        try:
+            enriched["coach_method_references"] = coach_library.context_for_analysis(enriched, limit=6)
+        except Exception:
+            log.exception("Coach library retrieval failed")
+            enriched["coach_method_references"] = []
         return enriched
 
     @app.exception_handler(Exception)
     async def unhandled(request, exc):
         log.exception("Необработанная ошибка в %s", request.url.path)
-        return JSONResponse(status_code=500, content={"detail": f"Внутренняя ошибка: {type(exc).__name__}: {exc}. Журнал: {dirs['logs'] / 'vodcoach.log'}"})
+        return JSONResponse(status_code=500, content={"detail": "Внутренняя ошибка сервера. Подробности записаны в vodcoach.log."})
 
     @app.get("/api/browse")
     def browse(path: str = ""):
@@ -242,6 +336,26 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             log.exception("Не удалось загрузить радар карты %s", map_name)
             raise HTTPException(503, f"Не удалось получить радар карты: {exc}") from exc
 
+    @app.get("/api/local-training/status")
+    def local_training_status():
+        return local_training.status()
+
+    @app.get("/api/local-training/examples")
+    def local_training_examples(limit: int = 100):
+        return local_training.list(limit)
+
+    @app.post("/api/local-training/examples")
+    def local_training_add(req: TrainingExampleReq):
+        try:
+            return local_training.add(req.example)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/local-training/export.jsonl")
+    def local_training_export():
+        return Response(local_training.export_jsonl(), media_type="application/x-ndjson",
+                        headers={"Content-Disposition": "attachment; filename=vodcoach-reviewed-examples.jsonl"})
+
     def public_settings():
         data = settings.get()
         data["ai_key_configured"] = bool(data.pop("ai_api_key", ""))
@@ -262,49 +376,84 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             "secondary_parser": find_spec("demoparser2") is not None,
         }
 
+    def replay_cache_path(match_id: str) -> Path:
+        # Match IDs are the same content-derived SHA-1 prefix used by go_parser._to_match.
+        # The parser version belongs in the cache filename so format changes invalidate old data.
+        if not re.fullmatch(r"[0-9a-f]{16}", match_id):
+            raise HTTPException(400, "Некорректный match_id")
+        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v6.pb"
+
+    @app.get("/api/3d-viewer/replay/{match_id}")
+    def get_3d_replay(match_id: str):
+        """Open an already parsed replay by stable match ID, without the original .dem."""
+        cached = replay_cache_path(match_id)
+        if not cached.is_file() or cached.stat().st_size <= 0:
+            raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены")
+        return FileResponse(
+            cached, media_type="application/octet-stream",
+            headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",
+                     "X-VOD-Match-ID": match_id},
+        )
+
     @app.post("/api/3d-viewer/parse")
     def parse_3d_demo(req: PathReq):
+        out_dir = dirs["data"] / "3d_replay"
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        # A match ID is sufficient to reopen the durable replay. The source demo is
+        # deliberately not required once the protobuf has been committed.
+        if req.match_id:
+            cached = replay_cache_path(req.match_id)
+            if cached.is_file() and cached.stat().st_size > 0:
+                return FileResponse(
+                    cached, media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",
+                             "X-VOD-Match-ID": req.match_id},
+                )
+            # A deep link may carry both the stable ID and original source path.
+            # If this is the first 3D open, parse the source and verify its identity below.
+            if not req.path:
+                raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены; открой исходную демку один раз")
+
+        if not req.path:
+            raise HTTPException(400, "Укажи путь к демке или match_id")
         source_demo = Path(req.path).expanduser().resolve()
         name = source_demo.name.lower()
         supported = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
         if not source_demo.is_file() or not name.endswith(supported):
             raise HTTPException(400, "Для 3D Replay выбери файл .dem, .dem.gz, .dem.bz2 или .dem.zst")
+
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
         parser_exe = base / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
         if not parser_exe.is_file():
             raise HTTPException(503, "Компонент 3D-парсера не установлен в этой сборке")
-        out_dir = dirs["data"] / "3d_replay"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        stat = source_demo.stat()
-        cache_identity = f"cs2-replay-parser-v3-world-sampling-16hz|{source_demo}|{stat.st_size}|{stat.st_mtime_ns}"
-        cache_key = hashlib.sha256(cache_identity.encode("utf-8")).hexdigest()
-        cached = out_dir / f"replay-{cache_key}.pb"
-        if cached.is_file() and cached.stat().st_size > 0:
-            return FileResponse(cached, media_type="application/octet-stream",
-                                headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT"})
+
         token = uuid.uuid4().hex
         output = out_dir / f"replay-{token}.pb"
         unpacked = out_dir / f"demo-{token}.dem"
-        demo_to_parse = source_demo
+        if not replay_parse_lock.acquire(blocking=False):
+            raise HTTPException(409, "3D-парсер уже обрабатывает другую демку. Дождись завершения текущего разбора.")
         try:
-            if name.endswith(".dem.gz"):
-                with gzip.open(source_demo, "rb") as src, unpacked.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_parse = unpacked
-            elif name.endswith(".dem.bz2"):
-                with bz2.open(source_demo, "rb") as src, unpacked.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_parse = unpacked
-            elif name.endswith((".dem.zst", ".dem.zstd")):
-                import zstandard
-                with source_demo.open("rb") as compressed, unpacked.open("wb") as dst:
-                    with zstandard.ZstdDecompressor().stream_reader(compressed) as src:
-                        shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_parse = unpacked
-            completed = subprocess.run(
+            demo_to_parse = prepare_demo_file(source_demo, unpacked)
+            # Match this ID to the one generated by vodcoach.go_parser for analysis.
+            digest = hashlib.sha1()
+            with demo_to_parse.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            match_id = digest.hexdigest()[:16]
+            if req.match_id and req.match_id != match_id:
+                raise HTTPException(409, "Переданная демка не соответствует match_id выбранного анализа")
+            cached = replay_cache_path(match_id)
+            if cached.is_file() and cached.stat().st_size > 0:
+                return FileResponse(
+                    cached, media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",
+                             "X-VOD-Match-ID": match_id},
+                )
+
+            completed = _run_external_process(
                 [str(parser_exe), str(demo_to_parse), "--output", str(output)],
-                cwd=str(parser_exe.parent), capture_output=True, text=True, timeout=900,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                cwd=parser_exe.parent, timeout=900,
             )
             if completed.returncode != 0:
                 detail = completed.stderr.strip() or completed.stdout.strip() or "3D parser failed"
@@ -316,15 +465,130 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             if not output.is_file() or output.stat().st_size == 0:
                 raise HTTPException(500, "3D-парсер не создал replay-файл")
             output.replace(cached)
-            return FileResponse(cached, media_type="application/octet-stream",
-                                headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS"})
+            return FileResponse(
+                cached, media_type="application/octet-stream",
+                headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS",
+                         "X-VOD-Match-ID": match_id},
+            )
         except subprocess.TimeoutExpired as e:
             raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
-        except (OSError, EOFError) as e:
+        except DemoSizeLimitError as e:
+            raise HTTPException(413, str(e)) from e
+        except (OSError, EOFError, ValueError) as e:
             raise HTTPException(422, f"Не удалось распаковать демку: {e}") from e
         finally:
-            output.unlink(missing_ok=True)
+            try:
+                output.unlink(missing_ok=True)
+                unpacked.unlink(missing_ok=True)
+            finally:
+                replay_parse_lock.release()
+
+    @app.post("/api/3d-viewer/voice")
+    def extract_replay_voice(req: PathReq):
+        """Return cached local voice tracks, or extract them from a verified source demo."""
+        if not re.fullmatch(r"[0-9a-f]{16}", req.match_id):
+            raise HTTPException(400, "Сначала открой 3D Replay")
+
+        root = dirs["data"] / "3d_voice" / req.match_id
+        marker = root / "complete.json"
+
+        def cached_tracks():
+            # The marker is written only after extraction completes. Recover safely
+            # from WAV files if an older/partially cleaned cache lost its marker.
+            ids: list[str] = []
+            if marker.is_file():
+                try:
+                    value = json.loads(marker.read_text(encoding="utf-8"))
+                    if isinstance(value, list):
+                        ids = [sid for sid in value
+                               if isinstance(sid, str) and re.fullmatch(r"[0-9]{17}", sid)]
+                except (OSError, ValueError, TypeError):
+                    ids = []
+            if not ids and root.is_dir():
+                ids = [p.stem for p in root.glob("*.wav")
+                       if re.fullmatch(r"[0-9]{17}", p.stem)]
+            ids = sorted({sid for sid in ids if (root / (sid + ".wav")).is_file()
+                          and (root / (sid + ".wav")).stat().st_size > 44})
+            return ids
+
+        def response_for(ids: list[str]):
+            return {"status": "ready" if ids else "no_voice", "tracks": [
+                {"steam_id": sid, "url": f"/api/3d-viewer/voice/{req.match_id}/{sid}"}
+                for sid in ids
+            ]}
+
+        root.mkdir(parents=True, exist_ok=True)
+        existing = cached_tracks()
+        if marker.is_file() or existing:
+            return response_for(existing)
+
+        if not req.path:
+            return {"status": "source_missing", "tracks": []}
+        source = Path(req.path).expanduser().resolve()
+        if not source.is_file() or not source.name.lower().endswith(DEMO_SUFFIXES):
+            raise HTTPException(400, "Укажи исходную демку для извлечения голосов")
+
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+        extractor = base / "tools" / "voice-extractor" / "csgove.exe"
+        if not extractor.is_file():
+            extractor = dirs["data"] / "voice-extractor" / "csgove.exe"
+        if not extractor.is_file():
+            return {"status": "extractor_missing", "tracks": []}
+
+        if not replay_parse_lock.acquire(blocking=False):
+            raise HTTPException(409, "Дождись завершения текущего разбора")
+        unpacked = root / f"source-{uuid.uuid4().hex}.dem"
+        staging = root / f"tmp-{uuid.uuid4().hex}"
+        try:
+            # Another request may have populated the cache while this request
+            # waited to acquire the shared parser/extractor lock.
+            existing = cached_tracks()
+            if marker.is_file() or existing:
+                return response_for(existing)
+
+            demo = prepare_demo_file(source, unpacked)
+            digest = hashlib.sha1()
+            with demo.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest()[:16] != req.match_id:
+                raise HTTPException(409, "Демка не соответствует матчу")
+
+            staging.mkdir()
+            completed = _run_external_process(
+                [str(extractor), "-mode", "split-full", "-output", str(staging), str(demo)],
+                cwd=extractor.parent, timeout=900,
+            )
+            if completed.returncode != 0:
+                raise HTTPException(422, "Ошибка извлечения голосов: " + (completed.stderr or completed.stdout or "")[:800])
+            tracks = []
+            for wav in staging.glob("*.wav"):
+                match = re.search(r"(?<![0-9])([0-9]{17})(?![0-9])", wav.stem)
+                if match and wav.stat().st_size > 44:
+                    sid = match.group(1)
+                    destination = root / (sid + ".wav")
+                    wav.replace(destination)
+                    tracks.append(sid)
+            marker_tmp = root / f"complete-{uuid.uuid4().hex}.tmp"
+            marker_tmp.write_text(json.dumps(sorted(set(tracks))), encoding="utf-8")
+            marker_tmp.replace(marker)
+            return response_for(cached_tracks())
+        except subprocess.TimeoutExpired as e:
+            raise HTTPException(504, "Извлечение голосов превысило лимит времени") from e
+        finally:
             unpacked.unlink(missing_ok=True)
+            import shutil
+            shutil.rmtree(staging, ignore_errors=True)
+            replay_parse_lock.release()
+
+    @app.get("/api/3d-viewer/voice/{match_id}/{steam_id}")
+    def replay_voice_track(match_id: str, steam_id: str):
+        if not re.fullmatch(r"[0-9a-f]{16}", match_id) or not re.fullmatch(r"[0-9]{17}", steam_id):
+            raise HTTPException(400, "Некорректный идентификатор")
+        track = dirs["data"] / "3d_voice" / match_id / (steam_id + ".wav")
+        if not track.is_file():
+            raise HTTPException(404, "Голосовая дорожка не найдена")
+        return FileResponse(track, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/3d-viewer/diagnostics")
     def diagnose_3d_demo(req: PathReq):
@@ -334,22 +598,12 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if not source_demo.is_file() or not name.endswith(DEMO_SUFFIXES):
             raise HTTPException(400, "Выбери файл демки CS2")
         temporary = dirs["data"] / "3d_replay" / f"crosscheck-{uuid.uuid4().hex}.dem"
+        temporary.parent.mkdir(parents=True, exist_ok=True)
         demo_to_check = source_demo
+        if not replay_parse_lock.acquire(blocking=False):
+            raise HTTPException(409, "3D-парсер уже обрабатывает другую демку. Дождись завершения текущего разбора.")
         try:
-            if name.endswith(".dem.gz"):
-                with gzip.open(source_demo, "rb") as src, temporary.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_check = temporary
-            elif name.endswith(".dem.bz2"):
-                with bz2.open(source_demo, "rb") as src, temporary.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_check = temporary
-            elif name.endswith((".dem.zst", ".dem.zstd")):
-                import zstandard
-                with source_demo.open("rb") as compressed, temporary.open("wb") as dst:
-                    with zstandard.ZstdDecompressor().stream_reader(compressed) as src:
-                        shutil.copyfileobj(src, dst, length=1024 * 1024)
-                demo_to_check = temporary
+            demo_to_check = prepare_demo_file(source_demo, temporary)
             try:
                 return diagnose_demo(demo_to_check)
             except ImportError as exc:
@@ -357,10 +611,53 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             except Exception as exc:
                 log.exception("demoparser2 cross-check failed")
                 raise HTTPException(422, f"Независимая проверка демки не удалась: {exc}") from exc
-        except (OSError, EOFError) as exc:
+        except DemoSizeLimitError as exc:
+            raise HTTPException(413, str(exc)) from exc
+        except (OSError, EOFError, ValueError) as exc:
             raise HTTPException(422, f"Не удалось распаковать демку: {exc}") from exc
         finally:
-            temporary.unlink(missing_ok=True)
+            try:
+                temporary.unlink(missing_ok=True)
+            finally:
+                replay_parse_lock.release()
+
+    def _run_external_process(args: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
+        if external_process_shutdown_event.is_set():
+            raise RuntimeError("Приложение завершает работу; запуск Source2Viewer отменён")
+        process = subprocess.Popen(
+            args, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        with external_process_lock:
+            if external_process_shutdown_event.is_set():
+                process.terminate()
+            else:
+                external_processes.add(process)
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+            return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+        except subprocess.TimeoutExpired as exc:
+            if process.poll() is None:
+                process.terminate()
+            try:
+                stdout, stderr = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
+            raise subprocess.TimeoutExpired(args, timeout, output=stdout, stderr=stderr) from exc
+        except BaseException:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+            raise
+        finally:
+            with external_process_lock:
+                external_processes.discard(process)
 
     def _steam_cs2_candidates() -> list[Path]:
         roots: list[Path] = []
@@ -398,10 +695,73 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         for candidate in candidates:
             root = candidate.resolve()
             vpk = root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
-            if root.name.lower() == "counter-strike global offensive" and vpk.is_file():
+            if vpk.is_file() and (root / "game" / "csgo" / "gameinfo.gi").is_file():
                 settings.update({"cs2_game_path": str(root)})
                 return root
-        raise HTTPException(404, "Не найдена установленная карта CS2. Укажи папку steamapps\\common\\Counter-Strike Global Offensive.")
+        raise HTTPException(404, "Не найдена установленная карта CS2. Укажи корневую папку игры, содержащую game/csgo/maps.")
+
+    def _inspect_cs2_root(root: Path) -> dict:
+        root = root.expanduser().resolve()
+        gameinfo = root / "game" / "csgo" / "gameinfo.gi"
+        windows_engine = root / "game" / "bin" / "win64" / "cs2.exe"
+        linux_engine = root / "game" / "cs2.sh"
+        pak = root / "game" / "csgo" / "pak01_dir.vpk"
+        tools_launcher = root / "game" / "bin" / "win64" / "csgocfg.exe"
+        engine = windows_engine if windows_engine.is_file() else linux_engine
+        valid = gameinfo.is_file() and engine.is_file()
+        return {"root": str(root), "valid": valid,
+                "gameinfo": str(gameinfo) if gameinfo.is_file() else None,
+                "engine": str(engine) if engine.is_file() else None,
+                "base_vpk": str(pak) if pak.is_file() else None,
+                "workshop_tools_launcher": str(tools_launcher) if tools_launcher.is_file() else None,
+                "workshop_tools_installed": tools_launcher.is_file(),
+                "missing": [x for x, ok in (("game/csgo/gameinfo.gi", gameinfo.is_file()),
+                    ("game/bin/win64/cs2.exe or game/cs2.sh", engine.is_file())) if not ok]}
+
+    @app.get("/api/cs2/installations")
+    def cs2_installations():
+        saved = settings.get().get("cs2_game_path", "")
+        candidates = ([Path(saved)] if saved else []) + _steam_cs2_candidates()
+        found, seen = [], set()
+        for candidate in candidates:
+            try:
+                key = str(candidate.resolve()).lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                info = _inspect_cs2_root(candidate)
+                if info["valid"]:
+                    found.append(info)
+            except OSError:
+                continue
+        return {"installations": found, "saved_path": saved, "steam_detected": bool(found),
+                "message": None if found else "CS2 не найден автоматически. Укажи корневую папку игры."}
+
+    @app.post("/api/cs2/installation")
+    def set_cs2_installation(req: PathReq):
+        root = Path(req.path).expanduser()
+        if not root.is_dir():
+            raise HTTPException(404, "Папка игры не найдена")
+        info = _inspect_cs2_root(root)
+        if not info["valid"]:
+            raise HTTPException(400, "Не найдены game/csgo/gameinfo.gi и исполняемый файл CS2.")
+        settings.update({"cs2_game_path": info["root"]})
+        return {"saved": True, **info}
+
+    def _source2viewer_executable() -> Path:
+        return Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+
+    def _export_cache_key(asset: Path) -> str:
+        extractor = _source2viewer_executable()
+        if not extractor.is_file():
+            raise HTTPException(503, "Не установлен Source 2 Viewer CLI")
+        asset_stat = asset.stat()
+        extractor_stat = extractor.stat()
+        identity = "|".join((
+            str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
+            str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
+        ))
+        return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
 
     def _map_result(map_name: str, cache_key: str) -> dict:
         return {"status": "ready", "map_name": map_name,
@@ -409,21 +769,20 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     def _extract_3d_map(map_name: str, vpk: Path, cache: Path, scene: Path, marker: Path) -> None:
         try:
-            extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+            extractor = _source2viewer_executable()
             if not extractor.is_file():
                 raise RuntimeError("Не установлен Source 2 map extractor")
             cache.mkdir(parents=True, exist_ok=True)
             marker.unlink(missing_ok=True)
             args = [
                 str(extractor), "-i", str(vpk), "-o", str(cache), "-d",
+                "--game", str(vpk.parents[1]),
                 "--vpk_filepath", f"maps/{map_name}.vmap_c",
                 "--gltf_export_format", "gltf", "--gltf_export_materials",
                 "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
             ]
-            completed = subprocess.run(
-                args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=1800,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            with source2viewer_lock:
+                completed = _run_external_process(args, cwd=extractor.parent, timeout=1800)
             if completed.returncode != 0 or not scene.is_file():
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
@@ -440,20 +799,27 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "error", "error": str(exc)}
 
     @app.post("/api/3d-viewer/map")
-    def prepare_3d_map(req: Map3DReq):
+    def prepare_3d_map(req: Map3DReq, status_only: bool = False):
         map_name = req.map_name.strip().lower()
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
             raise HTTPException(400, "Неподдерживаемое имя карты CS2")
         game_root = _resolve_cs2_root(req.game_path, map_name)
         vpk = game_root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
-        stat = vpk.stat()
-        cache_key = f"{stat.st_size}-{int(stat.st_mtime)}"
+        cache_key = _export_cache_key(vpk)
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
         scene = cache / "maps" / f"{map_name}.gltf"
         marker = cache / ".extraction-complete"
         if scene.is_file() and marker.is_file():
             return _map_result(map_name, cache_key)
         job_key = f"{map_name}:{cache_key}"
+        if status_only:
+            with map_preparation_lock:
+                job = map_preparation_jobs.get(job_key)
+                if job is not None:
+                    return {"status": job.get("status", "preparing"), "map_name": map_name,
+                            "job_id": cache_key, "error": job.get("error", "")}
+            return {"status": "error", "map_name": map_name, "job_id": cache_key,
+                    "error": "Подготовка карты была прервана. Запусти её повторно."}
         with map_preparation_lock:
             job = map_preparation_jobs.get(job_key)
             if job is None or job.get("status") == "error":
@@ -461,12 +827,16 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 worker = threading.Thread(
                     target=_extract_3d_map, args=(map_name, vpk, cache, scene, marker),
                     name=f"cs2-map-{map_name}", daemon=True)
-                worker.start()
+                try:
+                    worker.start()
+                except RuntimeError as exc:
+                    map_preparation_jobs[job_key] = {"status": "error", "error": str(exc)}
+                    raise HTTPException(503, "Не удалось запустить подготовку 3D-карты") from exc
         return {"status": "preparing", "map_name": map_name, "job_id": cache_key}
 
     @app.get("/api/3d-viewer/map/{map_name}/{cache_key}")
     def three_d_map_status(map_name: str, cache_key: str):
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"[0-9]+-[0-9]+", cache_key):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+|[0-9]+-[0-9]+)", cache_key):
             raise HTTPException(400, "Некорректный идентификатор подготовки карты")
         job_key = f"{map_name}:{cache_key}"
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
@@ -482,8 +852,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             return {"status": job.get("status", "preparing"), "map_name": map_name,
                     "error": job.get("error", "")}
 
-    @app.post("/api/3d-viewer/agents")
-    def prepare_3d_agents(req: Map3DReq):
+    def _prepare_3d_agents(req: Map3DReq):
         """Export default CT/T agent models from the user's local CS2 VPK; never redistribute game assets."""
         map_name = req.map_name.strip().lower()
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
@@ -492,59 +861,145 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         pak = game_root / "game" / "csgo" / "pak01_dir.vpk"
         if not pak.is_file():
             raise HTTPException(404, "Не найден локальный pak01_dir.vpk CS2")
-        stat = pak.stat()
-        cache_key = f"{stat.st_size}-{int(stat.st_mtime)}"
+        cache_key = _export_cache_key(pak)
         cache = dirs["data"] / "3d_agents" / cache_key
         cache.mkdir(parents=True, exist_ok=True)
-        extractor = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+        extractor = _source2viewer_executable()
         if not extractor.is_file():
             raise HTTPException(503, "Не установлен Source 2 model extractor")
+        def glb_has_meshes(asset: Path) -> bool:
+            try:
+                with asset.open("rb") as stream:
+                    header = stream.read(12)
+                    if len(header) != 12 or header[:4] != b"glTF":
+                        return False
+                    chunk_size = int.from_bytes(stream.read(4), "little")
+                    chunk_type = int.from_bytes(stream.read(4), "little")
+                    if chunk_type != 0x4E4F534A or chunk_size > 16 * 1024 * 1024:
+                        return False
+                    document = json.loads(stream.read(chunk_size).decode("utf-8").rstrip(" \\0"))
+                    return isinstance(document, dict) and bool(document.get("meshes"))
+            except (OSError, ValueError, UnicodeDecodeError):
+                return False
+
+        def glb_has_agent_animations(asset: Path) -> bool:
+            try:
+                with asset.open("rb") as stream:
+                    header = stream.read(12)
+                    if len(header) != 12 or header[:4] != b"glTF":
+                        return False
+                    chunk_size = int.from_bytes(stream.read(4), "little")
+                    chunk_type = int.from_bytes(stream.read(4), "little")
+                    if chunk_type != 0x4E4F534A or chunk_size > 16 * 1024 * 1024:
+                        return False
+                    document = json.loads(stream.read(chunk_size).decode("utf-8").rstrip(" \\0"))
+                    if not isinstance(document, dict):
+                        return False
+                    names = [str(item.get("name", "")).lower() for item in document.get("animations", [])]
+                    return (
+                        any(re.search(r"idle|stand", name) for name in names) and
+                        any(re.search(r"walk|run|move", name) for name in names)
+                    )
+            except (OSError, ValueError, UnicodeDecodeError, AttributeError):
+                return False
+
         model_paths = {
-            "ct": ("agents/models/ctm_sas/ctm_sas_variantf.vmdl_c",
-                   "agents/models/ctm_sas/ctm_sas.vmdl_c"),
-            "t": ("agents/models/tm_leet/tm_leet_varianta.vmdl_c",
-                  "agents/models/tm_phoenix/tm_phoenix.vmdl_c"),
+            "ct": (
+                "agents/models/ctm_sas/ctm_sas_variantf.vmdl_c",
+                "agents/models/ctm_sas/ctm_sas.vmdl_c",
+                "agents/models/ctm_swat/ctm_swat.vmdl_c",
+                "agents/models/ctm_fbi/ctm_fbi.vmdl_c",
+            ),
+            "t": (
+                "agents/models/tm_leet/tm_leet_varianta.vmdl_c",
+                "agents/models/tm_leet/tm_leet.vmdl_c",
+                "agents/models/tm_phoenix/tm_phoenix.vmdl_c",
+                "agents/models/tm_anarchist/tm_anarchist.vmdl_c",
+            ),
         }
         available = {}
         warnings = []
         for side, candidates in model_paths.items():
+            export_deadline = time.monotonic() + 900
             output = cache / f"{side}.glb"
-            if not output.is_file() or output.stat().st_size == 0:
+            if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output)):
                 output.unlink(missing_ok=True)
-                last_error = "Модель не найдена в VPK"
+            if not output.is_file():
+                last_error = "Модель не найдена в VPK или GLB без геометрии"
+                exported = False
                 for model_path in candidates:
-                    args = [
-                        str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
-                        "--gltf_export_format", "glb", "--gltf_export_materials",
-                        "--gltf_textures_adapt", "--gltf_animation_list", "idle,walk,run",
-                    ]
-                    try:
-                        completed = subprocess.run(
-                            args, cwd=str(extractor.parent), capture_output=True, text=True, timeout=600,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                        )
-                    except subprocess.TimeoutExpired:
-                        last_error = "Экспорт модели превысил лимит времени"
-                        continue
-                    if completed.returncode == 0 and output.is_file() and 0 < output.stat().st_size <= 100 * 1024 * 1024:
-                        last_error = ""
+                    for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
+                        for animation_filter in ("idle,walk,run", "disabled", None):
+                            remaining = export_deadline - time.monotonic()
+                            if remaining <= 0:
+                                last_error = "Экспорт модели превысил общий лимит 15 минут"
+                                break
+                            output.unlink(missing_ok=True)
+                            args = [
+                                str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
+                                "--game", str(pak.parent),
+                                "--gltf_export_format", "glb", "--gltf_export_materials",
+                                "--gltf_textures_adapt",
+                            ]
+                            if animation_filter != "disabled":
+                                args.append("--gltf_export_animations")
+                            if animation_filter and animation_filter != "disabled":
+                                args.extend(["--gltf_animation_list", animation_filter])
+                            if mesh_filter:
+                                args.extend(["--gltf_mesh_list", mesh_filter])
+                            try:
+                                with source2viewer_lock:
+                                    remaining = export_deadline - time.monotonic()
+                                    if remaining <= 0:
+                                        last_error = "Экспорт модели превысил общий лимит 15 минут"
+                                        break
+                                    completed = _run_external_process(
+                                        args, cwd=extractor.parent, timeout=min(600, max(1, int(remaining)))
+                                    )
+                            except subprocess.TimeoutExpired:
+                                last_error = "Экспорт модели превысил лимит времени"
+                                continue
+                            if (
+                                completed.returncode == 0 and output.is_file() and
+                                0 < output.stat().st_size <= 100 * 1024 * 1024 and
+                                glb_has_meshes(output) and
+                                (animation_filter == "disabled" or glb_has_agent_animations(output))
+                            ):
+                                last_error = ""
+                                exported = True
+                                break
+                            output.unlink(missing_ok=True)
+                            last_error = (
+                                completed.stderr or completed.stdout or
+                                "Source 2 export did not produce a GLB with mesh geometry"
+                            ).strip()[-500:]
+                        if exported or time.monotonic() >= export_deadline:
+                            break
+                    if exported or time.monotonic() >= export_deadline:
                         break
-                    output.unlink(missing_ok=True)
-                    last_error = (completed.stderr or completed.stdout or "Source 2 model export failed").strip()[-500:]
                 if last_error:
                     warnings.append(f"{side.upper()}: {last_error}")
                     continue
-            if output.stat().st_size > 100 * 1024 * 1024:
+            if output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output):
                 output.unlink(missing_ok=True)
-                warnings.append(f"{side.upper()}: экспорт превышает лимит 100 MiB")
+                warnings.append(f"{side.upper()}: GLB без геометрии или экспорт превышает лимит 100 MiB")
                 continue
             available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
-        return {"available": len(available) == 2, "models": available, "warnings": warnings,
+        return {"available": bool(available), "models": available, "warnings": warnings,
                 "source": "local_cs2_install"}
+
+    @app.post("/api/3d-viewer/agents")
+    def prepare_3d_agents(req: Map3DReq):
+        if not agent_preparation_lock.acquire(blocking=False):
+            raise HTTPException(409, "Экспорт моделей агентов уже выполняется. Дождитесь его завершения.")
+        try:
+            return _prepare_3d_agents(req)
+        finally:
+            agent_preparation_lock.release()
 
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
     def serve_3d_agent_asset(cache_key: str, asset_name: str):
-        if not re.fullmatch(r"[0-9]+-[0-9]+", cache_key) or asset_name not in ("ct.glb", "t.glb"):
+        if not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key) or asset_name not in ("ct.glb", "t.glb"):
             raise HTTPException(400, "Некорректный путь к модели агента")
         root = (dirs["data"] / "3d_agents" / cache_key).resolve()
         target = (root / asset_name).resolve()
@@ -555,7 +1010,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")
     def serve_3d_map_asset(map_name: str, cache_key: str, asset_path: str):
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"[0-9]+-[0-9]+", cache_key):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key):
             raise HTTPException(400, "Некорректный путь к ресурсу карты")
         root = (dirs["data"] / "3d_maps" / map_name / cache_key).resolve()
         target = (root / asset_path).resolve()
@@ -624,6 +1079,35 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             rows = list(pool.map(resolve_one, steamids))
         return {"configured": True, "players": {sid: profile for sid, profile in rows if profile}}
 
+    @app.post("/api/database/location")
+    def set_database_location(req: PathReq):
+        raw = str(req.path or "").strip()
+        if not raw:
+            raise HTTPException(400, "Выбери папку для локальной базы данных")
+        folder = Path(raw).expanduser()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            folder = folder.resolve(strict=True)
+            if not folder.is_dir():
+                raise HTTPException(400, "Нужно выбрать папку, а не файл")
+            target = folder / "vodcoach.sqlite"
+            if target.resolve() == Path(store.path).resolve():
+                settings.update({"database_path": str(target)})
+                return {"ok": True, "path": str(target), "restart_required": False, "message": "Эта папка уже используется."}
+            probe = folder / ".vodcoach_write_test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            copied = store.backup_to(target)
+            settings.update({"database_path": str(copied)})
+            return {"ok": True, "path": str(copied), "restart_required": True,
+                    "message": "База и файлы телеметрии скопированы. Перезапусти VOD Coach PRO, чтобы переключиться на новое расположение."}
+        except HTTPException:
+            raise
+        except FileExistsError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(400, f"Не удалось использовать выбранную папку: {exc}") from exc
+
     @app.get("/api/settings")
     def get_settings():
         return public_settings()
@@ -648,7 +1132,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(400, "unknown folder")
         path = (dirs["data"] / "pro_demos") if req.name == "pro_demos" else dirs[req.name]
         if sys.platform == "win32":
-            os.startfile(path)  # noqa: S606 - fixed whitelist of app folders
+            os.startfile(path)
         return {"path": str(path)}
 
     @app.get("/pro-knowledge.js")
@@ -658,11 +1142,55 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "Pro Knowledge UI не найдена")
         return FileResponse(path, media_type="application/javascript")
 
+    @app.get("/coach-library.js")
+    def coach_library_script():
+        path = web_dir() / "coach-library.js"
+        if not path.is_file():
+            raise HTTPException(404, "Coach Library UI не найдена")
+        return FileResponse(path, media_type="application/javascript")
+
     @app.get("/", response_class=HTMLResponse)
     def index():
-        # The rebuilt frontend is self-contained; do not inject the legacy overlay UI.
+        # Keep the main UI self-contained and load the optional Captain Knowledge panel.
         html = (web_dir() / "index.html").read_text(encoding="utf-8")
+        html = html.replace("</body>", '<script src="/coach-library.js"></script></body>')
         return HTMLResponse(html)
+
+    @app.get("/api/coach-library")
+    def coach_library_status():
+        return coach_library.status()
+
+    @app.post("/api/coach-library/youtube")
+    def coach_library_youtube(req: CoachYouTubeReq):
+        try:
+            return coach_library.add_youtube(req.url)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/coach-library/video")
+    def coach_library_video(req: CoachVideoReq):
+        try:
+            return coach_library.add_mp4(req.path)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/coach-library/transcript")
+    def coach_library_transcript(req: CoachTranscriptReq):
+        try:
+            return coach_library.add_transcript(title=req.title, text=req.text,
+                source_url=req.source_url, segments=req.segments, tags=req.tags)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/coach-library/search")
+    def coach_library_search(req: CoachSearchReq):
+        return {"matches": coach_library.search(req.query, limit=req.limit)}
+
+    @app.delete("/api/coach-library/{source_id}")
+    def coach_library_delete(source_id: str):
+        if not coach_library.delete_source(source_id):
+            raise HTTPException(404, "Источник не найден")
+        return {"deleted": True}
 
     @app.get("/api/pro-knowledge")
     def pro_knowledge_status():
@@ -687,8 +1215,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/system")
     def system():
-        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(settings.get().get("ai_api_key")), "db": store.path,
-                "home": str(dirs["home"]), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
+        cfg = settings.get()
+        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(cfg.get("ai_api_key")), "db": store.path,
+                "database_mode": "local", "cloud_database_configured": False,
+                "cloud_backend_ready": False, "local_training_db": local_training.path,
+                "home": str(dirs["home"]), "configured_database": str(cfg.get("database_path") or store.path), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
 
     def submit(kind: str, spec: dict):
         try:
@@ -780,40 +1311,55 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         return build_plan(recurring_patterns(store, steamid), role)
 
     @app.get("/api/ollama/models")
-    def ollama_models(url: str = "http://127.0.0.1:11434"):
-        return llm.list_models(url)
+    def ollama_models():
+        # Never let an arbitrary HTTP request turn this localhost API into an SSRF proxy.
+        configured_url = settings.get().get("ollama_url") or "http://127.0.0.1:11434"
+        return llm.list_models(configured_url)
 
     @app.post("/api/explain")
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
-        except Exception as e:
+        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
             raise HTTPException(503, f"Облачный AI недоступен: {e}")
 
     @app.post("/api/explain-moment")
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
-        except Exception as e:
+        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
             raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
 
     @app.post("/api/explain-demo")
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
-            payload = {"analysis": attach_shared_examples(req.analysis), "provider": cfg.get("ai_provider", "openai"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
-            result, cached = ai_cache.get_or_compute("demo", payload, lambda: llm.explain_demo(payload["analysis"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            analysis_payload = attach_shared_examples(req.analysis)
+            provider = cfg.get("ai_provider", "deepseek")
+            model = _configured_ai_model(cfg)
+            ollama_url = cfg.get("ollama_url", "http://127.0.0.1:11434")
+            # Cache only when the source demo has a verified match identity.
+            # Player+map alone is not unique and can leak a previous match review.
+            cache_identity = _demo_ai_cache_identity(req.analysis, provider, model)
+            compute = lambda: llm.explain_demo(
+                analysis_payload, url=ollama_url, model=model,
+                api_key=cfg.get("ai_api_key", ""), provider=provider
+            )
+            if cache_identity is None:
+                result, cached = compute(), False
+            else:
+                result, cached = ai_cache.get_or_compute("demo", cache_identity, compute)
             result["cache_hit"] = cached
             return result
-        except Exception as e:
+        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
             raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
 
     @app.post("/api/export")

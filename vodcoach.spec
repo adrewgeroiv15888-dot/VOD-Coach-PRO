@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 datas, binaries, hidden = [("vodcoach/web", "vodcoach/web")], [], []
-for pkg in ("webview", "demoparser2"):
+for pkg in ("webview",):
     d, b, h = collect_all(pkg); datas += d; binaries += b; hidden += h
 hidden += collect_submodules("uvicorn") + ["zstandard", "pydantic"]
 win = sys.platform == "win32"

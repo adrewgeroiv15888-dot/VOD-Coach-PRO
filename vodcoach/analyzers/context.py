@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Optional
 
 from ..models import Kill, Match
 
@@ -16,7 +15,7 @@ class KillCtx:
     kill: Kill
     t_before: int
     ct_before: int
-    time_in_round: Optional[float]  # None when the round's freeze_end_tick is unknown
+    time_in_round: float | None  # None when the round's freeze_end_tick is unknown
     traded: bool  # an enemy-caused death avenged by a teammate within TRADE_WINDOW_S
     teammates_alive_before: int
 
@@ -30,12 +29,41 @@ class KillCtx:
         return self.is_duel and self.teammates_alive_before > 0
 
 
+def _initial_alive_count(match: Match, rnd_num: int, side: str) -> int:
+    economy = getattr(match, "econ", {}).get((rnd_num, side))
+    if economy is not None and int(economy.n_players) > 0:
+        return int(economy.n_players)
+
+    snapshots = [
+        row for row in getattr(match, "map_snapshots", [])
+        if int(row.get("round") or 0) == rnd_num and row.get("side") == side
+    ]
+    if snapshots:
+        first_tick = min(int(row.get("tick") or 0) for row in snapshots)
+        first_rows = [
+            row for row in snapshots
+            if int(row.get("tick") or 0) == first_tick and row.get("is_alive") is not False
+        ]
+        player_ids = {str(row.get("steamid")) for row in first_rows if row.get("steamid")}
+        if player_ids:
+            return len(player_ids)
+
+    warning = (
+        f"Раунд {rnd_num}: стартовая численность {side} не извлечена из экономики или позиций; "
+        "для расчёта численного преимущества используется допущение 5v5."
+    )
+    warnings = getattr(match, "warnings", None)
+    if isinstance(warnings, list) and warning not in warnings:
+        warnings.append(warning)
+    return 5
+
+
 def round_timeline(match: Match, rnd_num: int) -> list[KillCtx]:
     rnd = match.round_by_num(rnd_num)
     if rnd is None:
         return []
     kills = [k for k in match.kills if k.round == rnd_num]
-    alive = {s: (match.econ[(rnd_num, s)].n_players if (rnd_num, s) in match.econ else 5) for s in ("T", "CT")}
+    alive = {s: _initial_alive_count(match, rnd_num, s) for s in ("T", "CT")}
     out = []
     window = int(TRADE_WINDOW_S * match.tick_rate)
     for i, k in enumerate(kills):
@@ -57,7 +85,7 @@ def round_timeline(match: Match, rnd_num: int) -> list[KillCtx]:
     return out
 
 
-def first_duel(tl: list[KillCtx]) -> Optional[KillCtx]:
+def first_duel(tl: list[KillCtx]) -> KillCtx | None:
     """First kill of the round between two enemy players (skips suicides / world / team kills)."""
     return next((c for c in tl if c.is_duel), None)
 
@@ -124,21 +152,49 @@ def player_side_info(match: Match, sid: str) -> SideInfo:
             if not uf.union(a_sid, p_sid, 0 if p_side == a_side else 1):
                 conflicts.append(f"раунд {rn}: стороны игроков {a_sid} и {p_sid} противоречат составам команд из других раундов")
     info = SideInfo(conflicts=conflicts)
-    if sid not in uf.parent:
-        info.unknown_rounds = [r.num for r in match.rounds]
-        return info
-    root, my_par = uf.find(sid), uf.par[sid]
-    for rd in match.rounds:
-        votes = Counter()
-        for p_sid, p_side in obs.get(rd.num, {}).items():
-            if uf.find(p_sid) != root:
-                continue
-            votes[p_side if (uf.par[p_sid] ^ my_par) == 0 else FLIP[p_side]] += 1
-        if len(votes) == 1:
-            info.sides[rd.num] = next(iter(votes))
-        elif len(votes) > 1:
-            info.sides[rd.num] = votes.most_common(1)[0][0]
-            info.conflicts.append(f"раунд {rd.num}: наблюдения дают разные стороны игрока {sid}: {dict(votes)}")
+
+    # Killfeed cannot reveal a player's side in a round with no recorded kills.
+    # The parser also stores direct team observations in sampled player frames;
+    # use those only as a fallback, and never let them silently override a
+    # contradictory side reconstructed from kill events.
+    frame_sides: dict[int, set[str]] = {}
+    for row in getattr(match, "map_snapshots", []) or []:
+        if str(row.get("steamid") or "") != str(sid):
+            continue
+        side = str(row.get("side") or "").upper()
+        if side in ("T", "CT") and row.get("round") is not None:
+            frame_sides.setdefault(int(row["round"]), set()).add(side)
+
+    if sid in uf.parent:
+        root, my_par = uf.find(sid), uf.par[sid]
+        for rd in match.rounds:
+            votes = Counter()
+            for p_sid, p_side in obs.get(rd.num, {}).items():
+                if uf.find(p_sid) != root:
+                    continue
+                votes[p_side if (uf.par[p_sid] ^ my_par) == 0 else FLIP[p_side]] += 1
+            if len(votes) == 1:
+                info.sides[rd.num] = next(iter(votes))
+            elif len(votes) > 1:
+                info.sides[rd.num] = votes.most_common(1)[0][0]
+                info.conflicts.append(f"раунд {rd.num}: наблюдения дают разные стороны игрока {sid}: {dict(votes)}")
+
+    for round_num, observed_sides in frame_sides.items():
+        if len(observed_sides) != 1:
+            info.conflicts.append(
+                f"раунд {round_num}: позиционные кадры дают разные стороны игрока {sid}: {sorted(observed_sides)}"
+            )
+            continue
+        frame_side = next(iter(observed_sides))
+        kill_side = info.sides.get(round_num)
+        if kill_side is None:
+            info.sides[round_num] = frame_side
+        elif kill_side != frame_side:
+            info.conflicts.append(
+                f"раунд {round_num}: сторона игрока {sid} по killfeed ({kill_side}) "
+                f"не совпадает с позиционными кадрами ({frame_side}); сохранена сторона killfeed"
+            )
+
     info.unknown_rounds = [r.num for r in match.rounds if r.num not in info.sides]
     return info
 
@@ -147,7 +203,7 @@ def player_side_by_round(match: Match, sid: str) -> dict[int, str]:
     return player_side_info(match, sid).sides
 
 
-def fmt_time(sec: Optional[float]) -> str:
+def fmt_time(sec: float | None) -> str:
     if sec is None:
         return "?"
     return f"{int(sec // 60)}:{int(sec % 60):02d}"

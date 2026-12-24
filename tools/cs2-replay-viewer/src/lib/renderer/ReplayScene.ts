@@ -12,13 +12,20 @@ import {
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
+  HemisphereLight,
+  ACESFilmicToneMapping,
+  PCFSoftShadowMap,
   Euler,
+  Float32BufferAttribute,
   Group,
+  InstancedMesh,
   Line,
   LineBasicMaterial,
   LoadingManager,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
+  Matrix4,
   NoBlending,
   NormalBlending,
   PerspectiveCamera,
@@ -26,15 +33,18 @@ import {
   Raycaster,
   Scene,
   SphereGeometry,
+  SkinnedMesh,
   Sprite,
+  Texture,
   SpriteMaterial,
   SRGBColorSpace,
   TextureLoader,
   Vector2,
   Vector3,
+  Quaternion,
   WebGLRenderer
 } from 'three';
-import type { AnimationAction, AnimationClip, Material, MeshStandardMaterial, Object3D } from 'three';
+import type { AnimationAction, AnimationClip, Material, Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinnedModel } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type {
@@ -119,11 +129,11 @@ const SOLID_PHYSICS_NAMES = new Set([
 
 interface PlayerVisual {
   body: Group;
-  bodyMaterial: MeshBasicMaterial;
-  leftArm: Mesh<CylinderGeometry, MeshBasicMaterial>;
-  rightArm: Mesh<CylinderGeometry, MeshBasicMaterial>;
-  leftLeg: Mesh<CylinderGeometry, MeshBasicMaterial>;
-  rightLeg: Mesh<CylinderGeometry, MeshBasicMaterial>;
+  bodyMaterial: MeshStandardMaterial;
+  leftArm: Mesh<CylinderGeometry, MeshStandardMaterial>;
+  rightArm: Mesh<CylinderGeometry, MeshStandardMaterial>;
+  leftLeg: Mesh<CylinderGeometry, MeshStandardMaterial>;
+  rightLeg: Mesh<CylinderGeometry, MeshStandardMaterial>;
   lowPolyParts: Object3D[];
   agentModel: Object3D | null;
   agentMixer: AnimationMixer | null;
@@ -166,6 +176,12 @@ interface NoiseVisual {
   circle: Mesh<CircleGeometry, MeshBasicMaterial>;
 }
 
+interface MuzzleFlashEvent {
+  startTick: number;
+  endTick: number;
+  position: Vector3;
+}
+
 interface FlashVisibility {
   initialIntensity: number;
   remainingRatio: number;
@@ -175,13 +191,24 @@ export class ReplayScene {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(73.74, 1, 0.01, 10_000);
   private readonly renderer: WebGLRenderer;
+  private readonly sunLight: DirectionalLight;
   private readonly clock = new Clock();
   private readonly players = new Group();
   private readonly utilities = new Group();
   private readonly droppedEquipment = new Group();
   private readonly noises = new Group();
+  private readonly muzzleFlashes = new Group();
+  private readonly muzzleFlashEvents: MuzzleFlashEvent[] = [];
+  private readonly activeMuzzleFlashIndices: number[] = [];
+  private muzzleFlashInstances: InstancedMesh<SphereGeometry, MeshBasicMaterial> | null = null;
+  private readonly muzzleFlashMatrix = new Matrix4();
+  private readonly muzzleFlashQuaternion = new Quaternion();
+  private readonly muzzleFlashScale = new Vector3();
+  private readonly muzzleFlashColor = new Color(0xffc36a);
+  private readonly hiddenMuzzleFlashMatrix = new Matrix4().makeScale(0, 0, 0);
   private readonly playerVisuals = new Map<bigint, PlayerVisual>();
   private readonly agentTemplates = new Map<number, { scene: Object3D; animations: AnimationClip[] }>();
+  private readonly agentTextures = new Set<Texture>();
   private readonly utilityVisuals: UtilityVisual[] = [];
   private readonly droppedEquipmentVisuals: DroppedEquipmentVisual[] = [];
   private readonly noiseVisuals: NoiseVisual[] = [];
@@ -191,6 +218,7 @@ export class ReplayScene {
   private droppedEquipmentCarryovers = new WeakSet<DroppedEquipment>();
   private readonly equipmentTextureLoader = new TextureLoader();
   private readonly equipmentTextures = new Map<string, ReturnType<TextureLoader['load']>>();
+  private readonly effectTextures = new Map<string, CanvasTexture>();
   private bombMarker: Mesh<SphereGeometry, MeshBasicMaterial> | null = null;
   private bombPrimaryLabel: Sprite | null = null;
   private bombSecondaryLabel: Sprite | null = null;
@@ -218,7 +246,8 @@ export class ReplayScene {
   private resizeObserver: ResizeObserver;
   private mapRoot: Group | null = null;
   private physicsRoot: Group | null = null;
-  private analysisMode = true;
+  private analysisMode = false;
+  private showAnalysisOverlays = false;
   private readonly analysisMaterials = new Map<Material, MeshBasicMaterial>();
   private looking = false;
   private sightCursor = 0;
@@ -252,12 +281,23 @@ export class ReplayScene {
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
     this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.95;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.scene.background = new Color(0x090d12);
-    this.scene.add(new AmbientLight(0xffffff, 1.8));
-    const sun = new DirectionalLight(0xfff2dc, 2.2);
-    sun.position.set(1000, 2200, 600);
-    this.scene.add(sun, this.players, this.utilities, this.droppedEquipment, this.noises, this.camera);
+    this.scene.add(new AmbientLight(0xffffff, 0.3));
+    this.scene.add(new HemisphereLight(0xdce9ff, 0x655747, 0.55));
+    this.sunLight = new DirectionalLight(0xfff2dc, 1.25);
+    this.sunLight.position.set(1000, 2200, 600);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.bias = -0.00015;
+    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 6000;
+    this.scene.add(this.sunLight, this.players, this.utilities, this.droppedEquipment, this.noises, this.muzzleFlashes, this.camera);
 
     this.firstPersonFlashOverlay = new Mesh(
       new PlaneGeometry(1, 1),
@@ -310,14 +350,23 @@ export class ReplayScene {
     this.disposeObject(this.players);
     this.agentTemplates.forEach((template) => this.disposeObject(template.scene));
     this.agentTemplates.clear();
+    this.agentTextures.forEach((texture) => texture.dispose());
+    this.agentTextures.clear();
     this.disposeObject(this.utilities);
     this.disposeObject(this.droppedEquipment);
     this.disposeObject(this.noises);
+    this.disposeObject(this.muzzleFlashes);
+    this.muzzleFlashInstances = null;
+    this.muzzleFlashEvents.length = 0;
+    this.activeMuzzleFlashIndices.length = 0;
+    if (this.mapRoot) this.disposeMapRoot(this.mapRoot);
     this.disposeObject(this.firstPersonFlashOverlay);
     if (this.physicsRoot) this.disposeObject(this.physicsRoot);
     this.analysisMaterials.forEach((material) => material.dispose());
     this.equipmentTextures.forEach((texture) => texture.dispose());
     this.equipmentTextures.clear();
+    this.effectTextures.forEach((texture) => texture.dispose());
+    this.effectTextures.clear();
     this.renderer.dispose();
   }
 
@@ -328,6 +377,10 @@ export class ReplayScene {
     this.clearGroup(this.utilities);
     this.clearGroup(this.droppedEquipment);
     this.clearGroup(this.noises);
+    this.clearGroup(this.muzzleFlashes);
+    this.muzzleFlashInstances = null;
+    this.muzzleFlashEvents.length = 0;
+    this.activeMuzzleFlashIndices.length = 0;
     this.playerVisuals.clear();
     this.utilityVisuals.length = 0;
     this.droppedEquipmentVisuals.length = 0;
@@ -349,6 +402,7 @@ export class ReplayScene {
       events.sort((left, right) => left.tick - right.tick);
     }
     this.droppedEquipmentCarryovers = this.buildDroppedEquipmentCarryoverSet(replay);
+    this.createMuzzleFlashVisuals(replay.noises);
     this.bombMarker = null;
     this.bombPrimaryLabel = null;
     this.bombSecondaryLabel = null;
@@ -357,7 +411,11 @@ export class ReplayScene {
     this.deathTicks.clear();
 
     for (const player of replay.players) {
-      const material = new MeshBasicMaterial({ color: player.team === 3 ? CT_COLOR : T_COLOR });
+      const material = new MeshStandardMaterial({
+        color: player.team === 3 ? CT_COLOR : T_COLOR,
+        roughness: 0.78,
+        metalness: 0.02
+      });
       const body = new Group();
       body.name = player.name;
       body.userData.steamId = player.steamId;
@@ -383,9 +441,13 @@ export class ReplayScene {
 
       // More readable tactical operator silhouette: helmet, plate carrier,
       // shoulder pads, knee protection, boots and a compact carried rifle.
-      const armorMaterial = new MeshBasicMaterial({ color: 0x293746 });
-      const trimMaterial = new MeshBasicMaterial({ color: 0x101923 });
-      const helmetMaterial = new MeshBasicMaterial({ color: player.team === 3 ? 0x426b91 : 0x987044 });
+      const armorMaterial = new MeshStandardMaterial({ color: 0x293746, roughness: 0.88 });
+      const trimMaterial = new MeshStandardMaterial({ color: 0x101923, roughness: 0.94 });
+      const helmetMaterial = new MeshStandardMaterial({
+        color: player.team === 3 ? 0x426b91 : 0x987044,
+        roughness: 0.72,
+        metalness: 0.04
+      });
       const vest = new Mesh(new BoxGeometry(17 * SOURCE_UNIT_METERS, 19 * SOURCE_UNIT_METERS, 9 * SOURCE_UNIT_METERS), armorMaterial);
       vest.position.set(0, 1.5 * SOURCE_UNIT_METERS, 1.2 * SOURCE_UNIT_METERS);
       const helmet = new Mesh(
@@ -408,7 +470,11 @@ export class ReplayScene {
       const bodyParts = [torso, head, leftArm, rightArm, leftLeg, rightLeg, vest, helmet,
         leftShoulder, rightShoulder, leftKnee, rightKnee, leftBoot, rightBoot];
       body.add(...bodyParts);
-      for (const part of bodyParts) part.userData.steamId = player.steamId;
+      for (const part of bodyParts) {
+        part.userData.steamId = player.steamId;
+        part.castShadow = true;
+        part.receiveShadow = true;
+      }
       body.visible = false;
 
       const healthBar = new Group();
@@ -509,7 +575,7 @@ export class ReplayScene {
         this.utilities.add(trajectory, projectile);
       }
 
-      const effect = points3D.length === 0 ? this.createUtilityEffect(nade) : null;
+      const effect = this.createUtilityEffect(nade);
       if (effect) {
         sourceToThree(nade.endX, nade.endY, nade.endZ, effect.position);
         if (effect.geometry instanceof CircleGeometry) effect.position.y += 0.035;
@@ -536,21 +602,44 @@ export class ReplayScene {
     this.updateScene();
   }
 
-  async loadPlayerModels(ctUrl: string, tUrl: string): Promise<boolean> {
+  async loadPlayerModels(ctUrl: string | null, tUrl: string | null): Promise<boolean> {
     const loader = new GLTFLoader();
-    const [ct, t] = await Promise.all([loader.loadAsync(ctUrl), loader.loadAsync(tUrl)]);
-    const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>) => {
+    const loadOptional = async (url: string | null, side: string) => {
+      if (!url) return null;
+      try {
+        return await loader.loadAsync(url);
+      } catch (error) {
+        console.warn(`Unable to load ${side} player model; the other side can still be used.`, error);
+        return null;
+      }
+    };
+    const [ct, t] = await Promise.all([
+      loadOptional(ctUrl, 'CT'),
+      loadOptional(tUrl, 'T')
+    ]);
+    if (ct) this.trackAgentTextures(ct.scene);
+    if (t) this.trackAgentTextures(t.scene);
+    const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>> | null) => {
+      if (!gltf) return null;
       const clips = gltf.animations || [];
-      const hasIdle = clips.some((clip) => /idle|stand/i.test(clip.name));
-      const hasMovement = clips.some((clip) => /walk|run/i.test(clip.name));
-      if (!hasIdle || !hasMovement) return null;
+      // Keep genuine CS2 agent geometry even when Source2Viewer cannot export
+      // compatible animation clips for this game build. A static original agent
+      // is preferable to silently replacing it with the synthetic capsule rig.
       return { scene: gltf.scene, animations: clips };
     };
     const ctTemplate = prepare(ct);
     const tTemplate = prepare(t);
-    if (!ctTemplate || !tTemplate) return false;
-    this.agentTemplates.set(3, ctTemplate);
-    this.agentTemplates.set(2, tTemplate);
+    if (!ctTemplate && !tTemplate) return false;
+    if (ctTemplate) {
+      const previous = this.agentTemplates.get(3);
+      if (previous && previous.scene !== ctTemplate.scene) this.disposeObject(previous.scene);
+      this.agentTemplates.set(3, ctTemplate);
+    }
+    if (tTemplate) {
+      const previous = this.agentTemplates.get(2);
+      if (previous && previous.scene !== tTemplate.scene) this.disposeObject(previous.scene);
+      this.agentTemplates.set(2, tTemplate);
+    }
     for (const [steamId, visual] of this.playerVisuals) {
       const current = frameAt(this.frames.get(steamId) ?? [], this.tick);
       const player = this.replay?.players.find((candidate) => candidate.steamId === steamId);
@@ -574,6 +663,8 @@ export class ReplayScene {
     const model = cloneSkinnedModel(template.scene);
     model.traverse((object) => {
       if (object instanceof Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
         object.geometry = object.geometry.clone();
         object.material = Array.isArray(object.material)
           ? object.material.map((material) => material.clone())
@@ -583,7 +674,10 @@ export class ReplayScene {
     });
     const bounds = new Box3().setFromObject(model);
     const size = bounds.getSize(new Vector3());
-    if (!Number.isFinite(size.y) || size.y <= 0.1) return;
+    if (!Number.isFinite(size.y) || size.y <= 0.1) {
+      this.disposeObject(model);
+      return;
+    }
     const scale = 1.78 / size.y;
     model.scale.setScalar(scale);
     model.position.y = -bounds.min.y * scale;
@@ -593,9 +687,9 @@ export class ReplayScene {
     visual.agentSide = side;
     const mixer = new AnimationMixer(model);
     const clips = template.animations;
-    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name)) || clips[0];
-    const walkClip = clips.find((clip) => /walk/i.test(clip.name));
-    const runClip = clips.find((clip) => /run/i.test(clip.name)) || walkClip;
+    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name)) || clips[0] || null;
+    const walkClip = clips.find((clip) => /walk/i.test(clip.name)) || idleClip;
+    const runClip = clips.find((clip) => /run/i.test(clip.name)) || walkClip || idleClip;
     visual.agentMixer = mixer;
     visual.agentActions = {
       idle: idleClip ? mixer.clipAction(idleClip) : null,
@@ -637,7 +731,10 @@ export class ReplayScene {
     }
 
     gltf.scene.name = 'map';
-    this.mapRoot?.removeFromParent();
+    if (this.mapRoot) {
+      this.mapRoot.removeFromParent();
+      this.disposeMapRoot(this.mapRoot);
+    }
     this.analysisMaterials.forEach((material) => material.dispose());
     this.analysisMaterials.clear();
     this.mapRoot = gltf.scene;
@@ -646,7 +743,11 @@ export class ReplayScene {
 
     this.mapColliders.length = 0;
     gltf.scene.traverse((object) => {
-      if (object instanceof Mesh && this.isRaycastableMapMesh(object.name)) this.mapColliders.push(object);
+      if (object instanceof Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+        if (this.isRaycastableMapMesh(object.name)) this.mapColliders.push(object);
+      }
     });
     await this.loadPhysicsColliders(url);
     this.buildColliderIndex();
@@ -654,6 +755,16 @@ export class ReplayScene {
     const bounds = new Box3().setFromObject(gltf.scene);
     const size = bounds.getSize(new Vector3()).length();
     bounds.getCenter(this.mapCenter);
+    const shadowExtent = Math.max(256, size * 0.55);
+    this.sunLight.position.copy(this.mapCenter).add(new Vector3(shadowExtent, shadowExtent * 1.8, shadowExtent));
+    this.sunLight.target.position.copy(this.mapCenter);
+    this.sunLight.shadow.camera.left = -shadowExtent;
+    this.sunLight.shadow.camera.right = shadowExtent;
+    this.sunLight.shadow.camera.top = shadowExtent;
+    this.sunLight.shadow.camera.bottom = -shadowExtent;
+    this.sunLight.shadow.camera.far = Math.max(3000, size * 2.5);
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+    this.sunLight.target.updateMatrixWorld();
     this.camera.far = Math.max(10_000, size * 4);
     this.camera.updateProjectionMatrix();
     if (this.cameraMode === 'free') {
@@ -685,6 +796,12 @@ export class ReplayScene {
     if (this.analysisMode === enabled) return;
     this.analysisMode = enabled;
     this.applyMapMaterialMode();
+  }
+
+  setAnalysisOverlays(enabled: boolean): void {
+    this.showAnalysisOverlays = enabled;
+    this.setDroppedEquipmentSettings(enabled, enabled, enabled, enabled);
+    this.updateScene();
   }
 
   setSightSettings(visible: boolean, lengthSourceUnits: number, width: number, opacity: number): void {
@@ -805,6 +922,9 @@ export class ReplayScene {
       const player = this.replay.players.find((candidate) => candidate.steamId === steamId);
       const team = a.team || (player?.team ?? 2);
       this.attachAgentModel(visual, team);
+      // Do not display synthetic white capsule characters as if they were CS2 agents.
+      // Keep the player hidden until an original local agent model has loaded.
+      visual.body.visible = visual.agentModel !== null;
       const teamColor = team === 3 ? CT_COLOR : T_COLOR;
       visual.bodyMaterial.color.setHex(alive ? teamColor : DEAD_COLOR);
       visual.bodyMaterial.transparent = !alive;
@@ -812,10 +932,10 @@ export class ReplayScene {
       visual.bodyMaterial.depthWrite = alive;
 
       visual.alive = alive;
-      visual.healthBar.visible = alive;
-      visual.nameLabel.visible = alive;
-      visual.weaponLabel.visible = alive && Boolean(a.weapon);
-      visual.inventory.visible = alive;
+      visual.healthBar.visible = alive && this.showAnalysisOverlays;
+      visual.nameLabel.visible = alive && this.showAnalysisOverlays;
+      visual.weaponLabel.visible = alive && this.showAnalysisOverlays && Boolean(a.weapon);
+      visual.inventory.visible = alive && this.showAnalysisOverlays;
       visual.sightLine.visible = alive && this.showSightLines;
       if (!alive) continue;
 
@@ -846,11 +966,14 @@ export class ReplayScene {
         PLAYER_WEAPON_LABEL_HEIGHT,
         '500'
       );
+      visual.nameLabel.visible = this.showAnalysisOverlays;
+      visual.weaponLabel.visible = this.showAnalysisOverlays && Boolean(a.weapon);
       this.setPlayerInventory(visual, [
         ...(this.showPlayerUtilities ? a.utilities : []),
         ...(this.showPlayerC4 && a.hasBomb ? ['C4'] : []),
         ...(this.showPlayerDefuseKit && team === 3 && a.hasDefuseKit ? ['Defuse Kit'] : [])
       ].sort((left, right) => left.localeCompare(right)));
+      visual.inventory.visible = this.showAnalysisOverlays && visual.inventory.children.length > 0;
 
       const useEyes = a.hasEyePosition && b.hasEyePosition;
       const eyeX = useEyes ? a.eyeX + (b.eyeX - a.eyeX) * alpha : x;
@@ -891,6 +1014,7 @@ export class ReplayScene {
     }
     this.updateFlashVisuals();
     this.updateNoises();
+    this.updateMuzzleFlashes();
     this.updateUtilities();
     this.updateDroppedEquipment();
     this.updateBombMarker();
@@ -1363,6 +1487,100 @@ export class ReplayScene {
     this.camera.lookAt(this.camera.position.clone().add(direction));
   }
 
+  private createMuzzleFlashVisuals(noises: NoiseEvent[]): void {
+    this.clearGroup(this.muzzleFlashes);
+    this.muzzleFlashInstances = null;
+    this.muzzleFlashEvents.length = 0;
+    this.activeMuzzleFlashIndices.length = 0;
+
+    for (const noise of noises) {
+      if (noise.noiseType !== 'shooting') continue;
+      const frame = frameAt(this.frames.get(noise.steamId) ?? [], noise.tick);
+      if (!frame) continue;
+      const [a, b, alpha] = frame;
+      const useEyes = a.hasEyePosition && b.hasEyePosition;
+      const eyeX = useEyes ? a.eyeX + (b.eyeX - a.eyeX) * alpha : noise.x;
+      const eyeY = useEyes ? a.eyeY + (b.eyeY - a.eyeY) * alpha : noise.y;
+      const eyeZ = useEyes ? a.eyeZ + (b.eyeZ - a.eyeZ) * alpha : noise.z + (a.isDucking ? 46 : 64);
+      const direction = sourceViewDirection(
+        lerpAngleDegrees(a.yaw, b.yaw, alpha),
+        lerpAngleDegrees(a.pitch, b.pitch, alpha)
+      );
+      const position = new Vector3();
+      sourceToThree(eyeX, eyeY, eyeZ, position);
+      position.addScaledVector(direction, 0.42);
+      this.muzzleFlashEvents.push({
+        startTick: noise.tick,
+        endTick: Math.min(noise.endTick, noise.tick + 5),
+        position
+      });
+    }
+
+    this.muzzleFlashEvents.sort((a, b) => a.startTick - b.startTick);
+    if (!this.muzzleFlashEvents.length) return;
+
+    const geometry = new SphereGeometry(0.075, 10, 8);
+    const vertexColors = new Float32Array(geometry.attributes.position.count * 3);
+    vertexColors.fill(1);
+    geometry.setAttribute('color', new Float32BufferAttribute(vertexColors, 3));
+    const instances = new InstancedMesh(
+      geometry,
+      new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, depthWrite: false }),
+      this.muzzleFlashEvents.length
+    );
+    instances.frustumCulled = false;
+    const hidden = this.hiddenMuzzleFlashMatrix;
+    const baseColor = this.muzzleFlashColor;
+    for (let index = 0; index < this.muzzleFlashEvents.length; index += 1) {
+      instances.setMatrixAt(index, hidden);
+      instances.setColorAt(index, baseColor);
+    }
+    instances.instanceMatrix.needsUpdate = true;
+    if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
+    instances.renderOrder = 8;
+    this.muzzleFlashInstances = instances;
+    this.muzzleFlashes.add(instances);
+  }
+
+  private updateMuzzleFlashes(): void {
+    const instances = this.muzzleFlashInstances;
+    if (!instances) return;
+
+    const matrix = this.muzzleFlashMatrix;
+    const quaternion = this.muzzleFlashQuaternion;
+    const scale = this.muzzleFlashScale;
+    const color = this.muzzleFlashColor;
+    const hidden = this.hiddenMuzzleFlashMatrix;
+
+    for (const index of this.activeMuzzleFlashIndices) instances.setMatrixAt(index, hidden);
+    this.activeMuzzleFlashIndices.length = 0;
+
+    const minimumTick = this.tick - 5;
+    let low = 0;
+    let high = this.muzzleFlashEvents.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (this.muzzleFlashEvents[middle].startTick < minimumTick) low = middle + 1;
+      else high = middle;
+    }
+
+    for (let index = low; index < this.muzzleFlashEvents.length; index += 1) {
+      const flash = this.muzzleFlashEvents[index];
+      if (flash.startTick > this.tick) break;
+      if (this.tick > flash.endTick) continue;
+      const progress = (this.tick - flash.startTick) / Math.max(1, flash.endTick - flash.startTick);
+      const opacity = 0.95 * (1 - progress);
+      const visualScale = (0.75 + (1 - progress) * 0.55) * Math.max(0, opacity);
+      matrix.compose(flash.position, quaternion, scale.setScalar(visualScale));
+      instances.setMatrixAt(index, matrix);
+      instances.setColorAt(index, color.setHex(0xffc36a).multiplyScalar(opacity));
+      this.activeMuzzleFlashIndices.push(index);
+    }
+
+    instances.instanceMatrix.needsUpdate = true;
+    if (instances.instanceColor) instances.instanceColor.needsUpdate = true;
+  }
+
   private updateUtilities(): void {
     if (!this.replay) return;
     const tickRate = this.replay.header?.tickRate || 64;
@@ -1384,19 +1602,39 @@ export class ReplayScene {
 
       if (effect) {
         const endTick = this.utilityEffectEndTick(nade, tickRate);
-        effect.visible = this.tick >= nade.detonationTick && this.tick <= endTick;
+        const active = this.tick >= nade.detonationTick && this.tick <= endTick;
+        effect.visible = active;
+        if (active) {
+          const lifetime = Math.max(1, endTick - nade.detonationTick);
+          const age = Math.max(0, Math.min(1, (this.tick - nade.detonationTick) / lifetime));
+          if (nade.nadeType === 'smoke') {
+            effect.material.opacity = 0.48 * Math.min(1, age * 5 + 0.12);
+            const expansion = 0.78 + age * 0.32;
+            effect.scale.setScalar(expansion);
+            effect.rotation.y = age * 0.22;
+          } else if (nade.nadeType === 'molotov' || nade.nadeType === 'incendiary') {
+            effect.material.opacity = 0.92 * (1 - age * 0.35);
+            effect.scale.set(1 + Math.sin(age * Math.PI * 12) * 0.035, 1, 1 + Math.cos(age * Math.PI * 9) * 0.035);
+          } else {
+            effect.material.opacity = Math.max(0.04, 0.72 * (1 - age));
+            effect.scale.setScalar(0.35 + age * 0.8);
+          }
+        }
       }
     });
   }
 
   private utilityEffectEndTick(nade: NadeEvent, tickRate: number): number {
+    const recordedFadeTick = Math.max(nade.detonationTick, nade.fadeTick);
     switch (nade.nadeType) {
-      case 'smoke': return nade.detonationTick + 18 * tickRate;
+      case 'smoke':
+        return recordedFadeTick > nade.detonationTick ? recordedFadeTick : nade.detonationTick + 18 * tickRate;
       case 'molotov':
-      case 'incendiary': return nade.detonationTick + 7 * tickRate;
+      case 'incendiary':
+        return recordedFadeTick > nade.detonationTick ? recordedFadeTick : nade.detonationTick + 7 * tickRate;
       case 'hegrenade':
       case 'flashbang': return nade.detonationTick + 2 * tickRate;
-      default: return Math.max(nade.detonationTick, nade.fadeTick);
+      default: return recordedFadeTick;
     }
   }
 
@@ -1413,32 +1651,89 @@ export class ReplayScene {
     );
   }
 
+  private utilityEffectTexture(kind: 'smoke' | 'fire'): CanvasTexture {
+    const cached = this.effectTextures.get(kind);
+    if (cached) return cached;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas 2D context is unavailable for replay effects');
+    context.clearRect(0, 0, 256, 256);
+    if (kind === 'smoke') {
+      // Layered soft alpha clouds approximate the diffuse edge of a CS2 smoke plume.
+      for (let index = 0; index < 22; index++) {
+        const angle = index * 2.399963;
+        const radius = 18 + (index % 5) * 19;
+        const x = 128 + Math.cos(angle) * radius;
+        const y = 128 + Math.sin(angle) * radius * 0.82;
+        const blob = 28 + (index % 4) * 10;
+        const gradient = context.createRadialGradient(x, y, 2, x, y, blob);
+        gradient.addColorStop(0, 'rgba(238,242,245,0.42)');
+        gradient.addColorStop(0.48, 'rgba(184,192,201,0.22)');
+        gradient.addColorStop(1, 'rgba(120,130,142,0)');
+        context.fillStyle = gradient;
+        context.beginPath();
+        context.arc(x, y, blob, 0, Math.PI * 2);
+        context.fill();
+      }
+    } else {
+      const glow = context.createRadialGradient(128, 128, 8, 128, 128, 124);
+      glow.addColorStop(0, 'rgba(255,244,190,0.98)');
+      glow.addColorStop(0.28, 'rgba(255,151,46,0.92)');
+      glow.addColorStop(0.68, 'rgba(230,57,25,0.55)');
+      glow.addColorStop(1, 'rgba(150,25,12,0)');
+      context.fillStyle = glow;
+      context.fillRect(0, 0, 256, 256);
+      for (let index = 0; index < 9; index++) {
+        const x = 28 + index * 25;
+        const height = 70 + ((index * 37) % 80);
+        const flame = context.createLinearGradient(0, 256, 0, 256 - height);
+        flame.addColorStop(0, 'rgba(255,225,120,0.92)');
+        flame.addColorStop(0.48, 'rgba(255,112,25,0.72)');
+        flame.addColorStop(1, 'rgba(255,54,10,0)');
+        context.fillStyle = flame;
+        context.beginPath();
+        context.moveTo(x - 15, 250);
+        context.quadraticCurveTo(x - 25, 180, x + 2, 256 - height);
+        context.quadraticCurveTo(x + 25, 180, x + 15, 250);
+        context.closePath();
+        context.fill();
+      }
+    }
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.needsUpdate = true;
+    this.effectTextures.set(kind, texture);
+    return texture;
+  }
+
   private createUtilityEffect(nade: NadeEvent): Mesh<BufferGeometry, MeshBasicMaterial> | null {
     if (!(nade.nadeType in UTILITY_COLORS)) return null;
     const isSmoke = nade.nadeType === 'smoke';
+    const isFire = nade.nadeType === 'molotov' || nade.nadeType === 'incendiary';
     const radiusSourceUnits = nade.nadeType === 'decoy'
       ? 5
       : Math.max(1, nade.effectRadius || this.defaultUtilityRadius(nade.nadeType));
-    const radiusScale = nade.nadeType === 'smoke'
-      ? 0.9
-      : nade.nadeType === 'hegrenade' || nade.nadeType === 'flashbang'
-        ? 0.5
-        : 1;
-    const material = new MeshBasicMaterial({
-      color: UTILITY_COLORS[nade.nadeType],
-      transparent: !isSmoke,
-      opacity: isSmoke ? 1 : 0.3,
-      depthWrite: isSmoke,
-      side: DoubleSide
-    });
+    const radiusScale = isSmoke ? 0.9 : isFire ? 1 : 0.5;
     const radius = radiusSourceUnits * radiusScale * SOURCE_UNIT_METERS;
-    const usesSphere = nade.nadeType === 'smoke' || nade.nadeType === 'flashbang' || nade.nadeType === 'hegrenade';
-    const effect = new Mesh(
-      usesSphere ? new SphereGeometry(radius, 32, 20) : new CircleGeometry(radius, 48),
-      material
-    );
-    if (!usesSphere) effect.rotation.x = -Math.PI / 2;
+    const material = new MeshBasicMaterial({
+      color: isSmoke ? 0xc3c9cf : isFire ? 0xffffff : UTILITY_COLORS[nade.nadeType],
+      map: isSmoke ? this.utilityEffectTexture('smoke') : isFire ? this.utilityEffectTexture('fire') : null,
+      transparent: isSmoke || isFire || nade.nadeType === 'flashbang' || nade.nadeType === 'hegrenade',
+      opacity: isSmoke ? 0.48 : isFire ? 0.92 : 0.72,
+      depthWrite: false,
+      side: DoubleSide,
+      blending: NormalBlending
+    });
+    const geometry = isSmoke
+      ? new SphereGeometry(radius, 40, 28)
+      : new CircleGeometry(radius, 64);
+    const effect = new Mesh(geometry, material);
+    if (!isSmoke) effect.rotation.x = -Math.PI / 2;
     effect.renderOrder = 3;
+    effect.castShadow = false;
+    effect.receiveShadow = false;
     return effect;
   }
 
@@ -1797,7 +2092,12 @@ export class ReplayScene {
       );
       this.raycaster.setFromCamera(pointer, this.camera);
       const hit = this.raycaster.intersectObjects([...this.playerVisuals.values()].map((visual) => visual.body), true)[0];
-      const steamId = hit?.object.userData.steamId;
+      // Raycasting returns the intersected child mesh (agent body/gear), while
+      // the Steam ID is stored on the owning player Group. Walk up the scene
+      // graph so clicks work for both original skinned agents and fallback rigs.
+      let owner: Object3D | null = hit?.object ?? null;
+      while (owner && typeof owner.userData.steamId !== 'bigint') owner = owner.parent;
+      const steamId = owner?.userData.steamId;
       if (typeof steamId === 'bigint') this.onPlayerSelect?.(steamId);
     }
   };
@@ -1897,6 +2197,48 @@ export class ReplayScene {
     }
   }
 
+  private disposeMapRoot(root: Object3D): void {
+    const textures = new Set<{ dispose: () => void }>();
+    const originalMaterials = new Set<Material>();
+    root.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const current = Array.isArray(object.material) ? object.material : [object.material];
+      const stored = object.userData.sourceMaterial as Material | Material[] | undefined;
+      const originals = stored ? (Array.isArray(stored) ? stored : [stored]) : [];
+      originals.forEach((material) => originalMaterials.add(material));
+      for (const material of [...current, ...originals]) {
+        for (const value of Object.values(material)) {
+          const candidates = Array.isArray(value) ? value : [value];
+          for (const candidate of candidates) {
+            if (
+              candidate && typeof candidate === 'object' &&
+              'isTexture' in candidate && candidate.isTexture === true &&
+              'dispose' in candidate && typeof candidate.dispose === 'function'
+            ) {
+              textures.add(candidate as { dispose: () => void });
+            }
+          }
+        }
+      }
+    });
+    this.disposeObject(root);
+    originalMaterials.forEach((material) => material.dispose());
+    textures.forEach((texture) => texture.dispose());
+    this.analysisMaterials.clear();
+  }
+
+  private trackAgentTextures(root: Object3D): void {
+    root.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        for (const value of Object.values(material)) {
+          if (value instanceof Texture) this.agentTextures.add(value);
+        }
+      }
+    });
+  }
+
   private disposeObject(root: Object3D): void {
     root.traverse((object) => {
       if (object instanceof Sprite) {
@@ -1906,6 +2248,8 @@ export class ReplayScene {
         return;
       }
       if (!(object instanceof Mesh || object instanceof Line)) return;
+      if (object instanceof InstancedMesh) object.dispose();
+      if (object instanceof SkinnedMesh) object.skeleton.dispose();
       object.geometry.dispose();
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       materials.forEach((material) => material.dispose());

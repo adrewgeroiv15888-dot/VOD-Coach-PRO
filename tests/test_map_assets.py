@@ -44,3 +44,34 @@ def test_valve_world_to_radar_transform_and_levels():
     sections = {"verticalsections": {"lower": {"AltitudeMin": -100, "AltitudeMax": -5}}}
     assert radar_level(sections, -50) == "lower"
     assert radar_level(sections, 20) == "default"
+
+
+def test_parallel_radar_downloads_do_not_share_temporary_files(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    import vodcoach.map_assets as assets
+
+    manifest = {
+        "maps": {
+            "de_test": {
+                "hash": "testhash",
+                "radar_paths": ["https://example.invalid/radar.png"],
+                "radar_info": {"pos_x": 0, "pos_y": 0, "scale": 1},
+            }
+        }
+    }
+    (tmp_path / "available.json").write_text(json.dumps(manifest), encoding="utf-8")
+    barrier = Barrier(2)
+
+    def download(_url):
+        barrier.wait(timeout=5)
+        return b"\x89PNG\r\n\x1a\n" + b"radar"
+
+    monkeypatch.setattr(assets, "_read_url", download)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(assets.get_map_asset, "de_test", cache_dir=tmp_path) for _ in range(2)]
+        results = [future.result(timeout=10) for future in futures]
+    assert results[0]["image_path"] == results[1]["image_path"]
+    assert results[0]["image_path"].read_bytes().endswith(b"radar")
+    assert not list(tmp_path.glob("*.tmp"))

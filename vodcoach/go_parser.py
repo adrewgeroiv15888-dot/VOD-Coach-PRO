@@ -2,21 +2,81 @@
 from __future__ import annotations
 
 import hashlib
-from bisect import bisect_left, bisect_right
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
+from .demo_files import DemoSizeLimitError, prepare_demo_file
 from .models import Econ, Kill, Match, Round
 
 
 class GoParserError(RuntimeError):
     pass
+
+
+_PARSER_PROCESS_LOCK = threading.Lock()
+_PARSER_PROCESSES: set[subprocess.Popen] = set()
+
+
+def shutdown_parser_processes() -> None:
+    """Terminate parser subprocesses owned by this Python process."""
+    with _PARSER_PROCESS_LOCK:
+        active = list(_PARSER_PROCESSES)
+    for process in active:
+        if process.poll() is None:
+            try:
+                process.terminate()
+            except OSError:
+                pass
+    for process in active:
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        except OSError:
+            pass
+
+
+def _run_parser_process(args: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
+    process = subprocess.Popen(
+        args, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    with _PARSER_PROCESS_LOCK:
+        _PARSER_PROCESSES.add(process)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+    except subprocess.TimeoutExpired as exc:
+        if process.poll() is None:
+            process.terminate()
+        try:
+            stdout, stderr = process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            stdout, stderr = process.communicate()
+        raise subprocess.TimeoutExpired(args, timeout, output=stdout, stderr=stderr) from exc
+    except BaseException:
+        if process.poll() is None:
+            try:
+                process.terminate()
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        raise
+    finally:
+        with _PARSER_PROCESS_LOCK:
+            _PARSER_PROCESSES.discard(process)
 
 
 def _parser_executable() -> Path:
@@ -49,26 +109,13 @@ def _sha1(path: Path) -> str:
 
 
 def _prepare_demo_file(source: Path, unpacked: Path) -> Path:
-    """Return an unpacked .dem path, using the caller-owned temporary location."""
-    name = source.name.lower()
-    if name.endswith(".dem"):
-        return source
-    if name.endswith(".dem.gz"):
-        import gzip
-        with gzip.open(source, "rb") as src, unpacked.open("wb") as dst:
-            shutil.copyfileobj(src, dst, 1024 * 1024)
-        return unpacked
-    if name.endswith(".dem.bz2"):
-        import bz2
-        with bz2.open(source, "rb") as src, unpacked.open("wb") as dst:
-            shutil.copyfileobj(src, dst, 1024 * 1024)
-        return unpacked
-    if name.endswith((".dem.zst", ".dem.zstd")):
-        import zstandard
-        with source.open("rb") as src, unpacked.open("wb") as dst:
-            zstandard.ZstdDecompressor().copy_stream(src, dst)
-        return unpacked
-    raise GoParserError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
+    """Return an unpacked .dem path, with a hard cap on decompressed size."""
+    try:
+        return prepare_demo_file(source, unpacked)
+    except DemoSizeLimitError as exc:
+        raise GoParserError(str(exc)) from exc
+    except (OSError, EOFError, ValueError) as exc:
+        raise GoParserError(f"Не удалось распаковать демку: {exc}") from exc
 
 
 def _buy_type(round_num: int, equipment_value: int) -> str:
@@ -137,6 +184,26 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                     buy_type=_buy_type(round_num, value), n_players=count,
                 )
 
+    item_events = []
+    for raw_round in data.get("Rounds") or []:
+        round_num = int(raw_round.get("RoundNumber") or 0)
+        freeze_tick = int(raw_round.get("FreezetimeEndTick") or 0)
+        for buy in raw_round.get("PlayerBuys") or []:
+            sid = str(buy.get("SteamID") or "")
+            if not sid or not round_num:
+                continue
+            item_events.append({
+                "event": "round_buy", "tick": freeze_tick, "round": round_num,
+                "fields": {
+                    "steamid": sid, "name": str(buy.get("Name") or ""),
+                    "side": _side(buy.get("Team")), "money": int(buy.get("Money") or 0),
+                    "equipment_value": int(buy.get("EquipmentValue") or 0),
+                    "armor": int(buy.get("Armor") or 0), "helmet": bool(buy.get("Helmet")),
+                    "defuse_kit": bool(buy.get("DefuseKit")),
+                    "weapons": [str(item) for item in (buy.get("Weapons") or []) if item],
+                },
+            })
+
     frames = data.get("PlayerFrames") or []
     players = {}
     frame_by_player = {}
@@ -144,7 +211,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     micro_frames = []
     # The Go replay keeps 16 Hz frames for 3D. The 2D analysis payload only
     # needs 8 Hz snapshots: this halves retained JSON/IPC/store data on long demos.
-    snapshot_interval = max(1, int(round(tick_rate / 8)))
+    snapshot_interval = max(1, round(tick_rate / 8))
     last_snapshot_tick_by_round = {}
     sampled_ticks_by_round = {}
     for frame in frames:
@@ -152,7 +219,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         if not sid or sid == "0":
             continue
         tick = int(frame.get("Tick") or 0)
-        frame_by_player.setdefault(sid, []).append(frame)
+        frame_by_player.setdefault(sid, []).append((tick, _side(frame.get("Team"))))
         rd = round_for_tick(tick)
         if rd is None:
             continue
@@ -204,7 +271,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         # Some demos leave disconnected participants unassigned in the final
         # scoreboard. Recover their stable team identity from their last
         # recorded in-game side so opponent contribution is not silently lost.
-        observed_team = next((_side(f.get("Team")) for f in reversed(player_frames) if _side(f.get("Team"))), None)
+        observed_team = next((team for _tick, team in reversed(player_frames) if team), None)
         if sid not in players:
             players[sid] = {"name": sid, "team": observed_team, "user_id": None}
         elif not players[sid].get("team") and observed_team:
@@ -216,8 +283,13 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
 
     frame_ticks = {}
     for sid, candidates in frame_by_player.items():
-        candidates.sort(key=lambda f: int(f.get("Tick") or 0))
-        frame_ticks[sid] = [int(f.get("Tick") or 0) for f in candidates]
+        candidates.sort(key=lambda item: item[0])
+        frame_ticks[sid] = [item[0] for item in candidates]
+
+    # The normalized frame arrays are now independent; keep only the compact
+    # per-player tick/team index needed to resolve kill and damage attribution.
+    data.pop("PlayerFrames", None)
+    del frames
 
     def side_at(sid, tick):
         candidates = frame_by_player.get(str(sid), [])
@@ -226,13 +298,13 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         ticks = frame_ticks[str(sid)]
         index = bisect_left(ticks, tick)
         if index <= 0:
-            frame = candidates[0]
+            observed_side = candidates[0][1]
         elif index >= len(candidates):
-            frame = candidates[-1]
+            observed_side = candidates[-1][1]
         else:
             before, after = candidates[index - 1], candidates[index]
-            frame = before if tick - ticks[index - 1] <= ticks[index] - tick else after
-        return _side(frame.get("Team")) or players.get(str(sid), {}).get("team")
+            observed_side = before[1] if tick - ticks[index - 1] <= ticks[index] - tick else after[1]
+        return observed_side or players.get(str(sid), {}).get("team")
 
     kills, post, outside = [], [], []
     raw_kills = data.get("Kills") or []
@@ -362,11 +434,11 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         unassigned_kills=outside, capabilities={
             "weapon": bool(raw_kills), "positions": bool(snapshots),
             "grenades": bool(trajectories), "damage_events": bool(damage_events),
-            "player_stats": bool(player_stats), "round_economy": bool(econ), "shot_events": bool(shot_events),
+            "player_stats": bool(player_stats), "round_economy": bool(econ), "round_player_buys": bool(item_events), "shot_events": bool(shot_events),
             "radar_projection": False, "flash_events": bool(flash_events),
             "micro_movement": bool(micro_frames),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
-        grenade_trajectories=trajectories, micro_frames=micro_frames, blind_events=flash_events,
+        grenade_trajectories=trajectories, micro_frames=micro_frames, blind_events=flash_events, item_events=item_events,
         bomb_events=[{
             "tick": int(raw.get("Tick") or 0),
             "round": round_num_for_tick(int(raw.get("Tick") or 0)),
@@ -400,10 +472,9 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
         decompress_seconds = time.perf_counter() - decompress_started
         parse_started = time.perf_counter()
         say("Парсинг демки (demoinfocs)")
-        completed = subprocess.run(
+        completed = _run_parser_process(
             [str(executable), str(demo), "--json-output", str(output)],
-            cwd=str(executable.parent), capture_output=True, text=True, timeout=900,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            cwd=executable.parent, timeout=900,
         )
         if completed.returncode:
             try:

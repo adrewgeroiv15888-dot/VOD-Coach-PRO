@@ -45,7 +45,7 @@ class PeakMemory:
             self._sample()
             self._stop.wait(self.interval)
 
-    def start(self) -> "PeakMemory":
+    def start(self) -> PeakMemory:
         self._sample()
         self._thread.start()
         return self

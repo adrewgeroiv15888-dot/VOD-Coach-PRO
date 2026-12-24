@@ -7,18 +7,17 @@ import logging
 import os
 from dataclasses import asdict
 from pathlib import Path
-from typing import Optional
 
 from . import __version__
 from .models import Econ, Kill, Match, Round
 
-CACHE_VERSION = 12
+CACHE_VERSION = 13
 KEEP = 5
 log = logging.getLogger("vodcoach.cache")
 
 
 def _parser_version() -> str:
-    return "demoinfocs-golang-v5-json-v10-shot-angles"
+    return "demoinfocs-golang-v5-json-v11-round-player-buys"
 
 
 def _key(path: str) -> str:
@@ -87,7 +86,7 @@ def _decode(d: dict) -> Match:
     )
 
 
-def load(cache_dir: Path, path: str) -> Optional[Match]:
+def load(cache_dir: Path, path: str) -> Match | None:
     try:
         f = Path(cache_dir) / f"{_key(path)}.json"
     except OSError:
@@ -100,7 +99,7 @@ def load(cache_dir: Path, path: str) -> Optional[Match]:
         if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
         return _decode(data["match"])
-    except Exception as e:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
         log.warning("Кэш %s повреждён или устарел (%s) — удаляю", f.name, e)
         f.unlink(missing_ok=True)
         return None

@@ -2,6 +2,7 @@
   VODCoachPRO.exe                              -> GUI (normal use)
   VOD Coach PRO.exe --selftest out.json [--expect-frozen]   -> verifies the bundle (used by CI)"""
 import json
+import logging
 import multiprocessing
 import sys
 import tempfile
@@ -24,7 +25,9 @@ def selftest(out: str, expect_frozen: bool) -> int:
         dirs = ensure_dirs()
         r["dirs_created"] = all((dirs[k]).is_dir() for k in ("data", "reports", "logs"))
         logp = setup_logging(dirs["logs"])
-        import logging; logging.getLogger("vodcoach").info("selftest"); [h.flush() for h in logging.getLogger("vodcoach").handlers]
+        logging.getLogger("vodcoach").info("selftest")
+        for handler in logging.getLogger("vodcoach").handlers:
+            handler.flush()
         r["log_written"] = logp.exists() and "selftest" in logp.read_text(encoding="utf-8")
         st = Settings(dirs["home"] / "settings.json"); st.update({"role": "awper", "team_analysis": True})
         r["settings_persist"] = Settings(dirs["home"] / "settings.json").get()["role"] == "awper"
@@ -33,17 +36,25 @@ def selftest(out: str, expect_frozen: bool) -> int:
             parser.load_demo(bad); r["go_parser_rejects_garbage"] = False
         except parser.DemoParseError as e:
             r["go_parser_rejects_garbage"] = "демка не прочитана" in str(e).lower()
-        import urllib.request, socket, uvicorn
+        import socket
+        import urllib.request
+
+        import uvicorn
+
         from vodcoach.server import create_app
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
         srv = uvicorn.Server(uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_config=None))
-        threading.Thread(target=srv.run, daemon=True).start()
+        server_thread = threading.Thread(target=srv.run, daemon=True, name="selftest-uvicorn")
+        server_thread.start()
         for _ in range(100):
             if srv.started: break
             time.sleep(0.1)
         r["ui_served"] = "VOD" in urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read().decode()
         r["api_settings"] = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/settings", timeout=5).read())["role"] == "awper"
         srv.should_exit = True
+        server_thread.join(timeout=10)
+        if server_thread.is_alive():
+            raise RuntimeError("Selftest API server did not shut down cleanly")
         # real worker process (spawn) - the path used by the GUI; in a frozen EXE this exercises multiprocessing.freeze_support
         from vodcoach.jobs import JobManager
         from vodcoach.store import Store
@@ -55,7 +66,7 @@ def selftest(out: str, expect_frozen: bool) -> int:
         jr = mgr.get(job.id)
         r["worker_job_status"], r["worker_job_error"] = jr["status"], (jr["error"] or "")[:120]
         r["worker_process_job"] = jr["status"] == "error" and "демка не прочитана" in (jr["error"] or "").lower()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level GUI boundary must show unexpected startup failures
         import traceback
         r["error"] = f"{type(e).__name__}: {e}"; r["trace"] = traceback.format_exc()
     checks = ["dirs_created", "log_written", "settings_persist", "go_parser_rejects_garbage", "ui_served", "api_settings",

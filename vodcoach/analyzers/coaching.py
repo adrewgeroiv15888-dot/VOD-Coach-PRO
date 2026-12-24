@@ -25,12 +25,12 @@ CS2_SOURCES = [
 
 def death_improvement(review: dict) -> dict:
     """Build an episode-specific evidence card; never recycle a generic coaching verdict."""
-    pc = review.get("position_context") or {}
     side = str(review.get("side") or "").upper()
     status = review.get("trade_status")
     elapsed = review.get("time_in_round")
     mates = review.get("teammates_alive")
     enemies = review.get("enemies_alive")
+    pc = review.get("position_context") or {}
     category = review.get("review_category") or "недостаточно данных для вердикта"
     facts, questions = [], []
 
@@ -205,7 +205,6 @@ def tactical_scenarios_for_death(review: dict) -> list[dict]:
     """Context-first tactical coach. Only emit a scenario when its inputs are observed;
     map-lane/control hypotheses require explicit enriched context and are never guessed."""
     side = str(review.get("side") or "").upper()
-    pc = review.get("position_context") or {}
     elapsed = review.get("time_in_round")
     mates = review.get("teammates_alive")
     enemies = review.get("enemies_alive")
