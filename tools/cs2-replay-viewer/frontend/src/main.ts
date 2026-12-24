@@ -648,8 +648,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     try {
       await scene.loadMap(map.url);
     } catch (error) {
-      throw new Error(error instanceof TypeError ? 'Ошибка загрузки ресурсов карты.' :
-        'Не удалось прочитать геометрию или текстуры карты.');
+      throw new Error('Карта ' + replay.header.mapName + ' · ' + (error instanceof Error ? error.message : 'ошибка чтения ресурсов'));
     }
     loading.hidden = true;
     if((clip || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
@@ -666,11 +665,12 @@ async function loadReplay(demoPath: string, matchId = '') {
       }>('/api/3d-viewer/agents', { map_name: replay.header.mapName, game_path:mapGamePath });
       if (agents.available && (agents.models.ct || agents.models.t)) {
         const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null);
-        status.textContent = loaded
-          ? (agents.models.ct && agents.models.t
-            ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
-            : 'Оригинальная модель одной стороны загружена; для другой стороны включены тактические фигуры.')
-          : 'Тактические фигуры. Не удалось загрузить геометрию оригинальных агентов CS2; проверь установку игры и журнал экспорта.';
+        status.textContent = loaded.ct && loaded.t
+          ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
+          : loaded.ct || loaded.t
+            ? 'Модель ' + (loaded.ct ? 'CT' : 'T') + ' подключена. Для другой стороны используются тактические фигуры.'
+            : 'Модели не подключены. Показаны тактические фигуры.';
+        if (agents.warnings?.length) status.textContent += ' · ' + agents.warnings.join(' · ');
       } else {
         status.textContent = 'Оригинальные агенты недоступны: ' +
           (agents.warnings || []).join(' · ') + ' · показаны тактические фигуры по данным DEM.';

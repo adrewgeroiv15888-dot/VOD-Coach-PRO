@@ -633,19 +633,46 @@ export class ReplayScene {
     this.assetReport.push(label+': '+(mapped?'цветовые текстуры '+mapped+'/'+mats.size:'нет цветовых текстур, показана геометрия'));
   }
 
-  async loadPlayerModels(ctUrl: string | null, tUrl: string | null): Promise<boolean> {
-    const manager=new LoadingManager();
-    manager.setURLModifier(url=>url.replaceAll('\\','/'));
-    const loader = new GLTFLoader(manager);
+  async loadPlayerModels(ctUrl: string | null, tUrl: string | null) {
     const loadOptional = async (url: string | null, side: string) => {
-      if (!url) return null;
+      if (!url) {
+        this.assetReport.push(side + ' · файл агента не экспортирован');
+        return null;
+      }
+      const manager = new LoadingManager();
+      manager.setURLModifier(path => path.replaceAll('\\', '/'));
+      manager.onError = path => {
+        const warning = side + ' · ресурс недоступен: ' + this.resourceLabel(path);
+        if (!this.assetReport.includes(warning)) this.assetReport.push(warning);
+      };
       try {
-        const result=await loader.loadAsync(url);
+        const result = await new GLTFLoader(manager).loadAsync(url);
+        const bounds = new Box3();
+        result.scene.updateMatrixWorld(true);
+        result.scene.traverse(object => {
+          if (/first.?person|view.?model|defuse.?kit/i.test(object.name)) object.visible = false;
+        });
+        result.scene.traverseVisible(object => {
+          if (!(object instanceof Mesh) || !object.geometry.getAttribute('position')) return;
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          if (!materials.some(m => m.visible && (!m.transparent || m.opacity > 0))) return;
+          object.geometry.computeBoundingBox();
+          if (object.geometry.boundingBox) bounds.union(object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld));
+        });
+        const height = bounds.max.y - bounds.min.y;
+        if (!Number.isFinite(height) || height <= 0.1) {
+          this.disposeObject(result.scene);
+          this.assetReport.push(side + ' · отсутствует видимая геометрия агента');
+          return null;
+        }
         this.inspectMaterials(result.scene,side);
         const clips=result.animations.filter(c=>/idle|stand|walk|run|duck|crouch|death|die/i.test(c.name));
         this.assetReport.push(side+(clips.length?' · клипы: '+clips.length:' · статическая модель'));
         return result;
       } catch (error) {
+        if (!this.assetReport.includes(side + ' · ресурс недоступен: ' + this.resourceLabel(url))) {
+          this.assetReport.push(side + " · ошибка чтения модели " + this.resourceLabel(url));
+        }
         console.warn(`Unable to load ${side} player model; the other side can still be used.`, error);
         return null;
       }
@@ -666,7 +693,12 @@ export class ReplayScene {
     };
     const ctTemplate = prepare(ct);
     const tTemplate = prepare(t);
-    if (!ctTemplate && !tTemplate) return false;
+    for (const [side, previous] of this.agentTemplates) {
+      if (!(side === 3 ? ctTemplate : tTemplate)) {
+        this.disposeObject(previous.scene);
+        this.agentTemplates.delete(side);
+      }
+    }
     if (ctTemplate) {
       const previous = this.agentTemplates.get(3);
       if (previous && previous.scene !== ctTemplate.scene) this.disposeObject(previous.scene);
@@ -680,10 +712,17 @@ export class ReplayScene {
     for (const [steamId, visual] of this.playerVisuals) {
       const current = frameAt(this.frames.get(steamId) ?? [], this.tick);
       const player = this.replay?.players.find((candidate) => candidate.steamId === steamId);
+      visual.agentSide = -1;
       this.attachAgentModel(visual, current?.[0].team || player?.team || 2);
     }
     this.updateScene();
-    return [...this.playerVisuals.values()].some((visual) => visual.agentModel !== null);
+    const attached = new Set([...this.playerVisuals.values()].filter(v => v.agentModel).map(v => v.agentSide));
+    return { ct: attached.has(3), t: attached.has(2) };
+  }
+
+  private resourceLabel(path: string): string {
+    if (/^(data|blob):/i.test(path)) return 'встроенный ресурс';
+    return path.split(/[?#]/)[0].split('/').pop()?.slice(0, 120) || 'glTF';
   }
 
   private attachAgentModel(visual: PlayerVisual, side: number): void {
@@ -749,10 +788,16 @@ export class ReplayScene {
     const target = ducking && actions.crouch ? actions.crouch : movement > 0.12
       ? (movement > 0.68 ? actions.run || actions.walk : actions.walk || actions.run)
       : actions.idle || actions.walk || actions.run;
-    if (!target || !visual.agentMixer) return;
+    if (!target || !visual.agentMixer) {
+      actions.current?.stop();
+      actions.current = null;
+      return;
+    }
     if (actions.current !== target) {
-      actions.current?.fadeOut(0.12);
-      target.reset().fadeIn(0.12).play();
+      // Mixer time is absolute and may rewind. A scheduled fade can otherwise
+      // leave the new action at zero weight after a seek or a clip loop.
+      actions.current?.stop();
+      target.reset().setEffectiveWeight(1).play();
       actions.current = target;
     }
     const duration = target.getClip().duration;
@@ -774,9 +819,9 @@ export class ReplayScene {
       gltf = await loader.loadAsync(url);
     } catch (cause) {
       if (cause instanceof TypeError || (cause instanceof Error && cause.name === 'HttpError')) {
-        throw new TypeError('Map resource unavailable');
+        throw new TypeError('Недоступен ресурс ' + this.resourceLabel(failedResource || url));
       }
-      throw new Error('Invalid map document');
+      throw new Error('Ошибка чтения glTF ' + this.resourceLabel(url));
     }
 
     let hasGeometry = false;
@@ -785,8 +830,8 @@ export class ReplayScene {
     });
     if (!hasGeometry || failedResource) {
       this.disposeMapRoot(gltf.scene);
-      if (failedResource) throw new TypeError('Map resource unavailable');
-      throw new Error('Empty map geometry');
+      if (failedResource) throw new TypeError('Недоступен ресурс ' + this.resourceLabel(failedResource || url));
+      throw new Error('В сцене нет геометрии карты');
     }
     this.inspectMaterials(gltf.scene,'Карта');
     gltf.scene.name = 'map';
