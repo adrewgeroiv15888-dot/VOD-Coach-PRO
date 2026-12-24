@@ -1,4 +1,5 @@
 """Explicit, non-destructive download of cloud results into an offline Store."""
+
 import argparse
 import getpass
 import json
@@ -15,12 +16,16 @@ class NoRedirect(HTTPRedirectHandler):
 
 def download(url, token, store):
     parts = urlsplit(url)
-    if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1")):
+    if parts.scheme != "https" and not (
+        parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1")
+    ):
         raise ValueError("Use HTTPS or local development server")
     client = build_opener(NoRedirect)
 
     def fetch(path):
-        request = Request(url.rstrip("/") + path, headers={"Authorization": "Bearer " + token})
+        request = Request(
+            url.rstrip("/") + path, headers={"Authorization": "Bearer " + token}
+        )
         with client.open(request, timeout=120) as response:
             return json.load(response)
 

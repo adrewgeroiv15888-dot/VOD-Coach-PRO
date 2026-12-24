@@ -106,3 +106,58 @@ def test_gz_real_demo_works_and_leaves_no_temp_files(tmp_path, monkeypatch):
         time.sleep(.1)
     assert state["status"] == "done", state.get("error")
     assert set(Path(tempfile.gettempdir()).glob("vodcoach_go_*")) == before
+
+
+def test_timeline_provenance_and_clips(parsed):
+    from vodcoach.engine import analyze
+    player = next(iter(parsed.players))
+    data = analyze(parsed, player).to_dict()
+    rounds = {r["round"]: r for r in data["rounds"]}
+    events = data["timeline"]["events"]
+    assert events or not parsed.kills
+    assert [(e["round_id"], e["tick"]) for e in events] == sorted(
+        (e["round_id"], e["tick"]) for e in events)
+    for event in events:
+        row = data[event["source"]][event["index"]]
+        assert row["round"] == event["round_id"]
+        rd = rounds[row["round"]]
+        assert rd["start_tick"] <= event["tick"] <= rd["end_tick"]
+    for clip in data["decisions"]:
+        assert clip["player"] == player
+        assert clip["start"] <= clip["tick"] <= clip["end"]
+
+
+@pytest.mark.skipif(DEMO.suffix.lower() != ".dem", reason="cloud requires uncompressed DEM")
+def test_cloud_real(tmp_path):
+    import secrets
+    from fastapi.testclient import TestClient
+    from vodcoach.cloud import create_cloud
+    from test_service import identity
+
+    with TestClient(create_cloud(tmp_path)) as c:
+        auth=identity(c,"account1")
+        other=identity(c,"account2")
+        with DEMO.open("rb") as f:
+            data=c.post('/demos',headers=auth,content=iter(lambda:f.read(1024*1024),b'')).json()
+        body=dict(demo=data["demo"])
+        assert c.post('/jobs',json=body,headers=other).status_code==404
+        for kind in ("scan","analyze"):
+            auth["Idempotency-Key"]=secrets.token_hex(16)
+            job=c.post('/jobs',json=body,headers=auth).json()['job_id']
+            assert job==c.post('/jobs',json=body,headers=auth).json()['job_id']
+            assert c.get('/jobs/'+job,headers=other).status_code==404
+            for _ in range(240):
+                res=c.get('/jobs/'+job,headers=auth).json()
+                if res["status"]!="running":break
+                time.sleep(1)
+            assert res['status']=='done',res.get("error")
+            print(kind,res['elapsed_s'],res['perf'].get('cache_hit'))
+            if kind=="scan":
+                rounds=res["result"]["rounds"]
+                body["player"]=res['result']['players'][0]['steamid']
+        assert len(c.get('/history',headers=auth).json())==1
+        assert c.get('/history',headers=other).json()==[]
+        report=c.get('/history/'+res['match_id']+'/'+body["player"],headers=auth).json()
+        assert len(report["rounds"])==rounds
+        print(len(report["timeline"]["events"]),len(report["decisions"]))
+        assert c.get("/usage",headers=auth).json()["analyses"] == 1

@@ -1,4 +1,5 @@
 """Opt-in single-instance account and analysis service. Never mounted by desktop."""
+
 import hashlib
 import hmac
 import json
@@ -30,7 +31,12 @@ class Credentials(BaseModel):
 class Profile(BaseModel):
     display_name: str = Field(max_length=60)
     role: Role = Role.AUTO
-    speed: float = Field(default=1, ge=.5, le=8)
+    speed: float = Field(default=1, ge=0.5, le=8)
+
+
+class Team(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    members: list[str] = Field(max_length=32)
 
 
 class Task(BaseModel):
@@ -45,11 +51,13 @@ def digest(value):
 
 
 def derive(password, salt):
-    return hashlib.scrypt(password.encode(), salt=salt, n=32768, r=8, p=1, maxmem=67108864)
+    return hashlib.scrypt(
+        password.encode(), salt=salt, n=32768, r=8, p=1, maxmem=67108864
+    )
 
 
 def create_cloud(root=None):
-    base = Path(root or os.environ.get("VOD_CLOUD_DATA", Path.home()/".vod-cloud"))
+    base = Path(root or os.environ.get("VOD_CLOUD_DATA", Path.home() / ".vod-cloud"))
     base.mkdir(exist_ok=True, parents=True, mode=0o700)
     workers = {}
     caches = {}
@@ -57,7 +65,7 @@ def create_cloud(root=None):
 
     @contextmanager
     def connect():
-        db = sqlite3.connect(base/"accounts.sqlite", timeout=15)
+        db = sqlite3.connect(base / "accounts.sqlite", timeout=15)
         db.row_factory = sqlite3.Row
         try:
             with db:
@@ -67,6 +75,10 @@ def create_cloud(root=None):
 
     with connect() as db:
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS teams(owner TEXT PRIMARY KEY, name TEXT);
+        CREATE TABLE IF NOT EXISTS members(owner TEXT, member TEXT, PRIMARY KEY(owner, member));
+        CREATE TABLE IF NOT EXISTS shares(owner TEXT, match TEXT, player TEXT, payload TEXT,
+           PRIMARY KEY(owner,match,player));
         CREATE TABLE IF NOT EXISTS billing(owner TEXT PRIMARY KEY, customer TEXT UNIQUE,
           tier TEXT DEFAULT 'free',status TEXT DEFAULT 'none',ending INTEGER DEFAULT 0,updated REAL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS usage(owner TEXT,created REAL,input INTEGER,output INTEGER,cost REAL);
@@ -89,16 +101,20 @@ def create_cloud(root=None):
     def manager(uid):
         with lock:
             if uid not in workers:
-                home = base/uid
+                home = base / uid
                 home.mkdir(exist_ok=True)
-                caches[uid] = AICache(home/"coach.db")
-                workers[uid] = JobManager(Store(home/"history.db"), {"home": home, "data": home})
+                caches[uid] = AICache(home / "coach.db")
+                workers[uid] = JobManager(
+                    Store(home / "history.db"), {"home": home, "data": home}
+                )
             return workers[uid]
 
     def account(auth: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]):
         with connect() as db:
-            row = db.execute("SELECT owner FROM sessions WHERE hash=? AND expires>?",
-                             (digest(auth.credentials), time.time())).fetchone()
+            row = db.execute(
+                "SELECT owner FROM sessions WHERE hash=? AND expires>?",
+                (digest(auth.credentials), time.time()),
+            ).fetchone()
         if not row:
             raise HTTPException(401, "Session expired")
         return row[0]
@@ -110,8 +126,10 @@ def create_cloud(root=None):
         uid, salt = secrets.token_hex(16), secrets.token_bytes(16)
         try:
             with connect() as db:
-                db.execute("INSERT INTO users(id,name,salt,verifier) VALUES(?,?,?,?)",
-                           (uid, body.username.lower(), salt, derive(body.password, salt)))
+                db.execute(
+                    "INSERT INTO users(id,name,salt,verifier) VALUES(?,?,?,?)",
+                    (uid, body.username.lower(), salt, derive(body.password, salt)),
+                )
         except sqlite3.IntegrityError:
             raise HTTPException(409, "Name taken")
         return {"id": uid}
@@ -119,37 +137,53 @@ def create_cloud(root=None):
     @app.post("/sessions")
     def login(body: Credentials):
         with connect() as db:
-            row = db.execute("SELECT * FROM users WHERE name=?", (body.username.lower(),)).fetchone()
-            proof = derive(body.password, row["salt"] if row else secrets.token_bytes(16))
+            row = db.execute(
+                "SELECT * FROM users WHERE name=?", (body.username.lower(),)
+            ).fetchone()
+            proof = derive(
+                body.password, row["salt"] if row else secrets.token_bytes(16)
+            )
             if not row or not hmac.compare_digest(proof, row["verifier"]):
                 raise HTTPException(401, "Invalid login")
             token = secrets.token_urlsafe(32)
             db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
-            db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), row["id"], time.time()+86400))
+            db.execute(
+                "INSERT INTO sessions VALUES(?,?,?)",
+                (digest(token), row["id"], time.time() + 86400),
+            )
         return {"token": token}
 
     @app.delete("/sessions/current")
-    def logout(uid: User, auth: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]):
+    def logout(
+        uid: User, auth: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]
+    ):
         with connect() as db:
-            db.execute("DELETE FROM sessions WHERE hash=? AND owner=?", (digest(auth.credentials), uid))
+            db.execute(
+                "DELETE FROM sessions WHERE hash=? AND owner=?",
+                (digest(auth.credentials), uid),
+            )
         return {"ok": True}
 
     @app.put("/profile")
     def save_profile(uid: User, body: Profile):
         with connect() as db:
-            db.execute("UPDATE users SET profile=? WHERE id=?", (body.model_dump_json(), uid))
+            db.execute(
+                "UPDATE users SET profile=? WHERE id=?", (body.model_dump_json(), uid)
+            )
         return body
 
     @app.get("/profile")
     def profile(uid: User):
         with connect() as db:
-            return json.loads(db.execute("SELECT profile FROM users WHERE id=?", (uid,)).fetchone()[0])
+            return json.loads(
+                db.execute("SELECT profile FROM users WHERE id=?", (uid,)).fetchone()[0]
+            )
 
     @app.post("/demos")
     async def upload(uid: User, request: Request):
-        folder = base/uid/"demos"
+        folder = base / uid / "demos"
         folder.mkdir(parents=True, exist_ok=True)
-        tmp = folder/secrets.token_hex(16)
+        tmp = folder / secrets.token_hex(16)
         size, fingerprint = 0, hashlib.sha256()
         try:
             with tmp.open("xb") as out:
@@ -163,7 +197,7 @@ def create_cloud(root=None):
                 if stream.read(8) != b"PBDEMS2\0":
                     raise HTTPException(422, "Expected uncompressed CS2 DEM")
             key = fingerprint.hexdigest()
-            target = folder/(key+".dem")
+            target = folder / (key + ".dem")
             if not target.exists():
                 tmp.replace(target)
             return {"demo": key, "bytes": size}
@@ -171,30 +205,45 @@ def create_cloud(root=None):
             tmp.unlink(missing_ok=True)
 
     def launch(uid, body, key):
-        path = base/uid/"demos"/(body.demo+".dem")
+        path = base / uid / "demos" / (body.demo + ".dem")
         if not path.is_file():
             raise HTTPException(404, "Upload demo first")
         payload = body.model_dump_json()
         with lock, connect() as db:
-            prior = db.execute("SELECT payload,job FROM tasks WHERE owner=? AND key=?", (uid,key)).fetchone()
+            prior = db.execute(
+                "SELECT payload,job FROM tasks WHERE owner=? AND key=?", (uid, key)
+            ).fetchone()
             if prior:
                 if prior[0] != payload:
                     raise HTTPException(409, "Different request for this key")
                 return {"job_id": prior[1]}
             limits = billing.subscription(db, uid)
             if body.team and "team" not in limits["features"]:
-                raise HTTPException(403,"Team subscription required")
+                raise HTTPException(403, "Team subscription required")
             if body.player:
-                used = db.execute("""SELECT count(*) FROM tasks WHERE owner=? AND created>=?
-                    AND json_extract(payload,'$.player') IS NOT NULL""", (uid,time.time()-30*86400)).fetchone()[0]
+                used = db.execute(
+                    """SELECT count(*) FROM tasks WHERE owner=? AND created>=?
+                    AND json_extract(payload,'$.player') IS NOT NULL""",
+                    (uid, time.time() - 30 * 86400),
+                ).fetchone()[0]
                 if used >= limits["analyses"]:
                     raise HTTPException(429, "30-day analysis limit")
             try:
-                job = manager(uid).submit("analyze" if body.player else "scan", {
-                    "path": str(path), "role": body.role.value, "steamid": body.player, "team": body.team})
+                job = manager(uid).submit(
+                    "analyze" if body.player else "scan",
+                    {
+                        "path": str(path),
+                        "role": body.role.value,
+                        "steamid": body.player,
+                        "team": body.team,
+                    },
+                )
             except JobBusy as exc:
                 raise HTTPException(409, "Worker busy") from exc
-            db.execute("INSERT INTO tasks VALUES(?,?,?,?,?)", (uid,key,payload,job.id,time.time()))
+            db.execute(
+                "INSERT INTO tasks VALUES(?,?,?,?,?)",
+                (uid, key, payload, job.id, time.time()),
+            )
         return {"job_id": job.id}
 
     Key = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=128)]
@@ -205,7 +254,9 @@ def create_cloud(root=None):
 
     def owned(uid, job):
         with connect() as db:
-            row = db.execute("SELECT payload FROM tasks WHERE owner=? AND job=?", (uid,job)).fetchone()
+            row = db.execute(
+                "SELECT payload FROM tasks WHERE owner=? AND job=?", (uid, job)
+            ).fetchone()
         if not row:
             raise HTTPException(404, "Unknown job")
         return Task.model_validate_json(row[0])
@@ -229,13 +280,16 @@ def create_cloud(root=None):
 
     @app.post("/jobs/{job}/retry")
     def retry(uid: User, job: str, key: Key):
-        if not status(uid,job)["can_retry"]:
+        if not status(uid, job)["can_retry"]:
             raise HTTPException(409, "Job not retryable")
-        return launch(uid, owned(uid,job), key)
+        return launch(uid, owned(uid, job), key)
 
     @app.get("/history")
     def history(uid: User):
-        return [{k: v for k,v in row.items() if k != "source_path"} for row in manager(uid).store.list_analyses()]
+        return [
+            {k: v for k, v in row.items() if k != "source_path"}
+            for row in manager(uid).store.list_analyses()
+        ]
 
     @app.get("/history/{match}/{player}")
     def report(uid: User, match: str, player: str):
@@ -254,19 +308,104 @@ def create_cloud(root=None):
         with lock, connect() as db:
             return {"url": billing.checkout(db, uid, tier, digest(key))}
 
+    @app.put("/team")
+    def update_team(uid: User, body: Team):
+        if "team" not in subscription(uid)["features"]:
+            raise HTTPException(403, "Team subscription required")
+        with connect() as db:
+            members = set()
+            for username in body.members:
+                row = db.execute(
+                    "SELECT id FROM users WHERE name=?", (username.lower(),)
+                ).fetchone()
+                if not row:
+                    raise HTTPException(422, "Unknown team member")
+                members.add(row[0])
+            db.execute("INSERT OR REPLACE INTO teams VALUES(?,?)", (uid, body.name))
+            db.execute("DELETE FROM members WHERE owner=?", (uid,))
+            db.executemany(
+                "INSERT INTO members VALUES(?,?)", [(uid, member) for member in members]
+            )
+        return body
+
+    @app.put("/team/reports/{match}/{player}")
+    def publish(uid: User, match: str, player: str):
+        if "team" not in subscription(uid)["features"]:
+            raise HTTPException(403, "Team subscription required")
+        data = report(uid, match, player)
+        snapshot = {
+            name: data.get(name)
+            for name in (
+                "match_id",
+                "player_name",
+                "map_name",
+                "role_used",
+                "decisions",
+            )
+        }
+        snapshot["statistics"] = {
+            name: data["personal_stats"].get(name)
+            for name in ("kd", "adr", "opening", "kills", "deaths", "by_side")
+        }
+        with connect() as db:
+            if not db.execute("SELECT 1 FROM teams WHERE owner=?", (uid,)).fetchone():
+                raise HTTPException(409, "Create team first")
+            db.execute(
+                "INSERT OR REPLACE INTO shares VALUES(?,?,?,?)",
+                (uid, match, player, json.dumps(snapshot)),
+            )
+        return {"ok": True}
+
+    @app.delete("/team/reports/{match}/{player}")
+    def revoke(uid: User, match: str, player: str):
+        with connect() as db:
+            db.execute(
+                "DELETE FROM shares WHERE owner=? AND match=? AND player=?",
+                (uid, match, player),
+            )
+        return {"ok": True}
+
+    @app.get("/team/reports")
+    def shared(uid: User):
+        with connect() as db:
+            rows = db.execute(
+                """SELECT s.owner,t.name,s.payload FROM shares s JOIN teams t ON t.owner=s.owner
+                WHERE s.owner=? OR EXISTS (SELECT 1 FROM members m WHERE m.owner=s.owner AND m.member=?)""",
+                (uid, uid),
+            ).fetchall()
+        allowed = {
+            owner
+            for owner in {r[0] for r in rows}
+            if "team" in subscription(owner)["features"]
+        }
+        return [
+            {"team": r[1], "report": json.loads(r[2])} for r in rows if r[0] in allowed
+        ]
+
     @app.get("/usage")
     def usage(uid: User):
         with connect() as db:
-            counts = db.execute("""SELECT count(*) jobs,
+            counts = db.execute(
+                """SELECT count(*) jobs,
               count(json_extract(payload,'$.player')) analyses, count(distinct json_extract(payload,'$.demo')) demos
-              FROM tasks WHERE owner=? AND created>=?""", (uid, time.time()-30*86400)).fetchone()
-            ai = db.execute("""SELECT count(*) requests, sum(input) input_tokens, sum(output) output_tokens,
+              FROM tasks WHERE owner=? AND created>=?""",
+                (uid, time.time() - 30 * 86400),
+            ).fetchone()
+            ai = db.execute(
+                """SELECT count(*) requests, sum(input) input_tokens, sum(output) output_tokens,
               sum(cost) estimated_cost,count(cost) priced_requests FROM usage WHERE owner=? AND created>=?""",
-              (uid,time.time()-30*86400)).fetchone()
-        home = base/uid
-        return {**dict(counts), "ai":dict(ai), "period_days":30,
-                "storage_bytes":sum(p.stat().st_size for p in home.rglob("*") if p.is_file()),
-                "processing_seconds":sum(r["elapsed_s"] for r in running_history(uid))}
+                (uid, time.time() - 30 * 86400),
+            ).fetchone()
+        home = base / uid
+        return {
+            **dict(counts),
+            "ai": dict(ai),
+            "period_days": 30,
+            "storage_bytes": sum(
+                p.stat().st_size for p in home.rglob("*") if p.is_file()
+            ),
+            "processing_seconds": sum(r["elapsed_s"] for r in running_history(uid)),
+        }
 
     def running_history(uid):
         worker = manager(uid)
@@ -279,35 +418,51 @@ def create_cloud(root=None):
     def coach(uid: User, match: str, player: str):
         policy = subscription(uid)
         if "ai" not in policy["features"]:
-            raise HTTPException(403,"AI requires Pro or Team")
+            raise HTTPException(403, "AI requires Pro or Team")
         secret = os.getenv("VOD_DEEPSEEK_KEY")
         if not secret:
-            raise HTTPException(503,"DeepSeek not configured")
+            raise HTTPException(503, "DeepSeek not configured")
         data = report(uid, match, player)
-        model = os.getenv("VOD_DEEPSEEK_MODEL","deepseek-chat")
+        model = os.getenv("VOD_DEEPSEEK_MODEL", "deepseek-chat")
         data["structured_review"] = True
-        identity = {"model":model,"match":match,"player":player,"role":data.get("role_used"),
-                    "version":data.get("analysis_version"),"prompt":1,"decisions":data.get("decisions",[])[:24]}
+        identity = {
+            "model": model,
+            "match": match,
+            "player": player,
+            "role": data.get("role_used"),
+            "version": data.get("analysis_version"),
+            "prompt": 1,
+            "decisions": data.get("decisions", [])[:24],
+        }
 
         def compute():
             with connect() as db:
-                count = db.execute("SELECT count(*) FROM usage WHERE owner=? AND created>=?",
-                                   (uid,time.time()-30*86400)).fetchone()[0]
+                count = db.execute(
+                    "SELECT count(*) FROM usage WHERE owner=? AND created>=?",
+                    (uid, time.time() - 30 * 86400),
+                ).fetchone()[0]
                 if count >= policy["ai"]:
                     raise HTTPException(429, "AI request budget exhausted")
-                row = db.execute("INSERT INTO usage(owner,created) VALUES(?,?)",(uid,time.time())).lastrowid
+                row = db.execute(
+                    "INSERT INTO usage(owner,created) VALUES(?,?)", (uid, time.time())
+                ).lastrowid
             llm.usage_data.set({})
             try:
-                return llm.explain_demo(data,model=model,api_key=secret,provider="deepseek")
+                return llm.explain_demo(
+                    data, model=model, api_key=secret, provider="deepseek"
+                )
             except (RuntimeError, ValueError, OSError) as exc:
-                raise HTTPException(502,"Unable to obtain validated review") from exc
+                raise HTTPException(502, "Unable to obtain validated review") from exc
             finally:
                 tokens = llm.usage_data.get()
-                a,b = tokens.get("prompt_tokens"),tokens.get("completion_tokens")
+                a, b = tokens.get("prompt_tokens"), tokens.get("completion_tokens")
                 with connect() as db:
-                    db.execute("UPDATE usage SET input=?,output=?,cost=? WHERE rowid=?", (a,b,billing.cost(a,b),row))
+                    db.execute(
+                        "UPDATE usage SET input=?,output=?,cost=? WHERE rowid=?",
+                        (a, b, billing.cost(a, b), row),
+                    )
 
         result, cached = caches[uid].get_or_compute("review", identity, compute)
-        return {**result,"cache_hit":cached}
+        return {**result, "cache_hit": cached}
 
     return app
