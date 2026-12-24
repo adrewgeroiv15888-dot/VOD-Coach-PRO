@@ -156,6 +156,9 @@ class Store:
                 pass
 
         compact = dict(result)
+        official = (result.get("player_stats") or {}).get(sid) or {}
+        if official.get("rating") is not None:
+            compact["history_rating"] = official["rating"]
         telemetry = {key: compact.pop(key) for key in TELEMETRY_FIELDS if key in compact}
         new_path = None
         if any(value for value in telemetry.values()):
@@ -229,6 +232,35 @@ class Store:
                             k["trade_kill"] = True
         return result
 
+    def demo_sources(self, match_id: str) -> list[str]:
+        with self._lock:
+            rows = self.db.execute("""
+                SELECT source_path FROM analyses
+                WHERE match_id=? AND source_path <> ''
+                ORDER BY analyzed_at DESC
+            """, (match_id,)).fetchall()
+        return [r["source_path"] for r in rows]
+
+    def development(self, steamid: str) -> dict:
+        from .development import project
+
+        with self._lock:
+            rows = self.db.execute("""
+                SELECT match_id, payload FROM analyses WHERE steamid=?
+                ORDER BY analyzed_at DESC, match_id LIMIT 100
+            """, (steamid,)).fetchall()
+        matches = {}
+        skipped = 0
+        for row in rows:
+            try:
+                report = json.loads(row["payload"])
+                if report["steamid"] != steamid or not report.get("rounds"):
+                    raise ValueError("Missing player rounds")
+                matches[row["match_id"]] = project(report)
+            except (TypeError, ValueError, KeyError, AttributeError):
+                skipped += 1
+        return {"matches": matches, "skipped": skipped, "limit": 100}
+
     def list_analyses(self) -> list[dict]:
         with self._lock:
             return self._list_analyses()
@@ -241,7 +273,7 @@ class Store:
                    json_extract(payload,'$.personal_stats.kd') AS kd,
                    json_extract(payload,'$.personal_stats.opening.wins') AS openings,
                    json_extract(payload,'$.personal_stats.opening.attempts') AS attempts,
-                   json_extract(payload,'$.personal_stats.rating') AS rating,
+                   COALESCE(json_extract(payload,'$.personal_stats.rating'),json_extract(payload,'$.history_rating')) AS rating,
                    json_array_length(payload,'$.rounds') AS rounds,
                    (SELECT count(*) FROM json_each(payload,'$.rounds')
                     WHERE json_extract(value,'$.won')=1) AS wins,

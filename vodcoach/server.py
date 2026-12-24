@@ -417,6 +417,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
         # A match ID is sufficient to reopen the durable replay. The source demo is
         # deliberately not required once the protobuf has been committed.
+        source = req.path
         if req.match_id:
             cached = replay_cache_path(req.match_id)
             if cached.is_file() and cached.stat().st_size > 0:
@@ -427,12 +428,15 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 )
             # A deep link may carry both the stable ID and original source path.
             # If this is the first 3D open, parse the source and verify its identity below.
-            if not req.path:
+            if not source:
+                source = next((path for path in store.demo_sources(req.match_id)
+                               if Path(path).is_file()), "")
+            if not source:
                 raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены; открой исходную демку один раз")
 
-        if not req.path:
+        if not source:
             raise HTTPException(400, "Укажи путь к демке или match_id")
-        source_demo = Path(req.path).expanduser().resolve()
+        source_demo = Path(source).expanduser().resolve()
         name = source_demo.name.lower()
         supported = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
         if not source_demo.is_file() or not name.endswith(supported):
@@ -1331,6 +1335,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             return JSONResponse(status_code=409, content={"detail": str(e), "active_job_id": e.active_id})
         except ValueError as e:
             raise HTTPException(409, str(e))
+
+    @app.get("/api/development/{steamid}")
+    def player_development(steamid: str):
+        return store.development(steamid)
 
     @app.get("/api/analyses")
     def analyses():

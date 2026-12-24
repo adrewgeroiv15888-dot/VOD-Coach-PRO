@@ -726,24 +726,87 @@
       )
     );
   }
+  let series=null,seriesError="",mapScope="",roleScope="";
+  const signals={
+    lead:"Первый фраг в проигранном раунде",
+    spacing:"Смерть без размена · союзник от 650 ед.",
+    reply:"Ответный фраг",
+  };
   function development() {
-    const sample = archive.filter((r) => r.steamid === selected);
-    const group = (title, rows) =>
-      box(
-        title + " · " + rows.length,
-        metrics(
-          Object.fromEntries(
-            ["adr", "kd"].map((field) => {
-              const values = rows.map((r) => r[field]).filter(Number.isFinite);
-              return [
-                field.toUpperCase() + " (n=" + values.length + ")",
-                values.length ? values.reduce((a, b) => a + b, 0) / values.length : null,
-              ];
-            }),
-          ),
-        ),
-      );
-    return grid(group("Последние 5", sample.slice(0, 5)), group("Вся история", sample));
+    if(seriesError)return box("Динамика",note(seriesError)+'<button data-reload-series>Повторить</button>');
+    if(!series)return note("Читаю сохранённые отчёты…");
+    const rows=archive.filter(r=>r.steamid===selected&&Object.hasOwn(series.matches,r.match_id))
+      .map(r=>({...r,...series.matches[r.match_id]}));
+    const select=(field,label,value)=>`<select data-scope="${field}" aria-label="${label}"><option value="">${label}</option>${[...new Set(rows.map(r=>r[field]).filter(Boolean))].map(x=>`<option value="${esc(x)}" ${value===x?"selected":""}>${esc(x)}</option>`).join("")}</select>`;
+    const sample=rows.filter(r=>(!mapScope||r.map_name===mapScope)&&(!roleScope||r.role_used===roleScope));
+    const filters=row(select("map_name","Все карты",mapScope),select("role_used","Все роли",roleScope),go("history"))+
+      note("По дате анализа · до "+series.limit+" последних отчётов игрока · пропущено повреждённых или неполных: "+series.skipped);
+    if(!sample.length)return filters+note("В выборке нет матчей.");
+    function group(title,list){
+      const mean=key=>{
+        const values=list.map(r=>r[key]).filter(Number.isFinite);
+        return values.length?fmt(values.reduce((a,b)=>a+b,0)/values.length)+" · n="+values.length:"—";
+      };
+      const fraction=fn=>{
+        let a=0,b=0;
+        for(const r of list){
+          const [x,y]=fn(r);
+          if(Number.isFinite(x)&&Number.isFinite(y)&&y>0){a+=x;b+=y}
+        }
+        return b?Math.round(a*100/b)+"% · "+a+"/"+b:"—";
+      };
+      return box(title+" · "+list.length,metrics({
+        ADR:mean("adr"),"K/D":mean("kd"),"Первые дуэли":fraction(r=>[r.openings,r.attempts]),
+        "Клатчи":fraction(r=>[r.clutch_wins,r.clutches]),"Выживаемость":fraction(r=>[r.survived,r.played]),
+        "Размены / матч":mean("trades"),"Урон гранат / матч":mean("utility"),
+        "Победы CT":fraction(r=>r.outcomes.CT),"Победы T":fraction(r=>r.outcomes.T)
+      }));
+    }
+    const cards=Object.entries(signals).map(([kind,title])=>{
+      const matches=sample.filter(r=>r.evidence.some(e=>e.kind===kind));
+      return box(title,note("Матчей с событием · "+matches.length+" из "+sample.length)+matches.map(r=>{
+        const items=r.evidence.filter(e=>e.kind===kind);
+        return `<details class="trend-proof" ${matches.length===1?"open":""}><summary>${esc(r.map_name)} · ${new Date(r.analyzed_at*1000).toLocaleDateString("ru")} · ${items.length}</summary>`+
+          items.map(e=>`<div class="ti-row"><b>R${e.round} · ${esc(e.side)} ${e.value==null?"":esc(e.value)+(kind==="reply"?" с":" ед.")}</b>${["2D","3D"].map(mode=>`<button data-proof="${mode}" data-report-id="${esc(r.match_id)}" data-round="${e.round}" data-tick="${e.tick}">${mode}</button>`).join("")}<output></output></div>`).join("")+"</details>";
+      }).join(""));
+    });
+    return filters+grid(group("Последние 5",sample.slice(0,5)),group("Весь период",sample))+
+      note("n — число матчей с доступной метрикой. Доли рассчитаны по всем известным попыткам. Одного матча недостаточно для вывода о закономерности.")+
+      grid(...cards)+note("Расстояние измерено в плоскости карты по снимку не старше секунды. Оно не подтверждает видимость или возможность безопасного размена.");
+  }
+  function loadSeries(){
+    const current=analysis;
+    series=null;seriesError="";
+    api("/api/development/"+encodeURIComponent(selected)).then(data=>{
+      if(current!==analysis)return;
+      series=data;
+      if(active==="performance")route(active);
+    }).catch(err=>{
+      if(current!==analysis)return;
+      seriesError=err.message;
+      if(active==="performance")route(active);
+    });
+  }
+  let pendingProof=0;
+  async function replayProof(b){
+    const seq=++pendingProof,current=analysis,sid=selected;
+    const item={round:Number(b.dataset.round),tick:Number(b.dataset.tick)};
+    const out=b.parentElement.querySelector("output");
+    b.disabled=true;out.textContent="Открываю…";
+    try{
+      const id=b.dataset.reportId;
+      const report=id===current.match_id?current:await api("/api/analyses/"+encodeURIComponent(id)+"/"+encodeURIComponent(sid));
+      if(seq!==pendingProof||analysis!==current||active!=="performance"||!b.isConnected)return;
+      if(report.match_id!==id||report.steamid!==sid||!report.rounds.some(r=>r.round===item.round&&r.start_tick<=item.tick&&item.tick<=r.end_tick))throw Error("Отчёт изменился. Обнови историю.");
+      if(report!==current){
+        analysis=report;
+        renderAnalysis();
+      }
+      out.textContent="";
+      if(b.dataset.proof==="2D")await jump2D(item);
+      else openRoundReplay(item.tick,item.round);
+    }catch(err){out.textContent=err.message;status(err.message,"error")}
+    finally{b.disabled=false}
   }
   function history(rows) {
     archive = rows;
@@ -884,6 +947,8 @@
     if (!analysis) return;
     if (loaded !== analysis) {
       loaded = analysis;
+      mapScope=roleScope="";
+      loadSeries();
       q("#matchBadge").textContent = analysis.map_name + " · " + analysis.rounds.length + " раундов";
       mapData = null;
       document.documentElement.style.removeProperty("--ti-radar");
@@ -903,10 +968,12 @@
         });
       api("/api/analyses")
         .then((rows) => {
+          if(current!==analysis)return;
           archive = rows;
           if (["profile", "performance"].includes(active)) route(active);
         })
         .catch(() => {
+          if(current!==analysis)return;
           archive = [];
         });
     }
@@ -915,6 +982,8 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if(b.dataset.proof)return replayProof(b);
+    if(b.hasAttribute("data-reload-series")){loadSeries();route(active);return}
     if (b.matches("[data-repeat],[data-delete-report]")) {
       const open = b.closest("tr").querySelector("[data-match]");
       const report = archive.find(
@@ -955,7 +1024,7 @@
         .catch((e) => (out.textContent = e.message));
     }
     if (b.dataset.decision) jump2D(analysis.decisions[b.dataset.decision]);
-    if (b.dataset.film) openReplayAtTick(analysis.decisions[b.dataset.film].tick);
+    if (b.dataset.film) openRoundReplay(analysis.decisions[b.dataset.film].tick,analysis.decisions[b.dataset.film].round);
     if (b.dataset.go) page(b.dataset.go);
     if (b.dataset.jump) {
       showRound(Number(b.dataset.jump));
@@ -970,6 +1039,11 @@
       const value = (r) => archive[r.dataset.report]?.[field] ?? -Infinity;
       rows.sort((a, b) => value(b) - value(a));
       for (const row of rows) row.parentElement.append(row);
+    }
+    if(e.target.dataset.scope){
+      if(e.target.dataset.scope==="map_name")mapScope=e.target.value;
+      else roleScope=e.target.value;
+      route(active);
     }
     if (e.target.id === "buySide")
       for (const a of all("[data-econ]")) a.hidden = !!e.target.value && a.dataset.econ !== e.target.value;

@@ -232,7 +232,8 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     # _run_external_process is intentionally scoped inside create_app().
     # Exercise that real wrapper by replacing only its subprocess boundary.
     monkeypatch.setattr(server.subprocess, "Popen", FakePopen)
-    c = TestClient(server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match()))
+    history = Store(tmp_path / "store.sqlite")
+    c = TestClient(server.create_app(history, loader=lambda p: weak_opening_match()))
 
     assert c.get("/api/3d-viewer/status").json()["parser"] is True
     parsed = c.post("/api/3d-viewer/parse", json={"path": str(demo)})
@@ -244,6 +245,11 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     # First-time deep links carry both match_id and source path. If no cache
     # exists yet, the server must parse and verify the source instead of 404.
     cache_file = tmp_path / "app-data" / "data" / "3d_replay" / f"replay-{expected_match_id}-v7.pb"
+    cache_file.unlink()
+    history.db.execute("INSERT INTO analyses(match_id,steamid,source_path,payload) VALUES(?,?,?,?)",
+                       (expected_match_id, "one", str(demo), "{}"))
+    from_history = c.post("/api/3d-viewer/parse", json={"match_id": expected_match_id})
+    assert from_history.status_code == 200 and from_history.headers["X-VOD-Replay-Cache"] == "MISS"
     cache_file.unlink()
     first_deep_link = c.post("/api/3d-viewer/parse",
                              json={"match_id": expected_match_id, "path": str(demo)})
