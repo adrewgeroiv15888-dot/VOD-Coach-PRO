@@ -655,10 +655,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         for candidate in candidates:
             root = candidate.resolve()
             vpk = root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
-            if root.name.lower() == "counter-strike global offensive" and vpk.is_file():
+            if vpk.is_file() and (root / "game" / "csgo" / "gameinfo.gi").is_file():
                 settings.update({"cs2_game_path": str(root)})
                 return root
-        raise HTTPException(404, "Не найдена установленная карта CS2. Укажи папку steamapps\\common\\Counter-Strike Global Offensive.")
+        raise HTTPException(404, "Не найдена установленная карта CS2. Укажи корневую папку игры, содержащую game/csgo/maps.")
 
     def _inspect_cs2_root(root: Path) -> dict:
         root = root.expanduser().resolve()
