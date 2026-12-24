@@ -85,7 +85,7 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
             cache = Path(args[args.index("-o") + 1])
             scene = cache / "maps" / "de_mirage.gltf"
             scene.parent.mkdir(parents=True, exist_ok=True)
-            scene.write_text('{"asset":{"version":"2.0"}}', encoding="utf-8")
+            scene.write_text('{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}', encoding="utf-8")
             self.returncode = 0
 
         def communicate(self, timeout=None):
@@ -120,6 +120,19 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
     assert cached.status_code == 200
     assert cached.json()["status"] == "ready"
     assert len(calls) == 1
+    scene = Path(calls[0][calls[0].index("-o") + 1]) / "maps/de_mirage.gltf"
+    scene.write_text("{}", encoding="utf-8")
+    assert c.get(f"/api/3d-viewer/map/de_mirage/{cache_key}").json()["status"] == "error"
+    body = {"map_name": "de_mirage", "game_path": str(game_root)}
+    assert c.post("/api/3d-viewer/map?status_only=true", json=body).json()["status"] == "error"
+    assert c.post("/api/3d-viewer/map", json=body).json()["status"] == "preparing"
+    for _ in range(100):
+        if c.get(f"/api/3d-viewer/map/de_mirage/{cache_key}").json()["status"] == "ready":
+            break
+        time.sleep(0.02)
+    assert len(calls) == 2
+    assert c.get(f"/api/3d-viewer/map/de_mirage/{cache_key}").json()["status"] == "ready"
+
 
 
 
@@ -184,7 +197,7 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
     bundle = tmp_path / "bundle"
-    parser = bundle / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+    parser = bundle / "tools" / "cs2-replay-viewer" / ("cs2-parser.exe" if server.os.name == "nt" else "cs2-parser")
     parser.parent.mkdir(parents=True)
     parser.write_bytes(b"fake parser")
     monkeypatch.setattr(server.sys, "_MEIPASS", str(bundle), raising=False)
@@ -221,6 +234,7 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     monkeypatch.setattr(server.subprocess, "Popen", FakePopen)
     c = TestClient(server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match()))
 
+    assert c.get("/api/3d-viewer/status").json()["parser"] is True
     parsed = c.post("/api/3d-viewer/parse", json={"path": str(demo)})
     assert parsed.status_code == 200
     assert parsed.content == b"protobuf replay bytes"
@@ -299,7 +313,10 @@ def test_3d_voice_cache_reopens_without_source_or_extractor(tmp_path, monkeypatc
     app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
     root = Path(server.ensure_dirs()["data"]) / "3d_voice" / match_id
     root.mkdir(parents=True)
-    (root / f"{steam_id}.wav").write_bytes(b"RIFF" + b"0" * 64)
+    import wave
+    with wave.open(str(root / f"{steam_id}.wav"), "wb") as stream:
+        stream.setparams((1, 1, 8000, 0, "NONE", "NONE"))
+        stream.writeframes(b"0" * 64)
     (root / "complete.json").write_text(json.dumps([steam_id]), encoding="utf-8")
 
     response = TestClient(app).post("/api/3d-viewer/voice", json={"match_id": match_id})
@@ -346,3 +363,98 @@ def test_3d_voice_without_cache_requires_source_demo(tmp_path, monkeypatch):
     assert response.json() == {"status": "source_missing", "tracks": []}
 
 
+
+
+def test_voice_rejects_uncommitted_and_corrupt_generations(tmp_path, monkeypatch):
+    from vodcoach import server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    mid, sid = "0123456789abcdef", "76561198000000000"
+    with TestClient(create_app(Store(tmp_path / "s.sqlite"))) as client:
+        root = server.ensure_dirs()["data"] / "3d_voice" / mid
+        root.mkdir(parents=True)
+        (root / f"{sid}.wav").write_bytes(b"RIFF" + b"0" * 64)
+        for marker in (None, "", "[", "{}", "[1]", '["bad"]', f'["{sid}"]'):
+            if marker is not None:
+                (root / "complete.json").write_text(marker, encoding="utf-8")
+            assert client.post("/api/3d-viewer/voice", json={"match_id": mid}).json()["status"] == "source_missing"
+            assert client.get(f"/api/3d-viewer/voice/{mid}/{sid}").status_code == 404
+
+
+def test_voice_publication_barrier_and_retry(tmp_path, monkeypatch):
+    import hashlib
+    import threading
+    import wave
+    from concurrent.futures import ThreadPoolExecutor
+    from pathlib import Path
+
+    from vodcoach import server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    demo = tmp_path / "sample.dem"
+    demo.write_bytes(b"fixture")
+    mid = hashlib.sha1(demo.read_bytes()).hexdigest()[:16]
+    sid = "76561198000000000"
+    data = server.ensure_dirs()["data"]
+    root = data / "3d_voice" / mid
+    root.mkdir(parents=True)
+    (root / "complete.json").write_text("[")
+    extractor = data / "voice-extractor" / "csgove.exe"
+    extractor.parent.mkdir()
+    extractor.touch()
+    publishing, resume = threading.Event(), threading.Event()
+
+    def extract(args):
+        path = Path(args[args.index("-output") + 1]) / f"{sid}.wav"
+        with wave.open(str(path), "wb") as stream:
+            stream.setparams((1, 1, 8000, 0, "NONE", "NONE"))
+            stream.writeframes(b"0" * 64)
+
+
+    original = Path.replace
+
+    def publish(path, dest):
+        if dest == root / "complete.json":
+            publishing.set()
+            assert resume.wait(10)
+        return original(path, dest)
+
+    monkeypatch.setattr(Path, "replace", publish)
+    class Process:
+        def __init__(self, args, **kwargs):
+            extract(args)
+            self.returncode = 0
+
+        def communicate(self, timeout=None):
+            return "", ""
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(server.subprocess, "Popen", Process)
+    with TestClient(create_app(Store(tmp_path / "s.sqlite"))) as client, ThreadPoolExecutor(1) as pool:
+        url = "/api/3d-viewer/voice"
+        request = pool.submit(client.post, url, json={"match_id": mid, "path": str(demo)})
+        try:
+            assert publishing.wait(5)
+            assert client.get(f"{url}/{mid}/{sid}").status_code == 404
+            assert client.post(url, json={"match_id": mid}).json()["status"] == "source_missing"
+        finally:
+            resume.set()
+        assert request.result().json()["status"] == "ready"
+        assert client.get(f"{url}/{mid}/{sid}").status_code == 200
+        assert client.post(url, json={"match_id": mid}).json()["status"] == "ready"
+
+
+def test_shutdown_stops_coach_workers_and_game_path_is_explicit(tmp_path, monkeypatch):
+    from vodcoach import server
+
+    closed = []
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    monkeypatch.setattr(server.CoachLibrary, "shutdown", lambda self: closed.append(True))
+    with TestClient(create_app(Store(tmp_path / "s.sqlite"))) as client:
+        response = client.post("/api/3d-viewer/map", json={"map_name": "de_missing_fixture"})
+        assert response.status_code == 404 and response.headers["X-Map-Error"] == "game-path"
+        invalid = client.post("/api/3d-viewer/map", json={"map_name": ""})
+        assert "X-Map-Error" not in invalid.headers
+    assert closed == [True]

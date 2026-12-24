@@ -40,6 +40,7 @@ type DemoHeader struct {
 }
 
 type PlayerInfo struct {
+	StatsAvailable bool
 	SteamID        uint64
 	Name           string
 	Team           int
@@ -2124,6 +2125,23 @@ func bombsiteString(site events.Bombsite) string {
 	}
 }
 
+func (info *PlayerInfo) applyStats(stats *playerStatTracker) {
+	if stats == nil {
+		return
+	}
+	info.StatsAvailable = true
+	info.Assists = stats.assists
+	info.Kills = stats.kills
+	info.Deaths = stats.deaths
+	info.TotalDamage = stats.totalDamage
+	info.UtilityDamage = stats.utilityDamage
+	info.UtilityDamageTaken = stats.utilityDamageTaken
+	info.UtilityThrows = stats.utilityThrows
+	info.UtilityRoundsWithThrows = stats.utilityRoundsWithThrows
+	info.EnemiesFlashed = stats.enemiesFlashed
+	info.FlashAssists = stats.flashAssists
+}
+
 func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	r.closeDroppedEquipment(r.maxTick)
 	replay := &ReplayData{}
@@ -2170,17 +2188,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 			Team:    int(player.Team),
 			Score:   player.Score(),
 		}
-		if stats, ok := r.playerStats[player.SteamID64]; ok {
-			info.Kills = stats.kills
-			info.Deaths = stats.deaths
-			info.TotalDamage = stats.totalDamage
-			info.UtilityDamage = stats.utilityDamage
-			info.UtilityDamageTaken = stats.utilityDamageTaken
-			info.UtilityThrows = stats.utilityThrows
-			info.UtilityRoundsWithThrows = stats.utilityRoundsWithThrows
-			info.EnemiesFlashed = stats.enemiesFlashed
-			info.FlashAssists = stats.flashAssists
-		}
+		info.applyStats(r.playerStats[player.SteamID64])
 		replay.Players = append(replay.Players, info)
 	}
 

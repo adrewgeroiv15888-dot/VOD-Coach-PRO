@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -90,6 +91,14 @@ def _parser_executable() -> Path:
         if candidate.is_file():
             return candidate
     raise GoParserError("Не найден основной CS2-парсер demoinfocs. Переустановите приложение или соберите tools/cs2-replay-viewer/backend.")
+
+
+def _metric(value, *, decimal=False):
+    if type(value) not in (int, float) or value < 0 or not math.isfinite(value):
+        return None
+    if decimal:
+        return float(value)
+    return int(value) if int(value) == value else None
 
 
 def _side(team):
@@ -253,10 +262,10 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "name": players.get(sid, {}).get("name", sid), "side": team,
             "x": float(frame.get("X") or 0), "y": float(frame.get("Y") or 0),
             "z": float(frame.get("Z") or 0), "yaw": float(frame.get("Yaw") or 0),
-            "pitch": float(frame.get("Pitch") or 0), "health": int(frame.get("Health") or 0),
-            "armor": int(frame.get("Armor") or 0), "active_weapon": frame.get("Weapon") or None,
+            "pitch": float(frame.get("Pitch") or 0), "health": _metric(frame.get("Health")),
+            "armor": _metric(frame.get("Armor")), "active_weapon": frame.get("Weapon") or None,
             "has_bomb": bool(frame.get("HasBomb")), "has_defuser": bool(frame.get("HasDefuseKit")),
-            "money": int(frame.get("Money") or 0), "inventory": ", ".join(frame.get("Utilities") or []),
+            "money": _metric(frame.get("Money")), "inventory": ", ".join(frame.get("Utilities") or []),
             "is_alive": bool(frame.get("IsAlive")),
         })
 
@@ -353,17 +362,21 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     for raw in data.get("Players") or []:
         sid = str(raw.get("SteamID") or "")
         if sid:
+            stats = {} if raw.get("StatsAvailable") is False else raw
+            participation = _metric(raw.get("RoundsPlayed"))
             player_stats[sid] = {
-                "kills": int(raw.get("Kills") or 0), "deaths": int(raw.get("Deaths") or 0),
-                "assists": int(raw.get("Assists") or 0), "adr": float(raw.get("ADR") or 0),
-                "kast": float(raw.get("KAST") or 0), "total_damage": int(raw.get("TotalDamage") or 0),
-                "rounds_played": int(raw.get("RoundsPlayed") or 0),
-                "utility_damage": int(raw.get("UtilityDamage") or 0),
-                "utility_damage_taken": int(raw.get("UtilityDamageTaken") or 0),
-                "utility_throws": int(raw.get("UtilityThrows") or 0),
-                "utility_rounds_with_throws": int(raw.get("UtilityRoundsWithThrows") or 0),
-                "enemies_flashed": int(raw.get("EnemiesFlashed") or 0),
-                "flash_assists": int(raw.get("FlashAssists") or 0),
+                "kills": _metric(stats.get("Kills")), "deaths": _metric(stats.get("Deaths")),
+                "assists": _metric(stats.get("Assists")),
+                "adr": _metric(stats.get("ADR"), decimal=True) if participation != 0 else None,
+                "kast": _metric(raw.get("KAST"), decimal=True) if participation != 0 else None,
+                "total_damage": _metric(stats.get("TotalDamage")),
+                "rounds_played": participation,
+                "utility_damage": _metric(stats.get("UtilityDamage")),
+                "utility_damage_taken": _metric(stats.get("UtilityDamageTaken")),
+                "utility_throws": _metric(stats.get("UtilityThrows")),
+                "utility_rounds_with_throws": _metric(stats.get("UtilityRoundsWithThrows")),
+                "enemies_flashed": _metric(stats.get("EnemiesFlashed")),
+                "flash_assists": _metric(stats.get("FlashAssists")),
             }
 
     trajectories = []
@@ -401,9 +414,9 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 "attacker_steamid": str(raw.get("AttackerSteamID") or ""),
                 "victim_steamid": str(raw.get("VictimSteamID") or ""),
                 "weapon": str(raw.get("Weapon") or ""),
-                "dmg_health": int(raw.get("DamageHealth") or 0),
-                "dmg_health_taken": int(raw.get("DamageHealthTaken") or 0),
-                "dmg_armor": int(raw.get("DamageArmor") or 0),
+                "dmg_health": _metric(raw.get("DamageHealth")),
+                "dmg_health_taken": _metric(raw.get("DamageHealthTaken")),
+                "dmg_armor": _metric(raw.get("DamageArmor")),
                 "attacker_side": side_at(str(raw.get("AttackerSteamID") or ""), tick),
                 "victim_side": side_at(str(raw.get("VictimSteamID") or ""), tick),
             },

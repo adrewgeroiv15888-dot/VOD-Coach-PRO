@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import uuid
+import wave
 from contextlib import asynccontextmanager
 from importlib.util import find_spec
 from pathlib import Path
@@ -33,6 +34,7 @@ from .paths import ensure_dirs, is_portable
 from .perf import machine_info
 from .pro_knowledge import ProKnowledge
 from .recurring import recurring_patterns
+from .replay_cache import check_audio, scene_valid, voice_ids
 from .replay_crosscheck import diagnose_demo
 from .report import save_report
 from .settings import Settings
@@ -185,8 +187,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                max_job_seconds: float | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
-        yield
-        shutdown_resources()
+        try:
+            yield
+        finally:
+            shutdown_resources()
 
     app = FastAPI(title="VOD Coach PRO", version=__version__, lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -225,6 +229,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 process.wait(timeout=5)
             except OSError:
                 log.warning("Ошибка ожидания Source2Viewer при завершении приложения", exc_info=True)
+        coach_library.shutdown()
         pro_knowledge.shutdown()
         manager.shutdown()
         local_training.close()
@@ -366,7 +371,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def three_d_viewer_status():
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
         frontend = web_dir() / "3d-viewer" / "index.html"
-        parser_exe = base / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+        parser_exe = base / "tools" / "cs2-replay-viewer" / ("cs2-parser.exe" if os.name == "nt" else "cs2-parser")
         extractor = base / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
         return {
             "frontend": frontend.is_file(),
@@ -424,7 +429,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(400, "Для 3D Replay выбери файл .dem, .dem.gz, .dem.bz2 или .dem.zst")
 
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
-        parser_exe = base / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
+        parser_exe = base / "tools" / "cs2-replay-viewer" / ("cs2-parser.exe" if os.name == "nt" else "cs2-parser")
         if not parser_exe.is_file():
             raise HTTPException(503, "Компонент 3D-парсера не установлен в этой сборке")
 
@@ -492,25 +497,6 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         root = dirs["data"] / "3d_voice" / req.match_id
         marker = root / "complete.json"
 
-        def cached_tracks():
-            # The marker is written only after extraction completes. Recover safely
-            # from WAV files if an older/partially cleaned cache lost its marker.
-            ids: list[str] = []
-            if marker.is_file():
-                try:
-                    value = json.loads(marker.read_text(encoding="utf-8"))
-                    if isinstance(value, list):
-                        ids = [sid for sid in value
-                               if isinstance(sid, str) and re.fullmatch(r"[0-9]{17}", sid)]
-                except (OSError, ValueError, TypeError):
-                    ids = []
-            if not ids and root.is_dir():
-                ids = [p.stem for p in root.glob("*.wav")
-                       if re.fullmatch(r"[0-9]{17}", p.stem)]
-            ids = sorted({sid for sid in ids if (root / (sid + ".wav")).is_file()
-                          and (root / (sid + ".wav")).stat().st_size > 44})
-            return ids
-
         def response_for(ids: list[str]):
             return {"status": "ready" if ids else "no_voice", "tracks": [
                 {"steam_id": sid, "url": f"/api/3d-viewer/voice/{req.match_id}/{sid}"}
@@ -518,8 +504,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             ]}
 
         root.mkdir(parents=True, exist_ok=True)
-        existing = cached_tracks()
-        if marker.is_file() or existing:
+        existing = voice_ids(root)
+        if existing is not None:
             return response_for(existing)
 
         if not req.path:
@@ -542,8 +528,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         try:
             # Another request may have populated the cache while this request
             # waited to acquire the shared parser/extractor lock.
-            existing = cached_tracks()
-            if marker.is_file() or existing:
+            existing = voice_ids(root)
+            if existing is not None:
                 return response_for(existing)
 
             demo = prepare_demo_file(source, unpacked)
@@ -560,33 +546,45 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 cwd=extractor.parent, timeout=900,
             )
             if completed.returncode != 0:
-                raise HTTPException(422, "Ошибка извлечения голосов: " + (completed.stderr or completed.stdout or "")[:800])
-            tracks = []
+                log.warning("Voice extractor exit code %s", completed.returncode)
+                raise HTTPException(422, "Не удалось извлечь голоса из демки")
+            tracks = {}
             for wav in staging.glob("*.wav"):
                 match = re.search(r"(?<![0-9])([0-9]{17})(?![0-9])", wav.stem)
-                if match and wav.stat().st_size > 44:
-                    sid = match.group(1)
-                    destination = root / (sid + ".wav")
-                    wav.replace(destination)
-                    tracks.append(sid)
-            marker_tmp = root / f"complete-{uuid.uuid4().hex}.tmp"
-            marker_tmp.write_text(json.dumps(sorted(set(tracks))), encoding="utf-8")
+                if not match or match.group(1) in tracks:
+                    raise HTTPException(422, "Не удалось однозначно определить игрока для дорожки")
+                try:
+                    check_audio(wav)
+                except (EOFError, OSError, ValueError, wave.Error) as exc:
+                    raise HTTPException(422, "Повреждена звуковая дорожка") from exc
+                tracks[match.group(1)] = wav
+
+            # Readers only accept a complete manifest, never uncommitted WAVs.
+            marker_tmp = staging / "complete.json"
+            marker_tmp.write_text(json.dumps(sorted(tracks)), encoding="utf-8")
+            marker.unlink(missing_ok=True)
+            for sid, wav in tracks.items():
+                wav.replace(root / (sid + ".wav"))
             marker_tmp.replace(marker)
-            return response_for(cached_tracks())
+            return response_for(sorted(tracks))
+        except DemoSizeLimitError as exc:
+            raise HTTPException(413, str(exc)) from exc
         except subprocess.TimeoutExpired as e:
             raise HTTPException(504, "Извлечение голосов превысило лимит времени") from e
         finally:
-            unpacked.unlink(missing_ok=True)
-            import shutil
-            shutil.rmtree(staging, ignore_errors=True)
-            replay_parse_lock.release()
+            try:
+                import shutil
+                shutil.rmtree(staging, ignore_errors=True)
+                unpacked.unlink(missing_ok=True)
+            finally:
+                replay_parse_lock.release()
 
     @app.get("/api/3d-viewer/voice/{match_id}/{steam_id}")
     def replay_voice_track(match_id: str, steam_id: str):
         if not re.fullmatch(r"[0-9a-f]{16}", match_id) or not re.fullmatch(r"[0-9]{17}", steam_id):
             raise HTTPException(400, "Некорректный идентификатор")
         track = dirs["data"] / "3d_voice" / match_id / (steam_id + ".wav")
-        if not track.is_file():
+        if steam_id not in (voice_ids(track.parent) or []):
             raise HTTPException(404, "Голосовая дорожка не найдена")
         return FileResponse(track, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
@@ -698,7 +696,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             if vpk.is_file() and (root / "game" / "csgo" / "gameinfo.gi").is_file():
                 settings.update({"cs2_game_path": str(root)})
                 return root
-        raise HTTPException(404, "Не найдена установленная карта CS2. Укажи корневую папку игры, содержащую game/csgo/maps.")
+        raise HTTPException(404, "Не найдена установленная карта CS2. Укажи корневую папку игры, содержащую game/csgo/maps.", headers={"X-Map-Error": "game-path"})
 
     def _inspect_cs2_root(root: Path) -> dict:
         root = root.expanduser().resolve()
@@ -774,6 +772,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 raise RuntimeError("Не установлен Source 2 map extractor")
             cache.mkdir(parents=True, exist_ok=True)
             marker.unlink(missing_ok=True)
+            scene.unlink(missing_ok=True)
             args = [
                 str(extractor), "-i", str(vpk), "-o", str(cache), "-d",
                 "--game", str(vpk.parents[1]),
@@ -786,6 +785,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             if completed.returncode != 0 or not scene.is_file():
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
+            if not scene_valid(scene):
+                raise RuntimeError("Повреждена геометрия карты или отсутствуют ресурсы")
             marker.write_text(map_name, encoding="utf-8")
             with map_preparation_lock:
                 map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "ready"}
@@ -809,20 +810,20 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
         scene = cache / "maps" / f"{map_name}.gltf"
         marker = cache / ".extraction-complete"
-        if scene.is_file() and marker.is_file():
+        if scene_valid(scene, marker):
             return _map_result(map_name, cache_key)
         job_key = f"{map_name}:{cache_key}"
         if status_only:
             with map_preparation_lock:
                 job = map_preparation_jobs.get(job_key)
-                if job is not None:
+                if job is not None and job.get("status") != "ready":
                     return {"status": job.get("status", "preparing"), "map_name": map_name,
                             "job_id": cache_key, "error": job.get("error", "")}
             return {"status": "error", "map_name": map_name, "job_id": cache_key,
                     "error": "Подготовка карты была прервана. Запусти её повторно."}
         with map_preparation_lock:
             job = map_preparation_jobs.get(job_key)
-            if job is None or job.get("status") == "error":
+            if job is None or job.get("status") in {"error", "ready"}:
                 map_preparation_jobs[job_key] = {"status": "preparing"}
                 worker = threading.Thread(
                     target=_extract_3d_map, args=(map_name, vpk, cache, scene, marker),
@@ -842,11 +843,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
         scene = cache / "maps" / f"{map_name}.gltf"
         marker = cache / ".extraction-complete"
-        if scene.is_file() and marker.is_file():
+        if scene_valid(scene, marker):
             return _map_result(map_name, cache_key)
         with map_preparation_lock:
             job = map_preparation_jobs.get(job_key)
-            if job is None:
+            if job is None or job.get("status") == "ready":
                 return {"status": "error", "map_name": map_name,
                         "error": "Подготовка карты не найдена или была прервана. Запросите карту повторно."}
             return {"status": job.get("status", "preparing"), "map_name": map_name,

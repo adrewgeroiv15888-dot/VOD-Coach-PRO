@@ -726,10 +726,21 @@ export class ReplayScene {
     try {
       gltf = await loader.loadAsync(url);
     } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      throw new Error(`Failed to load map resource: ${failedResource || url}. ${detail}`);
+      if (cause instanceof TypeError || (cause instanceof Error && cause.name === 'HttpError')) {
+        throw new TypeError('Map resource unavailable');
+      }
+      throw new Error('Invalid map document');
     }
 
+    let hasGeometry = false;
+    gltf.scene.traverse(object => {
+      if (object instanceof Mesh && object.geometry.getAttribute('position')?.count >= 3) hasGeometry = true;
+    });
+    if (!hasGeometry || failedResource) {
+      this.disposeMapRoot(gltf.scene);
+      if (failedResource) throw new TypeError('Map resource unavailable');
+      throw new Error('Empty map geometry');
+    }
     gltf.scene.name = 'map';
     if (this.mapRoot) {
       this.mapRoot.removeFromParent();

@@ -277,6 +277,15 @@ def _derived_clutch_wins(match, pid: str) -> int:
     return wins
 
 
+def _belongs_to(match, sid, steamid, name):
+    explicit = str(steamid or "").strip()
+    if explicit and explicit != "0":
+        return explicit == str(sid)
+    label = str(name or "").strip().casefold()
+    return bool(label) and [str(pid) for pid, row in match.players.items()
+                            if str(row.get("name") or "").strip().casefold() == label] == [str(sid)]
+
+
 def _team_contribution(match, sid: str) -> dict:
     """Split one 100-point team pool across the selected player's demo team.
     Weights use only facts currently present in the demo; ADR/assists/utility value are not fabricated."""
@@ -318,8 +327,7 @@ def _team_contribution(match, sid: str) -> dict:
         player_name = match.players.get(pid, {}).get("name") or pid
         trajectory_throws = sum(
             1 for g in match.grenade_trajectories
-            if (str(g.get("thrower_steamid") or "") == str(pid)
-                or str(g.get("player") or "").strip().casefold() == str(player_name).strip().casefold())
+            if _belongs_to(match, pid, g.get("thrower_steamid"), g.get("player"))
         )
         utility_throws_known = official.get("utility_throws") is not None or bool(match.capabilities.get("grenades"))
         utility_throws = int(official.get("utility_throws") or 0) if official.get("utility_throws") is not None else trajectory_throws
@@ -339,8 +347,8 @@ def _team_contribution(match, sid: str) -> dict:
         stats[pid] = {"name": player_name, "utility_throws": utility_throws,
                       "kills": kills, "deaths": deaths, "assists": assists,
                       "opening_wins": opening_wins, "opening_attempts": opening_attempts,
-                      "utility_damage": round(utility_damage, 1),
-                      "utility_damage_taken": round(utility_damage_taken, 1),
+                      "utility_damage": round(utility_damage, 1) if utility_damage_known else None,
+                      "utility_damage_taken": round(utility_damage_taken, 1) if utility_damage_taken_known else None,
                       "enemies_flashed": enemies_flashed,
                       "flash_assists": flash_assists, "clutches_won": clutches_won, "weight": weight,
                       "utility_damage_known": utility_damage_known,
@@ -487,12 +495,10 @@ def build_personal_stats(match, sid: str) -> dict:
             multikill_rounds += 1
 
     official_stats = match.player_stats.get(sid, {})
-    player_name = str(match.players.get(sid, {}).get("name") or "").strip().casefold()
     utility_rows = [
         g for g in match.grenade_trajectories
         if match.capabilities.get("grenades")
-        and (str(g.get("thrower_steamid") or "") == str(sid)
-             or (bool(player_name) and str(g.get("player") or "").strip().casefold() == player_name))
+        and _belongs_to(match, sid, g.get("thrower_steamid"), g.get("player"))
     ]
     utility_throw_events = []
     for event in match.raw_events:
@@ -502,9 +508,9 @@ def build_personal_stats(match, sid: str) -> dict:
         weapon = str(fields.get("weapon") or fields.get("weapon_name") or "").lower().removeprefix("weapon_")
         if not any(token in weapon for token in ("flash", "smoke", "hegrenade", "molotov", "incendiary", "decoy")):
             continue
-        thrower_id = fields.get("user_steamid") or fields.get("player_steamid") or fields.get("steamid") or fields.get("userid")
+        thrower_id = fields.get("user_steamid") or fields.get("player_steamid") or fields.get("steamid")
         thrower_name = str(fields.get("user_name") or fields.get("player_name") or fields.get("name") or "").strip().casefold()
-        if str(thrower_id or "") == str(sid) or (player_name and thrower_name == player_name):
+        if _belongs_to(match, sid, thrower_id, thrower_name):
             utility_throw_events.append({"round": event.get("round"), "type": weapon})
     utility_count_rows = utility_rows if utility_rows else utility_throw_events
     utility_by_type = Counter(str(g.get("type") or "grenade").lower() for g in utility_count_rows)
@@ -531,10 +537,11 @@ def build_personal_stats(match, sid: str) -> dict:
     }
     utility = {
         "available": utility_available,
+        "utility_damage_source": "parser_stats" if utility_damage_known else "unavailable",
         "throws": utility_throws, "rounds_with_throws": utility_rounds,
         "throws_source": "parser_stats" if official_stats.get("utility_throws") is not None else "trajectories" if utility_rows else "weapon_fire" if utility_throw_events else "unavailable",
-        "utility_damage": utility_damage, "utility_damage_known": utility_damage_known,
-        "utility_damage_taken": utility_damage_taken, "utility_damage_taken_known": utility_damage_taken_known,
+        "utility_damage": utility_damage if utility_damage_known else None, "utility_damage_known": utility_damage_known,
+        "utility_damage_taken": utility_damage_taken if utility_damage_taken_known else None, "utility_damage_taken_known": utility_damage_taken_known,
         "enemies_flashed": enemies_flashed, "enemies_flashed_known": enemies_flashed_known,
         "flash_assists": flash_assists, "flash_assists_known": flash_assists_known,
         "trajectories_available": bool(match.capabilities.get("grenades")),
@@ -558,16 +565,12 @@ def build_personal_stats(match, sid: str) -> dict:
     for event in match.damage_events:
         fields = event.get("fields") or {}
         attacker = (fields.get("attacker_steamid") or fields.get("attackerSteamID")
-                    or fields.get("attacker") or fields.get("attacker_id")
-                    or fields.get("attacker_userid") or fields.get("attacker_user_id")
-                    or fields.get("attackerid") or fields.get("userid"))
+                    or fields.get("attacker") or fields.get("attacker_id") or fields.get("attackerid"))
         attacker_name = (fields.get("attacker_name") or fields.get("attackerName")
                          or fields.get("attacker_player_name") or fields.get("player_name"))
-        expected_name = str(match.players.get(sid, {}).get("name") or "").strip().casefold()
-        attacker_matches = str(attacker or "") == str(sid)
-        if not attacker_matches and attacker_name and expected_name:
-            attacker_matches = str(attacker_name).strip().casefold() == expected_name
-        if not attacker_matches:
+        if not _belongs_to(match, sid, attacker, attacker_name):
+            continue
+        if str(fields.get("victim_steamid")) == str(sid):
             continue
         attacker_side = fields.get("attacker_side")
         victim_side = fields.get("victim_side")
@@ -585,7 +588,10 @@ def build_personal_stats(match, sid: str) -> dict:
         if math.isfinite(value) and value > 0:
             damage_total += value
             damage_rows += 1
-    if adr is None and damage_rows and played_rounds:
+    if adr == 0 and damage_total > 0:
+        adr = None
+        adr_from_parser = False
+    if adr is None and damage_rows and played_rounds > 0:
         adr = round(damage_total / played_rounds, 1)
     # Prefer individually attributed enemy player_hurt events when present: they
     # allow friendly-fire exclusion and auditable damage totals. Use the parser's
@@ -601,6 +607,8 @@ def build_personal_stats(match, sid: str) -> dict:
         "role_profile": _infer_role_profile(match, sid, sides, kills),
         "impact_score": impact_score,
         "adr": adr,
+        "adr_status": ("not_calculated" if not played_rounds else "unavailable") if adr is None
+                      else "complete" if adr_from_parser and rounds_played_value else "partial",
         "damage_total": round(damage_total, 1) if damage_rows else None,
         "damage_events_used": damage_rows,
         "adr_source": ("parser_stats" if adr_from_parser else

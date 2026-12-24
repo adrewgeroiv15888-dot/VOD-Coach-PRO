@@ -46,6 +46,8 @@ function showError(message: string) {
   status.textContent = 'Ошибка загрузки';
 }
 
+class MissingGamePath extends Error {}
+
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
@@ -55,6 +57,8 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   if (!response.ok) {
     let detail = response.statusText;
     try { const payload = await response.json(); detail = payload.detail || detail; } catch {}
+    if (response.headers.get('X-Map-Error') === 'game-path') throw new MissingGamePath(detail);
+    if (response.status >= 500) throw new Error('Ошибка сервера ' + response.status + ': ' + detail);
     throw new Error(detail);
   }
   return response.json() as Promise<T>;
@@ -281,6 +285,15 @@ voiceVolume.type = 'range'; voiceVolume.min = '0'; voiceVolume.max = '100'; voic
 voiceVolume.title = 'Громкость голосов'; voiceVolume.style.width = '75px';
 $('play').parentElement!.appendChild(voiceVolume);
 function pauseVoice() { for (const track of voiceTracks) track.audio.pause(); }
+function voiceFailure(operation: string) {
+  if (!voiceEnabled) return;
+  voiceEnabled = false;
+  pauseVoice();
+  voiceTracks = [];
+  console.warn('Replay voice:', operation);
+  voiceButton.textContent = 'Ошибка голоса: ' + operation + ' · повторить';
+  voiceButton.title = 'Проверь доступность дорожек и разрешение воспроизведения';
+}
 function syncVoice(force = false) {
   if (!voiceEnabled) return;
   const seconds = currentTick / Math.max(1, tickRate);
@@ -292,20 +305,27 @@ function syncVoice(force = false) {
       (voiceMode.value === 'team' && selectedTeam !== undefined &&
        replay?.players.find(p => p.steamId === id)?.team === selectedTeam);
     const a = track.audio;
-    a.volume = Number(voiceVolume.value) / 100;
-    a.playbackRate = Math.max(0.5, Math.min(4, speed));
-    if (!playing || !allowed || (Number.isFinite(a.duration) && seconds >= a.duration)) { a.pause(); continue; }
-    if (force || Math.abs(a.currentTime - seconds) > 0.18) {
-      try { a.currentTime = seconds; } catch {}
+    try {
+      a.volume = Number(voiceVolume.value) / 100;
+      a.playbackRate = Math.max(0.5, Math.min(4, speed));
+      if (!playing || !allowed || (Number.isFinite(a.duration) && seconds >= a.duration)) { a.pause(); continue; }
+      if (force || Math.abs(a.currentTime - seconds) > 0.18) {
+        a.currentTime = seconds;
+      }
+      if (a.paused) void a.play().catch(error => {
+        if (voiceTracks.includes(track) && error?.name !== 'AbortError') voiceFailure('воспроизведение');
+      });
+    } catch {
+      voiceFailure('синхронизация');
+      return;
     }
-    if (a.paused) void a.play().catch(() => {});
   }
 }
 voiceButton.addEventListener('click', async () => {
   if (voiceTracks.length) {
     voiceEnabled = !voiceEnabled;
-    if (!voiceEnabled) pauseVoice(); else syncVoice(true);
     voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Голоса: выкл';
+    if (!voiceEnabled) pauseVoice(); else syncVoice(true);
     return;
   }
   const id = new URLSearchParams(window.location.search).get('match_id');
@@ -321,6 +341,9 @@ voiceButton.addEventListener('click', async () => {
     }
     voiceTracks = result.tracks.filter(t => /^[0-9]{17}$/.test(t.steam_id)).map(t => {
       const a = new Audio(t.url); a.preload = 'metadata';
+      a.addEventListener('error', () => {
+        if (voiceTracks.some(track => track.audio === a)) voiceFailure('загрузка или декодирование');
+      });
       return {...t, audio: a};
     });
     voiceEnabled = voiceTracks.length > 0;
@@ -328,7 +351,7 @@ voiceButton.addEventListener('click', async () => {
     syncVoice(true);
   } catch (e) {
     voiceButton.textContent = 'Ошибка голосов — повторить';
-    voiceButton.title = e instanceof Error ? e.message : String(e);
+    voiceButton.title = 'Не удалось извлечь дорожки из демки';
   } finally { voiceButton.disabled = false; }
 });
 
@@ -474,6 +497,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     try {
       map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
     } catch (firstError) {
+      if (!(firstError instanceof MissingGamePath)) throw firstError;
       const gamePath = window.prompt(
         'Не удалось автоматически найти CS2. Укажи папку установки "Counter-Strike Global Offensive":'
       );
@@ -509,7 +533,12 @@ async function loadReplay(demoPath: string, matchId = '') {
       throw new Error('Подготовка 3D-карты заняла слишком много времени. Готовый разбор демки сохранён — повторный запуск не будет парсить её заново.');
     }
     status.textContent = 'Загружаю геометрию и текстуры ' + replay.header.mapName + '…';
-    await scene.loadMap(map.url);
+    try {
+      await scene.loadMap(map.url);
+    } catch (error) {
+      throw new Error(error instanceof TypeError ? 'Ошибка загрузки ресурсов карты.' :
+        'Не удалось прочитать геометрию или текстуры карты.');
+    }
     loading.hidden = true;
     canvas.focus();
 
@@ -641,4 +670,3 @@ const matchId = params.get('match_id') || '';
 if (matchId) void loadReplay(demoPath, matchId);
 else if (demoPath) void loadReplay(demoPath);
 else showError('Сначала открой матч в VOD Coach PRO, затем выбери «3D Replay».');
-window.addEventListener('beforeunload', () => scene.dispose());

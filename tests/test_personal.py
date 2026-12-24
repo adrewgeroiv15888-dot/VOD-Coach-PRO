@@ -186,3 +186,20 @@ def test_personal_stats_recover_adr_from_parser_damage_and_participation():
     assert stats["adr"] == 16.0
     assert stats["adr_source"] == "parser_stats"
     assert stats["damage_total"] is None
+
+
+def test_conflicting_steamid_and_ambiguous_names_cannot_steal_events():
+    match = make(2, [kill(1, 5, "1", "6", weapon="ak47")], {1: "T", 2: "CT"})
+    match.players["2"]["name"] = "P1"
+    match.damage_events = [
+        {"fields": {"attacker_steamid": "2", "attacker_name": "P1", "dmg_health": 90}},
+        {"fields": {"attacker_name": "P1", "dmg_health": 70}},
+        {"fields": {"attacker_steamid": "1", "attacker_name": "renamed", "dmg_health": 12}},
+    ]
+    match.raw_events = [{"event": "weapon_fire", "fields": {
+        "user_steamid": "2", "user_name": "P1", "weapon": "weapon_hegrenade"}}]
+    match.capabilities["grenades"] = True
+    match.grenade_trajectories = [{"player": "P1", "thrower_steamid": "2", "type": "smoke"}]
+    stats = build_personal_stats(match, "1")
+    assert stats["damage_total"] == 12
+    assert stats["utility"]["throws"] == 0

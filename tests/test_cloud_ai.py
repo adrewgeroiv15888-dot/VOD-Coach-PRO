@@ -172,3 +172,20 @@ def test_deepseek_connection_error_uses_provider_name(monkeypatch):
             {"system": "Ты тренер.", "prompt": "Разбери матч."},
             "sk-test", "deepseek-flash", 10, provider="deepseek",
         )
+
+
+def test_provider_response_details_stay_private(monkeypatch):
+    import io
+    import urllib.error
+    import pytest
+    from vodcoach import llm
+
+    def reject(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 429, "quota", {},
+                                     io.BytesIO(b'{"error":{"message":"private fixture data"}}'))
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", reject)
+    with pytest.raises(RuntimeError) as error:
+        llm._cloud_text({}, "fixture", "deepseek-flash", 2, provider="deepseek")
+    assert "лимит" in str(error.value)
+    assert "private fixture data" not in str(error.value)

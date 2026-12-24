@@ -114,17 +114,15 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
             raise RuntimeError("OpenAI не вернул текст ответа.")
         return answer.strip()
     except urllib.error.HTTPError as error:
-        try:
-            obj = json.loads(error.read().decode("utf-8")); err = obj.get("error"); detail = err.get("message") if isinstance(err,dict) else err
-        except (ValueError, UnicodeDecodeError, AttributeError): detail = None
+        # Provider bodies can echo request data. Only expose the status.
         name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI","deepseek":"DeepSeek"}.get(provider,provider)
         if error.code == 401: raise RuntimeError(f"{name}: API-ключ не принят. Проверьте ключ.") from error
-        if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён." + (f" {detail}" if detail else "")) from error
-        if error.code == 429: raise RuntimeError(f"{name}: превышен лимит запросов или недоступна квота/баланс." + (f" {detail}" if detail else "")) from error
-        raise RuntimeError(f"{name} API (HTTP {error.code})" + (f": {detail}" if detail else "")) from error
-    except urllib.error.URLError as error:
+        if error.code == 403: raise RuntimeError(f"{name}: доступ запрещён.") from None
+        if error.code == 429: raise RuntimeError(f"{name}: превышен лимит запросов или недоступна квота/баланс.") from None
+        raise RuntimeError(f"{name} API (HTTP {error.code})") from None
+    except urllib.error.URLError:
         name = {"google":"Google Gemini","ollama":"Ollama","openai":"OpenAI","deepseek":"DeepSeek"}.get(provider,provider)
-        raise RuntimeError(f"Нет соединения с {name}: {error.reason}") from error
+        raise RuntimeError(f"Нет соединения с {name}") from None
 
 def gpu_info() -> dict:
     exe = shutil.which("nvidia-smi")
@@ -551,7 +549,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "role_estimate": personal.get("role_profile") or analysis.get("role_used"),
         "match_rounds": rounds,
         "selected_player_stats": {k: personal.get(k) for k in (
-            "kills", "deaths", "kd", "headshots", "hs_pct", "adr", "damage_total", "adr_source",
+            "kills", "deaths", "kd", "headshots", "hs_pct", "adr", "damage_total", "adr_source", "adr_status",
             "rounds_total", "opening", "by_class", "impact_score", "role_profile"
         )},
         "selected_player_micro": analysis.get("micro_analysis") or {},
@@ -575,6 +573,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "shared_reference_cases": analysis.get("shared_reference_cases") or [],
         "coach_method_references": analysis.get("coach_method_references") or [],
         "limitations": [
+            "Метрики null и *_known=false недоступны. ADR partial — неполная оценка. Не делай выводов по отсутствующим значениям.",
             "Это реконструкция по событиям и позиционным снимкам, не просмотр видео или аудио.",
             "Позиционные кадры дискретные; между ними точный маршрут, видимость и коммуникация не подтверждены.",
             "Траектория показывает зарегистрированное движение снаряда, но сама по себе не доказывает, что игрок видел эффект или получил информацию.",

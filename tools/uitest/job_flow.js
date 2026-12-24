@@ -107,6 +107,52 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("Key moments page renders evidence for the selected player",d.querySelector("#deathReviews").textContent.trim().length>0);
   d.querySelector('[data-page="coach"]').click();
   check("AI Coach page exposes its analysis action",!!d.querySelector("#coachBtn")&&d.querySelector("#coachOutput").textContent.trim().length>0);
+  // Exercise the real render path with deterministic layered radar metadata.
+  const roster={"1":{name:"same"},"2":{name:"same"}};
+  const hit={attacker_name:"same",dmg_health:44};
+  check("trend rejects ambiguous names, conflicting SteamID and friendly fire",
+    w.attributedDamage(hit,"1",roster)===null&&
+    w.attributedDamage({...hit,attacker_steamid:"2"},"1",roster)===null&&
+    w.attributedDamage({...hit,attacker_steamid:"1",attacker_side:"T",victim_side:"T"},"1",roster)===null&&
+    w.attributedDamage({...hit,attacker_steamid:"1"},"1",roster)===44);
+  const layerCheck=await w.eval(`(async()=>{
+    stopReplay2D();
+    const original=api;
+    const radar={map:"de_layers",has_lower_level:true,image:"fixture",verticalsections:{lower:{AltitudeMax:0}}};
+    try {
+      api=async url=>{if(url.includes("?"))throw Error("lower");return radar};
+      const first=await loadReplayLayers("de_layers");
+      api=async url=>{if(!url.includes("?"))throw Error("upper");return radar};
+      const second=await loadReplayLayers("de_layers");
+      return first.upper===radar&&!first.lower&&!second.upper&&second.lower===radar;
+    }finally{api=original}
+  })()`);
+  check("independent radar layers survive either request failing",layerCheck);
+  const frames=w.eval(`(()=>{
+    const radar={map:"de_layers",image:"fixture",verticalsections:{lower:{AltitudeMax:0}}};
+    mapInfoUpper=mapInfoLower=radar;
+    roundNum=1;frameTicks=[100];frameTick=0;replaySelected="42";
+    const observations=[];
+    for(const z of [-5,5]){
+      snapshotsByTick=new Map([[100,[
+        {steamid:"42",name:"Selected",is_alive:true,side:"CT",x:1,y:1,z},
+        {steamid:"43",name:"Opponent",is_alive:true,side:"T",x:2,y:2,z:-z}
+      ]]]);
+      drawMap();
+      replayRadarImages.upper.onload();replayRadarImages.lower.onload();
+      observations.push([$("#mapHud").textContent,$("#mapInner").textContent,$("#mapInnerLower").textContent]);
+    }
+    analysis.rounds=[{round:13,winner_side:"CT"}];
+    snapshotsByRound=new Map([[13,[{side:"CT",steamid:"42"}]]]);
+    initialReplaySides=new Map([["42",{side:"t"}]]);
+    const score=replayScoreBefore(14);
+    if(score.A!==1||score.B!==0)throw Error("score switched teams at halftime");
+    return observations;
+  })()`);
+  check("HUD counts both teams and retains selection across floors",
+    frames.every(([hud])=>hud.includes("T 1")&&hud.includes("CT 1")&&hud.includes("Selected"))&&
+    frames[0][2].includes("Selected")&&!frames[0][1].includes("Selected")&&
+    frames[1][1].includes("Selected")&&!frames[1][2].includes("Selected"),JSON.stringify(frames));
  }
  check("no unexpected JavaScript errors",errors.length===0,errors.join(" | "));
  const failed=checks.filter(x=>!x.ok);console.log(JSON.stringify({scenario,checks,jsdomErrors:errors}));process.exit(failed.length?1:0);

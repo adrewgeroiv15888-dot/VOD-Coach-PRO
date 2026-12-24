@@ -224,3 +224,34 @@ def test_player_team_falls_back_to_last_observed_frame_when_final_scoreboard_is_
     data["Players"][0]["Team"] = 0
     match = _to_match(data, "sample.dem", "team-fallback")
     assert match.players["76561198000000001"]["team"] == "T"
+
+
+def test_unknown_zero_and_partial_damage_contract():
+    from vodcoach.analyzers.personal import build_personal_stats
+
+    data = _sample()
+    row = data["Players"][0]
+    sid = str(row["SteamID"])
+    for key in ("ADR", "TotalDamage", "UtilityDamage"):
+        del row[key]
+    data["DamageEvents"] = []
+    data["PlayerFrames"][0].pop("Armor")
+
+    def read():
+        match = _to_match(data.copy(), "sample.dem", "stats-contract")
+        assert match.map_snapshots[0]["armor"] is None
+        return build_personal_stats(match, sid)
+
+    unknown = read()
+    assert unknown["adr"] is None and unknown["adr_status"] == "unavailable"
+    assert unknown["utility"]["utility_damage"] is None
+    assert not unknown["utility"]["utility_damage_known"]
+    row.update(ADR=0, UtilityDamage=0)
+    zero = read()
+    assert zero["adr"] == 0 and zero["adr_status"] == "complete"
+    assert zero["utility"]["utility_damage"] == 0 and zero["utility"]["utility_damage_known"]
+    row["StatsAvailable"] = False
+    data["DamageEvents"] = _sample()["DamageEvents"]
+    partial = read()
+    assert partial["adr"] == 42 and partial["adr_status"] == "partial"
+    assert partial["utility"]["utility_damage"] is None

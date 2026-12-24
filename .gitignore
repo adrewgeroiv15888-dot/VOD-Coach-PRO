@@ -51,3 +51,10 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local Go parser and Vite outputs (keep the tracked equipment icons)
+/tools/cs2-replay-viewer/cs2-parser
+/tools/cs2-replay-viewer/cs2-parser.exe
+/tools/cs2-replay-viewer/node_modules
+/vodcoach/web/3d-viewer/assets/
+/vodcoach/web/3d-viewer/index.html
