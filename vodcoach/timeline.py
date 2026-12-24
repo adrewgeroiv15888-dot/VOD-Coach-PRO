@@ -67,7 +67,11 @@ def decisions(report):
     sid = report.get("steamid")
     result = []
     by_round = {}
+    from .analyzers.context import TRADE_WINDOW_S
+
     for kill in report.get("kills", []):
+        if kill.get("phase", "round") != "round":
+            continue
         by_round.setdefault(kill.get("round"), []).append(kill)
     for rd in report.get("rounds", []):
         events = sorted(
@@ -86,12 +90,28 @@ def decisions(report):
             won = sid == k.get("attacker")
             if not sid or sid not in (k.get("attacker"), k.get("victim")):
                 continue
+            previous = (
+                next(
+                    (
+                        other
+                        for other in reversed(events[:i])
+                        if other.get("attacker")
+                        and other["attacker"] == k.get("victim")
+                        and other.get("victim") != sid
+                        and other["victim_side"] == k["attacker_side"]
+                        and k["tick"] - other["tick"] <= int(rate * TRADE_WINDOW_S)
+                    ),
+                    None,
+                )
+                if won
+                else None
+            )
             if i == 0:
                 title = "Первый фраг" if won else "Первая смерть"
                 if won and rd.get("won") is False:
                     title += " · раунд проигран"
                 advice = "Проверь, как команда использовала пространство после контакта и был ли путь отхода."
-            elif won and k.get("traded"):
+            elif previous:
                 title = "Размен"
                 advice = "Сравни расстояние до напарника и время повторного контакта."
             else:
@@ -102,6 +122,13 @@ def decisions(report):
                     "round": rd["round"],
                     "tick": tick,
                     "title": title,
+                    "kind": "trade"
+                    if previous
+                    else ("opening_win" if won else "opening_loss"),
+                    "side": k["attacker_side"] if won else k["victim_side"],
+                    "response_seconds": round((tick - previous["tick"]) / rate, 3)
+                    if previous
+                    else None,
                     "player": sid,
                     "start": max(rd["start_tick"], tick - 6 * rate),
                     "end": min(rd["end_tick"], tick + 5 * rate),

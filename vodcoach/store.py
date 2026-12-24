@@ -216,9 +216,17 @@ class Store:
         if not isinstance(result.get("timeline"), dict) and result.get("rounds"):
             from .timeline import timeline
             result["timeline"] = timeline(result)
-        if "decisions" not in result:
+        if "decisions" not in result or (result.get("kills") and result.get("rounds") and result.get("tick_rate")):
             from .timeline import decisions
             result["decisions"] = decisions(result)
+            situations = (result.get("personal_stats") or {}).get("situations")
+            if isinstance(situations, dict) and result.get("kills") and result.get("tick_rate") and result.get("rounds"):
+                situations["trade_kills"] = sum(d["kind"] == "trade" for d in result["decisions"])
+                responses = {(d["round"], d["tick"]) for d in result["decisions"] if d["kind"] == "trade"}
+                for rd in result["rounds"]:
+                    for k in rd.get("kills", []):
+                        if k.get("involves_player") and (rd["round"], k["tick"]) in responses:
+                            k["trade_kill"] = True
         return result
 
     def list_analyses(self) -> list[dict]:

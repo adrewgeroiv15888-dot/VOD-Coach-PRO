@@ -59,6 +59,18 @@ def test_opening_duel_counts_match_independent_recount(parsed):
         result = analyze(m, sid, Role.RIFLER)
         attempts = sum(f.metrics["attempts"] for f in result.findings if f.key.startswith("opening_duels_stat"))
         assert attempts == len(expected), sid
+        replies = set()
+        for rd in m.rounds:
+            duels = [k for k in m.kills if k.round == rd.num and k.is_duel]
+            for i, kill in enumerate(duels):
+                if kill.attacker != sid:
+                    continue
+                if any(old.attacker == kill.victim and old.victim_side == kill.attacker_side
+                       and 0 <= kill.tick - old.tick <= 5.25 * m.tick_rate for old in duels[:i]):
+                    replies.add((rd.num, kill.tick))
+        report = result.to_dict()
+        assert report["personal_stats"]["situations"]["trade_kills"] == len(replies)
+        assert {(d["round"], d["tick"]) for d in report["decisions"] if d["kind"] == "trade"} == replies
 
 
 def test_worker_process_and_cache_on_real_demo(tmp_path, monkeypatch):

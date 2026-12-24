@@ -477,7 +477,7 @@ def build_personal_stats(match, sid: str) -> dict:
             kill = ctx.kill
             if kill.attacker == sid and kill.is_duel:
                 my_kills += 1
-                if ctx.traded:
+                if ctx.trade_kill:
                     trade_kills += 1
                 own_alive = ctx.t_before if kill.attacker_side == "T" else ctx.ct_before
                 enemy_alive = ctx.ct_before if kill.attacker_side == "T" else ctx.t_before

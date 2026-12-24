@@ -30,7 +30,7 @@ def review_rounds(match: Match, sid: str) -> list[dict]:
                 "assister": names.get(k.assister, k.assister) if k.assister else None,
                 "attacker_side": k.attacker_side, "victim_side": k.victim_side,
                 "weapon": k.weapon, "headshot": k.headshot, "alive_before": f"{c.t_before}T v {c.ct_before}CT",
-                "traded": c.traded, "is_duel": c.is_duel, "involves_player": sid in (k.attacker, k.victim),
+                "trade_kill": c.trade_kill, "traded": c.traded, "is_duel": c.is_duel, "involves_player": sid in (k.attacker, k.victim),
             })
             if k.victim == sid and my:
                 mine_before = c.t_before if my == "T" else c.ct_before

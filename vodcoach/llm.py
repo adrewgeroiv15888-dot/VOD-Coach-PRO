@@ -469,7 +469,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             if index == 0:
                 situations.append({"type": "opening_duel", "tick": event.get("tick"),
                                    "description": "Первое зарегистрированное убийство раунда."})
-            if event.get("traded"):
+            if event.get("trade_kill"):
                 situations.append({"type": "trade", "tick": event.get("tick"),
                                    "description": "Зафиксирован ответный фраг после смерти тиммейта."})
             if alive:
@@ -479,7 +479,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             if event.get("involves_player"):
                 situations.append({"type": "selected_player_event", "tick": event.get("tick"),
                                    "attacker": event.get("attacker"), "victim": event.get("victim"),
-                                   "weapon": event.get("weapon"), "traded": event.get("traded")})
+                                   "weapon": event.get("weapon"), "trade_kill": event.get("trade_kill"), "death_avenged": event.get("traded")})
 
         # Keep all event-adjacent ticks plus up to 24 evenly spaced background ticks.
         # Event-focused frames above retain the selected player and nearby opponents;
