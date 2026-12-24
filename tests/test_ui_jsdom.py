@@ -32,7 +32,7 @@ def run(tmp_path, loader_spec, scenario):
         time.sleep(0.1)
     try:
         p = subprocess.run(["node", str(SCRIPT), f"http://127.0.0.1:{port}/", scenario, str(demo)],
-                           capture_output=True, text=True, timeout=150)
+                           capture_output=True, text=True, encoding="utf-8", timeout=150)
     finally:
         server.should_exit = True
     if not p.stdout.strip():
@@ -56,4 +56,6 @@ def test_ui_job_bar_cancel_and_retry_against_real_worker(tmp_path):
 
 def test_ui_scan_analyze_and_tabs_against_real_worker(tmp_path):
     out = run(tmp_path, "fake_loaders:ok", "ok")
+    hud = next(check for check in out["checks"] if check["name"].startswith("HUD counts both teams"))
+    assert "оружие неизвестно" in hud["extra"]
     assert len(out["checks"]) >= 8
