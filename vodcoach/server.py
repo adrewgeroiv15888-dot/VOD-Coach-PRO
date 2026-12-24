@@ -483,6 +483,73 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             finally:
                 replay_parse_lock.release()
 
+    @app.post("/api/3d-viewer/voice")
+    def extract_replay_voice(req: PathReq):
+        """Optional local voice extraction. Never downloads executables or sends demos online."""
+        if not req.path:
+            return {"status": "source_missing", "tracks": []}
+        source = Path(req.path).expanduser().resolve()
+        if not source.is_file() or not source.name.lower().endswith(DEMO_SUFFIXES):
+            raise HTTPException(400, "Укажи исходную демку для извлечения голосов")
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+        extractor = base / "tools" / "voice-extractor" / "csgove.exe"
+        if not extractor.is_file():
+            return {"status": "extractor_missing", "tracks": []}
+        if not re.fullmatch(r"[0-9a-f]{16}", req.match_id):
+            raise HTTPException(400, "Сначала открой 3D Replay")
+        root = dirs["data"] / "3d_voice" / req.match_id
+        root.mkdir(parents=True, exist_ok=True)
+        if not replay_parse_lock.acquire(blocking=False):
+            raise HTTPException(409, "Дождись завершения текущего разбора")
+        unpacked = root / f"source-{uuid.uuid4().hex}.dem"
+        staging = root / f"tmp-{uuid.uuid4().hex}"
+        try:
+            demo = prepare_demo_file(source, unpacked)
+            digest = hashlib.sha1()
+            with demo.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest()[:16] != req.match_id:
+                raise HTTPException(409, "Демка не соответствует матчу")
+            marker = root / "complete.json"
+            if not marker.is_file():
+                staging.mkdir()
+                completed = _run_external_process(
+                    [str(extractor), "-mode", "split-full", "-output", str(staging), str(demo)],
+                    cwd=extractor.parent, timeout=900,
+                )
+                if completed.returncode != 0:
+                    raise HTTPException(422, "Ошибка извлечения голосов: " + (completed.stderr or completed.stdout or "")[:800])
+                tracks = []
+                for wav in staging.glob("*.wav"):
+                    match = re.search(r"(?<![0-9])([0-9]{17})(?![0-9])", wav.stem)
+                    if match and wav.stat().st_size > 44:
+                        sid = match.group(1)
+                        wav.replace(root / (sid + ".wav"))
+                        tracks.append(sid)
+                marker.write_text(json.dumps(sorted(set(tracks))), encoding="utf-8")
+            ids = json.loads(marker.read_text(encoding="utf-8"))
+            return {"status": "ready" if ids else "no_voice", "tracks": [
+                {"steam_id": sid, "url": f"/api/3d-viewer/voice/{req.match_id}/{sid}"}
+                for sid in ids if re.fullmatch(r"[0-9]{17}", sid)
+            ]}
+        except subprocess.TimeoutExpired as e:
+            raise HTTPException(504, "Извлечение голосов превысило лимит времени") from e
+        finally:
+            unpacked.unlink(missing_ok=True)
+            import shutil
+            shutil.rmtree(staging, ignore_errors=True)
+            replay_parse_lock.release()
+
+    @app.get("/api/3d-viewer/voice/{match_id}/{steam_id}")
+    def replay_voice_track(match_id: str, steam_id: str):
+        if not re.fullmatch(r"[0-9a-f]{16}", match_id) or not re.fullmatch(r"[0-9]{17}", steam_id):
+            raise HTTPException(400, "Некорректный идентификатор")
+        track = dirs["data"] / "3d_voice" / match_id / (steam_id + ".wav")
+        if not track.is_file():
+            raise HTTPException(404, "Голосовая дорожка не найдена")
+        return FileResponse(track, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
     @app.post("/api/3d-viewer/diagnostics")
     def diagnose_3d_demo(req: PathReq):
         """Run the independent Rust parser and report tick/position coverage."""
