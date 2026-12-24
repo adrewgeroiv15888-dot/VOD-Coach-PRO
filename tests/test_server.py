@@ -297,7 +297,7 @@ def test_3d_voice_cache_reopens_without_source_or_extractor(tmp_path, monkeypatc
     match_id = "0123456789abcdef"
     steam_id = "76561198000000000"
     app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
-    root = Path(app.state.dirs["data"]) / "3d_voice" / match_id
+    root = Path(server.ensure_dirs()["data"]) / "3d_voice" / match_id
     root.mkdir(parents=True)
     (root / f"{steam_id}.wav").write_bytes(b"RIFF" + b"0" * 64)
     (root / "complete.json").write_text(json.dumps([steam_id]), encoding="utf-8")
