@@ -485,27 +485,67 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.post("/api/3d-viewer/voice")
     def extract_replay_voice(req: PathReq):
-        """Optional local voice extraction. Never downloads executables or sends demos online."""
+        """Return cached local voice tracks, or extract them from a verified source demo."""
+        if not re.fullmatch(r"[0-9a-f]{16}", req.match_id):
+            raise HTTPException(400, "Сначала открой 3D Replay")
+
+        root = dirs["data"] / "3d_voice" / req.match_id
+        marker = root / "complete.json"
+
+        def cached_tracks():
+            # The marker is written only after extraction completes. Recover safely
+            # from WAV files if an older/partially cleaned cache lost its marker.
+            ids: list[str] = []
+            if marker.is_file():
+                try:
+                    value = json.loads(marker.read_text(encoding="utf-8"))
+                    if isinstance(value, list):
+                        ids = [sid for sid in value
+                               if isinstance(sid, str) and re.fullmatch(r"[0-9]{17}", sid)]
+                except (OSError, ValueError, TypeError):
+                    ids = []
+            if not ids and root.is_dir():
+                ids = [p.stem for p in root.glob("*.wav")
+                       if re.fullmatch(r"[0-9]{17}", p.stem)]
+            ids = sorted({sid for sid in ids if (root / (sid + ".wav")).is_file()
+                          and (root / (sid + ".wav")).stat().st_size > 44})
+            return ids
+
+        def response_for(ids: list[str]):
+            return {"status": "ready" if ids else "no_voice", "tracks": [
+                {"steam_id": sid, "url": f"/api/3d-viewer/voice/{req.match_id}/{sid}"}
+                for sid in ids
+            ]}
+
+        root.mkdir(parents=True, exist_ok=True)
+        existing = cached_tracks()
+        if marker.is_file() or existing:
+            return response_for(existing)
+
         if not req.path:
             return {"status": "source_missing", "tracks": []}
         source = Path(req.path).expanduser().resolve()
         if not source.is_file() or not source.name.lower().endswith(DEMO_SUFFIXES):
             raise HTTPException(400, "Укажи исходную демку для извлечения голосов")
+
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
         extractor = base / "tools" / "voice-extractor" / "csgove.exe"
         if not extractor.is_file():
             extractor = dirs["data"] / "voice-extractor" / "csgove.exe"
         if not extractor.is_file():
             return {"status": "extractor_missing", "tracks": []}
-        if not re.fullmatch(r"[0-9a-f]{16}", req.match_id):
-            raise HTTPException(400, "Сначала открой 3D Replay")
-        root = dirs["data"] / "3d_voice" / req.match_id
-        root.mkdir(parents=True, exist_ok=True)
+
         if not replay_parse_lock.acquire(blocking=False):
             raise HTTPException(409, "Дождись завершения текущего разбора")
         unpacked = root / f"source-{uuid.uuid4().hex}.dem"
         staging = root / f"tmp-{uuid.uuid4().hex}"
         try:
+            # Another request may have populated the cache while this request
+            # waited to acquire the shared parser/extractor lock.
+            existing = cached_tracks()
+            if marker.is_file() or existing:
+                return response_for(existing)
+
             demo = prepare_demo_file(source, unpacked)
             digest = hashlib.sha1()
             with demo.open("rb") as stream:
@@ -513,28 +553,26 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                     digest.update(chunk)
             if digest.hexdigest()[:16] != req.match_id:
                 raise HTTPException(409, "Демка не соответствует матчу")
-            marker = root / "complete.json"
-            if not marker.is_file():
-                staging.mkdir()
-                completed = _run_external_process(
-                    [str(extractor), "-mode", "split-full", "-output", str(staging), str(demo)],
-                    cwd=extractor.parent, timeout=900,
-                )
-                if completed.returncode != 0:
-                    raise HTTPException(422, "Ошибка извлечения голосов: " + (completed.stderr or completed.stdout or "")[:800])
-                tracks = []
-                for wav in staging.glob("*.wav"):
-                    match = re.search(r"(?<![0-9])([0-9]{17})(?![0-9])", wav.stem)
-                    if match and wav.stat().st_size > 44:
-                        sid = match.group(1)
-                        wav.replace(root / (sid + ".wav"))
-                        tracks.append(sid)
-                marker.write_text(json.dumps(sorted(set(tracks))), encoding="utf-8")
-            ids = json.loads(marker.read_text(encoding="utf-8"))
-            return {"status": "ready" if ids else "no_voice", "tracks": [
-                {"steam_id": sid, "url": f"/api/3d-viewer/voice/{req.match_id}/{sid}"}
-                for sid in ids if re.fullmatch(r"[0-9]{17}", sid)
-            ]}
+
+            staging.mkdir()
+            completed = _run_external_process(
+                [str(extractor), "-mode", "split-full", "-output", str(staging), str(demo)],
+                cwd=extractor.parent, timeout=900,
+            )
+            if completed.returncode != 0:
+                raise HTTPException(422, "Ошибка извлечения голосов: " + (completed.stderr or completed.stdout or "")[:800])
+            tracks = []
+            for wav in staging.glob("*.wav"):
+                match = re.search(r"(?<![0-9])([0-9]{17})(?![0-9])", wav.stem)
+                if match and wav.stat().st_size > 44:
+                    sid = match.group(1)
+                    destination = root / (sid + ".wav")
+                    wav.replace(destination)
+                    tracks.append(sid)
+            marker_tmp = root / f"complete-{uuid.uuid4().hex}.tmp"
+            marker_tmp.write_text(json.dumps(sorted(set(tracks))), encoding="utf-8")
+            marker_tmp.replace(marker)
+            return response_for(cached_tracks())
         except subprocess.TimeoutExpired as e:
             raise HTTPException(504, "Извлечение голосов превысило лимит времени") from e
         finally:
