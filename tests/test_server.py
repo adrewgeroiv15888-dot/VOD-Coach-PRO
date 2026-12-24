@@ -286,3 +286,63 @@ def test_demo_ai_cache_identity_requires_verified_match_id():
     ) != _demo_ai_cache_identity(
         {**base, "match_id": "match-b"}, "deepseek", "deepseek-flash"
     )
+
+
+def test_3d_voice_cache_reopens_without_source_or_extractor(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    match_id = "0123456789abcdef"
+    steam_id = "76561198000000000"
+    app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
+    root = Path(app.state.dirs["data"]) / "3d_voice" / match_id
+    root.mkdir(parents=True)
+    (root / f"{steam_id}.wav").write_bytes(b"RIFF" + b"0" * 64)
+    (root / "complete.json").write_text(json.dumps([steam_id]), encoding="utf-8")
+
+    response = TestClient(app).post("/api/3d-viewer/voice", json={"match_id": match_id})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "tracks": [{"steam_id": steam_id, "url": f"/api/3d-viewer/voice/{match_id}/{steam_id}"}],
+    }
+    audio = TestClient(app).get(f"/api/3d-viewer/voice/{match_id}/{steam_id}")
+    assert audio.status_code == 200
+    assert audio.content.startswith(b"RIFF")
+
+
+def test_3d_voice_cache_reports_empty_completed_extraction_without_source(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    match_id = "0123456789abcdef"
+    app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
+    root = Path(app.state.dirs["data"]) / "3d_voice" / match_id
+    root.mkdir(parents=True)
+    (root / "complete.json").write_text(json.dumps([]), encoding="utf-8")
+
+    response = TestClient(app).post("/api/3d-viewer/voice", json={"match_id": match_id})
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "no_voice", "tracks": []}
+
+
+def test_3d_voice_without_cache_requires_source_demo(tmp_path, monkeypatch):
+    import vodcoach.server as server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
+    app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
+
+    response = TestClient(app).post(
+        "/api/3d-viewer/voice", json={"match_id": "0123456789abcdef"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "source_missing", "tracks": []}
+
+
