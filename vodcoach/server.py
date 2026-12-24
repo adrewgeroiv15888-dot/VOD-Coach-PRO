@@ -494,6 +494,8 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
         extractor = base / "tools" / "voice-extractor" / "csgove.exe"
         if not extractor.is_file():
+            extractor = dirs["data"] / "voice-extractor" / "csgove.exe"
+        if not extractor.is_file():
             return {"status": "extractor_missing", "tracks": []}
         if not re.fullmatch(r"[0-9a-f]{16}", req.match_id):
             raise HTTPException(400, "Сначала открой 3D Replay")
