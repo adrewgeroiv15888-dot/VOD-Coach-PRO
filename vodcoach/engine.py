@@ -47,7 +47,7 @@ class AnalysisResult:
     event_counts: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
-        from .timeline import timeline
+        from .timeline import timeline, decisions
         result = {"analysis_version": 2, "match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
                 "player_name": self.player_name, "role_requested": self.role_requested, "role_used": self.role_used,
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
@@ -61,6 +61,7 @@ class AnalysisResult:
 
 
         result["timeline"] = timeline(result)
+        result["decisions"] = decisions(result)
         return result
 
 

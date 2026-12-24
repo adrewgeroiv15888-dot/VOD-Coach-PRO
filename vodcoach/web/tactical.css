@@ -642,11 +642,11 @@
 #ti #mapHud button.map-hud-roster-player {
   background: #1b222c;
   border: 1px solid #303947 !important;
-  border-left: 3px solid var(--orange) !important;
+  border-left: 3px solid var(--blue) !important;
   padding: 6px 9px;
 }
 #ti #mapHud section + section button.map-hud-roster-player {
-  border-left-color: var(--blue) !important;
+  border-left-color: var(--orange) !important;
 }
 #ti #mapHud button.map-hud-roster-player[aria-pressed="true"] {
   background: #35271f;
@@ -703,3 +703,5 @@
     transition: none !important;
   }
 }
+#ti .decision-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:var(--gap);max-height:42vh;overflow:auto;margin-top:12px}
+#ti .decision-list article{background:var(--sub);padding:14px;border-radius:8px}

@@ -339,6 +339,18 @@
     );
   }
 
+  function decisions() {
+    const clips=analysis.decisions||[];
+    if(!clips.length)return "";
+    const name=id=>esc(analysis.players?.[id]?.name||"Игрок");
+    return box("Контакты · по событиям DEM",'<select id="decisionSide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>'+
+      '<div class="decision-list">'+clips.map((d,i)=>{
+       const side=analysis.rounds.find(r=>r.round===d.round)?.player_side;
+       return `<article data-side="${esc(side)}"><b>R${Number(d.round)} · ${esc(d.title)}</b>
+       <p>Факт · ${name(d.attacker)} → ${name(d.victim)} · ${esc(d.weapon)} · ticks ${Number(d.start)}–${Number(d.end)}</p>
+       ${note(d.review)}<button data-decision="${i}">2D</button> <button data-film="${i}">3D</button></article>`;
+      }).join("")+'</div>');
+  }
   function tactics() {
     const p = analysis.personal_stats || {},
       u = p.situations || {},
@@ -368,7 +380,7 @@
         metrics({ Размены: u.trade_kills, Клатчи: u.clutch_rounds, "Победы 1vX": u.clutch_wins }) +
           go("episodes"),
       ),
-    );
+    )+decisions();
   }
   function coach() {
     const p = analysis.personal_stats || {},
@@ -601,6 +613,8 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if(b.dataset.decision)jump2D(analysis.decisions[b.dataset.decision]);
+    if(b.dataset.film)openReplayAtTick(analysis.decisions[b.dataset.film].tick);
     if (b.dataset.go) page(b.dataset.go);
     if (b.dataset.jump) {
       showRound(Number(b.dataset.jump));
@@ -609,6 +623,7 @@
     if (b.hasAttribute("data-library")) q("#ck-launch")?.click();
   });
   document.addEventListener("input", (e) => {
+    if(e.target.id==="decisionSide")for(const a of all(".decision-list article"))a.hidden=!!e.target.value&&a.dataset.side!==e.target.value;
     if (["ti-search", "ti-result"].includes(e.target.id)) {
       for (const r of all("[data-verdict]"))
         r.hidden =

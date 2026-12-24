@@ -15,6 +15,12 @@ class Role(str, Enum):
     RIFLER = "rifler"
     AWPER = "awper"
     AUTO = "auto"
+    ENTRY = "entry"
+    SUPPORT = "support"
+    LURKER = "lurker"
+    IGL = "igl"
+    ANCHOR = "anchor"
+    ROTATOR = "rotator"
 
 
 @dataclass

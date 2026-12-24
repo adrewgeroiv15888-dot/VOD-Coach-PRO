@@ -20,12 +20,13 @@ let currentTick = 0;
 let maxTick = 0;
 let tickRate = 64;
 let playing = false;
+let cancelledStart = false;
 let clip: {start:number;end:number;event:number}|null=null;
 function pausePlayback(){
  playing=false;lastFrame=0;stopSounds();pauseVoice();$('play').textContent='▶';
 }
 window.addEventListener('message',e=>{
- if(e.origin===location.origin && e.source===window.parent && e.data==='pause-replay')pausePlayback();
+ if(e.origin===location.origin && e.source===window.parent && e.data==='pause-replay'){cancelledStart=true;pausePlayback();}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pausePlayback()});
 let speed = 1;
@@ -78,6 +79,10 @@ function showError(message: string) {
   loading.hidden = false;
   loading.innerHTML = '<div class="error"></div>';
   loading.querySelector('.error')!.textContent = message;
+  const retry=document.createElement('button');
+  retry.textContent='Повторить загрузку';
+  retry.onclick=()=>location.reload();
+  loading.querySelector('.error')!.append(document.createElement('br'),retry);
   status.textContent = 'Ошибка загрузки';
 }
 
@@ -557,7 +562,15 @@ async function loadReplay(demoPath: string, matchId = '') {
     $('map-name').textContent = replay.header.mapName.toUpperCase();
     const params=new URLSearchParams(location.search);
     const requestedTick=Number(params.get('tick'));
-    if(params.has('player')){
+    if(params.has('focus')){
+      const rd=replay.rounds.find(r=>r.roundNumber===Number(params.get('round')));
+      const id=BigInt(params.get('focus')!);
+      if(!rd||!framesByPlayer.has(id)||!Number.isFinite(requestedTick))throw Error('Не найден раунд или игрок для перехода из 2D');
+      setTick(Math.max(rd.startTick,Math.min(rd.endTick,requestedTick)));
+      selectPlayer(id);
+      const rate=Number(params.get('speed'));
+      if([0.5,1,1.5,2,4,8].includes(rate)){speed=rate;($('speed') as HTMLSelectElement).value=String(rate)}
+    }else if(params.has('player')){
       const id=BigInt(params.get('player')!);
       const rd=replay.rounds.find(r=>r.roundNumber===Number(params.get('round')));
       const start=Number(params.get('start')),end=Number(params.get('end'));
@@ -617,7 +630,7 @@ async function loadReplay(demoPath: string, matchId = '') {
         'Не удалось прочитать геометрию или текстуры карты.');
     }
     loading.hidden = true;
-    if(clip && !document.hidden && !playing)$('play').click();
+    if((clip || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
     canvas.focus();
 
     // Player-agent models are exported from the user's own CS2 pak01 VPK.
@@ -748,6 +761,14 @@ document.addEventListener('visibilitychange', () => { lastFrame = 0; });
 const params = new URLSearchParams(window.location.search);
 const demoPath = params.get('demo') || '';
 const matchId = params.get('match_id') || '';
+if(window.parent!==window && matchId){
+ $('return2d').hidden=false;
+ $('return2d').onclick=()=>{
+   window.parent.postMessage({type:'return-2d',matchId,round:activeRound,tick:currentTick,
+     player:selectedPlayer?.toString(),speed,playing},location.origin);
+   pausePlayback();
+ };
+}
 if (matchId) void loadReplay(demoPath, matchId);
 else if (demoPath) void loadReplay(demoPath);
 else showError('Сначала открой матч в VOD Coach PRO, затем выбери «3D Replay».');

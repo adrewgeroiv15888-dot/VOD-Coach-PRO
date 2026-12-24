@@ -216,6 +216,9 @@ class Store:
         if not isinstance(result.get("timeline"), dict) and result.get("rounds"):
             from .timeline import timeline
             result["timeline"] = timeline(result)
+        if "decisions" not in result:
+            from .timeline import decisions
+            result["decisions"] = decisions(result)
         return result
 
     def list_analyses(self) -> list[dict]:
