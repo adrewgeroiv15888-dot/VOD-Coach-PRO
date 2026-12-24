@@ -242,9 +242,78 @@ function advanceAudio(tick: number) {
   audioCursor = tick;
 }
 
+// Voice tracks use demo-relative timestamps from the local extractor.
+type VoiceTrack = { steam_id: string; url: string; audio: HTMLAudioElement };
+let voiceTracks: VoiceTrack[] = [];
+let voiceEnabled = false;
+const voiceButton = document.createElement('button');
+voiceButton.type = 'button';
+voiceButton.textContent = 'Загрузить голоса';
+$('play').parentElement!.appendChild(voiceButton);
+const voiceMode = document.createElement('select');
+voiceMode.title = 'Кого слушать';
+voiceMode.innerHTML = '<option value="all">Все голоса</option><option value="selected">Выбранный игрок</option><option value="team">Команда игрока</option>';
+$('play').parentElement!.appendChild(voiceMode);
+const voiceVolume = document.createElement('input');
+voiceVolume.type = 'range'; voiceVolume.min = '0'; voiceVolume.max = '100'; voiceVolume.value = '75';
+voiceVolume.title = 'Громкость голосов'; voiceVolume.style.width = '75px';
+$('play').parentElement!.appendChild(voiceVolume);
+function pauseVoice() { for (const track of voiceTracks) track.audio.pause(); }
+function syncVoice(force = false) {
+  if (!voiceEnabled) return;
+  const seconds = currentTick / Math.max(1, tickRate);
+  const selectedTeam = replay?.players.find(p => p.steamId === selectedPlayer)?.team;
+  for (const track of voiceTracks) {
+    const id = BigInt(track.steam_id);
+    const allowed = voiceMode.value === 'all' ||
+      (voiceMode.value === 'selected' && id === selectedPlayer) ||
+      (voiceMode.value === 'team' && selectedTeam !== undefined &&
+       replay?.players.find(p => p.steamId === id)?.team === selectedTeam);
+    const a = track.audio;
+    a.volume = Number(voiceVolume.value) / 100;
+    a.playbackRate = Math.max(0.5, Math.min(4, speed));
+    if (!playing || !allowed || (Number.isFinite(a.duration) && seconds >= a.duration)) { a.pause(); continue; }
+    if (force || Math.abs(a.currentTime - seconds) > 0.18) {
+      try { a.currentTime = seconds; } catch {}
+    }
+    if (a.paused) void a.play().catch(() => {});
+  }
+}
+voiceButton.addEventListener('click', async () => {
+  if (voiceTracks.length) {
+    voiceEnabled = !voiceEnabled;
+    if (!voiceEnabled) pauseVoice(); else syncVoice(true);
+    voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Голоса: выкл';
+    return;
+  }
+  const id = new URLSearchParams(window.location.search).get('match_id');
+  if (!activeDemoPath || !id) { voiceButton.textContent = 'Нужна исходная демка'; return; }
+  voiceButton.disabled = true; voiceButton.textContent = 'Извлекаю голоса…';
+  try {
+    const result = await postJson<{status: string; tracks: {steam_id: string; url: string}[]}>(
+      '/api/3d-viewer/voice', {path: activeDemoPath, match_id: id});
+    if (result.status !== 'ready') {
+      voiceButton.textContent = result.status === 'extractor_missing' ? 'Нет модуля голосов' :
+        result.status === 'no_voice' ? 'Голосов в демке нет' : 'Нужна исходная демка';
+      return;
+    }
+    voiceTracks = result.tracks.filter(t => /^[0-9]{17}$/.test(t.steam_id)).map(t => {
+      const a = new Audio(t.url); a.preload = 'metadata';
+      return {...t, audio: a};
+    });
+    voiceEnabled = voiceTracks.length > 0;
+    voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Голосов нет';
+    syncVoice(true);
+  } catch (e) {
+    voiceButton.textContent = 'Ошибка голосов — повторить';
+    voiceButton.title = e instanceof Error ? e.message : String(e);
+  } finally { voiceButton.disabled = false; }
+});
+
 function setTick(value: number) {
   if (!playing || Math.abs(value - currentTick) > tickRate * 0.5) { stopSounds(); audioCursor = value; }
   currentTick = Math.max(0, Math.min(maxTick, value));
+  syncVoice(!playing);
   scene.setTick(currentTick);
   tickInput.value = String(Math.floor(currentTick));
   const seconds = currentTick / Math.max(1, tickRate);
@@ -458,7 +527,7 @@ function animationFrame(now: number) {
       if (nextTick >= maxTick) {
         setTick(maxTick);
         playing = false;
-        stopSounds();
+        stopSounds(); pauseVoice();
         $('play').textContent = '▶';
       } else {
         setTick(nextTick);
@@ -512,7 +581,7 @@ $('play').addEventListener('click', () => {
   if (!replay) return;
   playing = !playing;
   audioCursor = currentTick;
-  if (!playing) stopSounds();
+  if (!playing) { stopSounds(); pauseVoice(); } else syncVoice(true);
   $('play').textContent = playing ? 'Ⅱ' : '▶';
   lastFrame = 0;
 });
@@ -520,8 +589,9 @@ $('back').addEventListener('click', () => setTick(currentTick - tickRate));
 $('forward').addEventListener('click', () => setTick(currentTick + tickRate));
 $('speed').addEventListener('change', e => {
   speed = Number((e.target as HTMLSelectElement).value) || 1;
+  syncVoice(true);
 });
-tickInput.addEventListener('input', () => setTick(Number(tickInput.value)));
+tickInput.addEventListener('input', () => { setTick(Number(tickInput.value)); syncVoice(true); });
 roundSelect.addEventListener('change', () => setRound(Number(roundSelect.value)));
 playerSelect.addEventListener('change', () => {
   const value = playerSelect.value;
