@@ -9,12 +9,13 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  const vc=new VirtualConsole();vc.on("jsdomError",e=>errors.push(e.stack||e.message));
  const dom=await JSDOM.fromURL(base,{runScripts:"dangerously",resources:"usable",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){w.scrollTo=()=>{};w.fetch=(u,o={})=>{const controller=new AbortController();if(o.signal){if(o.signal.aborted)controller.abort();else o.signal.addEventListener("abort",()=>controller.abort(),{once:true})}return fetch(new URL(u,base),{...o,signal:controller.signal})}}});
  const w=dom.window,d=w.document;
- await waitFor(()=>d.querySelector("#demoPath")&&d.querySelector("#scanBtn"),15000,"new workspace");
+ await waitFor(()=>w.tactical&&d.querySelector("#demoPath")&&d.querySelector("#scanBtn"),15000,"new workspace");
  check("modern workspace and primary navigation render",d.querySelectorAll("#nav button").length>=5&&!!d.querySelector("#page-review"));
  const mainStyle=w.getComputedStyle(d.querySelector("main"));
  const layoutStyle=w.getComputedStyle(d.querySelector(".layout"));
- check("workspace uses natural document height instead of a clipped fixed-height pane",mainStyle.height==="auto"&&mainStyle.overflowY!=="auto"&&layoutStyle.overflow!=="hidden");
- check("active tab content is not constrained by a fixed maximum width or height",w.getComputedStyle(d.querySelector("#page-review")).maxHeight==="none"&&w.getComputedStyle(d.querySelector("#page-review")).maxWidth==="none");
+ const paneStyle=w.getComputedStyle(d.querySelector("#page-review"));
+ check("workspace scrolls internally below the fixed context bar",mainStyle.display==="grid"&&mainStyle.overflow==="hidden"&&layoutStyle.display==="grid"&&paneStyle.overflow==="auto");
+ check("active tab fills its grid cell without clipping content",parseFloat(paneStyle.minWidth)===0&&paneStyle.maxWidth==="100%");
  check("Training, AI Coach and Goals have separate routes",
    d.querySelector('[data-page="training"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page&&
    d.querySelector('[data-page="goals"]')?.dataset.page!==d.querySelector('[data-page="coach"]')?.dataset.page);
@@ -30,7 +31,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  ];
  for(const [route,selector] of preAnalysisRoutes){d.querySelector('[data-page="'+route+'"]').click();check("pre-analysis "+route+" page explains required data",d.querySelector(selector).textContent.trim().length>0)}
  d.querySelector('[data-page="3d"]').click();
- for(const route of ["review","demo","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history","knowledge","settings"]){
+ for(const route of ["review","demo","profile","weapons","utility","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history","knowledge","settings"]){
   d.querySelector('[data-page="'+route+'"]').click();
   const visible=[...d.querySelectorAll("main > section[id^='page-']")].filter(x=>!x.hidden&&!x.classList.contains("hidden"));
   check("navigation selects exactly one workspace: "+route,visible.length===1&&visible[0].id==="page-"+route);
@@ -104,6 +105,11 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("Compare is a standalone sidebar page",!d.querySelector("#page-compare").classList.contains("hidden"));
   check("Compare offers every player in the loaded demo fixture",d.querySelectorAll("#compareA option").length>=2&&d.querySelectorAll("#compareB option").length===d.querySelectorAll("#compareA option").length);
   d.querySelector('[data-page="episodes"]').click();
+  for(const name of ["profile","weapons","utility"]){
+   d.querySelector('#nav [data-page="'+name+'"]').click();
+   check("report feeds "+name,!!d.querySelector("#ti-"+name+" .ti-grid")&&d.querySelector('#nav [aria-current=page]').dataset.page===name);
+  }
+  d.querySelector('#nav [data-page=episodes]').click();
   check("Key moments page renders evidence for the selected player",d.querySelector("#deathReviews").textContent.trim().length>0);
   d.querySelector('[data-page="coach"]').click();
   check("AI Coach page exposes its analysis action",!!d.querySelector("#coachBtn")&&d.querySelector("#coachOutput").textContent.trim().length>0);

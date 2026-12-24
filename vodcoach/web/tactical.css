@@ -1,0 +1,705 @@
+#ti {
+  --base: #0b0d10;
+  --sub: #11151a;
+  --card: #171c23;
+  --lift: #202630;
+  --orange: #ff782e;
+  --gold: #ffaa55;
+  --blue: #69adff;
+  --fg: #edf0f5;
+  --dim: #a2abb9;
+  --edge: #2b323d;
+  --gap: clamp(12px, 1vw, 20px);
+  --pad: clamp(16px, 1.65vw, 32px);
+  --line: var(--edge);
+  --accent: var(--orange);
+  --muted: var(--dim);
+  background: var(--base) !important;
+  color: var(--fg) !important;
+  font:
+    14px/1.45 "Segoe UI",
+    Inter,
+    system-ui,
+    sans-serif !important;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+#ti * {
+  box-sizing: border-box;
+  scrollbar-color: #39404b transparent;
+  scrollbar-width: thin;
+}
+#ti #appLayout {
+  display: grid !important;
+  grid-template-columns: 202px minmax(0, 1fr) !important;
+  height: 100dvh;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+}
+#ti #primarySidebar {
+  position: static !important;
+  transform: none !important;
+  width: auto !important;
+  display: flex !important;
+  flex-direction: column;
+  opacity: 1 !important;
+  visibility: visible !important;
+  height: 100dvh !important;
+  overflow: auto;
+  background: var(--sub) !important;
+  border: 0 !important;
+  border-right: 1px solid var(--edge) !important;
+  border-radius: 0 !important;
+  padding: 12px !important;
+  gap: 7px;
+  box-shadow: none !important;
+}
+#ti :is(.top, #workspaceToggle, .aim-connect, .hud-topmeta, .hud-topbrand, .aim-main-head .eyebrow) {
+  display: none !important;
+}
+#ti #appLayout main {
+  display: grid !important;
+  grid-template-rows: 56px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100dvh;
+  min-width: 0;
+  padding: 0 !important;
+  overflow: hidden;
+}
+#ti main > section:not(.hidden):not([hidden]) {
+  grid-area: 2/1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--pad);
+  scrollbar-gutter: stable;
+  max-width: 100%;
+  margin: 0;
+}
+#ti main > .hud-topbar {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  height: 56px;
+  min-height: 0;
+  padding: 0 var(--pad);
+  background: var(--sub);
+  border-bottom: 1px solid var(--edge);
+  gap: 14px;
+  flex-wrap: nowrap;
+}
+#ti #ti-context {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+#ti .aim-brand {
+  display: flex !important;
+  padding: 6px;
+  gap: 9px;
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--fg);
+}
+#ti .aim-brand small {
+  display: block;
+  color: var(--dim);
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+#ti .aim-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  transform: skew(-9deg);
+  color: #17100d;
+  background: var(--orange);
+  font-size: 17px;
+}
+#ti .nav-label {
+  display: block !important;
+  font-size: 9px;
+  color: #85909e;
+  letter-spacing: 1.15px;
+  margin: 9px 5px 3px;
+  padding: 0;
+}
+#ti #nav {
+  display: flex !important;
+  flex-direction: column;
+  gap: 3px;
+  overflow: visible;
+}
+#ti #nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  padding: 7px 9px !important;
+  min-height: 32px;
+  justify-content: flex-start;
+  background: none !important;
+  color: #bac2ce !important;
+  font-weight: 500;
+  font-size: 13px;
+  border-radius: 7px;
+}
+#ti #nav button span {
+  display: inline-flex !important;
+  white-space: normal;
+  align-items: center;
+}
+#ti #nav .nav-icon {
+  color: inherit;
+  width: 17px;
+}
+#ti #nav button:hover {
+  background: var(--lift) !important;
+  color: white !important;
+}
+#ti #nav button.active {
+  background: #ff782e1a !important;
+  color: var(--orange) !important;
+  border-color: #ff782e36 !important;
+}
+#ti .aim-profile {
+  margin-top: auto;
+  background: none;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+#ti
+  :is(
+    .card,
+    .kpi,
+    .aim-stat,
+    .empty,
+    .evidence,
+    .priority-item,
+    .ti-box,
+    .aim-panel,
+    .aim-right,
+    .aim-center,
+    .aim-stack
+  ) {
+  min-width: 0;
+  background: var(--card) !important;
+  border: 1px solid var(--edge) !important;
+  border-radius: 11px !important;
+  box-shadow: none !important;
+  padding: var(--gap) !important;
+  color: var(--fg);
+}
+#ti :is(.aim-center, .aim-right, .aim-stack) {
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+}
+#ti :is(.card, .ti-box) :is(.kpi, .evidence, .empty, .priority-item, .card) {
+  background: var(--sub) !important;
+}
+#ti :is(.intro, .aim-main-head) {
+  padding: 0 !important;
+  margin: 0 0 var(--gap);
+  background: none !important;
+  border: 0 !important;
+  min-height: 0;
+}
+#ti h1 {
+  font-size: clamp(23px, 1.8vw, 33px) !important;
+  margin: 3px 0 !important;
+  letter-spacing: -0.03em;
+}
+#ti h2 {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+  margin: 0 0 12px;
+}
+#ti :is(.muted, small, .intro p, .aim-main-head p, .ti-note) {
+  color: var(--dim) !important;
+  font-size: 12px;
+  line-height: 1.5;
+}
+#ti :is(.eyebrow, .kpi strong, .aim-stat-icon, .ti-hot, .team-t) {
+  color: var(--orange) !important;
+}
+#ti .team-ct {
+  color: var(--blue) !important;
+}
+#ti :is(input, textarea, select, .secondary, .btn, button) {
+  font: inherit;
+  border: 1px solid #343d49 !important;
+  background: var(--lift) !important;
+  color: var(--fg) !important;
+  border-radius: 7px !important;
+  padding: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-shadow: none !important;
+}
+#ti :is(button, select) {
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+#ti :is(button:hover, select:hover) {
+  border-color: var(--orange) !important;
+}
+#ti
+  :is(
+    .primary,
+    button.active,
+    #play2d,
+    #coachBtn,
+    #scanBtn,
+    #ti-open,
+    [data-review],
+    [data-match],
+    #analyzeSelected
+  ) {
+  background: var(--orange) !important;
+  border-color: var(--orange) !important;
+  color: #15100b !important;
+  font-weight: 700;
+}
+#ti :focus-visible {
+  outline: 2px solid var(--gold) !important;
+  outline-offset: 2px;
+}
+#ti :is(th, td) {
+  padding: 10px;
+  border-color: var(--edge) !important;
+}
+#ti th {
+  background: var(--sub) !important;
+  color: var(--dim) !important;
+}
+#ti tbody tr:hover {
+  background: var(--lift);
+}
+#ti .ti-box + .ti-grid,
+#ti .ti-box + .ti-box {
+  margin-top: var(--gap);
+}
+#ti .ti-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+  align-items: stretch;
+}
+#ti .ti-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+#ti .ti-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#ti .ti-box {
+  overflow-wrap: anywhere;
+}
+#ti .ti-kpis {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+#ti .ti-kpis > div {
+  flex: 1;
+  min-width: 75px;
+  border-left: 2px solid #394150;
+  padding-left: 12px;
+}
+#ti .ti-kpis strong {
+  display: block;
+  font-size: clamp(18px, 1.65vw, 30px);
+  letter-spacing: -0.04em;
+}
+#ti .ti-bar {
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) 2fr auto;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+#ti .ti-bar i {
+  height: 6px;
+  background: #303846;
+  overflow: hidden;
+  border-radius: 5px;
+}
+#ti .ti-bar i:before {
+  content: "";
+  display: block;
+  width: var(--fill);
+  background: var(--tone);
+  height: 100%;
+  border-radius: 5px;
+}
+#ti .ti-hero {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #393531;
+  background: linear-gradient(110deg, #261c17, #12171f 55%, #202c3b);
+  border-radius: 13px;
+  padding: 20px var(--pad);
+  margin-bottom: var(--gap);
+  isolation: isolate;
+}
+#ti .ti-hero img {
+  position: absolute;
+  right: 0;
+  top: -50%;
+  width: 45%;
+  opacity: 0.48;
+  transform: rotate(-18deg);
+  mask-image: linear-gradient(90deg, transparent, #000);
+  z-index: -1;
+}
+#ti .ti-score {
+  font-size: 44px;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  margin: 8px 0;
+}
+#ti .ti-rounds {
+  display: flex;
+  gap: 4px;
+  align-items: end;
+  height: 48px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+#ti .ti-rounds button {
+  flex: 1;
+  min-width: 12px;
+  padding: 0;
+  height: var(--h);
+  background: var(--tone) !important;
+  border: none !important;
+  border-radius: 3px !important;
+  font-size: 10px;
+  color: #111 !important;
+}
+#ti .ti-ring {
+  display: grid;
+  place-items: center;
+  width: 102px;
+  height: 102px;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, var(--card) 83%, transparent 85%),
+    conic-gradient(var(--tone) var(--fill), #303846 0);
+  font-weight: 750;
+  font-size: 21px;
+}
+#ti .ti-map {
+  position: relative;
+  max-width: min(100%, 52vh);
+  margin: auto;
+  aspect-ratio: 1;
+}
+#ti .ti-map :is(img, svg) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#ti .ti-gun {
+  width: 85px;
+  height: 32px;
+  object-fit: contain;
+  filter: brightness(0) invert(0.9);
+}
+#ti .ti-chart {
+  width: 100%;
+  height: 96px;
+  display: block;
+  margin: 10px 0;
+}
+#ti .ti-actions {
+  margin: 12px 0;
+}
+#ti #ti-open {
+  white-space: nowrap;
+}
+#ti #ck-launch {
+  font-size: 12px;
+}
+#ti .aim-stat-strip {
+  gap: var(--gap);
+}
+#ti .aim-dashboard-grid {
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: var(--gap);
+}
+#ti .aim-stat strong {
+  font-size: 24px;
+  color: var(--fg);
+}
+#ti .aim-panel-head h2 {
+  font-size: 13px;
+}
+#ti .aim-stat-icon {
+  background: #ff782e15;
+}
+#ti [hidden],
+#ti .hidden {
+  display: none !important;
+}
+@media (max-height: 820px) {
+  #ti #nav button {
+    padding: 5px 8px !important;
+    min-height: 29px;
+  }
+  #ti .aim-profile {
+    display: none;
+  }
+}
+@media (max-width: 1050px) {
+  #ti #appLayout {
+    grid-template-columns: 62px minmax(0, 1fr) !important;
+  }
+  #ti #primarySidebar {
+    padding: 8px !important;
+  }
+  #ti #nav button span:last-child,
+  #ti #primarySidebar .nav-label,
+  #ti .aim-brand span:last-child,
+  #ti .aim-profile {
+    display: none !important;
+  }
+  #ti #nav button {
+    justify-content: center;
+  }
+  #ti .aim-dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 720px) {
+  #ti #ck-launch {
+    font-size: 10px;
+    padding: 5px;
+  }
+  #ti .aim-stat-strip,
+  #ti .aim-two-col {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  #ti .hud-topbar {
+    gap: 4px;
+  }
+  #ti .ti-row {
+    gap: 5px;
+  }
+}
+
+#ti #deathReviews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+#ti #deathReviews .ti-moment {
+  margin: 0;
+  overflow: hidden;
+}
+#ti .ti-preview {
+  position: relative;
+  height: 118px;
+  overflow: hidden;
+  margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) 14px;
+  background:
+    linear-gradient(100deg, #11151a 0%, #11151a36 60%),
+    var(--ti-radar) center/cover,
+    #202630;
+}
+#ti .ti-preview span {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  background: #0b0d10de;
+  color: #ffaf70;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+#ti .ti-preview .ti-map {
+  width: 118px;
+  background: var(--ti-radar) center/contain;
+  position: absolute;
+  right: 8px;
+  top: 0;
+}
+#ti .ti-moment button {
+  font-size: 12px;
+  padding: 7px;
+  margin: 3px 1px;
+}
+#ti .ti-moment output {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#ti .ti-week {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  flex: 1;
+}
+#ti input[type="checkbox"] {
+  width: auto;
+  accent-color: var(--orange);
+}
+#ti .ti-week label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#ti #ti-knowledge .ti-grid {
+  margin-top: 16px;
+  max-height: 46vh;
+  overflow: auto;
+}
+#ti #ti-knowledge .ti-grid:empty {
+  display: none;
+}
+#ti .table-wrap {
+  overflow: auto;
+  max-width: 100%;
+  margin-top: 12px;
+}
+#ti .ti-gun {
+  vertical-align: middle;
+}
+#ti :is(#page-3d, #page-replay) > .intro {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+#ti :is(#page-3d, #page-replay) > .intro :is(p, h1, .eyebrow) {
+  display: none;
+}
+#ti #page-3d,
+#ti #page-replay {
+  padding: 10px 14px !important;
+}
+#ti #page-3d #viewerFrame {
+  width: 100%;
+  height: calc(100dvh - 132px) !important;
+  min-height: 320px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+#ti #page-replay .map-head {
+  display: none;
+}
+#ti #page-replay .map-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px !important;
+}
+#ti #page-replay .timeline-row {
+  order: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+#ti #page-replay .timeline-row button {
+  padding: 6px 9px;
+}
+#ti #tickSlider {
+  flex: 1;
+  min-width: 120px;
+  padding: 0;
+  accent-color: var(--orange);
+}
+#ti #page-replay #mapFloorPair {
+  gap: 5px;
+  grid-template-columns: minmax(155px, 18%) minmax(0, 1fr) minmax(155px, 18%) !important;
+}
+#ti #page-replay .map-floor-panel .map-viewport {
+  height: clamp(332px, calc(100dvh - 368px), 810px);
+  background: #0d1117;
+  border-radius: 8px;
+}
+#ti #mapHud button.map-hud-roster-player {
+  background: #1b222c;
+  border: 1px solid #303947 !important;
+  border-left: 3px solid var(--orange) !important;
+  padding: 6px 9px;
+}
+#ti #mapHud section + section button.map-hud-roster-player {
+  border-left-color: var(--blue) !important;
+}
+#ti #mapHud button.map-hud-roster-player[aria-pressed="true"] {
+  background: #35271f;
+  outline: 1px solid var(--gold);
+}
+#ti #page-replay .map-hud-clock {
+  color: white;
+  font-size: 19px;
+}
+#ti #replayRounds {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#ti #replayRounds button {
+  padding: 5px 8px;
+}
+#ti #mapDataNote:empty {
+  display: none;
+}
+#ti #replayKillFeed {
+  max-height: 50px;
+  overflow: auto;
+}
+#ti :is(.round, .subnav button, .player, .priority-item, .match-round-disclosure, .hud-recent-item) {
+  background: var(--sub) !important;
+  color: var(--fg) !important;
+  border-color: var(--edge) !important;
+}
+#ti :is(.round.active, .player.active, .subnav button.active) {
+  color: var(--gold) !important;
+  border-color: var(--orange) !important;
+}
+#ti #ck-panel {
+  background: var(--sub);
+  border-color: var(--edge);
+  color: var(--fg);
+}
+#ti #ck-panel .ck-item {
+  background: var(--card);
+  border-color: var(--edge);
+}
+#ti #ck-panel button {
+  background: var(--lift) !important;
+  color: var(--gold) !important;
+}
+@media (max-width: 980px) {
+  #ti #page-replay #mapFloorPair {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ti * {
+    transition: none !important;
+  }
+}

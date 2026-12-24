@@ -77,3 +77,22 @@ def test_replacing_or_deleting_analysis_cleans_old_telemetry_sidecars(tmp_path):
     store.delete(second["match_id"], second["steamid"])
     assert list(store.telemetry_dir.glob("*.json.gz")) == []
     assert store.get(second["match_id"], second["steamid"]) is None
+
+
+def test_history_summarizes_known_rounds_without_loading_telemetry(tmp_path, monkeypatch):
+    store = Store(tmp_path / "history.sqlite")
+    result = _result()
+    result.update(analysis_version=2, personal_stats={"adr": 84.2},
+                  rounds=[{"won": True}, {"won": False}, {"won": None}])
+    store.save(result, "match.dem")
+
+    def unexpected_hydration(payload):
+        raise AssertionError("History must not load full replay data")
+
+    monkeypatch.setattr(store, "_hydrate", unexpected_hydration)
+    summary, = store.list_analyses()
+    assert (summary["wins"], summary["losses"], summary["rounds"]) == (1, 1, 3)
+    assert summary["adr"] == 84.2
+    assert summary["rating"] is None
+    assert summary["version"] == 2
+    assert "payload" not in summary

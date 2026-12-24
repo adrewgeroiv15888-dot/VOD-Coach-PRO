@@ -220,8 +220,17 @@ class Store:
             return self._list_analyses()
 
     def _list_analyses(self) -> list[dict]:
-        rows = self.db.execute("SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis "
-                               "FROM analyses ORDER BY analyzed_at DESC").fetchall()
+        rows = self.db.execute("""
+            SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,
+                   json_extract(payload,'$.analysis_version') AS version,
+                   json_extract(payload,'$.personal_stats.adr') AS adr,
+                   json_extract(payload,'$.personal_stats.rating') AS rating,
+                   json_array_length(payload,'$.rounds') AS rounds,
+                   (SELECT count(*) FROM json_each(payload,'$.rounds')
+                    WHERE json_extract(value,'$.won')=1) AS wins,
+                   (SELECT count(*) FROM json_each(payload,'$.rounds')
+                    WHERE json_extract(value,'$.won')=0) AS losses
+            FROM analyses ORDER BY analyzed_at DESC""").fetchall()
         return [dict(r) for r in rows]
 
     def get(self, match_id: str, steamid: str) -> dict | None:

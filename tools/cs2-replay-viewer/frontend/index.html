@@ -74,7 +74,30 @@
 @media(max-width:720px){.hud-top{width:calc(100% - 16px)!important;min-width:0!important}.hud-score{font-size:15px!important}.hud-roster{width:124px!important}.hud-match-center{min-width:70px!important}.hud-clock{font-size:15px!important}}
 
 </style>
-<style>.hud-player{pointer-events:auto!important;cursor:pointer}.hud-player[aria-pressed=true]{background:#205250}#tick{accent-color:#79f4c2;width:100%}label[for=tick]{color:#79f4c2;font-weight:700}</style></head>
+<style>.hud-player{pointer-events:auto!important;cursor:pointer}.hud-player[aria-pressed=true]{background:#205250}#tick{accent-color:#79f4c2;width:100%}label[for=tick]{color:#79f4c2;font-weight:700}</style><style>
+:root{--accent:#ff782e;--line:#303947;--panel:#11151a;--ct:#69adff;--t:#ffaa55}
+body,.top,.bottom{background:var(--panel);border-color:var(--line)}
+.app{min-height:0;grid-template-columns:minmax(0,1fr)}
+.transport{grid-column:1/-1;min-width:0;flex-wrap:wrap}
+.transport button,.transport select{padding:5px 8px;min-width:0;max-width:180px}
+.transport #speed{min-width:62px}
+.transport .round-label{margin-right:auto}
+.top select{max-width:190px}
+#round-time{white-space:nowrap}
+.top,.bottom{gap:8px;padding:8px 12px}
+button,select{background:#202630;border-color:var(--line);font-size:13px}
+button.active,button:hover{color:var(--t);border-color:var(--accent)}
+#play{background:var(--accent);color:#11151a;border-color:transparent}
+.hud-top,.hud-roster{background:#11151aeb;border:1px solid var(--line);border-radius:8px}
+.hud-roster{padding:5px;width:clamp(155px,17vw,215px);overflow-y:auto;pointer-events:auto}
+.hud-player{border:1px solid var(--line);border-left:3px solid var(--ct);padding:5px 7px;margin:3px 0;background:#1b222c;border-radius:6px}
+.right .hud-player{border-left-color:var(--t)}
+.hud-player[aria-pressed=true]{background:#35271f;outline:1px solid var(--t)}
+.ct .hud-score{color:var(--ct)}.t .hud-score,label[for=tick]{color:var(--t)}
+#tick{accent-color:var(--accent);padding:0;min-width:0}
+#status{grid-column:1/-1;max-height:3em;overflow:auto;overflow-wrap:anywhere;font-size:12px}
+@media(min-width:721px){.bottom{grid-template-columns:auto minmax(0,1fr)}}
+</style></head>
 <body>
   <div class="app">
     <div class="top">

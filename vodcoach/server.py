@@ -1156,6 +1156,14 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "Pro Knowledge UI не найдена")
         return FileResponse(path, media_type="application/javascript")
 
+    @app.get("/tactical.css")
+    def tactical_styles():
+        return FileResponse(web_dir() / "tactical.css", media_type="text/css")
+
+    @app.get("/tactical.js")
+    def tactical_components():
+        return FileResponse(web_dir() / "tactical.js", media_type="application/javascript")
+
     @app.get("/coach-library.js")
     def coach_library_script():
         path = web_dir() / "coach-library.js"
