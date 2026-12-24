@@ -142,6 +142,18 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
       replayRadarImages.upper.onload();replayRadarImages.lower.onload();
       observations.push([$("#mapHud").textContent,$("#mapInner").textContent,$("#mapInnerLower").textContent]);
     }
+    const roster=[
+      {steamid:"44",name:"Duplicate",side:"CT",is_alive:true},
+      {steamid:"42",name:"Duplicate",side:"CT",is_alive:true}
+    ];
+    drawGlobalHud(roster,100,100);
+    const order=()=>Array.from(document.querySelectorAll("#mapHud [data-sid]"),x=>x.dataset.sid).join("/");
+    const before=order();
+    roster[1].is_alive=false;
+    drawGlobalHud(roster.reverse(),101,100);
+    if(before!=="42/44" || order()!==before)throw Error("unstable dead-player HUD");
+    document.querySelector('#mapHud [data-sid="44"]').click();
+    if(replaySelected!=="44")throw Error("HUD name collision");
     analysis.rounds=[{round:13,winner_side:"CT"}];
     snapshotsByRound=new Map([[13,[{side:"CT",steamid:"42"}]]]);
     initialReplaySides=new Map([["42",{side:"t"}]]);

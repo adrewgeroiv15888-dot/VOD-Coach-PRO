@@ -625,7 +625,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),
         "death_reviews": death_reviews,
-        "kills": len(kills), "deaths": all_deaths,
+        "kills": len(kills), "deaths": all_deaths, "assists": official_stats.get("assists"),
         "kd": round(len(kills) / all_deaths, 2) if all_deaths else None,
         "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
         "rounds_total": total_rounds,

@@ -32,8 +32,8 @@ function indexSides(data: ReplayData) {
     const sides = new Map<bigint, boolean>();
     let votes = 0;
     for (const [id, frames] of framesByPlayer) {
-      const frame = latestFrameAt(frames, round.freezetimeEndTick || round.startTick) ??
-        frames.find(f=>f.tick >= round.startTick && f.tick <= round.endTick);
+      let frame = latestFrameAt(frames, round.freezetimeEndTick || round.startTick);
+      if(!frame || frame.tick<round.startTick)frame=frames.find(f=>f.tick >= round.startTick && f.tick <= round.endTick)??null;
       if (!frame || frame.tick < round.startTick || ![2,3].includes(frame.team)) continue;
       const ct = frame.team === 3;
       sides.set(id,ct);
@@ -179,7 +179,7 @@ function updateBroadcastHud(force = false) {
   const renderTeam = (team: number) => replay!.players
     .map(p => ({ player: p, frame: latestFrameAt(framesByPlayer.get(p.steamId) || [], currentTick) }))
     .filter(x => x.frame !== null && x.frame.team === team &&
-      Math.abs(currentTick - x.frame.tick) <= tickRate * 3)
+      x.frame.tick >= round.startTick && x.frame.tick <= round.endTick)
     .sort((a,b)=>a.player.steamId.toString().localeCompare(b.player.steamId.toString()))
     .map(({ player, frame }) => {
       const f = frame!;
@@ -249,7 +249,11 @@ const soundButton = document.createElement('button');
 soundButton.type = 'button';
 soundButton.textContent = 'Звук: выкл';
 const samples=new Map<string,AudioBuffer>();
-const keyOf=(name:string)=>name.toLowerCase().replace(/^weapon_/,'').replace(/[^a-z0-9]/g,'');
+const keyOf=(name:string)=>{
+  const id=name.toLowerCase().replace(/^weapon_/,'').replace(/[^a-z0-9]/g,'');
+  const aliases:Record<string,string>={m4a1silencer:'m4a1s',uspsilencer:'usps',glock18:'glock',ssg08:'scout'};
+  return aliases[id]||id;
+};
 const files=document.createElement('input');
 files.type='file';files.accept='.wav';files.multiple=true;files.hidden=true;
 const loadSounds=document.createElement('button');

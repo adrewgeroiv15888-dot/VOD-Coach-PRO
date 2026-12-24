@@ -83,6 +83,7 @@ DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434", "ollama_model": "qwen2.5:7b-instruct",
     "ai_provider": "deepseek", "ai_api_key": "", "faceit_api_key": "", "ai_model": "deepseek-flash",
     "window_width": 1280, "window_height": 820,
+    "coach_context_enabled": False,
     "shared_knowledge_auto_sync": False,
     "shared_knowledge_url": "https://raw.githubusercontent.com/adrewgeroiv15888-dot/VOD-Coach-PRO/feature/cs2-replay-final-check/research-data/knowledge.json",
     "cs2_game_path": "", "database_mode": "local", "cloud_database_url": "", "database_path": "",

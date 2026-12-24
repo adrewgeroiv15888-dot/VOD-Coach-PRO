@@ -27,3 +27,24 @@ def test_coach_library_rejects_non_youtube_urls(tmp_path):
     client = TestClient(create_app(Store(tmp_path / "store.sqlite")))
     response = client.post("/api/coach-library/youtube", json={"url": "https://example.com/video"})
     assert response.status_code == 400
+
+
+def test_moment_library_requires_explicit_consent(tmp_path, monkeypatch):
+    from vodcoach import llm
+    calls = []
+
+    def capture(finding, **kwargs):
+        calls.append(finding["coach_method_references"])
+        return {"text": "OK"}
+
+    monkeypatch.setattr(llm, "explain_moment", capture)
+    with TestClient(create_app(Store(tmp_path / "store.sqlite"))) as client:
+        assert client.post("/api/coach-library/transcript", json={
+            "title": "Local", "text": "Mirage контроль карты и выход на точку A при поддержке"
+        }).is_success
+        body = {"finding": {"title": "Mirage", "map_name": "Mirage"}}
+        assert client.post("/api/explain-moment", json=body).json()["context_sources"] == []
+        assert calls == [[]]
+        assert client.put("/api/settings", json={"coach_context_enabled": True}).is_success
+        assert client.post("/api/explain-moment", json=body).json()["context_sources"] == ["Local"]
+        assert calls[-1][0]["source_title"] == "Local"

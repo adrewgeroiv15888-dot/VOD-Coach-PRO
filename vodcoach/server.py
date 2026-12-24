@@ -60,7 +60,10 @@ def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict |
         "steamid": steamid,
         "provider": provider,
         "model": model,
-        "prompt_revision": "full-match-review-v3",
+        "prompt_revision": "full-match-review-v4",
+        "analysis_version": analysis.get("analysis_version"),
+        "library_digest": hashlib.sha256(json.dumps(analysis.get("coach_method_references", []),
+                                                    sort_keys=True).encode()).hexdigest(),
     }
 
 
@@ -271,6 +274,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
              "evidence_note": "Исторический пример из общей базы; не доказательство для текущего эпизода."}
             for row in found["matches"] if row["similarity"] > 0
         ][:3]
+        enriched["coach_method_references"] = []
+        if not cfg.get("coach_context_enabled"):
+            return enriched
         try:
             enriched["coach_method_references"] = coach_library.context_for_analysis(enriched, limit=6)
         except Exception:
@@ -760,7 +766,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         asset_stat = asset.stat()
         extractor_stat = extractor.stat()
         identity = "|".join((
-            str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
+            "pbr-agents-2", str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
             str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
         ))
         return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
@@ -934,7 +940,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 exported = False
                 for model_path in candidates:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
-                        for animation_filter in ("idle,walk,run", "disabled", None):
+                        for animation_filter in ("idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
                             remaining = export_deadline - time.monotonic()
                             if remaining <= 0:
                                 last_error = "Экспорт модели превысил общий лимит 15 минут"
@@ -1339,6 +1345,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
             result["cache_hit"] = cached
+            result["context_sources"] = [ref["source_title"] for ref in payload["finding"]["coach_method_references"][:4]]
             return result
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
             raise HTTPException(503, f"Разбор эпизода не выполнен: {e}")
@@ -1353,7 +1360,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             ollama_url = cfg.get("ollama_url", "http://127.0.0.1:11434")
             # Cache only when the source demo has a verified match identity.
             # Player+map alone is not unique and can leak a previous match review.
-            cache_identity = _demo_ai_cache_identity(req.analysis, provider, model)
+            cache_identity = _demo_ai_cache_identity(analysis_payload, provider, model)
             compute = lambda: llm.explain_demo(
                 analysis_payload, url=ollama_url, model=model,
                 api_key=cfg.get("ai_api_key", ""), provider=provider

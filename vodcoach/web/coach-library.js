@@ -16,7 +16,7 @@ $("ck-add-url").onclick=()=>action(()=>api("/api/coach-library/youtube",{method:
 $("ck-add-video").onclick=()=>action(()=>api("/api/coach-library/video",{method:"POST",body:JSON.stringify({path:$("ck-path").value})}));
 $("ck-add-text").onclick=()=>action(()=>api("/api/coach-library/transcript",{method:"POST",body:JSON.stringify({title:$("ck-title").value,text:$("ck-text").value,source_url:$("ck-source").value,tags:["captain_method"]})}));
 $("ck-panel").querySelector("h2").insertAdjacentHTML("afterend",`
-<p>Добавь разбор карты от про-игрока в виде текста, видео или ссылки YouTube. Для видео нужен локальный Whisper. После добавления автоматически создаётся поисковый индекс. Это не обучение весов. Для повторной попытки снова нажми кнопку добавления.</p>
+<p>Добавь разбор карты от про-игрока в виде текста, видео или ссылки YouTube. Для видео нужен локальный Whisper. После добавления автоматически создаётся поисковый индекс. Это не обучение весов. Передача фрагментов в AI отключена по умолчанию. Включи её в настройках и проверь список источников в разборе эпизода. Для повторной попытки снова нажми кнопку добавления.</p>
 <div class="ck-item"><b>Проверить источник</b>
 <input id="ck-query" placeholder="Например, Mirage выход на A"><button id="ck-search">Найти фрагмент</button><div id="ck-found" aria-live="polite"></div></div>
 <div class="ck-item"><b>Демки профессиональных матчей CS2</b>
