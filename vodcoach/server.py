@@ -1077,7 +1077,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                         payload = json.loads(response.read().decode("utf-8"))
                     nickname = str(payload.get("nickname") or "").strip()
                     if nickname:
-                        profile = {"nickname": nickname, "url": payload.get("faceit_url") or "", "player_id": payload.get("player_id") or ""}
+                        profile = {"nickname": nickname, "avatar": payload.get("avatar") or "", "url": payload.get("faceit_url") or "", "player_id": payload.get("player_id") or ""}
                         break
                 except HTTPError as exc:
                     if exc.code == 404:
@@ -1159,6 +1159,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if not path.exists():
             raise HTTPException(404, "Pro Knowledge UI не найдена")
         return FileResponse(path, media_type="application/javascript")
+
+    @app.get("/mirage.webp")
+    def mirage_banner():
+        return FileResponse(web_dir() / "mirage.webp", media_type="image/webp")
 
     @app.get("/tactical.css")
     def tactical_styles():

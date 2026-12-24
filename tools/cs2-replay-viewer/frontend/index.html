@@ -68,13 +68,13 @@
 .hud-side{padding:6px 10px!important;gap:8px!important}
 .hud-match-center{min-width:88px!important;padding:4px 8px!important}
 .hud-clock{font-size:18px!important}
-.hud-team-label{font-size:8px!important;max-width:100px!important}
-.hud-roster{width:172px!important;padding:6px 8px!important}
-.hud-player{padding:4px 0!important;font-size:9px!important}
+.hud-team-label{font-size:clamp(9px,.8vw,12px);max-width:130px}
+
+.hud-player{font-size:clamp(10px,0.86vw,13px)}
 @media(max-width:720px){.hud-top{width:calc(100% - 16px)!important;min-width:0!important}.hud-score{font-size:15px!important}.hud-roster{width:124px!important}.hud-match-center{min-width:70px!important}.hud-clock{font-size:15px!important}}
 
 </style>
-<style>.hud-player{pointer-events:auto!important;cursor:pointer}.hud-player[aria-pressed=true]{background:#205250}#tick{accent-color:#79f4c2;width:100%}label[for=tick]{color:#79f4c2;font-weight:700}</style><style>
+<style>.hud-player{pointer-events:auto!important;cursor:pointer}.hud-player[aria-pressed=true]{background:#35271f}#tick{accent-color:#79f4c2;width:100%}label[for=tick]{color:#79f4c2;font-weight:700}</style><style>
 :root{--accent:#ff782e;--line:#303947;--panel:#11151a;--ct:#69adff;--t:#ffaa55}
 body,.top,.bottom{background:var(--panel);border-color:var(--line)}
 .app{min-height:0;grid-template-columns:minmax(0,1fr)}
@@ -92,11 +92,19 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
 .hud-roster{padding:5px;width:clamp(155px,17vw,215px);overflow-y:auto;pointer-events:auto}
 .hud-player{border:1px solid var(--line);border-left:3px solid var(--ct);padding:5px 7px;margin:3px 0;background:#1b222c;border-radius:6px}
 .right .hud-player{border-left-color:var(--t)}
-.hud-player[aria-pressed=true]{background:#35271f;outline:1px solid var(--t)}
+.hud-player[aria-pressed=true]{background:#35271f;outline:1px solid var(--t);color:white}
 .ct .hud-score{color:var(--ct)}.t .hud-score,label[for=tick]{color:var(--t)}
 #tick{accent-color:var(--accent);padding:0;min-width:0}
 #status{grid-column:1/-1;max-height:3em;overflow:auto;overflow-wrap:anywhere;font-size:12px}
 @media(min-width:721px){.bottom{grid-template-columns:auto minmax(0,1fr)}}
+.hud-side.ct{border-top:2px solid var(--ct);background:linear-gradient(90deg,#203957,#141d28)}
+.hud-side.t{border-top:2px solid var(--t);background:linear-gradient(270deg,#483020,#231c19)}
+.hud-match-center{background:#0b0d10}
+.hud-clock,.round-label{color:#f3f5fa;font-variant-numeric:tabular-nums}
+.hud-roster h4{color:var(--ct)}.hud-roster.right h4{color:var(--t);text-align:right}
+.right .hud-player{border-left:1px solid var(--line);border-right:3px solid var(--t)}
+.hud-player:hover{background:#283342}
+#play{min-width:42px}
 </style></head>
 <body>
   <div class="app">
@@ -126,7 +134,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
         <button id="return2d" hidden>← 2D</button><button id="play">▶</button>
         <button id="back">−1с</button>
         <button id="forward">+1с</button>
-        <select id="speed" aria-label="Скорость"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="8">8×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <select id="speed" aria-label="Скорость"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
         <span class="round-label" id="clock">—</span>
       </div>
       <label for="tick">Перемотка раунда · <span id="round-time"></span></label><input id="tick" title="Перейти к моменту текущего раунда" type="range" min="0" max="1" value="0" step="1" aria-label="Перемотка раунда">

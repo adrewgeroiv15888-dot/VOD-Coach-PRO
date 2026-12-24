@@ -1,0 +1,85 @@
+"""Run against a local app with a full Mirage analysis first in history.
+
+Install playwright and its Chromium, then run python tools/uitest/visual_smoke.py PORT.
+Uses an ephemeral browser profile and blocks outbound requests.
+"""
+
+import argparse
+from pathlib import Path
+from shutil import which
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def verify(port):
+    origin = f"http://127.0.0.1:{port}"
+    cover = Path(__file__).resolve().parents[2] / "vodcoach/web/mirage.webp"
+    errors = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"))
+        page = browser.new_page()
+        page.set_default_timeout(120000)
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.route(
+            "**/*",
+            lambda route: (
+                route.continue_()
+                if route.request.url.startswith(origin + "/")
+                else route.abort()
+            ),
+        )
+        page.goto(origin)
+        page.locator('#nav [data-page="history"]').click()
+        page.locator("[data-match]").first.click()
+        page.wait_for_function(
+            'analysis?.map_name==="de_mirage" && allSnapshots.length>0', timeout=120000
+        )
+        for width, height in [(1366, 768), (1920, 1080)]:
+            page.set_viewport_size({"width": width, "height": height})
+            for name in [
+                "review",
+                "profile",
+                "weapons",
+                "utility",
+                "tactical",
+                "episodes",
+                "coach",
+                "compare",
+                "history",
+                "training",
+                "goals",
+                "knowledge",
+                "replay",
+                "3d",
+            ]:
+                page.locator(f'#nav [data-page="{name}"]').click()
+                pane = page.locator("#page-" + name)
+                expect(pane).to_be_visible()
+                if name == "review":
+                    slot = pane.locator(".match-cover.mirage .art-slot").first
+                    slot.locator("input").set_input_files(cover)
+                    expect(slot.locator("img")).to_be_visible()
+                    page.locator('#nav [data-page="profile"]').click()
+                    page.locator('#nav [data-page="review"]').click()
+                    expect(slot.locator("img")).to_be_visible()
+                    slot.locator(".reset-art").click()
+                    expect(slot.locator("img")).to_have_count(0)
+                if name == "episodes":
+                    expect(
+                        pane.locator(".ti-preview svg circle").first
+                    ).to_be_attached()
+                if name == "compare":
+                    expect(pane.locator(".duel-chart")).to_have_count(2)
+                assert pane.evaluate("""s => s.scrollWidth === s.clientWidth &&
+                    document.documentElement.scrollWidth === innerWidth"""), (
+                    name,
+                    width,
+                )
+        browser.close()
+        assert not errors, errors
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", type=int)
+    verify(parser.parse_args().port)
