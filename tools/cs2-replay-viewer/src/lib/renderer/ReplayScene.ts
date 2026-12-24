@@ -2092,7 +2092,12 @@ export class ReplayScene {
       );
       this.raycaster.setFromCamera(pointer, this.camera);
       const hit = this.raycaster.intersectObjects([...this.playerVisuals.values()].map((visual) => visual.body), true)[0];
-      const steamId = hit?.object.userData.steamId;
+      // Raycasting returns the intersected child mesh (agent body/gear), while
+      // the Steam ID is stored on the owning player Group. Walk up the scene
+      // graph so clicks work for both original skinned agents and fallback rigs.
+      let owner: Object3D | null = hit?.object ?? null;
+      while (owner && typeof owner.userData.steamId !== 'bigint') owner = owner.parent;
+      const steamId = owner?.userData.steamId;
       if (typeof steamId === 'bigint') this.onPlayerSelect?.(steamId);
     }
   };
