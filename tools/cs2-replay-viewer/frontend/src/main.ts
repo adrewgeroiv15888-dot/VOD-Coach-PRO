@@ -309,11 +309,11 @@ voiceButton.addEventListener('click', async () => {
     return;
   }
   const id = new URLSearchParams(window.location.search).get('match_id');
-  if (!activeDemoPath || !id) { voiceButton.textContent = 'Нужна исходная демка'; return; }
+  if (!id) { voiceButton.textContent = 'Сначала открой 3D Replay'; return; }
   voiceButton.disabled = true; voiceButton.textContent = 'Извлекаю голоса…';
   try {
     const result = await postJson<{status: string; tracks: {steam_id: string; url: string}[]}>(
-      '/api/3d-viewer/voice', {path: activeDemoPath, match_id: id});
+      '/api/3d-viewer/voice', { ...(activeDemoPath ? { path: activeDemoPath } : {}), match_id: id });
     if (result.status !== 'ready') {
       voiceButton.textContent = result.status === 'extractor_missing' ? 'Нет модуля голосов' :
         result.status === 'no_voice' ? 'Голосов в демке нет' : 'Нужна исходная демка';
