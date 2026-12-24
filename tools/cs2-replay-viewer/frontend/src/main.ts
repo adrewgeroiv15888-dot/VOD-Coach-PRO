@@ -208,7 +208,7 @@ soundButton.addEventListener('click', async () => {
     soundButton.textContent = 'Звук: вкл';
   } catch { soundButton.textContent = 'Звук недоступен'; }
 });
-function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade') {
+function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number) {
   if (!audio || !audioEnabled || audio.state !== 'running') return;
   const ctx = audio, now = ctx.currentTime;
   const duration = kind === 'shot' ? 0.13 : kind === 'step' ? 0.09 : 0.16;
@@ -220,9 +220,19 @@ function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade') {
   filter.type = 'lowpass';
   filter.frequency.value = kind === 'shot' ? 2800 : kind === 'step' ? 450 : 1200;
   gain.gain.value = kind === 'shot' ? 0.22 : 0.08;
-  source.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+  const pan = ctx.createStereoPanner();
+  let attenuation = 1;
+  const listener = selectedPlayer === null ? null : latestFrameAt(framesByPlayer.get(selectedPlayer) || [], currentTick);
+  if (listener && x !== undefined && y !== undefined) {
+    const dx = x - listener.x, dy = y - listener.y, distance = Math.hypot(dx, dy);
+    const yaw = listener.yaw * Math.PI / 180;
+    pan.pan.value = Math.max(-1, Math.min(1, (dx * Math.sin(yaw) - dy * Math.cos(yaw)) / Math.max(100, distance)));
+    attenuation = 1 / (1 + distance / 900);
+  }
+  gain.gain.value *= attenuation;
+  source.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(ctx.destination);
   activeSounds.add(source);
-  source.onended = () => { activeSounds.delete(source); source.disconnect(); filter.disconnect(); gain.disconnect(); };
+  source.onended = () => { activeSounds.delete(source); source.disconnect(); filter.disconnect(); gain.disconnect(); pan.disconnect(); };
   source.start(now);
 }
 function advanceAudio(tick: number) {
@@ -233,12 +243,12 @@ function advanceAudio(tick: number) {
   let count = 0;
   for (const n of replay.noises) {
     if (n.tick <= audioCursor || n.tick > tick || count >= 12) continue;
-    if (n.noiseType === 'shooting') { cue('shot'); count++; }
-    else if (n.noiseType === 'weapon_reload') { cue('reload'); count++; }
-    else if (n.noiseType === 'running') { cue('step'); count++; }
+    if (n.noiseType === 'shooting') { cue('shot', n.x, n.y); count++; }
+    else if (n.noiseType === 'weapon_reload') { cue('reload', n.x, n.y); count++; }
+    else if (n.noiseType === 'running') { cue('step', n.x, n.y); count++; }
   }
-  for (const b of replay.bombs) if (b.tick > audioCursor && b.tick <= tick) cue('bomb');
-  for (const n of replay.nades) if (n.detonationTick > audioCursor && n.detonationTick <= tick) cue('nade');
+  for (const b of replay.bombs) if (b.tick > audioCursor && b.tick <= tick) cue('bomb', b.x, b.y);
+  for (const n of replay.nades) if (n.detonationTick > audioCursor && n.detonationTick <= tick) cue('nade', n.endX, n.endY);
   audioCursor = tick;
 }
 
