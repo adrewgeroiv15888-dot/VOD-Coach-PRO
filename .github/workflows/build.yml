@@ -145,22 +145,46 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=$env:VERSION installer\vodcoach.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
       - name: Test installer (silent install, run installed EXE, uninstall)
+        timeout-minutes: 12
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "Тест установки VOD"
-          $setup = "dist\VODCoachPRO_Setup.exe"
-          $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART",("/DIR=`"$dir`"") -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
-          if (-not (Test-Path "$dir\VODCoachPRO.exe")) { throw "installed EXE missing" }
+          $setup = (Resolve-Path "dist\VODCoachPRO_Setup.exe").Path
+          $exe = Join-Path $dir "VODCoachPRO.exe"
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $t = Start-Process "$dir\VODCoachPRO.exe" -ArgumentList "--selftest","$env:RUNNER_TEMP\inst_selftest.json","--expect-frozen" -Wait -PassThru
-          Get-Content "$env:RUNNER_TEMP\inst_selftest.json"
-          if ($t.ExitCode -ne 0) { throw "installed EXE self-test failed" }
-          $upgrade = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART",("/DIR=`"$dir`"") -Wait -PassThru
-          if ($upgrade.ExitCode -ne 0) { throw "upgrade failed" }
-          $again = Start-Process "$dir\VODCoachPRO.exe" -ArgumentList "--selftest","$env:RUNNER_TEMP\after_upgrade.json","--expect-frozen" -Wait -PassThru
-          if ($again.ExitCode -ne 0) { throw "post-upgrade restart failed" }
-          $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru
-          if ($u.ExitCode -ne 0) { throw "uninstall failed" }
+          Remove-Item Env:PYTHONHOME, Env:PYTHONPATH, Env:VIRTUAL_ENV, Env:pythonLocation -ErrorAction SilentlyContinue
+          function Invoke-CheckedProcess([string]$phase, [string]$file, [string[]]$arguments) {
+            Write-Host "Starting $phase"
+            $info = [System.Diagnostics.ProcessStartInfo]::new()
+            $info.FileName = $file
+            $info.UseShellExecute = $false
+            foreach ($arg in $arguments) { $info.ArgumentList.Add($arg) }
+            $proc = [System.Diagnostics.Process]::Start($info)
+            try {
+              if (-not $proc.WaitForExit(120000)) {
+                Write-Host "Window at timeout: $($proc.MainWindowTitle)"
+                $proc.Kill($true)
+                throw "$phase timed out after 120 seconds"
+              }
+              if ($proc.ExitCode -ne 0) { throw "$phase exit code $($proc.ExitCode)" }
+              Write-Host "Passed $phase"
+            } finally {
+              $proc.Dispose()
+              $log = Join-Path $env:RUNNER_TEMP "$phase.log"
+              if (Test-Path $log) { Get-Content $log -Tail 16 }
+            }
+          }
+          $silent = @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-")
+          foreach ($phase in @("install","upgrade")) {
+            Invoke-CheckedProcess $phase $setup ($silent + @("/CURRENTUSER","/DIR=$dir","/LOG=$env:RUNNER_TEMP\$phase.log"))
+            if (-not (Test-Path $exe)) { throw "installed EXE missing" }
+            $report = if ($phase -eq "install") { "inst_selftest.json" } else { "after_upgrade.json" }
+            $outputFile = Join-Path $env:RUNNER_TEMP $report
+            Invoke-CheckedProcess "$phase selftest" $exe @("--selftest",$outputFile,"--expect-frozen")
+            $result = Get-Content $outputFile -Raw | ConvertFrom-Json
+            if (-not ($result.ok -and $result.frozen)) { throw "Invalid installed self-test report" }
+          }
+          Invoke-CheckedProcess "uninstall" "$dir\unins000.exe" ($silent + @("/LOG=$env:RUNNER_TEMP\uninstall.log"))
+          if (Test-Path $exe) { throw "Installed EXE remains after uninstall" }
       - name: Checksums
         run: |
           Get-ChildItem dist\*.exe, dist\*.zip | ForEach-Object { "{0} {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } | Out-File dist\SHA256SUMS.txt -Encoding ascii
