@@ -738,7 +738,7 @@ function showRound(n){
   const victimSide=normSideForTrend(k.victim_side);
   if(victimSide&&alive[victimSide]!==null)alive[victimSide]=Math.max(0,alive[victimSide]-1);
   const advantage=alive.t!==null&&alive.ct!==null?(alive.t===alive.ct?"Равный состав":alive.t>alive.ct?"Преимущество T":"Преимущество CT"):"Численность после контакта не установлена";
-  const trade=k.traded?" · размен отмечен парсером":"";
+  const trade=(analysis.decisions||[]).some(d=>d.kind==="trade"&&d.tick===k.tick&&d.round===k.round&&d.player===k.attacker)?" · ответный фраг":"";
   return '<div class="evidence fact"><b>'+esc(clock(k.tick))+' · '+esc(pname(k.attacker))+' → '+esc(pname(k.victim))+'</b><p>'+esc(k.weapon||"Оружие неизвестно")+' · '+esc(advantage)+esc(trade)+'</p></div>';
  }).join("");
  const firstContact=orderedKills[0];
@@ -819,19 +819,22 @@ async function reviewMoment(item,button){
 }
 function renderDeathReviews(){
  const host=$("#deathReviews");if(!host)return;
- const kills=(analysis?.kills||[]).filter(k=>k.is_duel!==false&&(String(k.attacker)===String(selected)||String(k.victim)===String(selected)));
+ const duels=(analysis?.kills||[]).filter(k=>k.is_duel!==false&&(!k.phase||k.phase==="round")&&analysis.rounds.some(r=>r.round===k.round&&r.start_tick<=k.tick&&k.tick<=r.end_tick));
+ const kills=duels.filter(k=>String(k.attacker)===String(selected)||String(k.victim)===String(selected));
  const moments=[],byRound=new Map();
  for(const k of kills){const n=Number(k.round??0);if(!byRound.has(n))byRound.set(n,[]);byRound.get(n).push(k)}
  for(const [round,events] of byRound){
   events.sort((a,b)=>Number(a.tick||0)-Number(b.tick||0));
   const ownKills=events.filter(k=>String(k.attacker)===String(selected));
-  const first=(analysis?.kills||[]).filter(k=>Number(k.round)===round&&k.is_duel!==false).sort((a,b)=>Number(a.tick||0)-Number(b.tick||0))[0];
+  const first=duels.filter(k=>Number(k.round)===round).sort((a,b)=>Number(a.tick||0)-Number(b.tick||0))[0];
   if(first&&(String(first.attacker)===String(selected)||String(first.victim)===String(selected)))moments.push({round,tick:first.tick,title:"Первая дуэль раунда",summary:String(first.attacker)===String(selected)?"Выигран первый зарегистрированный контакт. Проверь, какое пространство и информацию это дало команде.":"Первый зарегистрированный контакт закончился твоей смертью. Сам по себе этот факт ещё не доказывает ошибку."});
   if(ownKills.length>=2){const last=ownKills[ownKills.length-1];moments.push({round,tick:last.tick,title:ownKills.length>=5?"Эйс":"Мультикилл",summary:"Зафиксировано "+ownKills.length+" убийства выбранного игрока в одном раунде. Пересмотри, как команда использовала полученное преимущество."})}
   if(analysis.personal_stats?.situations?.clutch_round_numbers?.includes(round)){
    moments.push({category:3,round,tick:events.at(-1).tick,title:"Клатч",summary:"Последняя дуэль игрока в раунде с ситуацией 1vX."});
   }
-  for(const k of ownKills.filter(x=>x.traded)){moments.push({round,tick:k.tick,title:"Разменный фраг",summary:"Убийство отмечено парсером как размен. Проверь, какое пространство команда получила после контакта."})}
+  for(const d of analysis.decisions||[])if(d.kind==="trade"&&d.round===round&&String(d.player)===String(selected)){
+   moments.push({category:7,round,tick:d.tick,title:"Разменный фраг",summary:"Ответный фраг через "+d.response_seconds+" с после гибели союзника. "+d.review});
+  }
  }
  const signals=(analysis?.error_timeline||[]).filter(item=>item&&item.is_error===true&&item.tick!=null);
  for(const item of signals.slice(0,12))moments.push({category:5,round:item.round,tick:item.tick,title:item.title||"Тактический сигнал",summary:item.summary||"Подтверждённый сигнал из временной шкалы."});

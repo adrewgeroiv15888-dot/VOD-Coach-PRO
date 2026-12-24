@@ -1160,6 +1160,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "Pro Knowledge UI не найдена")
         return FileResponse(path, media_type="application/javascript")
 
+    @app.get("/covers.webp")
+    def map_covers():
+        return FileResponse(web_dir() / "covers.webp", media_type="image/webp")
+
     @app.get("/mirage.webp")
     def mirage_banner():
         return FileResponse(web_dir() / "mirage.webp", media_type="image/webp")

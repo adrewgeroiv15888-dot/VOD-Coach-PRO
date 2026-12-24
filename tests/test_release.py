@@ -163,14 +163,102 @@ def test_hidden_3d_stops_both_animation_loops():
     assert "cancelAnimationFrame(this.animationFrame)" in renderer
 
 
-def test_mirage_cover_served_as_webp(tmp_path):
+def test_map_covers_served_as_webp(tmp_path):
     from fastapi.testclient import TestClient
 
     from vodcoach.server import create_app
 
     with TestClient(create_app(Store(tmp_path / "reports.sqlite"))) as client:
+        atlas = client.get("/covers.webp")
+        assert atlas.status_code == 200 and atlas.content[8:12] == b"WEBP"
         response = client.get("/mirage.webp")
         assert response.status_code == 200
         assert response.headers["content-type"] == "image/webp"
         assert response.content[:4] == b"RIFF"
         assert response.content[8:12] == b"WEBP"
+
+
+def test_trade_is_reply_not_original_kill():
+    from vodcoach.timeline import decisions
+
+    first = {
+        "round": 1,
+        "tick": 100,
+        "attacker": "x",
+        "victim": "a",
+        "attacker_side": "CT",
+        "victim_side": "T",
+        "traded": True,
+    }
+    reply = {
+        "round": 1,
+        "tick": 436,
+        "attacker": "b",
+        "victim": "x",
+        "attacker_side": "T",
+        "victim_side": "CT",
+    }
+    report = {
+        "steamid": "b",
+        "tick_rate": 64,
+        "kills": [reply, first],
+        "rounds": [{"round": 1, "start_tick": 0, "end_tick": 600}],
+    }
+    (event,) = decisions(report)
+    assert (event["kind"], event["tick"], event["response_seconds"]) == (
+        "trade",
+        436,
+        5.25,
+    )
+    assert decisions({**report, "steamid": "x"})[0]["kind"] == "opening_win"
+    reply["tick"] += 1
+    assert not decisions(report)
+    reply.update(tick=200, phase="post_round")
+    assert not decisions(report)
+
+
+def test_legacy_trade_recount_preserves_cached_payload(tmp_path):
+    import json
+
+    store = Store(tmp_path / "history.sqlite")
+    raw = json.dumps(
+        {
+            "steamid": "p",
+            "tick_rate": 64,
+            "decisions": [],
+            "personal_stats": {"situations": {"trade_kills": 0}},
+            "rounds": [
+                {
+                    "round": 1,
+                    "start_tick": 0,
+                    "end_tick": 400,
+                    "kills": [{"tick": 150, "involves_player": True}],
+                }
+            ],
+            "kills": [
+                {
+                    "round": 1,
+                    "tick": 100,
+                    "attacker": "x",
+                    "victim": "a",
+                    "attacker_side": "CT",
+                    "victim_side": "T",
+                },
+                {
+                    "round": 1,
+                    "tick": 150,
+                    "attacker": "p",
+                    "victim": "x",
+                    "attacker_side": "T",
+                    "victim_side": "CT",
+                },
+            ],
+        }
+    )
+    store.db.execute(
+        "INSERT INTO analyses(match_id,steamid,payload) VALUES('m','p',?)", (raw,)
+    )
+    result = store.get("m", "p")
+    assert result["personal_stats"]["situations"]["trade_kills"] == 1
+    assert result["rounds"][0]["kills"][0]["trade_kill"]
+    assert store.db.execute("SELECT payload FROM analyses").fetchone()[0] == raw

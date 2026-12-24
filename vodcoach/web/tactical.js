@@ -270,6 +270,12 @@
     };
     reader.readAsDataURL(file);
   });
+  function coverClass(map) {
+    const index = ["dust2", "inferno", "nuke", "ancient", "anubis", "overpass", "train", "vertigo"].indexOf(
+      String(map).replace(/^de_/, ""),
+    );
+    return index >= 0 ? "panorama strip-" + index : map === "de_mirage" ? "mirage" : "";
+  }
   function scoreboard(a, teams, w, l, known) {
     const mine = teams.teamForPlayer[selected],
       other = mine === "A" ? "B" : "A";
@@ -287,7 +293,7 @@
         tone,
       )}<strong>${esc(name)}</strong></div>`;
     }
-    return `<div class="match-cover ${a.map_name === "de_mirage" ? "mirage" : ""}">
+    return `<div class="match-cover ${coverClass(a.map_name)}">
       <div class="match-line">${side(mine, "orange")}<div class="result-line">
       <small>${esc(
         String(a.map_name || "")
@@ -495,23 +501,50 @@
     );
   }
 
+  function patterns(clips) {
+    return grid(
+      ...[
+        ["opening_win", "Первый фраг"],
+        ["opening_loss", "Первая смерть"],
+        ["trade", "Ответный фраг"],
+      ].map(([kind, title]) => {
+        const items = clips.map((d, i) => ({ ...d, i })).filter((d) => d.kind === kind);
+        const rounds = new Set(items.map((d) => d.round));
+        return box(
+          title + " · " + items.length,
+          note("Раундов " + rounds.size + " из " + analysis.rounds.length) +
+            '<div class="pattern-rounds">' +
+            items
+              .map(
+                (d) =>
+                  `<button data-decision="${d.i}" data-side="${esc(d.side)}" title="Открыть в 2D">R${Number(d.round)} · ${esc(d.side)}${d.response_seconds != null ? " · " + Number(d.response_seconds) + " с" : ""}</button>`,
+              )
+              .join("") +
+            "</div>",
+        );
+      }),
+    );
+  }
   function decisions() {
     const clips = analysis.decisions || [];
     if (!clips.length) return "";
     const name = (id) => esc(analysis.players?.[id]?.name || "Игрок");
-    return box(
-      "Контакты · по событиям DEM",
-      '<select id="decisionSide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>' +
-        '<div class="decision-list">' +
-        clips
-          .map((d, i) => {
-            const side = analysis.rounds.find((r) => r.round === d.round)?.player_side;
-            return `<article data-side="${esc(side)}"><b>R${Number(d.round)} · ${esc(d.title)}</b>
+    return (
+      patterns(clips) +
+      box(
+        "Контакты · по событиям DEM",
+        '<select id="decisionSide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>' +
+          '<div class="decision-list">' +
+          clips
+            .map((d, i) => {
+              const side = analysis.rounds.find((r) => r.round === d.round)?.player_side;
+              return `<article data-side="${esc(side)}"><b>R${Number(d.round)} · ${esc(d.title)}</b>
        <p>Факт · ${name(d.attacker)} → ${name(d.victim)} · ${esc(d.weapon)} · ticks ${Number(d.start)}–${Number(d.end)}</p>
        ${note(d.review)}<button data-decision="${i}">2D</button> <button data-film="${i}">3D</button></article>`;
-          })
-          .join("") +
-        "</div>",
+            })
+            .join("") +
+          "</div>",
+      )
     );
   }
   function tactics() {
@@ -590,7 +623,7 @@
         frame.set(p.steamid, p);
     }
     const line = frame.size && mapData ? radar([samples, ...[...frame.values()].map((p) => [p])], true) : "";
-    return `<div class="ti-preview">${line}<span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
+    return `<div class="ti-preview" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
   }
   function catalog(host) {
     let toolbar = q("#ti-categories");
@@ -725,7 +758,7 @@
         .map((r, i) => {
           const known = r.rounds && r.wins + r.losses === r.rounds,
             verdict = known ? result(r.wins, r.losses) : "—";
-          return `<tr data-report="${i}" data-verdict="${verdict}"><td>${esc(r.map_name)}</td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === 2 ? "Готов" : "Устарел"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_path ? "<button data-repeat>Импорт заново</button>" : ""} <button data-delete-report>Удалить</button></td></tr>`;
+          return `<tr data-report="${i}" data-verdict="${verdict}"><td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name)}</span></td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === 2 ? "Готов" : "Устарел"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_path ? "<button data-repeat>Импорт заново</button>" : ""} <button data-delete-report>Удалить</button></td></tr>`;
         })
         .join("")}</tbody></table></div>`
     );
@@ -751,7 +784,7 @@
         grid(
           ...rows.map(
             (r) =>
-              `<div class="evidence" data-topic="${esc(r.kind)}"><small>${r.origin === "player_analysis" ? "Личный анализ" : r.origin === "library_import" ? "Импорт библиотеки" : "Источник не классифицирован"} · ${esc(r.map)} · R${esc(r.round)}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p>${editor(r.episode_id)}</div>`,
+              `<div class="evidence" data-topic="${esc(r.kind)}"><div class="map-label ${coverClass(r.map)}">${esc(r.map)} · R${esc(r.round)}</div><small>${r.origin === "player_analysis" ? "Личный анализ" : r.origin === "library_import" ? "Импорт библиотеки" : "Источник не классифицирован"}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p>${editor(r.episode_id)}</div>`,
           ),
         ),
     );
@@ -766,22 +799,44 @@
       monday = new Date(today);
     monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
     const id = key + "-" + monday.toDateString();
-    let done = [];
-    try {
-      done = JSON.parse(localStorage.getItem(id) || "[]");
-    } catch {}
-    if (!Array.isArray(done)) done = [];
+    function completed(storageKey) {
+      try {
+        const entries = JSON.parse(localStorage.getItem(storageKey) || "[]");
+        if (Array.isArray(entries))
+          return [...new Set(entries.filter((x) => typeof x === "string" && /^[0-6]-/.test(x)))];
+      } catch {}
+      return [];
+    }
+    const done = completed(id);
+    const weeks = [];
+    for (let i = 5; i >= 0; i--) {
+      const start = new Date(monday);
+      start.setDate(start.getDate() - 7 * i);
+      const completedTasks = completed(key + "-" + start.toDateString());
+      if (completedTasks.length) weeks.push([start.toLocaleDateString("ru"), completedTasks.length]);
+    }
     const list = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day, i) => {
       const title = tasks[i % tasks.length],
         value = i + "-" + title;
       return `<label><input type="checkbox" data-plan="${esc(id)}" value="${esc(value)}" ${done.includes(value) ? "checked" : ""}> ${day} · ${esc(title)}</label>`;
     });
-    return box(
-      "Неделя с " + monday.toLocaleDateString("ru"),
-      row(
-        ring(list.filter((x) => x.includes("checked")).length, 7),
-        `<div class="ti-week">${list.join("")}</div>`,
-      ) + note("Отмечай выполненные занятия. Отметки хранятся на этом устройстве."),
+    return grid(
+      box(
+        "Неделя с " + monday.toLocaleDateString("ru"),
+        row(
+          ring(list.filter((_, i) => done.includes(i + "-" + tasks[i % tasks.length])).length, 7),
+          `<div class="ti-week">${list.join("")}</div>`,
+        ) + note("Отметки сохраняются на этом устройстве для выбранного игрока."),
+      ),
+      box(
+        "Завершённые занятия",
+        bars(weeks, "blue") +
+          note("Последние шесть недель с учётом всех планов игрока. Показаны недели с отметками.") +
+          (done.length
+            ? `<details><summary>Эта неделя · ${done.length}</summary><ul>${done.map((v) => "<li>" + esc(v.slice(2)) + "</li>").join("")}</ul></details>`
+            : "") +
+          go("performance", "Динамика игры"),
+      ),
     );
   }
   function slot(name) {
@@ -839,6 +894,9 @@
           mapData = data;
           document.documentElement.style.setProperty("--ti-radar", 'url("' + data.image + '")');
           if (["review", "utility"].includes(active)) route(active);
+          for (const node of all(".ti-preview[data-tick]")) {
+            node.outerHTML = preview({ round: Number(node.dataset.round), tick: Number(node.dataset.tick) });
+          }
         })
         .catch(() => {
           if (current === analysis) mapData = null;
@@ -931,9 +989,13 @@
           (!!q("#ti-kind").value && r.dataset.topic !== q("#ti-kind").value);
     }
     if (e.target.dataset.plan) {
-      const done = all("#ti-" + active + " [data-plan]:checked").map((x) => x.value);
       try {
-        localStorage.setItem(e.target.dataset.plan, JSON.stringify(done));
+        const values = JSON.parse(localStorage.getItem(e.target.dataset.plan) || "[]");
+        if (!Array.isArray(values)) throw new Error("Invalid weekly plan");
+        const done = new Set(values);
+        if (e.target.checked) done.add(e.target.value);
+        else done.delete(e.target.value);
+        localStorage.setItem(e.target.dataset.plan, JSON.stringify([...done]));
         route(active);
       } catch {
         e.target.checked = !e.target.checked;

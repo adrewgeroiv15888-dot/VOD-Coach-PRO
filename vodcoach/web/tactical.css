@@ -925,3 +925,61 @@
 #ti .reset-art[hidden] {
   display: none;
 }
+#ti .map-label {
+  display: block;
+  min-width: 122px;
+  padding: 12px 10px;
+  border-radius: 6px;
+  color: white;
+  font-weight: 700;
+}
+#ti .map-label.mirage {
+  background:
+    linear-gradient(90deg, #0b0d10ee, #0b0d1033),
+    var(--cover) center/cover;
+}
+#ti .panorama {
+  background:
+    linear-gradient(90deg, #0b0d10ed, #101722ae 48%, #080b1022),
+    url(/covers.webp) right var(--strip) / max(100%, 1350px) 825% no-repeat;
+}
+#ti .map-label.panorama {
+  background-size:
+    cover,
+    auto 825%;
+}
+#ti .pattern-rounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#ti .pattern-rounds button[data-side="CT"] {
+  color: var(--blue);
+}
+#ti .pattern-rounds button[data-side="T"] {
+  color: var(--orange);
+}
+#ti .strip-0 {
+  --strip: calc((1.5625% + 0 * 103.125%) / 7.25);
+}
+#ti .strip-1 {
+  --strip: calc((1.5625% + 1 * 103.125%) / 7.25);
+}
+#ti .strip-2 {
+  --strip: calc((1.5625% + 2 * 103.125%) / 7.25);
+}
+#ti .strip-3 {
+  --strip: calc((1.5625% + 3 * 103.125%) / 7.25);
+}
+#ti .strip-4 {
+  --strip: calc((1.5625% + 4 * 103.125%) / 7.25);
+}
+#ti .strip-5 {
+  --strip: calc((1.5625% + 5 * 103.125%) / 7.25);
+}
+#ti .strip-6 {
+  --strip: calc((1.5625% + 6 * 103.125%) / 7.25);
+}
+#ti .strip-7 {
+  --strip: calc((1.5625% + 7 * 103.125%) / 7.25);
+}
