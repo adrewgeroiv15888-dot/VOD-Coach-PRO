@@ -183,7 +183,67 @@ function updateBroadcastHud(force = false) {
   }).join('');
 }
 
+// Local synthesized replay cues. Voice packets are not decoded by this module.
+let audio: AudioContext | null = null;
+let audioEnabled = false;
+let audioCursor = 0;
+const activeSounds = new Set<AudioScheduledSourceNode>();
+const soundButton = document.createElement('button');
+soundButton.type = 'button';
+soundButton.textContent = 'Звук: выкл';
+soundButton.title = 'Синтезированные игровые сигналы; голосовой чат не включён';
+$('play').parentElement!.appendChild(soundButton);
+function stopSounds() {
+  for (const source of activeSounds) { try { source.stop(); } catch {} }
+  activeSounds.clear();
+}
+soundButton.addEventListener('click', async () => {
+  if (audioEnabled) {
+    audioEnabled = false; stopSounds(); soundButton.textContent = 'Звук: выкл'; return;
+  }
+  try {
+    audio ??= new AudioContext();
+    await audio.resume();
+    audioEnabled = true; audioCursor = currentTick;
+    soundButton.textContent = 'Звук: вкл';
+  } catch { soundButton.textContent = 'Звук недоступен'; }
+});
+function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade') {
+  if (!audio || !audioEnabled || audio.state !== 'running') return;
+  const ctx = audio, now = ctx.currentTime;
+  const duration = kind === 'shot' ? 0.13 : kind === 'step' ? 0.09 : 0.16;
+  const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2);
+  const source = ctx.createBufferSource(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
+  source.buffer = buffer;
+  filter.type = 'lowpass';
+  filter.frequency.value = kind === 'shot' ? 2800 : kind === 'step' ? 450 : 1200;
+  gain.gain.value = kind === 'shot' ? 0.22 : 0.08;
+  source.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+  activeSounds.add(source);
+  source.onended = () => { activeSounds.delete(source); source.disconnect(); filter.disconnect(); gain.disconnect(); };
+  source.start(now);
+}
+function advanceAudio(tick: number) {
+  if (!replay || !audioEnabled) { audioCursor = tick; return; }
+  if (tick < audioCursor || tick - audioCursor > tickRate * 0.5) {
+    stopSounds(); audioCursor = tick; return;
+  }
+  let count = 0;
+  for (const n of replay.noises) {
+    if (n.tick <= audioCursor || n.tick > tick || count >= 12) continue;
+    if (n.noiseType === 'shooting') { cue('shot'); count++; }
+    else if (n.noiseType === 'weapon_reload') { cue('reload'); count++; }
+    else if (n.noiseType === 'running') { cue('step'); count++; }
+  }
+  for (const b of replay.bombs) if (b.tick > audioCursor && b.tick <= tick) cue('bomb');
+  for (const n of replay.nades) if (n.detonationTick > audioCursor && n.detonationTick <= tick) cue('nade');
+  audioCursor = tick;
+}
+
 function setTick(value: number) {
+  if (!playing || Math.abs(value - currentTick) > tickRate * 0.5) { stopSounds(); audioCursor = value; }
   currentTick = Math.max(0, Math.min(maxTick, value));
   scene.setTick(currentTick);
   tickInput.value = String(Math.floor(currentTick));
@@ -394,9 +454,11 @@ function animationFrame(now: number) {
     if (lastFrame) {
       const deltaSeconds = Math.max(0, (now - lastFrame) / 1000);
       const nextTick = currentTick + deltaSeconds * tickRate * speed;
+      advanceAudio(Math.min(nextTick, maxTick));
       if (nextTick >= maxTick) {
         setTick(maxTick);
         playing = false;
+        stopSounds();
         $('play').textContent = '▶';
       } else {
         setTick(nextTick);
@@ -449,6 +511,8 @@ $('crosscheck').addEventListener('click', async () => {
 $('play').addEventListener('click', () => {
   if (!replay) return;
   playing = !playing;
+  audioCursor = currentTick;
+  if (!playing) stopSounds();
   $('play').textContent = playing ? 'Ⅱ' : '▶';
   lastFrame = 0;
 });
