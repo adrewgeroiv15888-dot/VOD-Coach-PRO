@@ -34,3 +34,15 @@ func TestStatsAvailabilityAndAssists(t *testing.T) {
 		t.Fatalf("lost recorded stats: %+v", info)
 	}
 }
+
+func TestPreMatchStatsAreNotAwardedToRoundOne(t *testing.T) {
+	r := frameRecorder{
+		playerStats: map[uint64]*playerStatTracker{1: {kills: 1, totalDamage: 50}},
+		roundStats:  map[int]*roundStats{1: {kills: map[uint64]bool{1: true}}},
+		kills:       []KillEvent{{Tick: 228}},
+	}
+	r.resetPreMatchStats()
+	if len(r.playerStats) != 0 || len(r.roundStats) != 0 || len(r.kills) != 1 {
+		t.Fatal("expected raw events only, without pre-match credits")
+	}
+}

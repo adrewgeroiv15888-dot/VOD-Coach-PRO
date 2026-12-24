@@ -255,3 +255,26 @@ def test_unknown_zero_and_partial_damage_contract():
     partial = read()
     assert partial["adr"] == 42 and partial["adr_status"] == "partial"
     assert partial["utility"]["utility_damage"] is None
+
+
+def test_effect_records_are_not_extra_throws_and_flight_starts_before_detonation():
+    data = _sample()
+    flight = data["Nades"][0]
+    flight.update(Tick=160, DetonationTick=160)
+    data["Nades"].append({k: v for k, v in flight.items() if k != "Trajectory3D"})
+    match = _to_match(data, "sample.dem", "projectile")
+    assert len(match.grenade_trajectories) == 1
+    nade = match.grenade_trajectories[0]
+    assert (nade["start_tick"], nade["end_tick"]) == (140, 160)
+
+
+def test_prematch_damage_is_retained_but_not_credited():
+    from vodcoach.analyzers.personal import build_personal_stats
+
+    data = _sample()
+    data["Players"][0].pop("ADR")
+    data["DamageEvents"].insert(0, dict(data["DamageEvents"][0], Tick=50, DamageHealth=88))
+    match = _to_match(data, "sample.dem", "prematch")
+    assert len(match.damage_events) == 2
+    stats = build_personal_stats(match, "76561198000000001")
+    assert stats["damage_total"] == stats["adr"] == 42

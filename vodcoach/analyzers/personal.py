@@ -562,7 +562,10 @@ def build_personal_stats(match, sid: str) -> dict:
     adr_from_parser = adr is not None
     damage_total = 0.0
     damage_rows = 0
+    first_start = min((rd.start_tick for rd in match.rounds), default=0)
     for event in match.damage_events:
+        if event.get("tick") is not None and event["tick"] < first_start:
+            continue
         fields = event.get("fields") or {}
         attacker = (fields.get("attacker_steamid") or fields.get("attackerSteamID")
                     or fields.get("attacker") or fields.get("attacker_id") or fields.get("attackerid"))

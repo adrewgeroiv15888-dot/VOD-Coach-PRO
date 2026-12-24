@@ -382,17 +382,24 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     trajectories = []
     for raw in data.get("Nades") or []:
         sid = str(raw.get("ThrowerSteamID") or "")
-        start_tick = int(raw.get("Tick") or 0)
+        event_tick = int(raw.get("Tick") or 0)
+        end_tick = int(raw.get("DetonationTick") or event_tick)
+        path = raw.get("Trajectory3D") or raw.get("Trajectory") or []
+        # Go emits independent detonation/effect records for the 3D renderer.
+        # Only the projectile or an explicit flight interval represents a throw.
+        if not path and event_tick >= end_tick:
+            continue
+        start_tick = min(event_tick, int(path[0].get("Tick") or event_tick)) if path else event_tick
         rd = round_for_tick(start_tick)
         if rd is None:
             continue
         points = [{"tick": int(p.get("Tick") or 0), "x": float(p.get("X") or 0),
                    "y": float(p.get("Y") or 0), "z": float(p.get("Z") or 0)}
-                  for p in (raw.get("Trajectory3D") or raw.get("Trajectory") or [])]
+                  for p in path]
         trajectories.append({
             "round": rd.num, "thrower_steamid": sid, "player": players.get(sid, {}).get("name", sid),
             "type": str(raw.get("NadeType") or "unknown"), "start_tick": start_tick,
-            "end_tick": int(raw.get("DetonationTick") or start_tick), "points": points,
+            "end_tick": end_tick, "points": points,
         })
 
     flash_events = []

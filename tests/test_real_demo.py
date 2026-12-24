@@ -40,7 +40,11 @@ def test_trade_timeline_is_consistent_with_kill_events(parsed):
     for rd in m.rounds:
         timeline = round_timeline(m, rd.num)
         assert all(item.kill.round == rd.num for item in timeline)
-        assert len(timeline) == sum(1 for kill in m.kills if kill.round == rd.num and kill.is_duel)
+        # Round Review needs all deaths for alive counts, including team kills.
+        events = [kill for kill in m.kills if kill.round == rd.num]
+        assert [item.kill for item in timeline] == events
+        assert [item.kill for item in timeline if item.is_duel] == [kill for kill in events if kill.is_duel]
+        assert all(not item.traded and not item.tradeable for item in timeline if not item.is_duel)
 
 
 def test_opening_duel_counts_match_independent_recount(parsed):

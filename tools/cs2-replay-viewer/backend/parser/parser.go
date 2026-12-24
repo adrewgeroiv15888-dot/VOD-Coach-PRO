@@ -617,6 +617,15 @@ func isTeamMate(steamID1, steamID2 uint64, p demoinfocs.Parser) bool {
 	return false
 }
 
+// Keep pre-round events for replay diagnostics, but never award match
+// kills, damage or round contributions for events before the first start.
+func (r *frameRecorder) resetPreMatchStats() {
+	clear(r.playerStats)
+	clear(r.roundStats)
+	clear(r.damageMap)
+	clear(r.utilityThrowIDs)
+}
+
 func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 	tick := p.CurrentFrame()
 	// Never derive velocity or trade state across a round reset/respawn.
@@ -636,6 +645,7 @@ func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 		StartTick:   tick,
 	}
 	if roundNum == 1 {
+		r.resetPreMatchStats()
 		r.firstRoundKnifeOnlySeen = false
 		r.firstRoundNonKnifeSeen = false
 		r.observeInitialRoundInventory(p)
