@@ -150,6 +150,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             num=int(raw.get("RoundNumber") or len(rounds) + 1),
             start_tick=start, freeze_end_tick=freeze if freeze > 0 else None,
             end_tick=end, winner_side=_side(raw.get("WinnerTeam")),
+            win_reason=raw.get("WinReason") or None,
         ))
     rounds.sort(key=lambda item: item.num)
     # Frame streams can contain millions of samples. A linear scan through every

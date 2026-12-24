@@ -67,6 +67,7 @@ class Round:
     end_tick: int
     winner_side: str | None  # "T" / "CT"
     official_end_tick: int | None = None
+    win_reason: str | None = None
 
 
 @dataclass

@@ -47,10 +47,18 @@ def review_rounds(match: Match, sid: str) -> list[dict]:
         out.append({
             "round": rd.num, "start_tick": rd.start_tick, "freeze_end_tick": rd.freeze_end_tick, "end_tick": rd.end_tick,
             "player_side": my, "winner_side": rd.winner_side,
+            "win_reason": rd.win_reason,
             "won": (rd.winner_side == my) if (my and rd.winner_side) else None,
             "own_buy": e_my.buy_type if e_my else None, "own_equipment": e_my.equipment_value if e_my else None,
             "enemy_buy": e_en.buy_type if e_en else None, "enemy_equipment": e_en.equipment_value if e_en else None,
             "kills": events, "post_round_kills": post, "flags": flags,
             "time_known": rd.freeze_end_tick is not None,
         })
+    wins = losses = 0
+    known = True
+    for row in out:
+        known = known and row["won"] is not None
+        wins += row["won"] is True
+        losses += row["won"] is False
+        row["score"] = [wins, losses] if known else None
     return out

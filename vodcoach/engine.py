@@ -47,7 +47,8 @@ class AnalysisResult:
     event_counts: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
-        return {"analysis_version": 2, "match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
+        from .timeline import timeline
+        result = {"analysis_version": 2, "match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
                 "player_name": self.player_name, "role_requested": self.role_requested, "role_used": self.role_used,
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
                 "rounds": self.rounds, "warnings": self.warnings,
@@ -57,6 +58,10 @@ class AnalysisResult:
                 "shot_events": self.shot_events, "damage_events": self.damage_events, "bomb_events": self.bomb_events,
                 "blind_events": self.blind_events, "chat_events": self.chat_events,
                 "raw_events": self.raw_events, "event_counts": self.event_counts}
+
+
+        result["timeline"] = timeline(result)
+        return result
 
 
 def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = False) -> AnalysisResult:

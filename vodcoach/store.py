@@ -37,7 +37,7 @@ log = logging.getLogger("vodcoach.store")
 
 
 TELEMETRY_FIELDS = (
-    "map_snapshots", "grenade_trajectories", "item_events", "player_stats", "error_timeline",
+    "timeline", "map_snapshots", "grenade_trajectories", "item_events", "player_stats", "error_timeline",
     "shot_events", "damage_events", "bomb_events", "blind_events",
     "chat_events", "raw_events", "event_counts", "kill_events",
 )
@@ -213,6 +213,9 @@ class Store:
                 result.setdefault("warnings", []).append(f"Не удалось загрузить телеметрию результата: {exc}")
                 for key in TELEMETRY_FIELDS:
                     result.setdefault(key, {} if key in ("player_stats", "event_counts") else [])
+        if not isinstance(result.get("timeline"), dict) and result.get("rounds"):
+            from .timeline import timeline
+            result["timeline"] = timeline(result)
         return result
 
     def list_analyses(self) -> list[dict]:
@@ -230,7 +233,9 @@ class Store:
                     WHERE json_extract(value,'$.won')=1) AS wins,
                    (SELECT count(*) FROM json_each(payload,'$.rounds')
                     WHERE json_extract(value,'$.won')=0) AS losses
-            FROM analyses ORDER BY analyzed_at DESC""").fetchall()
+            FROM (SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,
+                  CASE WHEN json_valid(payload) THEN payload ELSE '{}' END payload FROM analyses)
+            ORDER BY analyzed_at DESC""").fetchall()
         return [dict(r) for r in rows]
 
     def get(self, match_id: str, steamid: str) -> dict | None:

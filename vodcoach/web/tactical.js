@@ -101,7 +101,7 @@
   const result = (w, l) => (w > l ? "Победа" : w < l ? "Поражение" : "Ничья");
   function strip(rounds) {
     return (
-      `<div class="ti-rounds">${rounds.map((r) => `<button data-jump="${Number(r.round)}" title="Раунд ${Number(r.round)} · ${r.won == null ? "—" : r.won ? "Победа" : "Поражение"}" style="--tone:${r.winner_side === "CT" ? "var(--blue)" : r.winner_side === "T" ? "var(--orange)" : "#888"};--h:${r.won ? 100 : 62}%">${Number(r.round)}</button>`).join("")}</div>` +
+      `<div class="ti-rounds">${rounds.map((r) => `<button data-jump="${Number(r.round)}" title="${esc(r.score?.join(":") || "—")} · ${esc(r.win_reason || "Причина неизвестна")} · Раунд ${Number(r.round)} · ${r.won == null ? "—" : r.won ? "Победа" : "Поражение"}" style="--tone:${r.winner_side === "CT" ? "var(--blue)" : r.winner_side === "T" ? "var(--orange)" : "#888"};--h:${r.won ? 100 : 62}%">${Number(r.round)}</button>`).join("")}</div>` +
       note("Победитель раунда · синий CT / оранжевый T. Высокие столбцы — победы игрока.")
     );
   }
