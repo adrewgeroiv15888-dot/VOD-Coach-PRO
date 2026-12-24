@@ -335,6 +335,17 @@ export class ReplayScene {
     this.render();
   }
 
+  setRendering(active: boolean): void {
+    if (!active) {
+      cancelAnimationFrame(this.animationFrame);
+      this.animationFrame = 0;
+      this.clearInputState();
+    } else if (!this.animationFrame) {
+      this.resize();
+      this.animationFrame = requestAnimationFrame(this.render);
+    }
+  }
+
   dispose(): void {
     cancelAnimationFrame(this.animationFrame);
     this.resizeObserver.disconnect();

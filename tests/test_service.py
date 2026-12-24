@@ -71,3 +71,11 @@ def test_free_cannot_publish_private_results(tmp_path, monkeypatch):
         )
         assert client.put("/team/reports/game/1", headers=user).status_code == 403
         assert client.get("/team/reports", headers=user).json() == []
+
+
+def test_account_portal_is_served_only_by_service(tmp_path):
+    with TestClient(create_cloud(tmp_path)) as client:
+        portal = client.get("/")
+        assert portal.status_code == 200 and 'id="profile"' in portal.text
+        assert portal.headers["cache-control"] == "no-store"
+        assert "/sessions/current" in portal.text

@@ -145,3 +145,12 @@ def test_windows_assets_and_restart():
     assert '"vodcoach/web"' in Path("vodcoach.spec").read_text(encoding="utf8")
     workflow = Path(".github/workflows/build.yml").read_text(encoding="utf8")
     assert "after_upgrade.json" in workflow and "Тест установки VOD" in workflow
+
+
+def test_hidden_3d_stops_both_animation_loops():
+    from pathlib import Path
+    root = Path("tools/cs2-replay-viewer")
+    player = (root / "frontend/src/main.ts").read_text(encoding="utf8")
+    renderer = (root / "src/lib/renderer/ReplayScene.ts").read_text(encoding="utf8")
+    assert "cancelAnimationFrame(frameId)" in player and "scene.setRendering(active)" in player
+    assert "cancelAnimationFrame(this.animationFrame)" in renderer

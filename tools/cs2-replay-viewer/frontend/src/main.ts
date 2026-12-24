@@ -12,6 +12,7 @@ const playerSelect = $('player') as HTMLSelectElement;
 const clockLabel = $('clock');
 const scene = new ReplayScene(canvas);
 window.addEventListener('pagehide', (event) => {
+  setVisible(false);
   if (!event.persisted) scene.dispose();
 });
 
@@ -25,10 +26,29 @@ let clip: {start:number;end:number;event:number}|null=null;
 function pausePlayback(){
  playing=false;lastFrame=0;stopSounds();pauseVoice();$('play').textContent='▶';
 }
+let frameId = 0;
+let foreground = true;
+let loadFailed = false;
+function setVisible(visible: boolean){
+  const active = visible && !document.hidden && !loadFailed;
+  scene.setRendering(active);
+  if (!active) {
+    cancelledStart = true;
+    pausePlayback();
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+  } else if (!frameId) {
+    frameId = requestAnimationFrame(animationFrame);
+  }
+}
 window.addEventListener('message',e=>{
- if(e.origin===location.origin && e.source===window.parent && e.data==='pause-replay'){cancelledStart=true;pausePlayback();}
+  if(e.origin!==location.origin || e.source!==window.parent)return;
+  if(e.data!=='pause-replay' && e.data!=='show-replay')return;
+  foreground=e.data==='show-replay';
+  setVisible(foreground);
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pausePlayback()});
+document.addEventListener('visibilitychange',()=>setVisible(foreground));
+window.addEventListener('pageshow',()=>setVisible(foreground));
 let speed = 1;
 let lastFrame = 0;
 let selectedPlayer: bigint | null = null;
@@ -75,6 +95,7 @@ function escapeHtml(value: unknown): string {
 }
 
 function showError(message: string) {
+  loadFailed=true;setVisible(false);
   canvas.style.visibility = "hidden";
   loading.hidden = false;
   loading.innerHTML = '<div class="error"></div>';
@@ -92,6 +113,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(600_000),
     body: JSON.stringify(body)
   });
   if (!response.ok) {
@@ -683,7 +705,7 @@ function animationFrame(now: number) {
   } else {
     lastFrame = 0;
   }
-  requestAnimationFrame(animationFrame);
+  frameId=requestAnimationFrame(animationFrame);
 }
 
 let analysisView = false;
@@ -755,7 +777,7 @@ $('sight').addEventListener('change', e => {
   scene.setSightSettings(sightVisible, 650, 5, 0.5);
 });
 scene.setPlayerSelectHandler(selectPlayer);
-requestAnimationFrame(animationFrame);
+setVisible(foreground);
 document.addEventListener('visibilitychange', () => { lastFrame = 0; });
 
 const params = new URLSearchParams(window.location.search);

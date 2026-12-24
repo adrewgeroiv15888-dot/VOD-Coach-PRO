@@ -24,7 +24,7 @@
 python -m uvicorn vodcoach.cloud:create_cloud --factory --host 127.0.0.1 --port 8010
 ```
 
-Контракт доступен в http://127.0.0.1:8010/docs. Клиент сначала отправляет username и password в POST /accounts, затем в POST /sessions. Передавайте токен как Bearer, не записывайте его в URL и логи. Срок сессии 24 часа. DELETE /sessions/current завершает сессию. PUT /profile хранит display_name, role и speed.
+Кабинет доступен в http://127.0.0.1:8010/. В нём можно создать аккаунт, выбрать роль, отправить DEM, отменить задание и открыть сводку. Токен находится в памяти страницы. Контракт доступен в http://127.0.0.1:8010/docs. Клиент сначала отправляет username и password в POST /accounts, затем в POST /sessions. Передавайте токен как Bearer, не записывайте его в URL и логи. Срок сессии 24 часа. DELETE /sessions/current завершает сессию. PUT /profile хранит display_name, role и speed.
 
 - POST /demos принимает тело несжатой CS2 DEM до 1 GiB. Файлы дедуплицируются по SHA-256 в пределах аккаунта.
 - POST /jobs принимает demo из результата загрузки. Без player выполняется scan. С player выполняется анализ. Для каждого нового действия задайте уникальный Idempotency-Key длиной от 8 до 128 символов. Повтор той же операции с тем же ключом возвращает исходный идентификатор.

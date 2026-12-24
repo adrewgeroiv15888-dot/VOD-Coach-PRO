@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOD Coach PRO · Аккаунт</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui;background:#0b0d10;color:#edf0f5}
+body{max-width:1060px;margin:auto;padding:3vw} header,form,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #303947;padding-bottom:18px}
+header strong,small{color:#ffaa55;letter-spacing:1px}h1{font-size:26px}h2{font-size:17px;margin-top:0}
+article{min-width:0;background:#171c23;padding:22px;border-radius:12px;border:1px solid #303947}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+button,input,select{background:#202630;border:1px solid #38404c;padding:9px 13px;color:inherit;border-radius:7px;max-width:100%;box-sizing:border-box;font:inherit}
+button{cursor:pointer}button:enabled:hover{border-color:#ff782e}button:disabled{opacity:.5;cursor:default}
+.primary{color:#101318;background:#ff782e;font-weight:650}p,output{color:#acb7c8}
+output{display:block;min-height:26px;margin:12px 0;overflow-wrap:anywhere}
+[hidden]{display:none!important}.span{grid-column:1/-1}.match{padding:10px 0;border-top:1px solid #303947;justify-content:space-between}
+#review{white-space:pre-wrap;overflow-wrap:anywhere}#notice{color:#ffaa55}
+</style></head>
+<body>
+<header><strong>VOD COACH PRO　/　CLOUD</strong><button id="leave" hidden>Выйти</button></header>
+<h1>Аккаунт и матчи</h1>
+<output id="notice" role="status"></output>
+<article id="entry"><h2>Вход или регистрация</h2>
+<form id="login"><input name="username" required pattern="[A-Za-z0-9._\-]{3,48}" autocomplete="username" placeholder="Логин" aria-label="Логин">
+<input name="password" type="password" minlength="12" maxlength="256" required autocomplete="current-password" placeholder="Пароль от 12 символов" aria-label="Пароль">
+<button class="primary">Войти</button><button name="join">Создать аккаунт</button></form>
+<p>После перезагрузки страницы потребуется новый вход. Нажмите «Выйти», чтобы отозвать сессию. Локальное приложение работает отдельно.</p></article>
+<main id="account" hidden>
+<article><h2>Профиль</h2><form id="profile">
+<input name="display_name" required maxlength="60" placeholder="Имя игрока" aria-label="Имя игрока"><select name="role" aria-label="Роль"></select>
+<button>Сохранить</button></form><output id="usage"></output></article>
+<article><h2>Подписка · тестовый режим</h2><output id="policy"></output>
+<div class="row"><button id="refresh">Обновить</button><button data-tier="pro" disabled>Pro</button><button data-tier="team" disabled>Team</button><button data-tier="portal" disabled>Управление</button></div></article>
+<article class="span"><h2>Анализ на сервере</h2>
+<p>Весь файл будет передан этому серверу. Загружайте только разрешённые записи CS2 до 1 ГиБ.</p>
+<form id="upload"><input type="file" accept=".dem" required aria-label="Демка"><button>Загрузить и сканировать</button></form>
+<output id="progress"></output>
+<form id="analyze" hidden><select id="players" aria-label="Игрок"></select><button class="primary">Анализировать</button></form>
+<button id="cancel" hidden>Отменить</button><button id="retry" hidden>Повторить</button>
+</article>
+<article class="span"><h2>История</h2><div id="matches"></div><div id="review"></div></article>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+let token="",demo="",job="",speed=1;
+for(const r of ["auto","awper","rifler","entry","support","lurker","igl","anchor","rotator"])
+ el("profile").elements.role.add(new Option(r.toUpperCase(),r));
+async function call(path,method="GET",body){
+ const headers={};
+ if(token)headers.Authorization="Bearer "+token;
+ if(method==="POST")headers["Idempotency-Key"]=crypto.randomUUID();
+ if(body && !(body instanceof File)){headers["Content-Type"]="application/json";body=JSON.stringify(body)}
+ const res=await fetch(path,{method,headers,body,signal:AbortSignal.timeout(300000)});
+ const data=await res.json();
+ if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Ошибка запроса "+res.status);
+ return data;
+}
+function action(id,fn){
+ const node=el(id),form=node.tagName==="FORM";
+ node.addEventListener(form?"submit":"click",async e=>{
+   e.preventDefault();
+   const buttons=form?[...node.querySelectorAll("button")]:[node];
+   buttons.forEach(b=>b.disabled=true);el("notice").textContent="";
+   try{await fn(e)}catch(err){el("notice").textContent=err.message}
+   finally{buttons.forEach(b=>b.disabled=false)}
+ });
+}
+async function refresh(){
+ const [p,u,rows]=await Promise.all([call("/subscription?refresh=true"),call("/usage"),call("/history")]);
+ el("policy").textContent=p.plan.toUpperCase()+" · "+p.status+(p.cancel_at_period_end?" · до конца периода":"")+(p.sandbox_available?"":" · Stripe не настроен");
+ el("usage").textContent="За 30 дней · "+u.analyses+" / "+p.analyses+" анализов · "+u.ai.requests+" / "+p.ai+" AI-запросов · "+(u.storage_bytes/1048576).toFixed(1)+" МБ на диске";
+ for(const b of document.querySelectorAll("[data-tier]")){
+  b.disabled=!p.sandbox_available;
+  b.onclick=async()=>{b.disabled=true;try{const {url}=await call("/billing/"+b.dataset.tier,"POST");location.assign(url)}catch(e){el("notice").textContent=e.message;b.disabled=false}};
+ }
+ el("matches").replaceChildren(rows.length?"":"Пока нет анализов");
+ for(const r of rows){
+  const line=document.createElement("div");line.className="row match";
+  line.textContent=[r.map_name,r.player_name,"K/D "+(r.kd??"—"),"ADR "+(r.adr??"—")].join(" · ");
+  if(p.features.includes("ai")){
+    const b=document.createElement("button");b.textContent="AI-разбор";
+    b.onclick=async()=>{if(!confirm("Передать данные анализа в DeepSeek?"))return;
+     b.disabled=true;el("review").textContent="Разбор…";
+     try{const a=await call("/coach/"+encodeURIComponent(r.match_id)+"/"+encodeURIComponent(r.steamid),"POST");el("review").textContent=a.text}
+     catch(err){el("review").textContent=err.message}finally{b.disabled=false}};
+    line.append(b);
+  }
+  el("matches").append(line);
+ }
+}
+action("login",async e=>{
+ const body=Object.fromEntries(new FormData(el("login")));
+ if(e.submitter?.name==="join")await call("/accounts","POST",body);
+ token=(await call("/sessions","POST",body)).token;
+ el("login").reset();el("entry").hidden=true;el("account").hidden=el("leave").hidden=false;
+ const p=await call("/profile");speed=p.speed??1;
+ el("profile").elements.display_name.value=p.display_name??body.username;
+ el("profile").elements.role.value=p.role??"auto";await refresh();
+});
+action("profile",async()=>{await call("/profile","PUT",{...Object.fromEntries(new FormData(el("profile"))),speed});el("notice").textContent="Профиль сохранён"});
+action("refresh",refresh);
+action("leave",async()=>{await call("/sessions/current","DELETE");location.reload()});
+async function follow(result){
+ job=result.job_id;el("retry").hidden=true;el("cancel").hidden=false;el("upload").hidden=el("analyze").hidden=true;
+ try{
+  for(let i=0;i<1900;i++){
+   const j=await call("/jobs/"+job);el("progress").textContent=j.error||j.stage||j.status;
+   if(j.status==="done"){
+    if(j.kind==="scan"){
+      el("players").replaceChildren(...j.result.players.map(p=>new Option(p.name,p.steamid)));
+      el("analyze").hidden=!j.result.players.length;
+    }else{el("progress").textContent="Отчёт сохранён";await refresh()}
+    return;
+   }
+   if(j.can_retry){el("retry").hidden=false;return}
+   await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+  throw Error("Истекло время ожидания задачи");
+ }finally{el("cancel").hidden=true;el("upload").hidden=false}
+}
+action("upload",async()=>{
+ el("progress").textContent="Передача DEM…";el("analyze").hidden=el("retry").hidden=true;
+ try{demo=(await call("/demos","POST",el("upload").querySelector("input").files[0])).demo;
+ await follow(await call("/jobs","POST",{demo}))}catch(e){el("progress").textContent="Загрузка прервана";throw e}
+});
+action("analyze",async()=>follow(await call("/jobs","POST",{demo,player:el("players").value,role:el("profile").elements.role.value})));
+action("cancel",()=>call("/jobs/"+job,"DELETE"));
+action("retry",()=>followAfterRetry());
+async function followAfterRetry(){await follow(await call("/jobs/"+job+"/retry","POST"))}
+</script></body></html>

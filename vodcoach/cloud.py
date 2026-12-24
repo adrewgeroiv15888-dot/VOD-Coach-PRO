@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -97,6 +98,13 @@ def create_cloud(root=None):
             worker.store.close()
 
     app = FastAPI(lifespan=lifespan)
+
+    @app.get("/", include_in_schema=False)
+    def portal():
+        return FileResponse(
+            Path(__file__).with_name("account.html"),
+            headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
+        )
 
     def manager(uid):
         with lock:
