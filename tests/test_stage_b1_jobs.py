@@ -1,6 +1,7 @@
 """Stage B1: job manager (separate process), cancellation, single active job, crash/timeout handling, retry,
 memory measurement, cache, temp cleanup, SQLite integrity. Process-mode tests spawn REAL worker processes."""
 import gzip
+import multiprocessing
 import os
 import tempfile
 import threading
@@ -129,13 +130,33 @@ def test_watchdog_kills_job_over_time_limit(env):
     assert workers() == []
 
 
-def test_peak_memory_is_really_measured(env):
-    demo, _, _ = env
-    m = mgr(env, "fake_loaders:memhog")
-    j = wait(m, m.submit("scan", {"path": str(demo)}), limit=90)
-    assert j["status"] == "done" and j["perf"]["peak_rss_mb"] >= 200      # worker really held ~220 MB
-    # parent process memory did not balloon (work happens in the child and is returned to the OS)
-    assert psutil.Process().memory_info().rss / 2**20 < 400
+def _exercise_memory_worker(tmp_path):
+    demo = tmp_path / "memory.dem"
+    demo.write_bytes(b"x")
+    store = Store(tmp_path / "memory.sqlite")
+    manager = mgr((demo, ensure_dirs(), store), "fake_loaders:memhog")
+    try:
+        job = wait(manager, manager.submit("scan", {"path": str(demo)}), limit=90)
+        assert job["status"] == "done", job.get("error")
+        assert job["perf"]["peak_rss_mb"] >= 200
+        assert psutil.Process().memory_info().rss / 2**20 < 400
+    finally:
+        manager.shutdown()
+        store.close()
+
+
+def test_peak_memory_is_really_measured(tmp_path):
+    # The 400 MiB limit applies to the worker's direct parent. A long-lived
+    # pytest process can retain allocator arenas from earlier full DEM parses.
+    parent = multiprocessing.get_context("spawn").Process(
+        target=_exercise_memory_worker, args=(tmp_path,))
+    parent.start()
+    parent.join(110)
+    if parent.is_alive():
+        parent.terminate()
+        parent.join(10)
+        pytest.fail("memory probe did not finish")
+    assert parent.exitcode == 0
 
 
 def test_peak_memory_sampler_standalone():
