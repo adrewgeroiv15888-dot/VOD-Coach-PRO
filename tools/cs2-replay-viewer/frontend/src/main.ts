@@ -187,6 +187,23 @@ function updateBroadcastHud(force = false) {
 let audio: AudioContext | null = null;
 let audioEnabled = false;
 let audioCursor = 0;
+type AudioCue = { tick: number; kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade'; x: number; y: number };
+let audioCues: AudioCue[] = [];
+function indexAudioCues(data: ReplayData) {
+  audioCues = [];
+  for (const n of data.noises) {
+    const kind = n.noiseType === 'shooting' ? 'shot' : n.noiseType === 'running' ? 'step' : n.noiseType === 'weapon_reload' ? 'reload' : null;
+    if (kind) audioCues.push({tick: n.tick, kind, x: n.x, y: n.y});
+  }
+  for (const b of data.bombs) audioCues.push({tick: b.tick, kind: 'bomb', x: b.x, y: b.y});
+  for (const n of data.nades) if (n.detonationTick > 0) audioCues.push({tick: n.detonationTick, kind: 'nade', x: n.endX, y: n.endY});
+  audioCues.sort((a,b) => a.tick - b.tick);
+}
+function firstCueAfter(tick: number): number {
+  let lo = 0, hi = audioCues.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (audioCues[mid].tick <= tick) lo = mid + 1; else hi = mid; }
+  return lo;
+}
 const activeSounds = new Set<AudioScheduledSourceNode>();
 const soundButton = document.createElement('button');
 soundButton.type = 'button';
@@ -241,14 +258,9 @@ function advanceAudio(tick: number) {
     stopSounds(); audioCursor = tick; return;
   }
   let count = 0;
-  for (const n of replay.noises) {
-    if (n.tick <= audioCursor || n.tick > tick || count >= 12) continue;
-    if (n.noiseType === 'shooting') { cue('shot', n.x, n.y); count++; }
-    else if (n.noiseType === 'weapon_reload') { cue('reload', n.x, n.y); count++; }
-    else if (n.noiseType === 'running') { cue('step', n.x, n.y); count++; }
+  for (let i = firstCueAfter(audioCursor); i < audioCues.length && audioCues[i].tick <= tick && count < 12; i++, count++) {
+    const event = audioCues[i]; cue(event.kind, event.x, event.y);
   }
-  for (const b of replay.bombs) if (b.tick > audioCursor && b.tick <= tick) cue('bomb', b.x, b.y);
-  for (const n of replay.nades) if (n.detonationTick > audioCursor && n.detonationTick <= tick) cue('nade', n.endX, n.endY);
   audioCursor = tick;
 }
 
@@ -352,7 +364,8 @@ function setRound(roundNumber: number) {
   const round = replay?.rounds.find(r => r.roundNumber === roundNumber);
   if (!round) return;
   activeRound = roundNumber;
-  setTick(round.startTick);
+  stopSounds(); audioCursor = round.startTick;
+  setTick(round.startTick); syncVoice(true);
 }
 
 async function loadReplay(demoPath: string, matchId = '') {
@@ -430,6 +443,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       f.tick >= firstRound.startTick && f.tick <= firstRound.endTick && (f.team === 2 || f.team === 3)) : null;
     firstTeamStartsCT = firstRoundFrame ? firstRoundFrame.team === 3 : orientationPlayer?.team === 3;
 
+    indexAudioCues(replay);
     scene.setReplay(replay);
     scene.setAnalysisMode(false);
     analysisView = false;
