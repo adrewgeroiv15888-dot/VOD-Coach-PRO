@@ -12,3 +12,4 @@
 | 8 | История, сортировка, повторный импорт, подтверждение удаления, средние по выборкам | tests/test_store_telemetry.py tests/test_store_telemetry_cleanup.py | 13 passed in 0.60s |
 | 9 | Личные заметки отделены от фактов, подтверждение прав в UI. Юридическая проверка внешняя | tests/test_pro_knowledge.py tests/test_pro_knowledge_api.py | 15 passed in 0.79s |
 | 10 | Экономика, фильтры сторон, компактная навигация | tests/test_ui_jsdom.py tests/test_app_shell.py | 18 passed in 7.98s |
+| 11 | Локальный cloud API, учётные записи, профиль, изоляция, JobManager и загрузка результатов. Один процесс API | tests/test_service.py tests/test_sync.py | 13 passed in 0.99s |

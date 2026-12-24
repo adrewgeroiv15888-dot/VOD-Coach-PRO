@@ -22,12 +22,12 @@ def timeline(report):
                 continue
             player = (row.get("attacker") or row.get("thrower_steamid") or row.get("steamid")
                       or fields.get("attacker_steamid") or fields.get("steamid"))
-            events.append(dict(round_id=rd["round"], tick=tick, player_id=player,
-                               timestamp=(tick-rd["start_tick"])/rate if rate else None,
-                               source=source, index=index, kind=kind))
+            events.append({"round_id": rd["round"], "tick": tick, "player_id": player,
+                               "timestamp": (tick-rd["start_tick"])/rate if rate else None,
+                               "source": source, "index": index, "kind": kind})
     events.sort(key=lambda e: (e["round_id"], e["tick"]))
-    return dict(version=1, match_id=report.get("match_id"), tick_rate=rate,
-                unavailable=None if rate else "unknown tick rate", events=events)
+    return {"version": 1, "match_id": report.get("match_id"), "tick_rate": rate,
+                "unavailable": None if rate else "unknown tick rate", "events": events}
 
 
 def decisions(report):
@@ -57,8 +57,8 @@ def decisions(report):
             else:
                 continue
             tick = k["tick"]
-            result.append(dict(round=rd["round"], tick=tick, title=title, player=sid,
-                               start=max(rd["start_tick"], tick-6*rate), end=min(rd["end_tick"], tick+5*rate),
-                               attacker=k.get("attacker"), victim=k.get("victim"), weapon=k.get("weapon"),
-                               source="kills", level="fact", review=advice))
+            result.append({"round": rd["round"], "tick": tick, "title": title, "player": sid,
+                               "start": max(rd["start_tick"], tick-6*rate), "end": min(rd["end_tick"], tick+5*rate),
+                               "attacker": k.get("attacker"), "victim": k.get("victim"), "weapon": k.get("weapon"),
+                               "source": "kills", "level": "fact", "review": advice})
     return result
