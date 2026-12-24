@@ -75,6 +75,7 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
     vpk = game_root / "game" / "csgo" / "maps" / "de_mirage.vpk"
     vpk.parent.mkdir(parents=True)
     vpk.write_bytes(b"map-vpk")
+    (game_root / "game" / "csgo" / "gameinfo.gi").write_text("test gameinfo", encoding="utf-8")
 
     calls = []
 
