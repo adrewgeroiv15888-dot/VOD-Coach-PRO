@@ -546,7 +546,7 @@
         grid(
           ...rows.map(
             (r) =>
-              `<div class="evidence" data-topic="${esc(r.kind)}"><small>${esc(r.map)} · R${esc(r.round)}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p>${editor(r.episode_id)}</div>`,
+              `<div class="evidence" data-topic="${esc(r.kind)}"><small>${r.origin==="player_analysis"?"Личный анализ":r.origin==="library_import"?"Импорт библиотеки":"Источник не классифицирован"} · ${esc(r.map)} · R${esc(r.round)}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p>${editor(r.episode_id)}</div>`,
           ),
         ),
     );

@@ -217,6 +217,8 @@ class ProKnowledge:
                 try:
                     match = load_demo(path)
                     episodes = extract_episodes(match, str(path))
+                    for episode in episodes:
+                        episode["origin"] = "library_import"
                     with self._connect() as db:
                         exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
                         if exists:
@@ -277,6 +279,8 @@ class ProKnowledge:
             raise ValueError(f"Файл демки не найден или формат не поддерживается: {path}")
         match = match or load_demo(path)
         episodes = extract_episodes(match, str(path))
+        for episode in episodes:
+            episode["origin"] = "player_analysis"
         with self._connect() as db:
             exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
             if exists:

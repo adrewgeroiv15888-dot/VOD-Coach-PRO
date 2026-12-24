@@ -3,61 +3,84 @@ from vodcoach.store import Store
 
 def test_history_survives_unreadable_report(tmp_path):
     store = Store(tmp_path / "data.sqlite")
-    store.db.execute("INSERT INTO analyses(match_id,steamid,payload) VALUES('a','1','{')")
-    row, = store.list_analyses()
-    assert row['version'] is None and row['rounds'] is None
+    store.db.execute(
+        "INSERT INTO analyses(match_id,steamid,payload) VALUES('a','1','{')"
+    )
+    (row,) = store.list_analyses()
+    assert row["version"] is None and row["rounds"] is None
 
 
 def test_timeline_orders_sources_and_preserves_null_time():
     from vodcoach.timeline import timeline
-    data = dict(rounds=[dict(round=1, start_tick=64, end_tick=160)],
-                kills=[dict(round=1, tick=128), dict(round=1, tick=170)],
-                grenade_trajectories=[dict(round=1, points=[dict(tick=65)])])
-    assert timeline(data)['events'][0]['timestamp'] is None
-    rows = timeline(dict(data, tick_rate=64))['events']
-    assert [r['tick'] for r in rows] == [65, 128]
-    assert rows[-1]['timestamp'] == 1
+
+    data = dict(
+        rounds=[dict(round=1, start_tick=64, end_tick=160)],
+        kills=[dict(round=1, tick=128), dict(round=1, tick=170)],
+        grenade_trajectories=[dict(round=1, points=[dict(tick=65)])],
+    )
+    assert timeline(data)["events"][0]["timestamp"] is None
+    rows = timeline(dict(data, tick_rate=64))["events"]
+    assert [r["tick"] for r in rows] == [65, 128]
+    assert rows[-1]["timestamp"] == 1
 
 
 def test_unknown_side_does_not_invent_score():
     from vodcoach.analyzers.rounds import review_rounds
     from test_core import awp_match
+
     match = awp_match()
     match.rounds[0].winner_side = None
     match.rounds[0].win_reason = "Time"
     rows = review_rounds(match, next(iter(match.players)))
-    assert rows[0]['win_reason'] == 'Time'
-    assert all(r['score'] is None for r in rows)
+    assert rows[0]["win_reason"] == "Time"
+    assert all(r["score"] is None for r in rows)
 
 
 def test_replay_controls():
     from pathlib import Path
-    html = Path('vodcoach/web/index.html').read_text(encoding='utf8')
-    for speed in ('0.5', '1', '1.5', '2', '4', '8'):
+
+    html = Path("vodcoach/web/index.html").read_text(encoding="utf8")
+    for speed in ("0.5", "1", "1.5", "2", "4", "8"):
         assert f'data-speed="{speed}"' in html
-    assert html.index("CT SIDE</b>") < html.index("T SIDE</b>'+roster(\"t\")")
+    assert html.index("CT SIDE</b>") < html.index('T SIDE</b>\'+roster("t")')
 
 
 def test_replay_bridge_checks_identity():
     from pathlib import Path
-    ui = Path('vodcoach/web/index.html').read_text(encoding="utf8")
-    assert 'analysis.match_id!==d.matchId' in ui
-    assert 'event.origin!==location.origin' in ui
+
+    ui = Path("vodcoach/web/index.html").read_text(encoding="utf8")
+    assert "analysis.match_id!==d.matchId" in ui
+    assert "event.origin!==location.origin" in ui
     assert 'event.source!==$("#viewerFrame").contentWindow' in ui
 
 
 def test_opening_is_evidence_not_blame():
     from vodcoach.timeline import decisions
-    report = dict(steamid="1", tick_rate=64, rounds=[dict(round=1, start_tick=0, end_tick=250, won=False)],
-                  kills=[dict(round=1, tick=100, attacker="1", victim="2", attacker_side="CT", victim_side="T")])
-    clip, = decisions(report)
-    assert clip['start'] == 0 and clip['end'] == 250 and clip['level'] == 'fact'
-    assert clip['title'] == "Первый фраг · раунд проигран"
+
+    report = dict(
+        steamid="1",
+        tick_rate=64,
+        rounds=[dict(round=1, start_tick=0, end_tick=250, won=False)],
+        kills=[
+            dict(
+                round=1,
+                tick=100,
+                attacker="1",
+                victim="2",
+                attacker_side="CT",
+                victim_side="T",
+            )
+        ],
+    )
+    (clip,) = decisions(report)
+    assert clip["start"] == 0 and clip["end"] == 250 and clip["level"] == "fact"
+    assert clip["title"] == "Первый фраг · раунд проигран"
 
 
 def test_review_rejects_nonexistent_evidence():
     import pytest
     from vodcoach.llm import validated_review
+
     answer = '{"text":"R2","priorities":["Practice"],"references":[1]}'
     assert validated_review(answer, 2)[1] == [1]
     with pytest.raises(ValueError):
@@ -66,22 +89,29 @@ def test_review_rejects_nonexistent_evidence():
 
 def test_history_role_and_opening(tmp_path):
     from test_store_telemetry import _result
+
     store = Store(tmp_path / "report.db")
     result = _result()
     result["personal_stats"] = dict(kd=2, opening=dict(wins=2, attempts=4))
     store.save(result, "demo.dem")
-    item, = store.list_analyses()
-    assert (item['openings'], item['attempts'], item['source_path']) == (2, 4, 'demo.dem')
+    (item,) = store.list_analyses()
+    assert (item["openings"], item["attempts"], item["source_path"]) == (
+        2,
+        4,
+        "demo.dem",
+    )
 
 
 def test_notes_separate_from_evidence(tmp_path):
     from test_pro_knowledge import fake_match
     from vodcoach.pro_knowledge import ProKnowledge
+
     db = ProKnowledge(tmp_path / "k.db", tmp_path / "dem")
     demo = tmp_path / "match.dem"
     demo.write_bytes(b"fixture")
     db.learn_file(str(demo), fake_match())
     episode = db.list_episodes()[0]
+    assert episode["origin"] == "player_analysis"
     db.annotate(episode["episode_id"], "hypothesis", "private")
     assert db.notes()[episode["episode_id"]]["note"] == "private"
     assert "private" not in str(db.list_episodes())
@@ -89,12 +119,29 @@ def test_notes_separate_from_evidence(tmp_path):
 
 def test_episode_review_does_not_depend_on_whole_match(monkeypatch):
     from vodcoach import llm
+
     supplied = {}
+
     def capture(payload, *args):
         supplied.update(payload)
         return "R1"
+
     monkeypatch.setattr(llm, "_cloud_text", capture)
-    finding = {"title":"First contact","level":"fact","summary":"R1","metrics":{},
-               "alternatives":[],"evidence":[]}
+    finding = {
+        "title": "First contact",
+        "level": "fact",
+        "summary": "R1",
+        "metrics": {},
+        "alternatives": [],
+        "evidence": [],
+    }
     assert llm.explain_moment(finding)["text"] == "R1"
     assert "First contact" in supplied["prompt"]
+
+
+def test_windows_assets_and_restart():
+    from pathlib import Path
+
+    assert '"vodcoach/web"' in Path("vodcoach.spec").read_text(encoding="utf8")
+    workflow = Path(".github/workflows/build.yml").read_text(encoding="utf8")
+    assert "after_upgrade.json" in workflow and "Тест установки VOD" in workflow

@@ -711,3 +711,12 @@
 #ti .folded #nav button{justify-content:center}
 #ti .timeline-row select{width:auto}
 #ti #page-replay .timeline-row button{font-size:12px;padding:5px 7px}
+#ti #appLayout main{max-width:none}
+#ti #historyList td:last-child{white-space:normal}
+#ti #historyList td button{font-size:12px;padding:5px 8px;margin:2px}
+@media(min-width:1051px) and (max-width:1330px){
+  #ti .aim-dashboard-grid{grid-template-columns:1fr!important}
+  #ti #appLayout:not(.folded){grid-template-columns:168px minmax(0,1fr)!important}
+  #ti #primarySidebar{padding-inline:7px!important}
+  #ti #historyList :is(th,td){padding:6px}
+}
