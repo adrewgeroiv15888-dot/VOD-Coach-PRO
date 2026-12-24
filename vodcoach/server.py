@@ -386,7 +386,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         # The parser version belongs in the cache filename so format changes invalidate old data.
         if not re.fullmatch(r"[0-9a-f]{16}", match_id):
             raise HTTPException(400, "Некорректный match_id")
-        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v6.pb"
+        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v7.pb"
 
     @app.get("/api/3d-viewer/replay/{match_id}")
     def get_3d_replay(match_id: str):
@@ -519,7 +519,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if not extractor.is_file():
             extractor = dirs["data"] / "voice-extractor" / "csgove.exe"
         if not extractor.is_file():
-            return {"status": "extractor_missing", "tracks": []}
+            configured = os.environ.get("VODCOACH_CSGOVE")
+            if configured:
+                extractor = Path(configured)
+            if not extractor.is_file() or extractor.name.lower() != "csgove.exe":
+                return {"status": "extractor_missing", "tracks": [], "install_path": str(dirs["data"] / "voice-extractor" / "csgove.exe")}
 
         if not replay_parse_lock.acquire(blocking=False):
             raise HTTPException(409, "Дождись завершения текущего разбора")
@@ -1337,7 +1341,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             result["cache_hit"] = cached
             return result
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
-            raise HTTPException(503, f"Разбор лучшего момента не выполнен: {e}")
+            raise HTTPException(503, f"Разбор эпизода не выполнен: {e}")
 
     @app.post("/api/explain-demo")
     def explain_demo(req: DemoExplainReq):

@@ -24,7 +24,34 @@ let speed = 1;
 let lastFrame = 0;
 let selectedPlayer: bigint | null = null;
 let activeRound = 1;
-let firstTeamStartsCT = true;
+const orientation = new Map<number, boolean>();
+function indexSides(data: ReplayData) {
+  orientation.clear();
+  const members = new Map<bigint, boolean>();
+  for (const round of [...data.rounds].sort((a,b)=>a.startTick-b.startTick)) {
+    const sides = new Map<bigint, boolean>();
+    let votes = 0;
+    for (const [id, frames] of framesByPlayer) {
+      const frame = latestFrameAt(frames, round.freezetimeEndTick || round.startTick) ??
+        frames.find(f=>f.tick >= round.startTick && f.tick <= round.endTick);
+      if (!frame || frame.tick < round.startTick || ![2,3].includes(frame.team)) continue;
+      const ct = frame.team === 3;
+      sides.set(id,ct);
+      if (members.has(id)) votes += members.get(id) === ct ? 1 : -1;
+    }
+    if (!sides.size || (members.size && !votes)) continue;
+    const aCT = votes > 0;
+    orientation.set(round.roundNumber,aCT);
+    for (const [id,ct] of sides) if (!members.has(id)) members.set(id,ct === aCT);
+  }
+}
+function currentSide(id:bigint|null) {
+  return id === null ? undefined : latestFrameAt(framesByPlayer.get(id)||[],currentTick)?.team;
+}
+function roundTime(ticks:number) {
+  const s = Math.floor(Math.max(0,ticks)/Math.max(tickRate,1));
+  return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+}
 let sightVisible = false;
 let activeDemoPath = '';
 let lastHudUpdate = 0;
@@ -88,20 +115,30 @@ function updateBroadcastHud(force = false) {
 
   activeRound = round.roundNumber;
   if (roundSelect.value !== String(activeRound)) roundSelect.value = String(activeRound);
-  const firstSideOrientation = (roundNumber: number) => roundNumber <= 12 ||
-    (roundNumber >= 25 && Math.floor((roundNumber - 25) / 3) % 2 === 0);
-  const teamAIsCTAtRound = (roundNumber: number) => firstSideOrientation(roundNumber) === firstTeamStartsCT;
+  tickInput.min=String(round.startTick);
+  tickInput.max=String(round.endTick);
+  tickInput.value=String(Math.floor(currentTick));
+  $('round-time').textContent=roundTime(currentTick-round.startTick)+' / '+roundTime(round.endTick-round.startTick);
+  for(const opt of Array.from(playerSelect.options)){
+    if(!opt.value)continue;
+    const id=BigInt(opt.value),side=currentSide(id);
+    const label=(side===3?'CT':side===2?'T':'—')+' · '+playerNames.get(id)+' · '+opt.value.slice(-5);
+    if(opt.text!==label)opt.text=label;
+  }
+  const teamAIsCTAtRound=(n:number)=>orientation.get(n);
+  let complete=orientation.has(activeRound);
   let firstTeamScore = 0, secondTeamScore = 0;
   for (const item of rounds.filter(r => r.roundNumber < activeRound || (r.roundNumber === activeRound && currentTick >= r.endTick))) {
     const teamAIsCT = teamAIsCTAtRound(item.roundNumber);
+    if (teamAIsCT===undefined){complete=false;continue}
     if ((teamAIsCT && item.winnerTeam === 3) || (!teamAIsCT && item.winnerTeam === 2)) firstTeamScore++;
     else if ((teamAIsCT && item.winnerTeam === 2) || (!teamAIsCT && item.winnerTeam === 3)) secondTeamScore++;
   }
   const activeTeamAIsCT = teamAIsCTAtRound(activeRound);
   const ctScore = activeTeamAIsCT ? firstTeamScore : secondTeamScore;
   const tScore = activeTeamAIsCT ? secondTeamScore : firstTeamScore;
-  $('hud-ct-score').textContent = String(ctScore);
-  $('hud-t-score').textContent = String(tScore);
+  $('hud-ct-score').textContent = complete?String(ctScore):'—';
+  $('hud-t-score').textContent = complete?String(tScore):'—';
   $('hud-round').textContent = 'ROUND ' + String(activeRound).padStart(2, '0');
 
   const freezeEnd = round.freezetimeEndTick || round.startTick;
@@ -143,8 +180,7 @@ function updateBroadcastHud(force = false) {
     .map(p => ({ player: p, frame: latestFrameAt(framesByPlayer.get(p.steamId) || [], currentTick) }))
     .filter(x => x.frame !== null && x.frame.team === team &&
       Math.abs(currentTick - x.frame.tick) <= tickRate * 3)
-    .sort((a, b) => Number(b.frame!.isAlive) - Number(a.frame!.isAlive) ||
-      a.player.name.localeCompare(b.player.name))
+    .sort((a,b)=>a.player.steamId.toString().localeCompare(b.player.steamId.toString()))
     .map(({ player, frame }) => {
       const f = frame!;
       const dead = !f.isAlive;
@@ -159,7 +195,7 @@ function updateBroadcastHud(force = false) {
       const utilityIcons = utilityItems.slice(0, 5).map(x => itemIcon(x, x.replace(/^weapon_/, '').replace(/_/g, ' '))).join('') +
         (f.hasBomb ? itemIcon('c4', 'C4') : '') +
         (f.hasDefuseKit ? itemIcon('defuser', 'Defuse kit') : '');
-      return '<div class="hud-player ' + (dead ? 'dead' : '') + '">' +
+      return '<div role="button" tabindex="0" data-steamid="'+player.steamId+'" aria-pressed="'+(player.steamId===selectedPlayer)+'" class="hud-player ' + (dead ? 'dead' : '') + '">' +
         '<div class="hud-player-main"><span class="hud-player-name">' + escapeHtml(player.name) + '</span>' +
         '<span class="hud-vitals">' + (dead ? '<b class="dead-mark">ELIM</b>' :
         '<b class="hp-pill">' + Math.max(0, f.health) + '<small>HP</small></b>' +
@@ -187,17 +223,17 @@ function updateBroadcastHud(force = false) {
   }).join('');
 }
 
-// Local synthesized replay cues. Voice packets are not decoded by this module.
+// Only decode samples explicitly selected on this device.
 let audio: AudioContext | null = null;
 let audioEnabled = false;
 let audioCursor = 0;
-type AudioCue = { tick: number; kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade'; x: number; y: number };
+type AudioCue = { player?: bigint; tick: number; kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade'; x: number; y: number };
 let audioCues: AudioCue[] = [];
 function indexAudioCues(data: ReplayData) {
   audioCues = [];
   for (const n of data.noises) {
     const kind = n.noiseType === 'shooting' ? 'shot' : n.noiseType === 'running' ? 'step' : n.noiseType === 'weapon_reload' ? 'reload' : null;
-    if (kind) audioCues.push({tick: n.tick, kind, x: n.x, y: n.y});
+    if (kind) audioCues.push({tick: n.tick, player:n.steamId, kind, x: n.x, y: n.y});
   }
   for (const b of data.bombs) audioCues.push({tick: b.tick, kind: 'bomb', x: b.x, y: b.y});
   for (const n of data.nades) if (n.detonationTick > 0) audioCues.push({tick: n.detonationTick, kind: 'nade', x: n.endX, y: n.endY});
@@ -212,13 +248,33 @@ const activeSounds = new Set<AudioScheduledSourceNode>();
 const soundButton = document.createElement('button');
 soundButton.type = 'button';
 soundButton.textContent = 'Звук: выкл';
-soundButton.title = 'Синтезированные игровые сигналы; голосовой чат не включён';
+const samples=new Map<string,AudioBuffer>();
+const keyOf=(name:string)=>name.toLowerCase().replace(/^weapon_/,'').replace(/[^a-z0-9]/g,'');
+const files=document.createElement('input');
+files.type='file';files.accept='.wav';files.multiple=true;files.hidden=true;
+const loadSounds=document.createElement('button');
+loadSounds.textContent='Выбрать WAV';
+loadSounds.title=soundButton.title='Локальные WAV: ak47, awp, m4a1s, step, reload, bomb, nade. Без файла событие беззвучно.';
+loadSounds.onclick=()=>files.click();
+soundButton.textContent='Нет WAV';
+$('play').parentElement!.append(loadSounds,files);
+files.onchange=async()=>{
+  audio??=new AudioContext();
+  const failed:string[]=[];
+  for(const f of Array.from(files.files||[])){
+    try{samples.set(keyOf(f.name.replace(/\.wav$/i,'')),await audio.decodeAudioData(await f.arrayBuffer()))}
+    catch{failed.push(f.name)}
+  }
+  soundButton.textContent=samples.size?'Звук: '+(audioEnabled?'вкл':'выкл'):'Нет WAV';
+  status.textContent='Локальных WAV: '+samples.size+'. '+loadSounds.title+(failed.length?' Не прочитаны: '+failed.join(', '):'');
+};
 $('play').parentElement!.appendChild(soundButton);
 function stopSounds() {
   for (const source of activeSounds) { try { source.stop(); } catch {} }
   activeSounds.clear();
 }
 soundButton.addEventListener('click', async () => {
+  if (!samples.size){files.click();return}
   if (audioEnabled) {
     audioEnabled = false; stopSounds(); soundButton.textContent = 'Звук: выкл'; return;
   }
@@ -229,17 +285,13 @@ soundButton.addEventListener('click', async () => {
     soundButton.textContent = 'Звук: вкл';
   } catch { soundButton.textContent = 'Звук недоступен'; }
 });
-function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number) {
+function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string) {
   if (!audio || !audioEnabled || audio.state !== 'running') return;
   const ctx = audio, now = ctx.currentTime;
-  const duration = kind === 'shot' ? 0.13 : kind === 'step' ? 0.09 : 0.16;
-  const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2);
-  const source = ctx.createBufferSource(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
-  source.buffer = buffer;
-  filter.type = 'lowpass';
-  filter.frequency.value = kind === 'shot' ? 2800 : kind === 'step' ? 450 : 1200;
+  const buffer=samples.get(kind==='shot'?keyOf(weapon||''):kind);
+  if(!buffer)return;
+  const source=ctx.createBufferSource(),gain=ctx.createGain();
+  source.buffer=buffer;
   gain.gain.value = kind === 'shot' ? 0.22 : 0.08;
   const pan = ctx.createStereoPanner();
   let attenuation = 1;
@@ -251,9 +303,9 @@ function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?:
     attenuation = 1 / (1 + distance / 900);
   }
   gain.gain.value *= attenuation;
-  source.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(ctx.destination);
+  source.connect(gain); gain.connect(pan); pan.connect(ctx.destination);
   activeSounds.add(source);
-  source.onended = () => { activeSounds.delete(source); source.disconnect(); filter.disconnect(); gain.disconnect(); pan.disconnect(); };
+  source.onended = () => { activeSounds.delete(source); source.disconnect(); gain.disconnect(); pan.disconnect(); };
   source.start(now);
 }
 function advanceAudio(tick: number) {
@@ -263,7 +315,7 @@ function advanceAudio(tick: number) {
   }
   let count = 0;
   for (let i = firstCueAfter(audioCursor); i < audioCues.length && audioCues[i].tick <= tick && count < 12; i++, count++) {
-    const event = audioCues[i]; cue(event.kind, event.x, event.y);
+    const event = audioCues[i]; cue(event.kind,event.x,event.y,event.player?latestFrameAt(framesByPlayer.get(event.player)||[],event.tick)?.weapon:undefined);
   }
   audioCursor = tick;
 }
@@ -297,13 +349,13 @@ function voiceFailure(operation: string) {
 function syncVoice(force = false) {
   if (!voiceEnabled) return;
   const seconds = currentTick / Math.max(1, tickRate);
-  const selectedTeam = replay?.players.find(p => p.steamId === selectedPlayer)?.team;
+  const selectedTeam = currentSide(selectedPlayer);
   for (const track of voiceTracks) {
     const id = BigInt(track.steam_id);
     const allowed = voiceMode.value === 'all' ||
       (voiceMode.value === 'selected' && id === selectedPlayer) ||
       (voiceMode.value === 'team' && selectedTeam !== undefined &&
-       replay?.players.find(p => p.steamId === id)?.team === selectedTeam);
+       currentSide(id) === selectedTeam);
     const a = track.audio;
     try {
       a.volume = Number(voiceVolume.value) / 100;
@@ -332,11 +384,12 @@ voiceButton.addEventListener('click', async () => {
   if (!id) { voiceButton.textContent = 'Сначала открой 3D Replay'; return; }
   voiceButton.disabled = true; voiceButton.textContent = 'Извлекаю голоса…';
   try {
-    const result = await postJson<{status: string; tracks: {steam_id: string; url: string}[]}>(
+    const result = await postJson<{status: string; install_path?:string; tracks: {steam_id: string; url: string}[]}>(
       '/api/3d-viewer/voice', { ...(activeDemoPath ? { path: activeDemoPath } : {}), match_id: id });
     if (result.status !== 'ready') {
-      voiceButton.textContent = result.status === 'extractor_missing' ? 'Нет модуля голосов' :
-        result.status === 'no_voice' ? 'Голосов в демке нет' : 'Нужна исходная демка';
+      if(result.install_path) status.textContent=voiceButton.title='Помести csgove.exe в '+result.install_path+' и нажми повторно. Только голос из DEM.';
+      voiceButton.textContent = result.status === 'extractor_missing' ? 'Нет модуля голосов · повторить' :
+        result.status === 'no_voice' ? 'Модуль не нашёл дорожек' : 'Нужна исходная демка';
       return;
     }
     voiceTracks = result.tracks.filter(t => /^[0-9]{17}$/.test(t.steam_id)).map(t => {
@@ -347,7 +400,7 @@ voiceButton.addEventListener('click', async () => {
       return {...t, audio: a};
     });
     voiceEnabled = voiceTracks.length > 0;
-    voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Голосов нет';
+    voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Нет привязанных дорожек';
     syncVoice(true);
   } catch (e) {
     voiceButton.textContent = 'Ошибка голосов — повторить';
@@ -365,7 +418,7 @@ function setTick(value: number) {
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   clockLabel.textContent = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
-  updateBroadcastHud();
+  updateBroadcastHud(!playing);
 }
 
 function setCamera(mode: 'free' | 'follow' | 'player') {
@@ -377,8 +430,16 @@ function setCamera(mode: 'free' | 'follow' | 'player') {
   canvas.focus();
 }
 
+for(const panel of [$('hud-ct-list'),$('hud-t-list')]){
+  function pick(e:Event){
+    const id=(e.target as Element).closest<HTMLElement>('[data-steamid]')?.dataset.steamid;
+    if(id)selectPlayer(BigInt(id));
+  }
+  panel.addEventListener('pointerdown',pick);
+  panel.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')pick(e)});
+}
 function selectPlayer(id: bigint | null) {
-  selectedPlayer = id;
+  selectedPlayer = id; updateBroadcastHud(true);syncVoice(true);
   playerSelect.value = id === null ? '' : id.toString();
   if (id !== null) setCamera('follow'); else setCamera('free');
 }
@@ -460,12 +521,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     }
     for (const list of framesByPlayer.values()) list.sort((a, b) => a.tick - b.tick);
     const firstRound = [...replay.rounds].sort((a, b) => a.startTick - b.startTick)[0];
-    const orientationPlayer = replay.players.find(p => p.team === 2 || p.team === 3);
-    const orientationFrames = orientationPlayer ? framesByPlayer.get(orientationPlayer.steamId) || [] : [];
-    const firstRoundFrame = firstRound ? orientationFrames.find(f =>
-      f.tick >= firstRound.startTick && f.tick <= firstRound.endTick && (f.team === 2 || f.team === 3)) : null;
-    firstTeamStartsCT = firstRoundFrame ? firstRoundFrame.team === 3 : orientationPlayer?.team === 3;
-
+    indexSides(replay);
     indexAudioCues(replay);
     scene.setReplay(replay);
     scene.setAnalysisMode(false);
@@ -481,9 +537,9 @@ async function loadReplay(demoPath: string, matchId = '') {
       '<option value="' + r.roundNumber + '">Раунд ' + r.roundNumber + '</option>'
     ).join('');
     playerSelect.innerHTML = '<option value="">Выбрать игрока</option>' + replay.players
-      .filter(p => p.team === 2 || p.team === 3)
+      .filter(p => framesByPlayer.has(p.steamId))
       .map(p => '<option value="' + p.steamId.toString() + '">' +
-        (p.team === 3 ? 'CT · ' : 'T · ') + escapeHtml(p.name) + '</option>').join('');
+        escapeHtml(p.name) + '</option>').join('');
     roundSelect.value = String(firstRound?.roundNumber || 1);
     $('map-name').textContent = replay.header.mapName.toUpperCase();
     const requestedTick = Number(new URLSearchParams(window.location.search).get('tick'));
@@ -566,6 +622,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       status.textContent = 'Модели агентов не загружены; игроки без оригинальной модели скрыты. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
+    status.textContent+=" · "+scene.assetReport.join(" · ");
   } catch (error) {
     showError(error instanceof Error ? error.message : String(error));
   }
@@ -644,7 +701,7 @@ $('speed').addEventListener('change', e => {
   speed = Number((e.target as HTMLSelectElement).value) || 1;
   syncVoice(true);
 });
-tickInput.addEventListener('input', () => { setTick(Number(tickInput.value)); syncVoice(true); });
+tickInput.addEventListener('input', () => { stopSounds();audioCursor=Number(tickInput.value);setTick(audioCursor); updateBroadcastHud(true);syncVoice(true); });
 roundSelect.addEventListener('change', () => setRound(Number(roundSelect.value)));
 playerSelect.addEventListener('change', () => {
   const value = playerSelect.value;

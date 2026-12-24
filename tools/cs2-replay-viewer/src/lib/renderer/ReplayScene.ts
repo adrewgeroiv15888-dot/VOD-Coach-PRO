@@ -141,6 +141,7 @@ interface PlayerVisual {
     idle: AnimationAction | null;
     walk: AnimationAction | null;
     run: AnimationAction | null;
+    crouch?: AnimationAction; death?: AnimationAction;
     current: AnimationAction | null;
   };
   agentSide: number;
@@ -602,12 +603,32 @@ export class ReplayScene {
     this.updateScene();
   }
 
+  readonly assetReport:string[]=[];
+  private inspectMaterials(root:Object3D,label:string) {
+    const mats=new Set<Material>();
+    root.traverse(obj=>{
+      if(obj instanceof Mesh)for(const m of Array.isArray(obj.material)?obj.material:[obj.material])mats.add(m);
+    });
+    let mapped=0;
+    for(const material of mats){
+      const texture=(material as MeshStandardMaterial).map;
+      if(texture?.image){texture.colorSpace=SRGBColorSpace;mapped++}
+    }
+    this.assetReport.push(label+': '+(mapped?'цветовые текстуры '+mapped+'/'+mats.size:'нет цветовых текстур, показана геометрия'));
+  }
+
   async loadPlayerModels(ctUrl: string | null, tUrl: string | null): Promise<boolean> {
-    const loader = new GLTFLoader();
+    const manager=new LoadingManager();
+    manager.setURLModifier(url=>url.replaceAll('\\','/'));
+    const loader = new GLTFLoader(manager);
     const loadOptional = async (url: string | null, side: string) => {
       if (!url) return null;
       try {
-        return await loader.loadAsync(url);
+        const result=await loader.loadAsync(url);
+        this.inspectMaterials(result.scene,side);
+        const clips=result.animations.filter(c=>/idle|stand|walk|run|duck|crouch|death|die/i.test(c.name));
+        this.assetReport.push(side+(clips.length?' · клипы: '+clips.length:' · статическая модель'));
+        return result;
       } catch (error) {
         console.warn(`Unable to load ${side} player model; the other side can still be used.`, error);
         return null;
@@ -687,11 +708,13 @@ export class ReplayScene {
     visual.agentSide = side;
     const mixer = new AnimationMixer(model);
     const clips = template.animations;
-    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name)) || clips[0] || null;
+    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name)) || null;
     const walkClip = clips.find((clip) => /walk/i.test(clip.name)) || idleClip;
     const runClip = clips.find((clip) => /run/i.test(clip.name)) || walkClip || idleClip;
     visual.agentMixer = mixer;
     visual.agentActions = {
+      crouch: clips.filter(c=>/duck|crouch/i.test(c.name)).map(c=>mixer.clipAction(c))[0],
+      death: clips.filter(c=>/death|die_/i.test(c.name)).map(c=>mixer.clipAction(c))[0],
       idle: idleClip ? mixer.clipAction(idleClip) : null,
       walk: walkClip ? mixer.clipAction(walkClip) : null,
       run: runClip ? mixer.clipAction(runClip) : null,
@@ -699,9 +722,9 @@ export class ReplayScene {
     };
   }
 
-  private updateAgentAnimation(visual: PlayerVisual, movement: number, tickRate: number): void {
+  private updateAgentAnimation(visual: PlayerVisual, movement: number, tickRate: number, ducking:boolean): void {
     const actions = visual.agentActions;
-    const target = movement > 0.12
+    const target = ducking && actions.crouch ? actions.crouch : movement > 0.12
       ? (movement > 0.68 ? actions.run || actions.walk : actions.walk || actions.run)
       : actions.idle || actions.walk || actions.run;
     if (!target || !visual.agentMixer) return;
@@ -717,6 +740,8 @@ export class ReplayScene {
   async loadMap(url: string): Promise<void> {
     let failedResource = '';
     const manager = new LoadingManager();
+    this.assetReport.length=0;
+    manager.setURLModifier(url=>url.replaceAll('\\','/'));
     manager.onError = (resourceUrl) => {
       failedResource = resourceUrl;
     };
@@ -741,6 +766,7 @@ export class ReplayScene {
       if (failedResource) throw new TypeError('Map resource unavailable');
       throw new Error('Empty map geometry');
     }
+    this.inspectMaterials(gltf.scene,'Карта');
     gltf.scene.name = 'map';
     if (this.mapRoot) {
       this.mapRoot.removeFromParent();
@@ -942,6 +968,16 @@ export class ReplayScene {
       visual.bodyMaterial.opacity = alive ? 1 : 0.5;
       visual.bodyMaterial.depthWrite = alive;
 
+      if(ducking && visual.agentActions.crouch)visual.body.scale.y=1;
+      if(!alive && visual.agentModel){
+        const death=visual.agentActions.death;
+        if(death && visual.agentMixer){
+          visual.agentActions.current?.stop();
+          death.reset().play();
+          visual.agentMixer.setTime(Math.min((this.tick-deathTick)/tickRate, Math.max(0,death.getClip().duration-0.001)));
+          visual.agentActions.current=death;
+        }else visual.body.visible=false;
+      }
       visual.alive = alive;
       visual.healthBar.visible = alive && this.showAnalysisOverlays;
       visual.nameLabel.visible = alive && this.showAnalysisOverlays;
@@ -1003,7 +1039,7 @@ export class ReplayScene {
       const travel = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
       const movement = Math.min(1, (travel / frameSeconds) / 210);
       if (visual.agentModel) {
-        this.updateAgentAnimation(visual, movement, tickRate);
+        this.updateAgentAnimation(visual, movement, tickRate, ducking);
       } else {
         const gait = Math.sin((this.tick / tickRate) * 9.5);
         const gaitAmount = movement * (ducking ? 0.28 : 0.48);
@@ -2102,7 +2138,10 @@ export class ReplayScene {
         -((pointerStart.y - rect.top) / rect.height) * 2 + 1
       );
       this.raycaster.setFromCamera(pointer, this.camera);
-      const hit = this.raycaster.intersectObjects([...this.playerVisuals.values()].map((visual) => visual.body), true)[0];
+      const hit = this.raycaster.intersectObjects([...this.playerVisuals.values()].filter(visual=>visual.body.visible).map((visual) => visual.body), true).find(({object})=>{
+        for(let o:Object3D|null=object;o;o=o.parent)if(!o.visible)return false;
+        return true;
+      });
       // Raycasting returns the intersected child mesh (agent body/gear), while
       // the Steam ID is stored on the owning player Group. Walk up the scene
       // graph so clicks work for both original skinned agents and fallback rigs.

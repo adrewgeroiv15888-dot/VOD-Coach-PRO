@@ -222,11 +222,16 @@ class CoachLibrary:
             parsed = urlparse(source_url)
             if parsed.scheme not in ("https", "http"):
                 raise ValueError("Источник должен быть HTTP(S)-ссылкой.")
-        source_id = uuid.uuid4().hex
+        source_id = hashlib.sha256(text.encode("utf-8")).hexdigest()
         chunks = chunk_transcript(text, source_id=source_id, title=title,
                                   source_url=source_url, transcript=segments)
         now = time.time()
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT source_id,status,chunks,transcript_chars FROM sources WHERE source_id=?",
+                                  (source_id,)).fetchone()
+            if existing:
+                return {**dict(existing), "duplicate": True}
             db.execute("INSERT INTO sources(source_id,kind,title,source_url,status,created_at,updated_at,transcript_chars,chunks) VALUES(?,?,?,?,?,?,?,?,?)",
                        (source_id, "transcript", title, source_url, "ready", now, now, len(text), len(chunks)))
             db.executemany("INSERT INTO chunks(chunk_id,source_id,title,source_url,start_seconds,end_seconds,text,tags) VALUES(?,?,?,?,?,?,?,?)",
@@ -357,7 +362,7 @@ class CoachLibrary:
         terms = [x.lower() for x in re.findall(r"[\w-]{3,}", query or "")[:12]]
         limit = max(1, min(int(limit), 20))
         with self._connect() as db:
-            rows = [dict(x) for x in db.execute("SELECT * FROM chunks ORDER BY rowid DESC LIMIT 3000")]
+            rows = [dict(x) for x in db.execute("SELECT c.*,s.created_at,s.updated_at,s.status FROM chunks c JOIN sources s ON s.source_id=c.source_id ORDER BY c.rowid DESC")]
         scored = []
         for row in rows:
             text = row["text"].lower()

@@ -243,7 +243,7 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
 
     # First-time deep links carry both match_id and source path. If no cache
     # exists yet, the server must parse and verify the source instead of 404.
-    cache_file = tmp_path / "app-data" / "data" / "3d_replay" / f"replay-{expected_match_id}-v6.pb"
+    cache_file = tmp_path / "app-data" / "data" / "3d_replay" / f"replay-{expected_match_id}-v7.pb"
     cache_file.unlink()
     first_deep_link = c.post("/api/3d-viewer/parse",
                              json={"match_id": expected_match_id, "path": str(demo)})

@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,5 +45,37 @@ func TestPreMatchStatsAreNotAwardedToRoundOne(t *testing.T) {
 	r.resetPreMatchStats()
 	if len(r.playerStats) != 0 || len(r.roundStats) != 0 || len(r.kills) != 1 {
 		t.Fatal("expected raw events only, without pre-match credits")
+	}
+}
+
+func TestKnifeNeedsRoundEvidence(t *testing.T) {
+	round := RoundData{RoundNumber: 1, StartTick: 100, KnifeOnly: true}
+	if confirmedKnifeRound(round, []KillEvent{{Tick: 80, Weapon: "Knife"}}) {
+		t.Fatal("warmup knife kill leaked into pistol round")
+	}
+	if !confirmedKnifeRound(round, []KillEvent{{Tick: 140, Weapon: "Knife"}}) {
+		t.Fatal("confirmed knife round included")
+	}
+	round.RoundNumber = 2
+	if confirmedKnifeRound(round, []KillEvent{{Tick: 140, Weapon: "Knife"}}) {
+		t.Fatal("dropped competitive round")
+	}
+}
+
+func TestSlotReuseAndRoundRestart(t *testing.T) {
+	r := frameRecorder{currentRound: &RoundData{RoundNumber: 2}, priorStats: map[uint64]*playerStatTracker{10: {kills: 1}}, playerStats: map[uint64]*playerStatTracker{10: {kills: 2}}}
+	first := &common.Player{IsBot: true, EntityID: 1, Name: "Same"}
+	next := &common.Player{IsBot: true, EntityID: 1, Name: "Same"}
+	if r.playerID(first) == r.playerID(next) || r.playerID(first) == 0 {
+		t.Fatal("bot slot reused")
+	}
+	first.SteamID64 = 10
+	next.SteamID64 = 10
+	if r.playerID(first) != r.playerID(next) {
+		t.Fatal("reconnected user lost")
+	}
+	r.rollbackIncompleteRound()
+	if r.playerStats[10].kills != 1 || r.currentRound != nil {
+		t.Fatal("abandoned round counted")
 	}
 }

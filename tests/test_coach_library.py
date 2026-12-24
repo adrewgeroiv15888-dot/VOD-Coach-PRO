@@ -41,3 +41,16 @@ def test_transcript_rejects_empty_or_too_short_content(tmp_path):
     library = CoachLibrary(tmp_path / "coach.sqlite3", tmp_path / "media")
     with pytest.raises(ValueError):
         library.add_transcript(title="Empty", text="коротко")
+
+
+def test_index_is_idempotent_after_restart(tmp_path):
+    from vodcoach.coach_library import CoachLibrary
+    args = (tmp_path / "captain.db", tmp_path / "media")
+    entry = dict(title="Разбор", text="Mirage контроль центра при выходе через коннектор")
+    original = CoachLibrary(*args).add_transcript(**entry)
+    reopened = CoachLibrary(*args)
+    assert reopened.add_transcript(**entry)["duplicate"]
+    found = reopened.search("коннектор")
+    assert len(found) == 1
+    assert found[0]["source_id"] == original["source_id"]
+    assert found[0]["created_at"] > 0 and found[0]["status"] == "ready"

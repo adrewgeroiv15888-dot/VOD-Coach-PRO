@@ -203,9 +203,9 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
     """Conservative role hints; site-side anchor labels require zone metadata we do not yet have."""
     labels = []
     confidence = "низкая"
-    team = match.players.get(sid, {}).get("team")
+    team = match.players.get(sid, {}).get("match_team") or match.players.get(sid, {}).get("team")
     if team:
-        teammates = [pid for pid, info in match.players.items() if info.get("team") == team]
+        teammates = [pid for pid, info in match.players.items() if (info.get("match_team") or info.get("team")) == team]
         counts = Counter(k.attacker for k in match.kills if k.is_duel and k.attacker in teammates)
         ranked = sorted(teammates, key=lambda pid: (-counts.get(pid, 0), pid))
         if len(ranked) >= 3 and counts.get(sid, 0) >= 2:
@@ -289,9 +289,9 @@ def _belongs_to(match, sid, steamid, name):
 def _team_contribution(match, sid: str) -> dict:
     """Split one 100-point team pool across the selected player's demo team.
     Weights use only facts currently present in the demo; ADR/assists/utility value are not fabricated."""
-    team_name = match.players.get(sid, {}).get("team")
+    team_name = match.players.get(sid, {}).get("match_team") or match.players.get(sid, {}).get("team")
     roster = [pid for pid, info in match.players.items()
-              if team_name and info.get("team") == team_name]
+              if team_name and (info.get("match_team") or info.get("team")) == team_name]
     if not roster:
         sid_sides = player_side_by_round(match, sid)
         for pid in match.players:
@@ -387,6 +387,7 @@ def build_personal_stats(match, sid: str) -> dict:
     sides = player_side_by_round(match, sid)
     kills = [k for k in match.kills if k.is_duel and k.attacker == sid]
     deaths = [k for k in match.kills if k.is_duel and k.victim == sid]
+    all_deaths = sum(k.victim == sid for k in match.kills)
     hs = sum(bool(k.headshot) for k in kills)
 
     by_weapon = defaultdict(lambda: {"kills": 0, "headshots": 0})
@@ -624,8 +625,8 @@ def build_personal_stats(match, sid: str) -> dict:
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),
         "death_reviews": death_reviews,
-        "kills": len(kills), "deaths": len(deaths),
-        "kd": round(len(kills) / len(deaths), 2) if deaths else None,
+        "kills": len(kills), "deaths": all_deaths,
+        "kd": round(len(kills) / all_deaths, 2) if all_deaths else None,
         "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
         "rounds_total": total_rounds,
         "rounds_played": played_rounds,

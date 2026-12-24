@@ -74,7 +74,7 @@
 @media(max-width:720px){.hud-top{width:calc(100% - 16px)!important;min-width:0!important}.hud-score{font-size:15px!important}.hud-roster{width:124px!important}.hud-match-center{min-width:70px!important}.hud-clock{font-size:15px!important}}
 
 </style>
-</head>
+<style>.hud-player{pointer-events:auto!important;cursor:pointer}.hud-player[aria-pressed=true]{background:#205250}#tick{accent-color:#79f4c2;width:100%}label[for=tick]{color:#79f4c2;font-weight:700}</style></head>
 <body>
   <div class="app">
     <div class="top">
@@ -106,7 +106,7 @@
         <select id="speed" aria-label="Скорость"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
         <span class="round-label" id="clock">—</span>
       </div>
-      <input id="tick" type="range" min="0" max="1" value="0" step="1" aria-label="Таймлайн">
+      <label for="tick">Перемотка раунда · <span id="round-time"></span></label><input id="tick" title="Перейти к моменту текущего раунда" type="range" min="0" max="1" value="0" step="1" aria-label="Перемотка раунда">
       <span class="muted" id="status">Ожидание демки</span>
     </div>
   </div>

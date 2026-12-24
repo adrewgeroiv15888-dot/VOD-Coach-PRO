@@ -51,7 +51,7 @@ def scene_valid(scene: Path, marker: Path | None = None) -> bool:
                 continue
             if uri.startswith("data:"):
                 continue
-            path = (scene.parent / unquote(uri)).resolve()
+            path = (scene.parent / unquote(uri).replace("\\", "/")).resolve()
             if not path.is_relative_to(scene.parent.parent.resolve()) or not path.is_file():
                 return False
             if path.stat().st_size < max(1, item.get("byteLength", 1)):

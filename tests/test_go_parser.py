@@ -278,3 +278,23 @@ def test_prematch_damage_is_retained_but_not_credited():
     assert len(match.damage_events) == 2
     stats = build_personal_stats(match, "76561198000000001")
     assert stats["damage_total"] == stats["adr"] == 42
+
+
+def test_capped_damage_stable_roster_and_partial_buy():
+    data = _sample()
+    for player in data["Players"]:
+        player["Name"] = "Same"
+    del data["Rounds"][0]["PlayerBuys"][0]["Armor"]
+    data["Rounds"].append({"RoundNumber": 27, "StartTick": 300, "EndTick": 500, "WinnerTeam": 3})
+    data["PlayerFrames"].extend([dict(f, Team=5-f["Team"], Tick=400) for f in data["PlayerFrames"]])
+    data["Kills"].append(data["Kills"][0].copy())
+    data["DamageEvents"] = [{"Tick": 400, "AttackerSteamID": data["Players"][0]["SteamID"],
+                             "VictimSteamID": data["Players"][1]["SteamID"], "DamageHealth": 120,
+                             "DamageHealthTaken": 5, "HealthAfter": 0, "AttackerTeam": 3, "VictimTeam": 2}]
+    match = _to_match(data, "example.dem", "overtime")
+    assert len(match.kills) == 1
+    assert match.item_events[0]["fields"]["armor"] is None
+    assert {p["match_team"] for p in match.players.values()} == {"A", "B"}
+    hit = match.damage_events[0]["fields"]
+    assert hit["dmg_health"] == 5 and hit["dmg_health_raw"] == 120
+    assert hit["attacker_side"] == "CT" and hit["victim_side"] == "T"

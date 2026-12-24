@@ -199,16 +199,16 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         freeze_tick = int(raw_round.get("FreezetimeEndTick") or 0)
         for buy in raw_round.get("PlayerBuys") or []:
             sid = str(buy.get("SteamID") or "")
-            if not sid or not round_num:
+            if not sid or sid == "0" or not round_num:
                 continue
             item_events.append({
                 "event": "round_buy", "tick": freeze_tick, "round": round_num,
                 "fields": {
                     "steamid": sid, "name": str(buy.get("Name") or ""),
-                    "side": _side(buy.get("Team")), "money": int(buy.get("Money") or 0),
-                    "equipment_value": int(buy.get("EquipmentValue") or 0),
-                    "armor": int(buy.get("Armor") or 0), "helmet": bool(buy.get("Helmet")),
-                    "defuse_kit": bool(buy.get("DefuseKit")),
+                    "side": _side(buy.get("Team")), "money": _metric(buy.get("Money")),
+                    "equipment_value": _metric(buy.get("EquipmentValue")),
+                    "armor": _metric(buy.get("Armor")), "helmet": buy.get("Helmet"),
+                    "defuse_kit": buy.get("DefuseKit"),
                     "weapons": [str(item) for item in (buy.get("Weapons") or []) if item],
                 },
             })
@@ -290,6 +290,21 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     for snapshot in snapshots:
         snapshot["name"] = players.get(snapshot["steamid"], {}).get("name", snapshot["steamid"])
 
+    # Anchor A to the initial T roster. Returning players vote on orientation
+    # before assigning substitutes, including during overtime and reconnects.
+    rosters = {}
+    for snap in snapshots:
+        if snap["side"]:
+            rosters.setdefault(snap["round"], {}).setdefault(snap["steamid"], snap["side"])
+    for number in sorted(rosters):
+        roster = rosters[number]
+        votes = [1 if (side == "T") == (players[sid]["match_team"] == "A") else -1
+                 for sid, side in roster.items() if players[sid].get("match_team")]
+        if number != min(rosters) and not sum(votes):
+            continue
+        for sid, side in roster.items():
+            players[sid].setdefault("match_team", "A" if (side == "T") == (sum(votes) >= 0) else "B")
+
     frame_ticks = {}
     for sid, candidates in frame_by_player.items():
         candidates.sort(key=lambda item: item[0])
@@ -317,11 +332,15 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
 
     kills, post, outside = [], [], []
     raw_kills = data.get("Kills") or []
+    seen_kills = set()
     for raw in raw_kills:
         tick = int(raw.get("Tick") or 0)
         rd = round_for_tick(tick)
         post_rd = post_round_for_tick(tick)
         attacker, victim = str(raw.get("KillerSteamID") or ""), str(raw.get("VictimSteamID") or "")
+        if victim and (tick, victim) in seen_kills:
+            continue
+        seen_kills.add((tick, victim))
         kill = Kill(
             tick=tick, round=rd.num if rd else (post_rd.num if post_rd else None),
             attacker=attacker or None, victim=victim or None,
@@ -421,14 +440,19 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 "attacker_steamid": str(raw.get("AttackerSteamID") or ""),
                 "victim_steamid": str(raw.get("VictimSteamID") or ""),
                 "weapon": str(raw.get("Weapon") or ""),
-                "dmg_health": _metric(raw.get("DamageHealth")),
+                "dmg_health_raw": _metric(raw.get("DamageHealth")),
+                "dmg_health": _metric(raw.get("DamageHealthTaken") if "HealthAfter" in raw else raw.get("DamageHealth")),
                 "dmg_health_taken": _metric(raw.get("DamageHealthTaken")),
                 "dmg_armor": _metric(raw.get("DamageArmor")),
-                "attacker_side": side_at(str(raw.get("AttackerSteamID") or ""), tick),
-                "victim_side": side_at(str(raw.get("VictimSteamID") or ""), tick),
+                "attacker_side": _side(raw.get("AttackerTeam")) or side_at(str(raw.get("AttackerSteamID") or ""), tick),
+                "victim_side": _side(raw.get("VictimTeam")) or side_at(str(raw.get("VictimSteamID") or ""), tick),
             },
         })
 
+    if data.get("DamageMeasured") is False:
+        for stats in player_stats.values():
+            if not stats["total_damage"]:
+                stats["adr"] = stats["utility_damage"] = None
     if not snapshots:
         warnings.append("Парсер не вернул позиционные кадры игроков; 2D Replay недоступен для этой демки.")
     if not econ:
@@ -452,6 +476,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         awp_rounds_hint=awp_rounds_hint, awp_shots=awp_shots,
         warnings=warnings, source_path=str(source), post_round_kills=post,
         unassigned_kills=outside, capabilities={
+            "voice_packets": data.get("VoicePackets"),
             "weapon": bool(raw_kills), "positions": bool(snapshots),
             "grenades": bool(trajectories), "damage_events": bool(damage_events),
             "player_stats": bool(player_stats), "round_economy": bool(econ), "round_player_buys": bool(item_events), "shot_events": bool(shot_events),
