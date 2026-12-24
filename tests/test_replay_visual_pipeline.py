@@ -120,6 +120,27 @@ def test_3d_navigation_and_key_moment_links_open_cached_match_without_source_dem
     html = (ROOT / "vodcoach" / "web" / "index.html").read_text(encoding="utf-8")
     assert 'data-page="3d"' in html
     assert 'function openReplayAtTick(tick)' in html
-    assert 'page("3d")' in html
-    assert '"/3d-viewer/?match_id="+encodeURIComponent(analysis.match_id)' in html
+    assert 'page("3d","episode")' in html
+    assert 'new URLSearchParams({...episodeWindow({round:rd.round,tick}),match_id:analysis.match_id})' in html
+    assert 'if(demo)query.set("demo",demo)' in html
+    assert 'src="/3d-viewer/?"+query' in html
     assert '"/3d-viewer/?demo="+encodeURIComponent(demo)' in html
+
+
+def test_export_paths_keep_texture_binding_and_reject_missing_resource(tmp_path):
+    import json
+    import pytest
+    from vodcoach.replay_cache import normalize_export_paths
+    scene = tmp_path / "maps" / "de_test.gltf"
+    scene.parent.mkdir()
+    texture = tmp_path / "materials" / "tile #1.png"
+    texture.parent.mkdir()
+    texture.write_bytes(b"fixture")
+    scene.write_text(json.dumps({"images": [{"uri": r"materials\tile #1.png"}],
+                                 "textures": [{"source": 0}]}))
+    normalize_export_paths(scene)
+    doc = json.loads(scene.read_bytes())
+    assert doc["images"][doc["textures"][0]["source"]]["uri"] == "../materials/tile%20%231.png"
+    texture.unlink()
+    with pytest.raises(ValueError, match="tile"):
+        normalize_export_paths(scene)

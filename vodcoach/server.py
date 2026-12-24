@@ -34,7 +34,7 @@ from .paths import ensure_dirs, is_portable
 from .perf import machine_info
 from .pro_knowledge import ProKnowledge
 from .recurring import recurring_patterns
-from .replay_cache import check_audio, scene_valid, voice_ids
+from .replay_cache import check_audio, normalize_export_paths, scene_valid, voice_ids
 from .replay_crosscheck import diagnose_demo
 from .report import save_report
 from .settings import Settings
@@ -766,7 +766,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         asset_stat = asset.stat()
         extractor_stat = extractor.stat()
         identity = "|".join((
-            "pbr-agents-2", str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
+            "pbr-agents-3", str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
             str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
         ))
         return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
@@ -795,6 +795,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             if completed.returncode != 0 or not scene.is_file():
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
+            normalize_export_paths(scene)
             if not scene_valid(scene):
                 raise RuntimeError("Повреждена геометрия карты или отсутствуют ресурсы")
             marker.write_text(map_name, encoding="utf-8")
@@ -938,7 +939,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             if not output.is_file():
                 last_error = "Модель не найдена в VPK или GLB без геометрии"
                 exported = False
-                for model_path in candidates:
+                # CS2 builds use both characters/models and agents/models.
+                paths = [candidate.replace("agents/", "characters/") for candidate in candidates]
+                for model_path in paths + list(candidates):
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
                         for animation_filter in ("idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
                             remaining = export_deadline - time.monotonic()

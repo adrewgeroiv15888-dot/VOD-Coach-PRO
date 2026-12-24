@@ -606,9 +606,14 @@ export class ReplayScene {
   readonly assetReport:string[]=[];
   private inspectMaterials(root:Object3D,label:string) {
     const mats=new Set<Material>();
+    let missingUV=0;
     root.traverse(obj=>{
-      if(obj instanceof Mesh)for(const m of Array.isArray(obj.material)?obj.material:[obj.material])mats.add(m);
+      if(obj instanceof Mesh)for(const m of Array.isArray(obj.material)?obj.material:[obj.material]){
+        mats.add(m);
+        if(m.map&&!obj.geometry.getAttribute("uv"))missingUV++;
+      }
     });
+    if(missingUV)this.assetReport.push(label+' · нет UV у мешей: '+missingUV);
     let mapped=0;
     for(const material of mats){
       const texture=(material as MeshStandardMaterial).map;
@@ -672,7 +677,7 @@ export class ReplayScene {
 
   private attachAgentModel(visual: PlayerVisual, side: number): void {
     const template = this.agentTemplates.get(side);
-    if (!template || visual.agentSide === side && visual.agentModel) return;
+    if (visual.agentSide === side && visual.agentModel) return;
     if (visual.agentModel) {
       visual.agentMixer?.stopAllAction();
       visual.body.remove(visual.agentModel);
@@ -681,7 +686,12 @@ export class ReplayScene {
       visual.agentMixer = null;
       visual.agentActions = { idle: null, walk: null, run: null, current: null };
     }
-    const model = cloneSkinnedModel(template.scene);
+    if(!template){
+      visual.lowPolyParts.forEach(part=>{part.visible=true});
+      return;
+    }
+    const model = new Group();
+    model.add(cloneSkinnedModel(template.scene));
     model.traverse((object) => {
       if (object instanceof Mesh) {
         object.castShadow = true;
@@ -697,6 +707,7 @@ export class ReplayScene {
     const size = bounds.getSize(new Vector3());
     if (!Number.isFinite(size.y) || size.y <= 0.1) {
       this.disposeObject(model);
+      visual.lowPolyParts.forEach(part=>{part.visible=true});
       return;
     }
     const scale = 1.78 / size.y;
@@ -952,16 +963,18 @@ export class ReplayScene {
       const ducking = a.isDucking;
       sourceToThree(x, y, z, visual.body.position);
       const feet = visual.body.position.clone();
-      visual.body.position.y += (ducking ? 36 : 48) * SOURCE_UNIT_METERS;
+
       visual.body.scale.y = ducking ? 0.72 : 1;
       visual.body.visible = true;
 
       const player = this.replay.players.find((candidate) => candidate.steamId === steamId);
       const team = a.team || (player?.team ?? 2);
       this.attachAgentModel(visual, team);
-      // Do not display synthetic white capsule characters as if they were CS2 agents.
-      // Keep the player hidden until an original local agent model has loaded.
-      visual.body.visible = visual.agentModel !== null;
+      // Exported agents have a foot origin. Tactical rigs have a centre origin.
+      visual.body.visible = visual.agentModel !== null || visual.lowPolyParts.some(part=>part.visible);
+      if(!visual.agentModel)visual.body.position.y+=33*SOURCE_UNIT_METERS*visual.body.scale.y;
+      visual.body.rotation.z=0;
+      if(!alive&&!visual.agentModel)visual.body.rotation.z=Math.PI/2;
       const teamColor = team === 3 ? CT_COLOR : T_COLOR;
       visual.bodyMaterial.color.setHex(alive ? teamColor : DEAD_COLOR);
       visual.bodyMaterial.transparent = !alive;
@@ -976,7 +989,7 @@ export class ReplayScene {
           death.reset().play();
           visual.agentMixer.setTime(Math.min((this.tick-deathTick)/tickRate, Math.max(0,death.getClip().duration-0.001)));
           visual.agentActions.current=death;
-        }else visual.body.visible=false;
+        }else visual.body.rotation.z=Math.PI/2;
       }
       visual.alive = alive;
       visual.healthBar.visible = alive && this.showAnalysisOverlays;

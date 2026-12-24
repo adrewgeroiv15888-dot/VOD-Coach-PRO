@@ -59,3 +59,31 @@ def scene_valid(scene: Path, marker: Path | None = None) -> bool:
         return True
     except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
         return False
+
+
+def normalize_export_paths(scene: Path) -> None:
+    """Resolve exported glTF resources against the scene or the VPK export root."""
+    import os
+    from urllib.parse import quote
+
+    doc = json.loads(scene.read_bytes())
+    root = scene.parent.parent.resolve()
+    changed = False
+    for resource in doc.get("images", []) + doc.get("buffers", []):
+        uri = resource.get("uri")
+        if not uri or uri.startswith("data:"):
+            continue
+        path = unquote(uri).replace("\\", "/")
+        for directory in (scene.parent, root):
+            candidate = (directory / path).resolve()
+            if candidate.is_relative_to(root) and candidate.is_file():
+                relative = Path(os.path.relpath(candidate, scene.parent)).as_posix()
+                resource["uri"] = quote(relative)
+                changed |= uri != resource["uri"]
+                break
+        else:
+            raise ValueError(f"В экспорте карты отсутствует ресурс {Path(path).name}")
+    if changed:
+        tmp = scene.with_suffix(".gltf.tmp")
+        tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+        tmp.replace(scene)

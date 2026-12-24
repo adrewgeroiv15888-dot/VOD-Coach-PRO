@@ -20,6 +20,14 @@ let currentTick = 0;
 let maxTick = 0;
 let tickRate = 64;
 let playing = false;
+let clip: {start:number;end:number;event:number}|null=null;
+function pausePlayback(){
+ playing=false;lastFrame=0;stopSounds();pauseVoice();$('play').textContent='▶';
+}
+window.addEventListener('message',e=>{
+ if(e.origin===location.origin && e.source===window.parent && e.data==='pause-replay')pausePlayback();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pausePlayback()});
 let speed = 1;
 let lastFrame = 0;
 let selectedPlayer: bigint | null = null;
@@ -115,10 +123,10 @@ function updateBroadcastHud(force = false) {
 
   activeRound = round.roundNumber;
   if (roundSelect.value !== String(activeRound)) roundSelect.value = String(activeRound);
-  tickInput.min=String(round.startTick);
-  tickInput.max=String(round.endTick);
+  tickInput.min=String(clip?.start??round.startTick);
+  tickInput.max=String(clip?.end??round.endTick);
   tickInput.value=String(Math.floor(currentTick));
-  $('round-time').textContent=roundTime(currentTick-round.startTick)+' / '+roundTime(round.endTick-round.startTick);
+  $('round-time').textContent=(clip?'Эпизод · событие '+roundTime(clip.event-clip.start)+' · ':'')+roundTime(currentTick-Number(tickInput.min))+' / '+roundTime(Number(tickInput.max)-Number(tickInput.min));
   for(const opt of Array.from(playerSelect.options)){
     if(!opt.value)continue;
     const id=BigInt(opt.value),side=currentSide(id);
@@ -413,6 +421,7 @@ voiceButton.addEventListener('click', async () => {
 });
 
 function setTick(value: number) {
+  if(clip)value=Math.max(clip.start,Math.min(clip.end,value));
   if (!playing || Math.abs(value - currentTick) > tickRate * 0.5) { stopSounds(); audioCursor = value; }
   currentTick = Math.max(0, Math.min(maxTick, value));
   syncVoice(!playing);
@@ -451,7 +460,7 @@ function selectPlayer(id: bigint | null) {
 function setRound(roundNumber: number) {
   const round = replay?.rounds.find(r => r.roundNumber === roundNumber);
   if (!round) return;
-  activeRound = roundNumber;
+  clip=null;activeRound = roundNumber;
   stopSounds(); audioCursor = round.startTick;
   setTick(round.startTick); syncVoice(true);
 }
@@ -546,9 +555,17 @@ async function loadReplay(demoPath: string, matchId = '') {
         escapeHtml(p.name) + '</option>').join('');
     roundSelect.value = String(firstRound?.roundNumber || 1);
     $('map-name').textContent = replay.header.mapName.toUpperCase();
-    const requestedTick = Number(new URLSearchParams(window.location.search).get('tick'));
-    setTick(Number.isFinite(requestedTick) && requestedTick > 0
-      ? requestedTick : (firstRound?.startTick || 0));
+    const params=new URLSearchParams(location.search);
+    const requestedTick=Number(params.get('tick'));
+    if(params.has('player')){
+      const id=BigInt(params.get('player')!);
+      const rd=replay.rounds.find(r=>r.roundNumber===Number(params.get('round')));
+      const start=Number(params.get('start')),end=Number(params.get('end'));
+      if(!rd||!framesByPlayer.has(id)||!(rd.startTick<=start&&start<=requestedTick&&requestedTick<=end&&end<=rd.endTick&&end>start))
+        throw Error('Эпизод не соответствует игроку или раунду этой демки');
+      clip={start,end,event:requestedTick};
+      setTick(start);selectPlayer(id);
+    }else setTick(Number.isFinite(requestedTick)&&requestedTick>0?requestedTick:(firstRound?.startTick||0));
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
@@ -600,6 +617,7 @@ async function loadReplay(demoPath: string, matchId = '') {
         'Не удалось прочитать геометрию или текстуры карты.');
     }
     loading.hidden = true;
+    if(clip && !document.hidden && !playing)$('play').click();
     canvas.focus();
 
     // Player-agent models are exported from the user's own CS2 pak01 VPK.
@@ -610,20 +628,20 @@ async function loadReplay(demoPath: string, matchId = '') {
         available: boolean;
         models: { ct?: string; t?: string };
         warnings: string[];
-      }>('/api/3d-viewer/agents', { map_name: replay.header.mapName });
+      }>('/api/3d-viewer/agents', { map_name: replay.header.mapName, game_path:mapGamePath });
       if (agents.available && (agents.models.ct || agents.models.t)) {
         const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null);
         status.textContent = loaded
           ? (agents.models.ct && agents.models.t
             ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
-            : 'Оригинальная модель одной стороны загружена; игроки второй стороны скрыты, пока не найден оригинальный CS2-модельный файл.')
-          : 'Не удалось загрузить геометрию оригинальных агентов CS2; проверь установку игры и журнал экспорта.';
+            : 'Оригинальная модель одной стороны загружена; для другой стороны включены тактические фигуры.')
+          : 'Тактические фигуры. Не удалось загрузить геометрию оригинальных агентов CS2; проверь установку игры и журнал экспорта.';
       } else {
         status.textContent = 'Оригинальные агенты недоступны: ' +
-          (agents.warnings || []).join(' · ') + ' · синтетические модели не показываются.';
+          (agents.warnings || []).join(' · ') + ' · показаны тактические фигуры по данным DEM.';
       }
     } catch (modelError) {
-      status.textContent = 'Модели агентов не загружены; игроки без оригинальной модели скрыты. ' +
+      status.textContent = 'Модели агентов не загружены; доступны тактические фигуры. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
     status.textContent+=" · "+scene.assetReport.join(" · ");
@@ -637,9 +655,10 @@ function animationFrame(now: number) {
     if (lastFrame) {
       const deltaSeconds = Math.max(0, (now - lastFrame) / 1000);
       const nextTick = currentTick + deltaSeconds * tickRate * speed;
-      advanceAudio(Math.min(nextTick, maxTick));
-      if (nextTick >= maxTick) {
-        setTick(maxTick);
+      const limit=clip?.end??maxTick;
+      advanceAudio(Math.min(nextTick, limit));
+      if (nextTick >= limit) {
+        setTick(limit);
         playing = false;
         stopSounds(); pauseVoice();
         $('play').textContent = '▶';
@@ -693,6 +712,7 @@ $('crosscheck').addEventListener('click', async () => {
 
 $('play').addEventListener('click', () => {
   if (!replay) return;
+  if(!playing&&clip&&currentTick>=clip.end)setTick(clip.start);
   playing = !playing;
   audioCursor = currentTick;
   if (!playing) { stopSounds(); pauseVoice(); } else syncVoice(true);

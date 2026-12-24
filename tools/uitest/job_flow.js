@@ -133,6 +133,29 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
     mapInfoUpper=mapInfoLower=radar;
     roundNum=1;frameTicks=[100];frameTick=0;replaySelected="42";
     const observations=[];
+    const previousRounds=analysis.rounds;
+    analysis.rounds=[{round:1,start_tick:100,end_tick:1000}];
+    analysis.tick_rate=64;
+    const clip=episodeWindow({round:1,tick:500});
+    if(clip.start!==116||clip.end!==820||clip.player!==String(selected))throw Error("episode mismatch");
+    analysis.rounds=previousRounds;
+    frameTicks=[100,108];frameTick=.5;
+    const a={steamid:"42",side:"CT",is_alive:true,x:10,y:20};
+    snapshotsByTick=new Map([[100,[a]],[108,[{...a,steamid:"43",x:90},{...a,x:20}]]]);
+    if(currentFrame()[0].x!==15)throw Error("interpolation by wrong player");
+    snapshotsByTick.get(108)[1].x=1000;
+    if(currentFrame()[0].x!==10)throw Error("teleport interpolated");
+    const raf=window.requestAnimationFrame,caf=window.cancelAnimationFrame;
+    let pending=0;
+    window.requestAnimationFrame=()=>++pending;
+    window.cancelAnimationFrame=()=>pending--;
+    try{
+      startReplay2D();startReplay2D();
+      if(pending!==1)throw Error("duplicate animation loop");
+      stopReplay2D();
+      if(pending!==0)throw Error("animation not stopped");
+    }finally{window.requestAnimationFrame=raf;window.cancelAnimationFrame=caf}
+    frameTicks=[100];frameTick=0;
     for(const z of [-5,5]){
       snapshotsByTick=new Map([[100,[
         {steamid:"42",name:"Selected",is_alive:true,side:"CT",x:1,y:1,z},

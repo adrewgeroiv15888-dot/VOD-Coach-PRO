@@ -94,7 +94,7 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                                   "attackerblind": k.attackerblind, "noscope": k.noscope,
                                   "penetrated": k.penetrated, "assister": k.assister, "is_duel": k.is_duel}
                                  for k in match.kills],
-                          players={pid: {"name": info.get("name"), "team": info.get("team")}
+                          players={pid: {"name": info.get("name"), "team": info.get("team"), "match_team": info.get("match_team")}
                                    for pid, info in match.players.items()},
                           kill_events=[
                               {"phase": phase, "tick": k.tick, "round": k.round,
