@@ -308,11 +308,11 @@ async function loadReplay(demoPath: string, matchId = '') {
       .filter(p => p.team === 2 || p.team === 3)
       .map(p => '<option value="' + p.steamId.toString() + '">' +
         (p.team === 3 ? 'CT · ' : 'T · ') + escapeHtml(p.name) + '</option>').join('');
-    roundSelect.value = String(replay.rounds[0]?.roundNumber || 1);
+    roundSelect.value = String(firstRound?.roundNumber || 1);
     $('map-name').textContent = replay.header.mapName.toUpperCase();
     const requestedTick = Number(new URLSearchParams(window.location.search).get('tick'));
     setTick(Number.isFinite(requestedTick) && requestedTick > 0
-      ? requestedTick : (replay.rounds[0]?.startTick || 0));
+      ? requestedTick : (firstRound?.startTick || 0));
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
