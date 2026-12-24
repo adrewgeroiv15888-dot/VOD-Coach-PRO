@@ -1218,6 +1218,18 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "Источник не найден")
         return {"deleted": True}
 
+    @app.get("/api/pro-knowledge/notes")
+    def knowledge_notes():
+        return pro_knowledge.notes()
+
+    @app.post("/api/pro-knowledge/notes")
+    def save_note(payload: dict[str, str]):
+        try:
+            pro_knowledge.annotate(payload["id"], payload["category"], payload["note"])
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"ok": True}
+
     @app.get("/api/pro-knowledge")
     def pro_knowledge_status():
         return pro_knowledge.status()

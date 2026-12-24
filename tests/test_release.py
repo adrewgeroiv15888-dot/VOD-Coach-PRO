@@ -62,3 +62,26 @@ def test_review_rejects_nonexistent_evidence():
     assert validated_review(answer, 2)[1] == [1]
     with pytest.raises(ValueError):
         validated_review(answer, 1)
+
+
+def test_history_role_and_opening(tmp_path):
+    from test_store_telemetry import _result
+    store = Store(tmp_path / "report.db")
+    result = _result()
+    result["personal_stats"] = dict(kd=2, opening=dict(wins=2, attempts=4))
+    store.save(result, "demo.dem")
+    item, = store.list_analyses()
+    assert (item['openings'], item['attempts'], item['source_path']) == (2, 4, 'demo.dem')
+
+
+def test_notes_separate_from_evidence(tmp_path):
+    from test_pro_knowledge import fake_match
+    from vodcoach.pro_knowledge import ProKnowledge
+    db = ProKnowledge(tmp_path / "k.db", tmp_path / "dem")
+    demo = tmp_path / "match.dem"
+    demo.write_bytes(b"fixture")
+    db.learn_file(str(demo), fake_match())
+    episode = db.list_episodes()[0]
+    db.annotate(episode["episode_id"], "hypothesis", "private")
+    assert db.notes()[episode["episode_id"]]["note"] == "private"
+    assert "private" not in str(db.list_episodes())

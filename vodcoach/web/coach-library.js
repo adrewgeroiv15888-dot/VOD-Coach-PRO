@@ -31,7 +31,7 @@ $("ck-search").onclick=async()=>{
 };
 $("ck-import").onclick=async()=>{
  $("ck-import").disabled=true;
- try{await api("/api/pro-knowledge/import",{method:"POST",body:JSON.stringify({folder:$("ck-dir").value||null})});await refresh()}
+ try{if(!confirm("Проверь источник и право использовать выбранные DEM в локальной базе. Подтверждаешь право на импорт?"))return;await api("/api/pro-knowledge/import",{method:"POST",body:JSON.stringify({folder:$("ck-dir").value||null})});await refresh()}
  catch(e){$("ck-progress").textContent=e.message}
  finally{$("ck-import").disabled=false}
 };

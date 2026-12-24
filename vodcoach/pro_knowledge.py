@@ -152,6 +152,8 @@ class ProKnowledge:
                 round_no INTEGER, kind TEXT, team TEXT, tick INTEGER,
                 payload TEXT NOT NULL,
                 FOREIGN KEY(match_id) REFERENCES demos(match_id) ON DELETE CASCADE)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS private_notes(
+                episode_id TEXT PRIMARY KEY, category TEXT NOT NULL, note TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind ON episodes(map_name, kind)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind_round_tick ON episodes(map_name, kind, round_no, tick)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_match ON episodes(match_id)")
@@ -289,6 +291,19 @@ class ProKnowledge:
             ])
         return {"status": "learned", "match_id": match.match_id, "episodes": len(episodes),
                 "map": match.map_name, "rounds": len(match.rounds)}
+
+    def annotate(self, episode_id: str, category: str, note: str):
+        if category not in ("hypothesis", "observation", "principle") or len(note) > 2000:
+            raise ValueError("Неверная категория или длина заметки")
+        with self._connect() as db:
+            if not db.execute("SELECT 1 FROM episodes WHERE episode_id=?", (episode_id,)).fetchone():
+                raise ValueError("Нет такого эпизода")
+            db.execute("INSERT OR REPLACE INTO private_notes VALUES(?,?,?)", (episode_id, category, note.strip()))
+
+    def notes(self):
+        with self._connect() as db:
+            return {k: {"category": category, "note": note}
+                    for k, category, note in db.execute("SELECT * FROM private_notes")}
 
     def list_episodes(self, map_name: str = "", kind: str = "", limit: int = 100) -> list[dict]:
         limit = max(1, min(int(limit), 300))

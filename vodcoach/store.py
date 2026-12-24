@@ -227,16 +227,19 @@ class Store:
 
     def _list_analyses(self) -> list[dict]:
         rows = self.db.execute("""
-            SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,
+            SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,source_path,
                    json_extract(payload,'$.analysis_version') AS version,
                    json_extract(payload,'$.personal_stats.adr') AS adr,
+                   json_extract(payload,'$.personal_stats.kd') AS kd,
+                   json_extract(payload,'$.personal_stats.opening.wins') AS openings,
+                   json_extract(payload,'$.personal_stats.opening.attempts') AS attempts,
                    json_extract(payload,'$.personal_stats.rating') AS rating,
                    json_array_length(payload,'$.rounds') AS rounds,
                    (SELECT count(*) FROM json_each(payload,'$.rounds')
                     WHERE json_extract(value,'$.won')=1) AS wins,
                    (SELECT count(*) FROM json_each(payload,'$.rounds')
                     WHERE json_extract(value,'$.won')=0) AS losses
-            FROM (SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,
+            FROM (SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,source_path,
                   CASE WHEN json_valid(payload) THEN payload ELSE '{}' END payload FROM analyses)
             ORDER BY analyzed_at DESC""").fetchall()
         return [dict(r) for r in rows]

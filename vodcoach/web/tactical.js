@@ -8,6 +8,7 @@
     profile: "Игрок",
     weapons: "Оружие",
     utility: "Гранаты",
+    economy: "Экономика",
     tactical: "Тактика",
     episodes: "Эпизоды",
     coach: "AI-тренер",
@@ -27,6 +28,7 @@
     profile: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",
     weapons: "M2 9h20v4H2z M7 13l-2 6h4l2-6M15 13l2 5h-3l-2-5",
     utility: "M9 8V4h6v4M15 4h4l2 6M18 15a6 7 0 1 1-12 0 6 7 0 1 1 12 0M6 15h12",
+    economy:"M2 5h20v14H2z M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
     tactical: "M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17M15 5v17",
     replay: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M10 8l6 4-6 4z",
     "3d": "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10",
@@ -51,8 +53,14 @@
   q(".aim-brand small").textContent = "TACTICAL INTELLIGENCE";
   q(".hud-topbar").insertAdjacentHTML(
     "afterbegin",
-    '<div id="ti-context"></div><button id="ti-open">＋ Импорт DEM</button>',
+    '<button id="ti-fold" title="Свернуть меню" aria-label="Свернуть меню" aria-expanded="true">☰</button><div id="ti-context"></div><button id="ti-open">＋ Импорт DEM</button>',
   );
+  q("#ti-fold").onclick=()=>{
+    const folded=q("#appLayout").classList.toggle("folded");
+    q("#ti-fold").setAttribute("aria-expanded",String(!folded));
+    q("#ti-fold").title=folded?"Развернуть меню":"Свернуть меню";
+    q("#ti-fold").setAttribute("aria-label",q("#ti-fold").title);
+  };
   q("#ti-open").onclick = () => {
     page("review");
     q("#demoPath").focus();
@@ -481,24 +489,53 @@
       }),
     );
   }
+  function economy(){
+    const rounds=analysis.rounds||[];
+    const types=[...new Set(rounds.map(r=>r.own_buy).filter(Boolean))];
+    const cards=types.map(type=>{
+      const sample=rounds.filter(r=>r.own_buy===type&&r.won!=null);
+      const wins=count(sample,r=>r.won);
+      return box(type,row(ring(wins,sample.length),note("Побед "+wins+" из "+sample.length)));
+    });
+    const data=rounds.map(r=>`<tr data-econ="${esc(r.player_side)}">
+     <td><button data-jump="${Number(r.round)}">R${Number(r.round)}</button></td>
+     ${[r.player_side,r.own_buy,r.own_equipment,r.enemy_buy,r.enemy_equipment,r.score?.join(" : "),r.win_reason].map(v=>"<td>"+esc(fmt(v))+"</td>").join("")}</tr>`).join("");
+    return grid(...cards)+box("Экономика раундов",note("Стоимость экипировки из DEM. Прочерк означает, что показатель не записан.")+
+      '<select id="buySide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>'+
+      '<div class="table-wrap"><table><thead><tr><th>Раунд</th><th>Сторона</th><th>Закупка</th><th>$</th><th>Соперник</th><th>$</th><th>Счёт</th><th>Причина</th></tr></thead><tbody>'+data+'</tbody></table></div>');
+  }
+  function development(){
+    const sample=archive.filter(r=>r.steamid===selected);
+    const group=(title,rows)=>box(title+" · "+rows.length,metrics(Object.fromEntries(["adr","kd"].map(field=>{
+      const values=rows.map(r=>r[field]).filter(Number.isFinite);
+      return [field.toUpperCase()+" (n="+values.length+")",values.length?values.reduce((a,b)=>a+b,0)/values.length:null];
+    }))));
+    return grid(group("Последние 5", sample.slice(0,5)),group("Вся история",sample));
+  }
   function history(rows) {
     archive = rows;
     if (!rows.length) return note("Нет сохранённых анализов");
     return (
       row(
+        '<select id="sortReports" aria-label="Сортировка"><option value="analyzed_at">Сначала новые</option><option value="adr">ADR ↓</option><option value="kd">K/D ↓</option></select>',
         '<input id="ti-search" placeholder="Карта или игрок" type="search" aria-label="Поиск матчей">',
         '<select id="ti-result" aria-label="Результат"><option value="">Все результаты</option><option>Победа</option><option>Поражение</option><option>Ничья</option></select>',
       ) +
-      `<div class="table-wrap"><table><thead><tr>${["Карта", "Игрок", "Счёт", "Результат", "Дата анализа", "ADR", "Рейтинг", "Отчёт", ""].map((k) => "<th>" + k + "</th>").join("")}</tr></thead><tbody>${rows
-        .map((r) => {
+      `<div class="table-wrap"><table><thead><tr>${["Карта", "Игрок", "Счёт", "Результат", "Дата анализа", "Роль", "K/D", "Первые дуэли", "ADR", "Рейтинг", "Отчёт", ""].map((k) => "<th>" + k + "</th>").join("")}</tr></thead><tbody>${rows
+        .map((r,i) => {
           const known = r.rounds && r.wins + r.losses === r.rounds,
             verdict = known ? result(r.wins, r.losses) : "—";
-          return `<tr data-verdict="${verdict}"><td>${esc(r.map_name)}</td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === 2 ? "Готов" : "Устарел"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button></td></tr>`;
+          return `<tr data-report="${i}" data-verdict="${verdict}"><td>${esc(r.map_name)}</td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === 2 ? "Готов" : "Устарел"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_path?'<button data-repeat>Импорт заново</button>':""} <button data-delete-report>Удалить</button></td></tr>`;
         })
         .join("")}</tbody></table></div>`
     );
   }
-  function library(rows) {
+  async function library(rows) {
+    const notes=await api("/api/pro-knowledge/notes").catch(()=>null);
+    const editor=id=>!notes?note("Личные заметки недоступны"): `<details><summary>Личная заметка</summary><select>
+      ${Object.entries({hypothesis:"Гипотеза",observation:"Наблюдение",principle:"Принцип"}).map(([v,n])=>`<option value="${v}" ${notes[id]?.category===v?"selected":""}>${n}</option>`).join("")}</select>
+      <textarea maxlength="2000">${esc(notes[id]?.note||"")}</textarea>
+      <button data-annotate="${esc(id)}">Сохранить</button><output></output></details>`;
     q("#ti-knowledge").innerHTML = box(
       "Каталог ситуаций",
       row(
@@ -509,7 +546,7 @@
         grid(
           ...rows.map(
             (r) =>
-              `<div class="evidence" data-topic="${esc(r.kind)}"><small>${esc(r.map)} · R${esc(r.round)}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p></div>`,
+              `<div class="evidence" data-topic="${esc(r.kind)}"><small>${esc(r.map)} · R${esc(r.round)}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p>${editor(r.episode_id)}</div>`,
           ),
         ),
     );
@@ -556,7 +593,9 @@
   }
   const views = {
     review: overview,
+    performance:development,
     profile,
+    economy,
     weapons: weaponView,
     utility,
     tactical: tactics,
@@ -577,7 +616,7 @@
     const host = slot(name);
     host.innerHTML = analysis
       ? views[name]()
-      : ["profile", "weapons", "utility"].includes(name)
+      : ["profile", "weapons", "utility","economy"].includes(name)
         ? box(names[name], note("Открой отчёт или импортируй DEM.") + go("history"))
         : "";
   }
@@ -602,7 +641,7 @@
       api("/api/analyses")
         .then((rows) => {
           archive = rows;
-          if (active === "profile") route(active);
+          if (["profile","performance"].includes(active)) route(active);
         })
         .catch(() => {
           archive = [];
@@ -613,6 +652,22 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if(b.matches("[data-repeat],[data-delete-report]")){
+      const open=b.closest("tr").querySelector("[data-match]");
+      const report=archive.find(r=>r.match_id===open.dataset.match&&r.steamid===open.dataset.player);
+      if(!report)return;
+      if(b.hasAttribute("data-repeat")){
+        q("#ti-open").click();q("#demoPath").value=report.source_path;q("#scanBtn").click();return;
+      }
+      if(confirm("Удалить анализ "+report.map_name+" · "+report.player_name+"? Исходный файл останется.")){
+        api("/api/analyses/"+encodeURIComponent(report.match_id)+"/"+encodeURIComponent(report.steamid),{method:"DELETE"}).then(()=>loadHistory()).catch(e=>alert(e.message));
+      }
+    }
+    if(b.dataset.annotate){
+      const host=b.closest("details"),out=host.querySelector("output");
+      api("/api/pro-knowledge/notes",{method:"POST",body:{id:b.dataset.annotate,category:host.querySelector("select").value,note:host.querySelector("textarea").value}})
+        .then(()=>out.textContent="Сохранено локально").catch(e=>out.textContent=e.message);
+    }
     if(b.dataset.decision)jump2D(analysis.decisions[b.dataset.decision]);
     if(b.dataset.film)openReplayAtTick(analysis.decisions[b.dataset.film].tick);
     if (b.dataset.go) page(b.dataset.go);
@@ -623,6 +678,13 @@
     if (b.hasAttribute("data-library")) q("#ck-launch")?.click();
   });
   document.addEventListener("input", (e) => {
+    if(e.target.id==="sortReports"){
+      const field=e.target.value, rows=all("[data-report]");
+      const value=r=>archive[r.dataset.report]?.[field]??-Infinity;
+      rows.sort((a,b)=>value(b)-value(a));
+      for(const row of rows)row.parentElement.append(row);
+    }
+    if(e.target.id==="buySide")for(const a of all("[data-econ]"))a.hidden=!!e.target.value&&a.dataset.econ!==e.target.value;
     if(e.target.id==="decisionSide")for(const a of all(".decision-list article"))a.hidden=!!e.target.value&&a.dataset.side!==e.target.value;
     if (["ti-search", "ti-result"].includes(e.target.id)) {
       for (const r of all("[data-verdict]"))

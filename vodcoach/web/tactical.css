@@ -705,3 +705,9 @@
 }
 #ti .decision-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:var(--gap);max-height:42vh;overflow:auto;margin-top:12px}
 #ti .decision-list article{background:var(--sub);padding:14px;border-radius:8px}
+#ti #appLayout.folded{grid-template-columns:64px minmax(0,1fr)!important}
+#ti .folded #primarySidebar{padding:9px!important}
+#ti .folded #nav button span:last-child,#ti .folded .nav-label,#ti .folded .aim-brand span:last-child,#ti .folded .aim-profile{display:none!important}
+#ti .folded #nav button{justify-content:center}
+#ti .timeline-row select{width:auto}
+#ti #page-replay .timeline-row button{font-size:12px;padding:5px 7px}
