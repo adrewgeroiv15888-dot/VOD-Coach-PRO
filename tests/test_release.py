@@ -85,3 +85,16 @@ def test_notes_separate_from_evidence(tmp_path):
     db.annotate(episode["episode_id"], "hypothesis", "private")
     assert db.notes()[episode["episode_id"]]["note"] == "private"
     assert "private" not in str(db.list_episodes())
+
+
+def test_episode_review_does_not_depend_on_whole_match(monkeypatch):
+    from vodcoach import llm
+    supplied = {}
+    def capture(payload, *args):
+        supplied.update(payload)
+        return "R1"
+    monkeypatch.setattr(llm, "_cloud_text", capture)
+    finding = {"title":"First contact","level":"fact","summary":"R1","metrics":{},
+               "alternatives":[],"evidence":[]}
+    assert llm.explain_moment(finding)["text"] == "R1"
+    assert "First contact" in supplied["prompt"]

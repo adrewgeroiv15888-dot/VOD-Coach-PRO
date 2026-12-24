@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import urllib.error
 import urllib.request
+from contextvars import ContextVar
 
 from .analyzers.coaching import (
     tactical_principles_for_context,
@@ -15,6 +16,9 @@ from .analyzers.coaching import (
 from .reasoning_policy import choose_effort
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
+
+usage_data = ContextVar("usage_data")
+
 
 def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "openai", ollama_url: str = "http://127.0.0.1:11434") -> str:
     """Call selected cloud provider; API keys stay on the local app server."""
@@ -56,6 +60,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     req = urllib.request.Request(url, method="POST", headers=headers, data=json.dumps(body,ensure_ascii=False).encode("utf-8"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response: data = json.loads(response.read().decode("utf-8"))
+        usage_data.set(data.get("usage") or {})
         if provider == "ollama":
             answer = ((data.get("message") or {}).get("content") or "").strip()
             if not answer: raise RuntimeError("Ollama вернул пустой ответ. Проверьте модель и её загрузку.")

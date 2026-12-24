@@ -15,6 +15,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
+from . import billing, llm
+from .ai_cache import AICache
 from .jobs import JobBusy, JobManager
 from .models import Role
 from .store import Store
@@ -50,6 +52,7 @@ def create_cloud(root=None):
     base = Path(root or os.environ.get("VOD_CLOUD_DATA", Path.home()/".vod-cloud"))
     base.mkdir(exist_ok=True, parents=True, mode=0o700)
     workers = {}
+    caches = {}
     lock = threading.RLock()
 
     @contextmanager
@@ -64,6 +67,9 @@ def create_cloud(root=None):
 
     with connect() as db:
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS billing(owner TEXT PRIMARY KEY, customer TEXT UNIQUE,
+          tier TEXT DEFAULT 'free',status TEXT DEFAULT 'none',ending INTEGER DEFAULT 0,updated REAL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS usage(owner TEXT,created REAL,input INTEGER,output INTEGER,cost REAL);
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT UNIQUE, salt BLOB,
           verifier BLOB, profile TEXT DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, owner TEXT, expires REAL);
@@ -85,6 +91,7 @@ def create_cloud(root=None):
             if uid not in workers:
                 home = base/uid
                 home.mkdir(exist_ok=True)
+                caches[uid] = AICache(home/"coach.db")
                 workers[uid] = JobManager(Store(home/"history.db"), {"home": home, "data": home})
             return workers[uid]
 
@@ -174,6 +181,14 @@ def create_cloud(root=None):
                 if prior[0] != payload:
                     raise HTTPException(409, "Different request for this key")
                 return {"job_id": prior[1]}
+            limits = billing.subscription(db, uid)
+            if body.team and "team" not in limits["features"]:
+                raise HTTPException(403,"Team subscription required")
+            if body.player:
+                used = db.execute("""SELECT count(*) FROM tasks WHERE owner=? AND created>=?
+                    AND json_extract(payload,'$.player') IS NOT NULL""", (uid,time.time()-30*86400)).fetchone()[0]
+                if used >= limits["analyses"]:
+                    raise HTTPException(429, "30-day analysis limit")
             try:
                 job = manager(uid).submit("analyze" if body.player else "scan", {
                     "path": str(path), "role": body.role.value, "steamid": body.player, "team": body.team})
@@ -228,5 +243,71 @@ def create_cloud(root=None):
         if not data:
             raise HTTPException(404, "Missing report")
         return data
+
+    @app.get("/subscription")
+    def subscription(uid: User, refresh: bool = False):
+        with connect() as db:
+            return billing.subscription(db, uid, refresh)
+
+    @app.post("/billing/{tier}")
+    def checkout(uid: User, tier: str, key: Key):
+        with lock, connect() as db:
+            return {"url": billing.checkout(db, uid, tier, digest(key))}
+
+    @app.get("/usage")
+    def usage(uid: User):
+        with connect() as db:
+            counts = db.execute("""SELECT count(*) jobs,
+              count(json_extract(payload,'$.player')) analyses, count(distinct json_extract(payload,'$.demo')) demos
+              FROM tasks WHERE owner=? AND created>=?""", (uid, time.time()-30*86400)).fetchone()
+            ai = db.execute("""SELECT count(*) requests, sum(input) input_tokens, sum(output) output_tokens,
+              sum(cost) estimated_cost,count(cost) priced_requests FROM usage WHERE owner=? AND created>=?""",
+              (uid,time.time()-30*86400)).fetchone()
+        home = base/uid
+        return {**dict(counts), "ai":dict(ai), "period_days":30,
+                "storage_bytes":sum(p.stat().st_size for p in home.rglob("*") if p.is_file()),
+                "processing_seconds":sum(r["elapsed_s"] for r in running_history(uid))}
+
+    def running_history(uid):
+        worker = manager(uid)
+        for job in list(worker.jobs):
+            state = worker.get(job)
+            if state:
+                yield state
+
+    @app.post("/coach/{match}/{player}")
+    def coach(uid: User, match: str, player: str):
+        policy = subscription(uid)
+        if "ai" not in policy["features"]:
+            raise HTTPException(403,"AI requires Pro or Team")
+        secret = os.getenv("VOD_DEEPSEEK_KEY")
+        if not secret:
+            raise HTTPException(503,"DeepSeek not configured")
+        data = report(uid, match, player)
+        model = os.getenv("VOD_DEEPSEEK_MODEL","deepseek-chat")
+        data["structured_review"] = True
+        identity = {"model":model,"match":match,"player":player,"role":data.get("role_used"),
+                    "version":data.get("analysis_version"),"prompt":1,"decisions":data.get("decisions",[])[:24]}
+
+        def compute():
+            with connect() as db:
+                count = db.execute("SELECT count(*) FROM usage WHERE owner=? AND created>=?",
+                                   (uid,time.time()-30*86400)).fetchone()[0]
+                if count >= policy["ai"]:
+                    raise HTTPException(429, "AI request budget exhausted")
+                row = db.execute("INSERT INTO usage(owner,created) VALUES(?,?)",(uid,time.time())).lastrowid
+            llm.usage_data.set({})
+            try:
+                return llm.explain_demo(data,model=model,api_key=secret,provider="deepseek")
+            except (RuntimeError, ValueError, OSError) as exc:
+                raise HTTPException(502,"Unable to obtain validated review") from exc
+            finally:
+                tokens = llm.usage_data.get()
+                a,b = tokens.get("prompt_tokens"),tokens.get("completion_tokens")
+                with connect() as db:
+                    db.execute("UPDATE usage SET input=?,output=?,cost=? WHERE rowid=?", (a,b,billing.cost(a,b),row))
+
+        result, cached = caches[uid].get_or_compute("review", identity, compute)
+        return {**result,"cache_hit":cached}
 
     return app
