@@ -322,7 +322,7 @@ def test_3d_voice_cache_reports_empty_completed_extraction_without_source(tmp_pa
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
     match_id = "0123456789abcdef"
     app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())
-    root = Path(app.state.dirs["data"]) / "3d_voice" / match_id
+    root = server.ensure_dirs()["data"] / "3d_voice" / match_id
     root.mkdir(parents=True)
     (root / "complete.json").write_text(json.dumps([]), encoding="utf-8")
 
