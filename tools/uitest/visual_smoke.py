@@ -69,6 +69,25 @@ def verify(port):
                         pane.locator(".ti-preview svg circle").first
                     ).to_be_attached()
                 if name == "compare":
+                    before = page.locator("#compareResult h2").first.inner_text()
+                    current = page.input_value("#compareA")
+                    other = page.input_value("#compareB")
+                    target = page.locator("#compareA option").evaluate_all(
+                        "(opts,exclude)=>opts.find(o=>!exclude.includes(o.value))?.value",
+                        [current, other],
+                    )
+                    assert target and target not in (current, other)
+                    page.select_option("#compareA", value=target)
+                    assert page.input_value("#compareA") == target
+                    assert (
+                        page.locator("#compareResult h2").first.inner_text() != before
+                    )
+                    page.click('#nav [data-page="episodes"]')
+                    page.click('#nav [data-page="compare"]')
+                    assert (
+                        page.input_value("#compareA") == target
+                        and page.input_value("#compareB") == other
+                    )
                     expect(pane.locator(".duel-chart")).to_have_count(2)
                 assert pane.evaluate("""s => s.scrollWidth === s.clientWidth &&
                     document.documentElement.scrollWidth === innerWidth"""), (

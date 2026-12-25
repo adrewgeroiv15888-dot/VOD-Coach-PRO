@@ -1316,7 +1316,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             result = store.get(meta.get("match_id", ""), meta.get("steamid", ""))
             if result is None:
                 raise HTTPException(500, "Сохранённый результат анализа не найден в локальном хранилище")
-            return {"result": result}
+            return JSONResponse({"result": result})
         return {"result": j["result"]}
 
     @app.post("/api/jobs/{job_id}/cancel")
@@ -1349,7 +1349,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         r = store.get(match_id, steamid)
         if not r:
             raise HTTPException(404, "not found")
-        return r
+        return JSONResponse(r)
 
     @app.delete("/api/analyses/{match_id}/{steamid}")
     def del_analysis(match_id: str, steamid: str):
