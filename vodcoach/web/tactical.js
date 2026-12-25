@@ -434,7 +434,7 @@
     );
   }
   function weaponView() {
-    const rows = arsenal(selected);
+    const rows = arsenal(selected),awp=evidenceRows(["awp_shot"]);
     return (
       grid(
         ...rows
@@ -457,6 +457,7 @@
             ),
           ),
       ) +
+      (awp?box("После выстрела AWP",note("Смещение между двумя снимками по горизонтали. Смена угла и безопасность отхода требуют просмотра.")+awp):"")+
       box(
         "Сравнение оружия",
         note(
@@ -465,6 +466,12 @@
           `<div class="table-wrap"><table><thead><tr><th>Оружие</th><th>Выстрелы</th><th>Убийства</th><th>Смерти</th><th>Урон HP</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${gun(x.name)} ${esc(x.name)}</td><td>${analysis.shot_events?.length ? x.shots : "—"}</td><td>${x.k}</td><td>${x.d}</td><td>${analysis.damage_events?.length ? x.hp : "—"}</td></tr>`).join("")}</tbody></table></div>`,
       )
     );
+  }
+  function evidenceRows(kinds){
+    return (analysis.observations||[]).filter(d=>kinds.includes(d.kind)).map(d=>{
+      const label=d.kind==="inventory"?d.grenades.join(", "):d.distance_xy==null?"Смещение неизвестно":d.distance_xy+" ед. за "+d.elapsed+" с";
+      return `<div class="ti-row"><b>R${d.round} · ${esc(label)}</b><button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">2D</button><button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">3D</button><output></output></div>`;
+    }).join("");
   }
   function utility() {
     const u = analysis.personal_stats?.utility || {},
@@ -487,6 +494,7 @@
             Ослеплено: u.enemies_flashed,
           }) + go("demo", "Подробный отчёт"),
         ) +
+        box("Инвентарь перед смертью",note("Последний живой снимок за 0,25 с до события. Возможность броска не оценивалась.")+(evidenceRows(["inventory"])||note("Нет подтверждённых снимков с гранатами.")))+
         "</div>",
       box(
         "Траектории и последние точки",
@@ -633,7 +641,7 @@
       toolbar.className = "ti-row ti-actions";
       host.before(toolbar);
     }
-    const options = ["Все", "Эйс", "Мультикилл", "Клатч", "Первая дуэль", "Ошибка", "Смерть", "Тактика"];
+    const options = ["Все", "Эйс", "Мультикилл", "Клатч", "Первая дуэль", "Ошибка", "Смерть", "Тактика","Гранаты","AWP","Бомба"];
     toolbar.innerHTML = options
       .map((v, i) => `<button data-cat="${i}" class="${i ? "" : "active"}">${v}</button>`)
       .join("");
@@ -672,13 +680,20 @@
     };
   }
   function versus(a, b) {
-    const first = new Map();
-    for (const k of analysis.kills || [])
-      if (k.is_duel !== false && !first.has(k.round)) first.set(k.round, k);
+    const first = new Map(),rounds=new Map(analysis.rounds.map(r=>[r.round,r]));
+    const kills=(analysis.kills||[]).filter(k=>{
+      const r=rounds.get(k.round);
+      return r&&k.is_duel!==false&&(!k.phase||k.phase==="round")&&k.tick>=r.start_tick&&k.tick<=r.end_tick&&k.attacker_side!==k.victim_side;
+    }).sort((a,b)=>a.tick-b.tick);
+    for(const k of kills)if(!first.has(k.round))first.set(k.round,k);
     return grid(
       ...[a, b].map((x, i) => {
         const fights = [...first.values()].filter((k) => [k.attacker, k.victim].includes(x.id));
         const wins = count(fights, (k) => k.attacker === x.id);
+        const splits=Object.fromEntries(["T","CT"].map(side=>[side+" · K / D",count(kills,k=>k.attacker===x.id&&k.attacker_side===side)+" / "+count(kills,k=>k.victim===x.id&&k.victim_side===side)]));
+        const roles=[...new Set(archive.filter(r=>r.match_id===analysis.match_id&&r.steamid===x.id&&r.role_used).map(r=>r.role_used))];
+        if(x.id===selected&&analysis.role_used&&!roles.includes(analysis.role_used))roles.push(analysis.role_used);
+        const clips=fights.map(k=>`<div class="ti-row"><b>R${k.round} · ${k.attacker===x.id?"Фраг":"Смерть"}</b>${["2D","3D"].map(mode=>`<button data-proof="${mode}" data-focus="${esc(x.id)}" data-report-id="${esc(analysis.match_id)}" data-round="${k.round}" data-tick="${k.tick}">${mode}</button>`).join("")}<output></output></div>`).join("");
         return box(
           x.name,
           row(
@@ -687,7 +702,9 @@
           ) +
             note("Каждая ось · доля от лучшего значения пары") +
             metrics({ "K/D": x.kd, ADR: x.adr, "KAST %": x.kast, Рейтинг: x.rating }) +
-            note("Первые дуэли · " + wins + " из " + fights.length) +
+            note("Роль в отчёте · "+(roles.join(", ")||"не определена"))+
+            metrics(splits)+
+            (clips?`<details class="trend-proof"><summary>Первые дуэли · ${wins} из ${fights.length}</summary>${clips}</details>`:note("Нет первых дуэлей")) +
             bars(
               arsenal(x.id)
                 .filter((r) => r.k)
@@ -789,22 +806,23 @@
   }
   let pendingProof=0;
   async function replayProof(b){
-    const seq=++pendingProof,current=analysis,sid=selected;
+    const seq=++pendingProof,current=analysis,sid=selected,origin=active;
     const item={round:Number(b.dataset.round),tick:Number(b.dataset.tick)};
     const out=b.parentElement.querySelector("output");
     b.disabled=true;out.textContent="Открываю…";
     try{
       const id=b.dataset.reportId;
       const report=id===current.match_id?current:await api("/api/analyses/"+encodeURIComponent(id)+"/"+encodeURIComponent(sid));
-      if(seq!==pendingProof||analysis!==current||active!=="performance"||!b.isConnected)return;
+      if(seq!==pendingProof||analysis!==current||active!==origin||!b.isConnected)return;
       if(report.match_id!==id||report.steamid!==sid||!report.rounds.some(r=>r.round===item.round&&r.start_tick<=item.tick&&item.tick<=r.end_tick))throw Error("Отчёт изменился. Обнови историю.");
       if(report!==current){
         analysis=report;
         renderAnalysis();
       }
       out.textContent="";
-      if(b.dataset.proof==="2D")await jump2D(item);
-      else openRoundReplay(item.tick,item.round);
+      const focus=b.dataset.focus||sid;
+      if(b.dataset.proof==="2D")await jump2D(item,focus);
+      else openRoundReplay(item.tick,item.round,focus);
     }catch(err){out.textContent=err.message;status(err.message,"error")}
     finally{b.disabled=false}
   }

@@ -230,6 +230,10 @@ class Store:
                     for k in rd.get("kills", []):
                         if k.get("involves_player") and (rd["round"], k["tick"]) in responses:
                             k["trade_kill"] = True
+        if "observations" not in result and result.get("rounds"):
+            from .analyzers.observations import observations
+
+            result["observations"] = observations(result)
         return result
 
     def demo_sources(self, match_id: str) -> list[str]:

@@ -532,7 +532,13 @@ function renderTrainingPages(){
  $("#trainingPlan").querySelectorAll("[data-training-tick]").forEach(button=>button.addEventListener("click",()=>openReplayAtTick(button.dataset.trainingTick)));
  $("#goalContent").querySelectorAll("[data-training-tick]").forEach(button=>button.addEventListener("click",()=>openReplayAtTick(button.dataset.trainingTick)));
 }
-function renderComparePage(){const ctx=buildMatchTeamContext(),rows=["A","B"].flatMap(team=>playerTableRows(team,ctx).map(r=>({...r,steamid:r.id,team,kast:analysis.player_stats?.[r.id]?.kast,rating:analysis.player_stats?.[r.id]?.rating,utility:analysis.player_stats?.[r.id]?.utility_damage,rawImpact:r.kills+r.assists})));const pools=new Map();rows.forEach(r=>pools.set(r.team,(pools.get(r.team)||0)+r.rawImpact));rows.forEach(r=>{const total=pools.get(r.team)||0;r.points=total?Number((100*r.rawImpact/total).toFixed(1)):null});if(rows.length<2){$("#compareResult").innerHTML='<div class="empty">Для сравнения нужны данные минимум двух игроков.</div>';return}$("#compareA").innerHTML=rows.map(r=>'<option value="'+esc(r.steamid)+'">'+esc(r.name+" · "+r.team+" · "+r.steamid)+'</option>').join("");$("#compareB").innerHTML=rows.map(r=>'<option value="'+esc(r.steamid)+'">'+esc(r.name+" · "+r.team+" · "+r.steamid)+'</option>').join("");$("#compareA").value=rows[0].steamid;$("#compareB").value=rows[1].steamid;const draw=()=>{const x=rows.find(r=>r.steamid===$("#compareA").value),y=rows.find(r=>r.steamid===$("#compareB").value);if(!x||!y||x===y){$("#compareResult").textContent="Выбери двух разных игроков.";return}const metrics=[["Команда","team"],["Убийства","kills"],["Смерти","deaths"],["K/D","kd"],["Ассисты","assists"],["ADR","adr"],["KAST, %","kast"],["Рейтинг","rating"],["Урон гранатами","utility"],["Вклад по K+A*","points"]];$("#compareResult").innerHTML=(window.tactical?.versus(x,y)||"")+'<div class="table-wrap"><table><thead><tr><th>Метрика</th><th>'+esc(x.name)+'</th><th>'+esc(y.name)+'</th></tr></thead><tbody>'+metrics.map(([label,key])=>'<tr><td>'+label+'</td><td>'+esc(x[key]??"нет данных")+(key==="points"?"%":"")+'</td><td>'+esc(y[key]??"нет данных")+(key==="points"?"%":"")+'</td></tr>').join("")+'</tbody></table></div>'};$("#compareA").onchange=draw;$("#compareB").onchange=draw;draw()}
+let compareIdentity=null;
+function renderComparePage(){
+ const previous=compareIdentity===episodeKey()?[$("#compareA").value,$("#compareB").value]:[];
+ compareIdentity=episodeKey();
+ const ctx=buildMatchTeamContext(),rows=["A","B"].flatMap(team=>playerTableRows(team,ctx).map(r=>({...r,steamid:r.id,team,kast:analysis.player_stats?.[r.id]?.kast,rating:analysis.player_stats?.[r.id]?.rating,utility:analysis.player_stats?.[r.id]?.utility_damage,rawImpact:r.kills+r.assists})));const pools=new Map();rows.forEach(r=>pools.set(r.team,(pools.get(r.team)||0)+r.rawImpact));rows.forEach(r=>{const total=pools.get(r.team)||0;r.points=total?Number((100*r.rawImpact/total).toFixed(1)):null});if(rows.length<2){$("#compareResult").innerHTML='<div class="empty">Для сравнения нужны данные минимум двух игроков.</div>';return}$("#compareA").innerHTML=rows.map(r=>'<option value="'+esc(r.steamid)+'">'+esc(r.name+" · "+r.team+" · "+r.steamid)+'</option>').join("");$("#compareB").innerHTML=rows.map(r=>'<option value="'+esc(r.steamid)+'">'+esc(r.name+" · "+r.team+" · "+r.steamid)+'</option>').join("");const preferred=rows.find(r=>r.id===previous[0])||rows.find(r=>r.id===selected)||rows[0];
+ $("#compareA").value=preferred.id;
+ $("#compareB").value=(rows.find(r=>r.id===previous[1]&&r!==preferred)||rows.find(r=>r!==preferred)).id;const draw=()=>{const x=rows.find(r=>r.steamid===$("#compareA").value),y=rows.find(r=>r.steamid===$("#compareB").value);if(!x||!y||x===y){$("#compareResult").textContent="Выбери двух разных игроков.";return}const metrics=[["Команда","team"],["Убийства","kills"],["Смерти","deaths"],["K/D","kd"],["Ассисты","assists"],["ADR","adr"],["KAST, %","kast"],["Рейтинг","rating"],["Урон гранатами","utility"],["Вклад по K+A*","points"]];$("#compareResult").innerHTML=(window.tactical?.versus(x,y)||"")+'<div class="table-wrap"><table><thead><tr><th>Метрика</th><th>'+esc(x.name)+'</th><th>'+esc(y.name)+'</th></tr></thead><tbody>'+metrics.map(([label,key])=>'<tr><td>'+label+'</td><td>'+esc(x[key]??"нет данных")+(key==="points"?"%":"")+'</td><td>'+esc(y[key]??"нет данных")+(key==="points"?"%":"")+'</td></tr>').join("")+'</tbody></table></div>'};$("#compareA").onchange=draw;$("#compareB").onchange=draw;draw()}
 function renderPageEmptyState(name){
  if(analysis)return;
  const messages={
@@ -769,10 +775,11 @@ function episodeWindow(item){
  return {tick,round:Number(rd.round),player:String(selected),start:Math.max(rd.start_tick,tick-6*rate),end:Math.min(rd.end_tick,tick+5*rate)};
 }
 function openReplayAtTick(tick){return openRoundReplay(tick,null)}
-function openRoundReplay(tick,round){
+function openRoundReplay(tick,round,focus=selected){
  const rd=analysis?.rounds.find(r=>(round==null||Number(r.round)===Number(round))&&r.start_tick<=Number(tick)&&r.end_tick>=Number(tick));
  if(!rd||!analysis.match_id)return;
  const query=new URLSearchParams({...episodeWindow({round:rd.round,tick}),match_id:analysis.match_id});
+ if(focus!=null)query.set("player",String(focus));
  const demo=replaySource();
  if(demo)query.set("demo",demo);
  page("3d","episode");
@@ -784,11 +791,13 @@ function renderCoachEpisodes(){
  const host=$("#coachEpisodes"),results=episodeResults.get(episodeKey());
  if(!host)return;
  host.innerHTML=results?.size?[...results.values()].join(""):'В «Ключевых моментах» выбери эпизод и нажми «Разобрать с AI». Здесь появятся ответы для выбранного игрока.';
- host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>openReplayAtTick(b.dataset.coachEpisodeTick));
+ host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>openRoundReplay(b.dataset.coachEpisodeTick,b.dataset.round));
  host.querySelectorAll("[data-coach-flat]").forEach(b=>b.onclick=()=>jump2D({round:b.dataset.round,tick:b.dataset.coachFlat}));
 }
-async function jump2D(item){
- stopReplay2D();roundNum=Number(item.round);replaySelected=String(selected);page("replay","seek");await setupReplay();
+async function jump2D(item,focus=selected){
+ const current=analysis;
+ stopReplay2D();roundNum=Number(item.round);replaySelected=String(focus);page("replay","seek");await setupReplay();
+ if(current!==analysis||roundNum!==Number(item.round)||$("#page-replay").classList.contains("hidden"))return;
  setReplayElapsed((episodeWindow(item).start-replayRoundStart)/replayTickRate);
 }
 async function reviewMoment(item,button){
@@ -804,19 +813,19 @@ async function reviewMoment(item,button){
   const position_samples=recent.filter(s=>String(s.steamid)===sid).filter((s,i,a)=>i%4===0||i===a.length-1);
   const before=recent.filter(s=>s.tick<item.tick);
   const focus=before.filter(s=>String(s.steamid)===sid).at(-1),start=rd?.freeze_end_tick??rd?.start_tick;
-  const round_kills=analysis.kills.filter(k=>Number(k.round)===Number(item.round)&&k.tick<=windowTicks.end);
+  const round_kills=analysis.kills.filter(k=>Number(k.round)===Number(item.round)&&(!k.phase||k.phase==="round")&&k.tick>=rd.start_tick&&k.tick<=windowTicks.end);
   const finding={title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
    time_in_round:start==null?null:(item.tick-start)/rate,position_samples,round_kills,
-   metrics:{episode:windowTicks,shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
+   metrics:{episode:windowTicks,observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
     before_contact:before.filter(s=>s.tick===before.at(-1)?.tick),buy:analysis.item_events?.find(e=>e.round==item.round&&String(e.fields?.steamid)===sid)?.fields},
-   grenade_events:(analysis.grenade_trajectories||[]).filter(g=>g.start_tick<=item.tick&&g.start_tick>=item.tick-rate*15).map(({points,...event})=>event).slice(-12),
+   grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
    evidence:round_kills.filter(k=>k.tick==item.tick),alternatives:[]};
   if(!position_samples.length&&!finding.evidence.length&&!shots.length&&!hits.length)throw Error("Недостаточно данных для разбора этого эпизода");
   const result=await api("/api/explain-moment",{method:"POST",body:{finding}});
   if(episodeKey()!==key)return;
   if(!result.text?.trim())throw Error("Провайдер вернул пустой ответ");
   if(!episodeResults.has(key))episodeResults.set(key,new Map());
-  episodeResults.get(key).set(item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>Подтверждённые факты · '+esc(round_kills.filter(k=>k.tick==item.tick).map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'">3D Replay</button></article>');
+  episodeResults.get(key).set(item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>Подтверждённые факты · '+esc(round_kills.filter(k=>k.tick==item.tick).map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
   renderCoachEpisodes();button.textContent="Разобрать снова";out.innerHTML='<button class="secondary">Открыть разбор у тренера</button>';
   out.insertAdjacentHTML("beforeend",'<p style="white-space:pre-wrap">'+esc(result.text)+'</p>');out.firstChild.onclick=()=>{page("coach");$("#coachEpisodes").scrollIntoView()};
  }catch(e){button.textContent="Повторить";out.textContent=e.message}finally{button.disabled=false}
@@ -843,18 +852,31 @@ function renderDeathReviews(){
  const signals=(analysis?.error_timeline||[]).filter(item=>item&&item.is_error===true&&item.tick!=null);
  for(const item of signals.slice(0,12))moments.push({category:5,round:item.round,tick:item.tick,title:item.title||"Тактический сигнал",summary:item.summary||"Подтверждённый сигнал из временной шкалы."});
  for(const r of analysis?.personal_stats?.death_reviews||[])if(r.tick!=null)moments.push({category:6,round:r.round,tick:r.tick,title:r.review_category||"Смерть",summary:r.outcome_note||"Проверь позицию перед контактом и возможность размена."});
+ const labels={planted:"Установка бомбы",defuse_start:"Начало обезвреживания",defused:"Бомба обезврежена",defuse_aborted:"Обезвреживание прервано"};
+ for(const d of analysis.observations||[]){
+  if(d.player!==selected)continue;
+  const event={round:d.round,tick:d.tick};
+  if(d.kind==="inventory")moments.push({...event,category:8,title:"Гранаты перед смертью",summary:"Последний живой снимок · "+d.grenades.join(", ")+". Проверь, было ли время для броска."});
+  if(d.kind==="throw")moments.push({...event,category:8,title:"Бросок · "+d.grenade,summary:"Траектория из DEM. Проверь тайминг относительно выхода команды."});
+  if(d.kind==="awp_shot")moments.push({...event,category:9,title:"Выстрел AWP",summary:d.distance_xy==null?"Недостаточно данных для оценки смещения.":"Смещение по горизонтали "+d.distance_xy+" ед. за "+d.elapsed+" с. Видимость угла требует проверки."});
+  if(labels[d.kind])moments.push({...event,category:10,title:labels[d.kind],summary:"Событие бомбы из DEM. Проверь оставшееся время и позиции партнёров."});
+ }
  const unique=new Map();for(const item of moments){const key=String(item.round)+":"+String(item.tick);if(!unique.has(key))unique.set(key,{...item,categories:[]});
- if(item.category)unique.get(key).categories.push(item.category);}
+ if(item.category){
+ const existing=unique.get(key);
+ if(item.category>=8&&existing.title!==item.title)existing.summary+=" "+item.summary;
+ existing.categories.push(item.category);
+ }}
  const rows=[...unique.values()].sort((a,b)=>Number(a.round||0)-Number(b.round||0)||Number(a.tick||0)-Number(b.tick||0));
  host.innerHTML=rows.map((item,i)=>{
  const rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round)),t=Math.max(0,Math.floor((item.tick-(rd?.freeze_end_tick??rd?.start_tick??0))/(analysis.tick_rate||64)));
  const label="Раунд "+item.round+" · "+Math.floor(t/60)+":"+String(t%60).padStart(2,"0")+" · "+(analysis.players?.[selected]?.name||selected)+" · "+item.title;
- return `<div class="evidence ti-moment" data-kind="${esc(item.title)}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><button class="btn" data-review="${i}" data-label="${esc(label)}">AI-разбор · Разобрать эпизод</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}">Смотреть в 3D</button><output aria-live="polite"></output></div>`
+ return `<div class="evidence ti-moment" data-kind="${esc(item.title)}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><button class="btn" data-review="${i}" data-label="${esc(label)}">AI-разбор · Разобрать эпизод</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}" data-round="${esc(item.round)}">Смотреть в 3D</button><output aria-live="polite"></output></div>`
  }).join("")||"Нет подтверждённых эпизодов.";
  window.tactical?.catalog(host);
  host.querySelectorAll("[data-review]").forEach(b=>b.onclick=()=>reviewMoment(rows[b.dataset.review],b));
  host.querySelectorAll("[data-flat]").forEach(b=>b.onclick=()=>jump2D(rows[b.dataset.flat]));
- host.querySelectorAll("[data-key-moment-tick]").forEach(button=>button.addEventListener("click",()=>openReplayAtTick(button.dataset.keyMomentTick)));
+ host.querySelectorAll("[data-key-moment-tick]").forEach(button=>button.addEventListener("click",()=>openRoundReplay(button.dataset.keyMomentTick,button.dataset.round)));
 }
 let replayMapRequest=0;
 async function loadReplayLayers(mapName){
