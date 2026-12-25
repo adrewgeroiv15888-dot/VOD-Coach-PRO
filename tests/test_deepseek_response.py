@@ -125,8 +125,9 @@ def test_round_roles_in_structured_prompt(monkeypatch):
     monkeypatch.setattr(llm, "_cloud_text", lambda payload, *args: captured.append(payload) or '{"text":"Разбор","priorities":[],"references":[]}')
     llm.explain_demo(
         {"rounds": [{"round": 1, "kills": []}], "players": {}, "steamid": "1",
-         "structured_review": True, "round_roles": {"1": "awper"}, "role_used": "entry"},
+         "postplants": [{"round": 1, "ct": 3}], "structured_review": True, "round_roles": {"1": "awper"}, "role_used": "entry"},
         api_key="test-key", provider="deepseek",
     )
     assert '"round_roles": {"1": "awper"}' in captured[0]["prompt"]
     assert "round_roles" in captured[0]["system"]
+    assert '"postplants": [{"round": 1, "ct": 3}]' in captured[0]["prompt"]

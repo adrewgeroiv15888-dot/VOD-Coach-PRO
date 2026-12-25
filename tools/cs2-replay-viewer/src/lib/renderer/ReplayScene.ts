@@ -617,14 +617,22 @@ export class ReplayScene {
   readonly assetReport:string[]=[];
   private inspectMaterials(root:Object3D,label:string) {
     const mats=new Set<Material>();
-    let missingUV=0;
-    root.traverse(obj=>{
-      if(obj instanceof Mesh)for(const m of Array.isArray(obj.material)?obj.material:[obj.material]){
-        mats.add(m);
-        if(m.map&&!obj.geometry.getAttribute("uv"))missingUV++;
+    const missing = new Map<string, number>();
+    root.traverseVisible(obj => {
+      if (!(obj instanceof Mesh)) return;
+      const slots = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const material of slots) {
+        mats.add(material);
+        const map = (material as MeshStandardMaterial).map;
+        if (!map) continue;
+        // glTF KHR_texture_transform can select a non-default UV channel.
+        const uv = map.channel ? 'uv' + map.channel : 'uv';
+        if (!obj.geometry.getAttribute(uv)) missing.set(uv, (missing.get(uv) ?? 0) + 1);
       }
     });
-    if(missingUV)this.assetReport.push(label+' · нет UV у мешей: '+missingUV);
+    for (const [channel, count] of missing) {
+      this.assetReport.push(label + ' · отсутствует канал ' + channel + ' для цветовой текстуры, привязок: ' + count);
+    }
     let mapped=0;
     for(const material of mats){
       const texture=(material as MeshStandardMaterial).map;

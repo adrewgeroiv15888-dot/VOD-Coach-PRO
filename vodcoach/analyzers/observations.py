@@ -141,3 +141,122 @@ def observations(report):
                 grenade=event.get("type"),
             )
     return sorted(result, key=lambda r: (r["round"], r["tick"]))
+
+
+def postplants(report, *, team_context=False):
+    """Player context at confirmed plants. No inference about intent or line of sight."""
+    rate, sid = report.get("tick_rate"), report.get("steamid")
+    if (
+        (not sid and not team_context)
+        or not isinstance(rate, (int, float))
+        or not isfinite(rate)
+        or rate <= 0
+    ):
+        return []
+    rounds = {r["round"]: r for r in report.get("rounds") or []}
+    planted = {}
+    for e in report.get("bomb_events") or []:
+        n, t = e.get("round"), e.get("tick")
+        rd = rounds.get(n)
+        if (
+            rd
+            and e.get("event_type") == "planted"
+            and isinstance(t, int)
+            and rd["start_tick"] <= t <= rd["end_tick"]
+            and (n not in planted or t < planted[n]["tick"])
+        ):
+            planted[n] = e
+    if not planted:
+        return []
+    frames = defaultdict(dict)
+    for p in report.get("map_snapshots") or []:
+        n, t = p.get("round"), p.get("tick")
+        if (
+            n in planted
+            and isinstance(t, int)
+            and rounds[n]["start_tick"] <= t
+            and 0 <= planted[n]["tick"] - t <= rate / 4
+            and p.get("steamid")
+        ):
+            frames[n].setdefault(t, {})
+            frames[n][t][p["steamid"]] = p
+
+    rows = []
+    for n, plant in sorted(planted.items()):
+        tick, rd = plant["tick"], rounds[n]
+        end = rd["end_tick"]
+        side = rd.get("player_side")
+        sample = max(frames[n], default=None)
+        players = frames[n].get(sample, {})
+        me = players.get(sid, {})
+        deaths = {
+            k["victim"]
+            for k in report.get("kills") or []
+            if k.get("round") == n
+            and k.get("victim")
+            and isinstance(k.get("tick"), int)
+            and rd["start_tick"] <= k["tick"] <= tick
+        }
+        alive = False if sid in deaths else me.get("is_alive")
+
+        def living(team, players=players, deaths=deaths):
+            group = [p for p in players.values() if p.get("side") == team]
+            if len(group) == 5 and all(
+                isinstance(p.get("is_alive"), bool) for p in group
+            ):
+                return sum(p["is_alive"] and p["steamid"] not in deaths for p in group)
+            return None
+
+        if team_context:
+            rows.append(
+                {
+                    "round": n,
+                    "tick": tick,
+                    "site": plant.get("site"),
+                    "ct": living("CT"),
+                    "t": living("T"),
+                }
+            )
+            continue
+        contacts = []
+        for hit in report.get("damage_events") or []:
+            f = hit.get("fields") or {}
+            t = hit.get("tick")
+            if (
+                hit.get("round") == n
+                and isinstance(t, int)
+                and tick <= t <= end
+                and {f.get("attacker_side"), f.get("victim_side")} == {"CT", "T"}
+                and sid in (f.get("attacker_steamid"), f.get("victim_steamid"))
+                and (f.get("dmg_health") or 0) > 0
+            ):
+                contacts.append(t)
+        defuses = [
+            e["tick"]
+            for e in report["bomb_events"]
+            if e.get("round") == n
+            and e.get("event_type") == "defuse_start"
+            and e.get("player_steamid") == sid
+            and isinstance(e.get("tick"), int)
+            and tick <= e["tick"] <= end
+        ]
+        rows.append(
+            {
+                "round": n,
+                "tick": tick,
+                "player": sid,
+                "side": side,
+                "site": plant.get("site"),
+                "sample_tick": sample,
+                "alive": alive,
+                "ct": living("CT"),
+                "t": living("T"),
+                "kit": me.get("has_defuser") if side == "CT" and alive else None,
+                "first_damage_s": round((min(contacts) - tick) / rate, 2)
+                if contacts and alive
+                else None,
+                "defuse_starts": len(set(defuses)),
+                "won": rd.get("won"),
+            }
+        )
+    return rows

@@ -634,6 +634,87 @@
       )
     );
   }
+  function postplantView() {
+    const rows = analysis.postplants || [];
+    if (!rows.length) return "";
+    const aliveCT = rows.filter((v) => v.side === "CT" && v.alive === true);
+    const aliveT = rows.filter((v) => v.side === "T" && v.alive === true);
+    const stat = (list) =>
+      count(list, (v) => v.won === true) + " / " + count(list, (v) => typeof v.won === "boolean");
+    const headers = [
+      "Раунд",
+      "Плент",
+      "CT : T",
+      "Игрок",
+      "Набор",
+      "Урон через",
+      "Попытки дефьюза",
+      "Итог",
+      "Просмотр",
+    ];
+    const yes = (v) => (v == null ? "—" : v ? "Да" : "Нет");
+    return box(
+      "После установки бомбы",
+      metrics({
+        Установок: rows.length,
+        "CT · победы / раунды": stat(aliveCT),
+        "T · победы / раунды": stat(aliveT),
+      }) +
+        note(
+          "В сводке побед учтены только раунды с известным исходом, где игрок был жив при установке. Составы — по последнему кадру за 0,25 с. Время до первого нанесённого или полученного урона противника не показывает момент обнаружения.",
+        ) +
+        `<div class="table-wrap"><table id="postplants"><thead><tr>${headers.map((h) => "<th>" + h + "</th>").join("")}</tr></thead><tbody>${rows
+          .map(
+            (v) => `<tr>
+      <td>R${Number(v.round)} · ${esc(v.side || "—")}</td><td>${esc(v.site || "—")}</td><td>${esc(v.ct ?? "—")} : ${esc(v.t ?? "—")}</td>
+      <td>${v.alive == null ? "—" : v.alive ? "Жив" : "Погиб"}</td><td>${yes(v.kit)}</td><td>${v.first_damage_s == null ? "—" : Number(v.first_damage_s) + " с"}</td>
+      <td>${v.side === "CT" && v.alive ? Number(v.defuse_starts) : "—"}</td><td>${v.won == null ? "—" : v.won ? "Победа" : "Поражение"}</td>
+      <td>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-report-id="${esc(analysis.match_id)}" data-round="${Number(v.round)}" data-tick="${Number(v.tick)}">${mode}</button>`).join(" ")} <button data-plant="${Number(v.round)}">Сравнить</button><output></output></td></tr>`,
+          )
+          .join("")}</tbody></table></div><div id="plant-examples" aria-live="polite"></div>`,
+    );
+  }
+  async function comparePlant(button) {
+    const target = q("#plant-examples");
+    const plant = analysis.postplants.find((v) => v.round === Number(button.dataset.plant));
+    const box = document.createElement("div");
+    target.replaceChildren(box);
+    box.textContent = "Поиск по библиотеке…";
+    box.scrollIntoView({ block: "nearest" });
+    try {
+      const result = await api("/api/pro-knowledge/similar", {
+        method: "POST",
+        body: {
+          context: { map: analysis.map_name, match_id: analysis.match_id, postplant: plant },
+          limit: 5,
+        },
+      });
+      if (!box.isConnected) return;
+      box.innerHTML =
+        note("Раунд " + plant.round + " · " + (result.warning || result.method)) +
+        (result.matches.length
+          ? result.matches
+              .map(
+                ({
+                  episode: e,
+                }) => `<article class="evidence"><b>${esc(e.map)} · R${Number(e.round)} · ${esc(e.postplant.site)} · CT ${Number(e.postplant.ct)} / T ${Number(e.postplant.t)}</b>
+      <p>${esc(e.team || "Команда не указана")} · Победитель ${esc(e.side_winner || "—")} · ${esc(e.source_file || e.match_id)}</p>
+      ${(e.facts?.kill_events || [])
+        .filter((k) => k.tick >= e.postplant.tick && k.tick <= e.end_tick)
+        .map(
+          (k) =>
+            `<div>Тик ${Number(k.tick)} · ${esc(k.attacker)} → ${esc(k.victim)} · ${esc(k.weapon)}</div>`,
+        )
+        .join("")}</article>`,
+              )
+              .join("")
+          : note("Совпадений в других матчах нет. Для старых источников нужен повторный импорт.")) +
+        go("knowledge");
+      box.scrollIntoView({ block: "nearest" });
+    } catch (err) {
+      box.textContent = err.message;
+    }
+  }
   function tactics() {
     const p = analysis.personal_stats || {},
       u = p.situations || {},
@@ -671,7 +752,9 @@
           metrics({ Размены: u.trade_kills, Клатчи: u.clutch_rounds, "Победы 1vX": u.clutch_wins }) +
             go("episodes"),
         ),
-      ) + decisions()
+      ) +
+      postplantView() +
+      decisions()
     );
   }
   const roleNames = {
@@ -950,6 +1033,7 @@
     lead: "Первый фраг в проигранном раунде",
     spacing: "Смерть без размена · союзник от 650 ед.",
     reply: "Ответный фраг",
+    after_plant: "Игрок жив при установке · раунд проигран",
   };
   function development() {
     if (seriesError)
@@ -1007,14 +1091,17 @@
           "Урон гранат / матч": mean("utility"),
           "Победы CT": fraction((r) => r.outcomes.CT),
           "Победы T": fraction((r) => r.outcomes.T),
+          "После установки CT": fraction((r) => r.postplant?.CT || []),
+          "После установки T": fraction((r) => r.postplant?.T || []),
         }),
       );
     }
     const cards = Object.entries(signals).map(([kind, title]) => {
-      const matches = sample.filter((r) => r.evidence.some((e) => e.kind === kind));
+      const eligible = kind === "after_plant" ? sample.filter((r) => r.postplant) : sample;
+      const matches = eligible.filter((r) => r.evidence.some((e) => e.kind === kind));
       return box(
         title,
-        note("Матчей с событием · " + matches.length + " из " + sample.length) +
+        note("Матчей с событием · " + matches.length + " из " + eligible.length) +
           matches
             .map((r) => {
               const items = r.evidence.filter((e) => e.kind === kind);
@@ -1158,6 +1245,18 @@
       .map((x) => x.querySelector("b")?.textContent)
       .filter(Boolean);
     if (!tasks.length || !selected) return "";
+    for (const side of ["CT", "T"]) {
+      const lost = (analysis.postplants || []).filter((v) => v.alive && v.side === side && v.won === false);
+      if (lost.length >= 2)
+        tasks.push(
+          (side === "CT" ? "Сравни подходы к ретейку" : "Сравни позиции защиты бомбы") +
+            " · " +
+            lost
+              .slice(0, 3)
+              .map((v) => "R" + v.round)
+              .join(", "),
+        );
+    }
     const today = new Date(),
       monday = new Date(today);
     monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
@@ -1288,6 +1387,7 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.plant) return comparePlant(b);
     if (b.dataset.proof) return replayProof(b);
     if (b.hasAttribute("data-reload-series")) {
       loadSeries();

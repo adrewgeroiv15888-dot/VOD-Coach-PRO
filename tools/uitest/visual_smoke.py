@@ -73,6 +73,14 @@ def verify(port):
                 if name == "tactical":
                     known = page.evaluate("""analysis.rounds.filter(
                         r => ["CT","T"].includes(r.player_side) && r.won != null).length""")
+                    if page.evaluate("analysis.postplants?.length"):
+                        expect(pane.locator("#postplants tbody tr")).to_have_count(
+                            page.evaluate("analysis.postplants.length")
+                        )
+                        with page.expect_response("**/api/pro-knowledge/similar") as response:
+                            pane.locator("[data-plant]").first.click()
+                        assert response.value.ok
+                        expect(pane.locator("#plant-examples button")).to_be_visible()
                     assert known > 0
                     expect(pane.locator(".side-rounds button")).to_have_count(known)
                 if name == "replay":

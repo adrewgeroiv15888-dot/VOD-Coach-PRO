@@ -809,6 +809,8 @@ async function reviewMoment(item,button){
  try{
   const rate=analysis.tick_rate||64,rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
   const windowTicks=episodeWindow(item);
+  const plant=(analysis.postplants||[]).find(d=>d.round===item.round&&d.tick<=item.tick);
+  const postplant=plant?{tick:plant.tick,site:plant.site,side:plant.side,alive:plant.alive,kit:plant.kit,ct:plant.ct,t:plant.t,sample_tick:plant.sample_tick}:undefined;
   const inside=e=>Number(e.round)===Number(item.round)&&e.tick>=windowTicks.start&&e.tick<=windowTicks.end;
   const shots=(analysis.shot_events||[]).filter(e=>inside(e)&&String(e.fields?.steamid)===sid);
   const hits=(analysis.damage_events||[]).filter(e=>inside(e)&&[e.fields?.attacker_steamid,e.fields?.victim_steamid].map(String).includes(sid));
@@ -819,7 +821,7 @@ async function reviewMoment(item,button){
   const round_kills=analysis.kills.filter(k=>Number(k.round)===Number(item.round)&&(!k.phase||k.phase==="round")&&k.tick>=rd.start_tick&&k.tick<=windowTicks.end);
   const finding={title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
    time_in_round:start==null?null:(item.tick-start)/rate,position_samples,round_kills,
-   metrics:{episode:windowTicks,observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
+   metrics:{episode:windowTicks,postplant,observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
     before_contact:before.filter(s=>s.tick===before.at(-1)?.tick),buy:analysis.item_events?.find(e=>e.round==item.round&&String(e.fields?.steamid)===sid)?.fields},
    grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
    evidence:round_kills.filter(k=>k.tick==item.tick),alternatives:[]};
@@ -863,6 +865,10 @@ function renderDeathReviews(){
   if(d.kind==="throw")moments.push({...event,category:8,title:"Бросок · "+d.grenade,summary:"Траектория из DEM. Проверь тайминг относительно выхода команды."});
   if(d.kind==="awp_shot")moments.push({...event,category:9,title:"Выстрел AWP",summary:d.distance_xy==null?"Недостаточно данных для оценки смещения.":"Смещение по горизонтали "+d.distance_xy+" ед. за "+d.elapsed+" с. Видимость угла требует проверки."});
   if(labels[d.kind])moments.push({...event,category:10,title:labels[d.kind],summary:"Событие бомбы из DEM. Проверь оставшееся время и позиции партнёров."});
+ }
+ for(const d of analysis.postplants||[]){
+  if(d.player!==selected||!d.alive||!["CT","T"].includes(d.side))continue;
+  moments.push({round:d.round,tick:d.tick,category:10,title:d.side==="CT"?"Ситуация для ретейка":"Защита после установки",summary:"Плент "+(d.site||"—")+" · CT "+(d.ct??"—")+" / T "+(d.t??"—")+". Проверь доступную информацию и позиции союзников."});
  }
  const unique=new Map();for(const item of moments){const key=String(item.round)+":"+String(item.tick);if(!unique.has(key))unique.set(key,{...item,categories:[]});
  if(item.category){

@@ -40,6 +40,21 @@ def project(report: dict) -> dict:
             record("lead", clip)
         if clip["kind"] == "trade":
             record("reply", clip, clip["response_seconds"])
+    postplant = {"CT": [0, 0], "T": [0, 0]}
+    for event in report.get("postplants") or []:
+        side = event.get("side")
+        if (
+            event.get("player") != sid
+            or event.get("alive") is not True
+            or side not in postplant
+            or not isinstance(event.get("won"), bool)
+        ):
+            continue
+        postplant[side][1] += 1
+        if event["won"]:
+            postplant[side][0] += 1
+        else:
+            record("after_plant", event)
     for death in stats.get("death_reviews") or []:
         pos = death.get("position_context") or {}
         distance = pos.get("nearest_teammate_distance")
@@ -79,5 +94,6 @@ def project(report: dict) -> dict:
         "survived": played - len(deaths) if complete else None,
         "played": played,
         "outcomes": outcomes,
+        "postplant": postplant if "postplants" in report else None,
         "evidence": evidence,
     }

@@ -134,6 +134,15 @@ def test_timeline_provenance_and_clips(parsed):
         assert row["round"] == event["round_id"]
         rd = rounds[row["round"]]
         assert rd["start_tick"] <= event["tick"] <= rd["end_tick"]
+    from vodcoach.pro_knowledge import extract_episodes
+    indexed = {e["round"]: e["postplant"] for e in extract_episodes(parsed, DEMO.name)
+               if e["kind"] == "round_context" and e.get("postplant")}
+    expected = {e["round"] for e in parsed.bomb_events if e["event_type"] == "planted"
+                and e["round"] in rounds and rounds[e["round"]]["start_tick"] <= e["tick"] <= rounds[e["round"]]["end_tick"]}
+    assert expected == set(indexed) == {e["round"] for e in data["postplants"]}
+    for plant in data["postplants"]:
+        assert plant["player"] == player
+        assert all(indexed[plant["round"]][key] == plant[key] for key in ("tick", "site", "ct", "t"))
     for clip in data["decisions"]:
         assert clip["player"] == player
         assert clip["start"] <= clip["tick"] <= clip["end"]

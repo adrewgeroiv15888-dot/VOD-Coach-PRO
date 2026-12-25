@@ -60,9 +60,10 @@ class AnalysisResult:
                 "raw_events": self.raw_events, "event_counts": self.event_counts}
 
 
-        from .analyzers.observations import observations
+        from .analyzers.observations import observations, postplants
 
         result["observations"] = observations(result)
+        result["postplants"] = postplants(result)
         result["timeline"] = timeline(result)
         result["decisions"] = decisions(result)
         return result

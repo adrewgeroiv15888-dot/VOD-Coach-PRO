@@ -494,6 +494,8 @@ function setRound(roundNumber: number) {
 }
 
 async function loadReplay(demoPath: string, matchId = '') {
+  // Switching during export would strip PBR texture slots in the analysis loader.
+  renderModeButton.disabled = true;
   activeDemoPath = demoPath;
   try {
     canvas.style.visibility = "visible";
@@ -680,7 +682,9 @@ async function loadReplay(demoPath: string, matchId = '') {
       status.textContent = 'Модели агентов не загружены; доступны тактические фигуры. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
-    status.textContent+=" · "+scene.assetReport.join(" · ");
+    assetStatus = [status.textContent, ...scene.assetReport].filter(Boolean).join(" · ");
+    status.textContent = assetStatus;
+    renderModeButton.disabled = false;
   } catch (error) {
     showError(error instanceof Error ? error.message : String(error));
   }
@@ -710,6 +714,7 @@ function animationFrame(now: number) {
 }
 
 let analysisView = false;
+let assetStatus = "";
 const renderModeButton = $('render-mode') as HTMLButtonElement;
 renderModeButton.classList.add('active');
 renderModeButton.addEventListener('click', () => {
@@ -719,7 +724,7 @@ renderModeButton.addEventListener('click', () => {
   renderModeButton.textContent = analysisView ? 'Аналитический режим' : 'Режим CS2';
   status.textContent = analysisView
     ? 'Аналитический режим: упрощённые материалы для читаемости'
-    : 'Визуальный режим: PBR-материалы, освещение и тени';
+    : assetStatus;
 });
 
 $('crosscheck').addEventListener('click', async () => {

@@ -64,3 +64,55 @@ def test_only_selected_player_events_within_round():
         ],
     }
     assert [r["kind"] for r in observations(report)] == ["throw", "planted"]
+
+
+def test_postplants_ignore_stale_frames_friendly_damage_and_duplicate_events():
+    from vodcoach.analyzers.observations import postplants
+
+    plant = {"round": 1, "tick": 100, "event_type": "planted", "site": "B"}
+    frame = {
+        "round": 1,
+        "tick": 90,
+        "side": "CT",
+        "is_alive": True,
+        "has_defuser": True,
+    }
+    hit = {
+        "attacker_steamid": "p",
+        "victim_steamid": "v",
+        "attacker_side": "CT",
+        "dmg_health": 7,
+    }
+    report = {
+        "steamid": "p",
+        "tick_rate": 64,
+        "rounds": [
+            {
+                "round": 1,
+                "start_tick": 50,
+                "end_tick": 250,
+                "player_side": "CT",
+                "won": True,
+            }
+        ],
+        "bomb_events": [
+            plant,
+            plant,
+            dict(plant, tick=280),
+            dict(plant, tick=200, player_steamid="p", event_type="defuse_start"),
+        ],
+        "map_snapshots": [dict(frame, steamid=s) for s in "pabcd"]
+        + [dict(frame, tick=102, steamid="p")],
+        "damage_events": [
+            {"round": 1, "tick": t, "fields": dict(hit, victim_side=side)}
+            for t, side in [(90, "T"), (110, "CT"), (164, "T"), (260, "T")]
+        ],
+    }
+    (row,) = postplants(report)
+    assert row["first_damage_s"] == 1 and row["ct"] == 5 and row["t"] is None
+    assert row["kit"] and row["defuse_starts"] == 1 and row["sample_tick"] == 90
+    report["kills"] = [{"round": 1, "tick": 99, "victim": "p"}]
+    (row,) = postplants(report)
+    assert not row["alive"] and row["ct"] == 4 and row["first_damage_s"] is None
+    report.update(kills=[], map_snapshots=[dict(frame, tick=51, steamid="p")])
+    assert postplants(report)[0]["alive"] is None

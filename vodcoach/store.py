@@ -234,6 +234,9 @@ class Store:
             from .analyzers.observations import observations
 
             result["observations"] = observations(result)
+        if "postplants" not in result and result.get("rounds"):
+            from .analyzers.observations import postplants
+            result["postplants"] = postplants(result)
         return result
 
     def demo_sources(self, match_id: str) -> list[str]:

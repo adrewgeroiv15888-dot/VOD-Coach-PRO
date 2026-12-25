@@ -728,6 +728,11 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                 "При разборе этих раундов они приоритетнее общей роли. Это контекст задачи, "
                 "а не доказательство конкретных намерений или действий."
             )
+        if analysis.get("postplants"):
+            payload["system"] += (" postplants — установки бомбы. ct и t — живые на ближайшем снимке, "
+                "first_damage_s — секунды до нанесённого или полученного урона противника. "
+                "Не приравнивай урон к первому визуальному контакту. Не оценивай ретейк погибшего до установки игрока.")
+            payload["prompt"] += "\n" + json.dumps({"postplants": analysis["postplants"][:64]}, ensure_ascii=False)
         payload["prompt"] += "\n" + json.dumps({"round_roles": analysis.get("round_roles") or {}, "evidence": evidence, "role": analysis.get("role_used"),
                                                    "question": str(analysis.get("question", ""))[:400]}, ensure_ascii=False)
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
