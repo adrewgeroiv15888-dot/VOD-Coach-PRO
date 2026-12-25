@@ -180,6 +180,14 @@ def _drives() -> list:
     return [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
 
 
+def _configured_ai_key(config: dict) -> str:
+    """Only the local DeepSeek client may use the environment credential."""
+    saved = str(config.get("ai_api_key") or "").strip()
+    if saved or config.get("ai_provider", "deepseek") != "deepseek":
+        return saved
+    return os.environ.get("DEEPSEEK_API_KEY", "").strip()
+
+
 def _configured_ai_model(config: dict, task: str = "demo") -> str:
     if config.get("ai_provider") == "ollama":
         return str(config.get("ollama_model") or "qwen2.5:7b-instruct")
@@ -1268,7 +1276,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     @app.get("/api/system")
     def system():
         cfg = settings.get()
-        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(cfg.get("ai_api_key")), "db": store.path,
+        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(_configured_ai_key(cfg)), "db": store.path,
                 "database_mode": "local", "cloud_database_configured": False,
                 "cloud_backend_ready": False, "local_training_db": local_training.path,
                 "home": str(dirs["home"]), "configured_database": str(cfg.get("database_path") or store.path), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
@@ -1377,7 +1385,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         try:
             cfg = settings.get()
             payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
-            result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=_configured_ai_key(cfg), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
@@ -1388,7 +1396,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         try:
             cfg = settings.get()
             payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
-            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=_configured_ai_key(cfg), provider=payload["provider"]))
             result["cache_hit"] = cached
             result["context_sources"] = [ref["source_title"] for ref in payload["finding"]["coach_method_references"][:4]]
             return result
@@ -1418,7 +1426,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             cache_identity = _demo_ai_cache_identity(analysis_payload, provider, model)
             compute = lambda: llm.explain_demo(
                 analysis_payload, url=ollama_url, model=model,
-                api_key=cfg.get("ai_api_key", ""), provider=provider
+                api_key=_configured_ai_key(cfg), provider=provider
             )
             if cache_identity is None:
                 result, cached = compute(), False

@@ -131,3 +131,13 @@ def test_round_roles_in_structured_prompt(monkeypatch):
     assert '"round_roles": {"1": "awper"}' in captured[0]["prompt"]
     assert "round_roles" in captured[0]["system"]
     assert '"postplants": [{"round": 1, "ct": 3}]' in captured[0]["prompt"]
+
+
+def test_environment_key_is_scoped_to_deepseek(monkeypatch):
+    from vodcoach.server import _configured_ai_key
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", " test-only ")
+    assert _configured_ai_key({"ai_provider": "deepseek"}) == "test-only"
+    assert _configured_ai_key({"ai_provider": "deepseek", "ai_api_key": "local"}) == "local"
+    for provider in ("openai", "ollama"):
+        assert not _configured_ai_key({"ai_provider": provider})
