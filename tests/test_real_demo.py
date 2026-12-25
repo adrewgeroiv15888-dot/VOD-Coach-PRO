@@ -173,3 +173,11 @@ def test_cloud_real(tmp_path):
         assert len(report["rounds"])==rounds
         print(len(report["timeline"]["events"]),len(report["decisions"]))
         assert c.get("/usage",headers=auth).json()["analyses"] == 1
+        elapsed = c.get("/usage",headers=auth).json()["processing_seconds"]
+        assert elapsed >= res["elapsed_s"]
+    with TestClient(create_cloud(tmp_path)) as restarted:
+        recovered = restarted.get('/jobs/'+job, headers=auth).json()
+        assert recovered == res and "path" not in recovered and "result" not in recovered
+        assert restarted.get('/jobs/'+job, headers=other).status_code == 404
+        assert restarted.get('/usage', headers=auth).json()["processing_seconds"] == elapsed
+        assert restarted.get('/usage', headers=other).json()["processing_seconds"] == 0

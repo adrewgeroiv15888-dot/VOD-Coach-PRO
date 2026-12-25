@@ -15,6 +15,9 @@ button{cursor:pointer}button:enabled:hover{border-color:#ff782e}button:disabled{
 output{display:block;min-height:26px;margin:12px 0;overflow-wrap:anywhere}
 [hidden]{display:none!important}.span{grid-column:1/-1}.match{padding:10px 0;border-top:1px solid #303947;justify-content:space-between}
 #review{white-space:pre-wrap;overflow-wrap:anywhere}#notice{color:#ffaa55}
+#shared details{border-top:1px solid #303947;padding:12px 0;overflow-wrap:anywhere}
+#shared summary{cursor:pointer;color:#ffaa55}
+#roster input{flex:1;min-width:190px}
 </style></head>
 <body>
 <header><strong>VOD COACH PRO　/　CLOUD</strong><button id="leave" hidden>Выйти</button></header>
@@ -34,10 +37,20 @@ output{display:block;min-height:26px;margin:12px 0;overflow-wrap:anywhere}
 <article class="span"><h2>Анализ на сервере</h2>
 <p>Весь файл будет передан этому серверу. Загружайте только разрешённые записи CS2 до 1 ГиБ.</p>
 <form id="upload"><input type="file" accept=".dem" required aria-label="Демка"><button>Загрузить и сканировать</button></form>
+<details><summary id="uploadCount">Мои загрузки</summary><p>Удаляется исходный DEM на сервере. Отчёты и кеш анализа сохраняются. Файл на вашем компьютере не изменится.</p><div id="files"></div></details>
 <output id="progress"></output>
-<form id="analyze" hidden><select id="players" aria-label="Игрок"></select><button class="primary">Анализировать</button></form>
+<form id="analyze" hidden><label hidden id="teamMode"><input type="checkbox" id="teamAnalysis"> Командный анализ</label><select id="players" aria-label="Игрок"></select><button class="primary">Анализировать</button></form>
 <button id="cancel" hidden>Отменить</button><button id="retry" hidden>Повторить</button>
 </article>
+<article class="span" id="roster" hidden>
+<h2>Команда</h2>
+<form id="teamForm"><input name="teamName" maxlength="64" required aria-label="Название команды" placeholder="Название команды">
+<input name="members" aria-label="Логины участников" placeholder="Логины через запятую">
+<button>Сохранить состав</button></form>
+<p>Участники видят только опубликованные отчёты. При изменении состава новые участники получат доступ ко всем текущим публикациям.</p>
+<div id="published"></div>
+</article>
+<article class="span" id="sharedArea" hidden><h2>Командные отчёты</h2><div id="shared"></div></article>
 <article class="span"><h2>История</h2><div id="matches"></div><div id="review"></div></article>
 </main>
 <script>
@@ -65,19 +78,97 @@ function action(id,fn){
    finally{buttons.forEach(b=>b.disabled=false)}
  });
 }
+function make(tag,text){
+ const node=document.createElement(tag);node.textContent=text;return node;
+}
+function shareControl(match,player,revoke=false){
+ const button=make("button",revoke?"Отозвать доступ":"Открыть команде");
+ button.onclick=async()=>{
+  if(!revoke&&!confirm("Открыть команде имя игрока, карту, роль, статистику и эпизоды с идентификаторами участников? Файл DEM не передаётся."))return;
+  button.disabled=true;
+  try{
+   await call("/team/reports/"+encodeURIComponent(match)+"/"+encodeURIComponent(player),revoke?"DELETE":"PUT");
+   await refresh();
+  }catch(e){el("notice").textContent=e.message}
+  finally{button.disabled=false}
+ };
+ return button;
+}
+action("teamForm",async()=>{
+ const form=el("teamForm").elements;
+ const members=[...new Set(form.members.value.split(",").map(x=>x.trim()).filter(Boolean))];
+ if(!confirm("Сохранить состав и обновить доступ к командным отчётам?"))return;
+ await call("/team","PUT",{name:form.teamName.value.trim(),members});
+ await refresh();
+});
+function renderTeam(policy,team,reports,rows){
+ const allowed=policy.features.includes("team");
+ el("roster").hidden=!allowed&&!team.published.length;
+ el("teamForm").hidden=el("teamMode").hidden=!allowed;
+ if(!allowed)el("teamAnalysis").checked=false;
+ const form=el("teamForm").elements;
+ form.teamName.value=team.name;form.members.value=team.members.join(", ");
+ el("published").replaceChildren();
+ for(const entry of team.published){
+  const row=rows.find(r=>r.match_id===entry.match&&r.steamid===entry.player);
+  const title=row?row.map_name+" · "+row.player_name:entry.match+" · "+entry.player;
+  const line=make("div",title);line.className="row match";
+  line.append(shareControl(entry.match,entry.player,true));
+  el("published").append(line);
+ }
+ el("sharedArea").hidden=!reports.length;el("shared").replaceChildren();
+ for(const {team,report:r} of reports){
+  const stats=r.statistics||{},card=document.createElement("details");
+  card.append(make("summary",[team,r.map_name,r.player_name,r.role_used].join(" · ")));
+  card.append(make("p","K/D "+(stats.kd??"—")+" · ADR "+(stats.adr??"—")+" · Первые дуэли "+(stats.opening?.wins??"—")+"/"+(stats.opening?.attempts??"—")));
+  for(const d of r.decisions||[])card.append(make("p","R"+d.round+" · "+d.title+" · "+d.weapon+" · "+d.review));
+  el("shared").append(card);
+ }
+}
+async function refreshFiles(){
+ const {files,quota}=await call("/demos");
+ const mb=bytes=>(bytes/1048576).toFixed(1);
+ el("uploadCount").textContent="Мои загрузки · "+files.length+" · "+mb(files.reduce((sum,f)=>sum+f.bytes,0))+(quota?" / "+mb(quota):"")+" МБ";
+ el("files").replaceChildren();
+ for(const f of files){
+  const line=make("div",f.id.slice(0,12)+" · "+new Date(f.uploaded*1000).toLocaleString("ru")+" · "+mb(f.bytes)+" МБ");
+  line.className="row match";
+  const scan=make("button","Сканировать"),remove=make("button","Удалить DEM");
+  scan.onclick=async()=>{
+   if(!el("cancel").hidden)return;
+   try{demo=f.id;await follow(await call("/jobs","POST",{demo}))}
+   catch(e){el("notice").textContent=e.message}
+  };
+  remove.onclick=async()=>{
+   if(!confirm("Удалить загруженный файл "+f.id.slice(0,12)+" с сервера? Анализы и кеш сохранятся."))return;
+   remove.disabled=true;
+   try{
+    await call("/demos/"+f.id,"DELETE");
+    if(demo===f.id){demo="";el("analyze").hidden=el("retry").hidden=true}
+    await refresh()
+   }catch(e){el("notice").textContent=e.message}
+   finally{remove.disabled=false}
+  };
+  line.append(scan,remove);el("files").append(line);
+ }
+}
 async function refresh(){
- const [p,u,rows]=await Promise.all([call("/subscription?refresh=true"),call("/usage"),call("/history")]);
- el("policy").textContent=p.plan.toUpperCase()+" · "+p.status+(p.cancel_at_period_end?" · до конца периода":"")+(p.sandbox_available?"":" · Stripe не настроен");
- el("usage").textContent="За 30 дней · "+u.analyses+" / "+p.analyses+" анализов · "+u.ai.requests+" / "+p.ai+" AI-запросов · "+(u.storage_bytes/1048576).toFixed(1)+" МБ на диске";
+ const [p,u,rows,team,reports]=await Promise.all([call("/subscription?refresh=true").catch(e=>{el("notice").textContent=e.message;return null}),call("/usage"),call("/history"),call("/team"),call("/team/reports").catch(e=>{el("notice").textContent=e.message;return []}),refreshFiles()]);
+ const policy=p||{features:[],plan:"—",status:"статус недоступен",analyses:"—",ai:"—"};
+ renderTeam(policy,team,reports,rows);
+ el("policy").textContent=policy.plan.toUpperCase()+" · "+policy.status+(policy.cancel_at_period_end?" · до конца периода":"")+(policy.sandbox_available?"":" · Stripe не настроен");
+ el("usage").textContent="За 30 дней · "+u.analyses+" / "+policy.analyses+" анализов · "+u.ai.requests+" / "+policy.ai+" AI-запросов · "+(u.storage_bytes/1048576).toFixed(1)+" МБ на диске · "+u.processing_seconds+" с обработки";
  for(const b of document.querySelectorAll("[data-tier]")){
-  b.disabled=!p.sandbox_available;
+  b.disabled=!policy.sandbox_available;
   b.onclick=async()=>{b.disabled=true;try{const {url}=await call("/billing/"+b.dataset.tier,"POST");location.assign(url)}catch(e){el("notice").textContent=e.message;b.disabled=false}};
  }
  el("matches").replaceChildren(rows.length?"":"Пока нет анализов");
  for(const r of rows){
   const line=document.createElement("div");line.className="row match";
   line.textContent=[r.map_name,r.player_name,"K/D "+(r.kd??"—"),"ADR "+(r.adr??"—")].join(" · ");
-  if(p.features.includes("ai")){
+  if(team.name&&policy.features.includes("team")&&!team.published.some(e=>e.match===r.match_id&&e.player===r.steamid))
+    line.append(shareControl(r.match_id,r.steamid));
+  if(policy.features.includes("ai")){
     const b=document.createElement("button");b.textContent="AI-разбор";
     b.onclick=async()=>{if(!confirm("Передать данные анализа в DeepSeek?"))return;
      b.disabled=true;el("review").textContent="Разбор…";
@@ -121,9 +212,9 @@ async function follow(result){
 action("upload",async()=>{
  el("progress").textContent="Передача DEM…";el("analyze").hidden=el("retry").hidden=true;
  try{demo=(await call("/demos","POST",el("upload").querySelector("input").files[0])).demo;
- await follow(await call("/jobs","POST",{demo}))}catch(e){el("progress").textContent="Загрузка прервана";throw e}
+ await refreshFiles();await follow(await call("/jobs","POST",{demo}))}catch(e){el("progress").textContent="Загрузка прервана";throw e}
 });
-action("analyze",async()=>follow(await call("/jobs","POST",{demo,player:el("players").value,role:el("profile").elements.role.value})));
+action("analyze",async()=>follow(await call("/jobs","POST",{demo,player:el("players").value,team:el("teamAnalysis").checked,role:el("profile").elements.role.value})));
 action("cancel",()=>call("/jobs/"+job,"DELETE"));
 action("retry",()=>followAfterRetry());
 async function followAfterRetry(){await follow(await call("/jobs/"+job+"/retry","POST"))}

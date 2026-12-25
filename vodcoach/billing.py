@@ -159,3 +159,58 @@ def cost(tokens_in, tokens_out):
     if not a or not b or tokens_in is None or tokens_out is None:
         return None
     return (tokens_in * float(a) + tokens_out * float(b)) / 1_000_000
+
+
+def sandbox_event(raw: bytes, signature: str) -> tuple[str, str] | None:
+    """Authenticate the original Stripe payload. Events never grant access."""
+    import hashlib
+    import hmac
+
+    secret = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+    if not configured() or not secret.startswith("whsec_"):
+        raise HTTPException(503, "Stripe sandbox webhook not configured")
+    parts = [piece.strip().partition("=") for piece in signature.split(",")]
+    times = [value for key, _, value in parts if key == "t"]
+    if (
+        len(times) != 1
+        or not times[0].isascii()
+        or not times[0].isdigit()
+        or len(times[0]) > 12
+    ):
+        raise HTTPException(400, "Invalid webhook timestamp")
+    stamp = times[0]
+    if abs(time.time() - int(stamp)) > 300:
+        raise HTTPException(400, "Expired webhook timestamp")
+    expected = hmac.new(
+        secret.encode(), stamp.encode() + b"." + raw, hashlib.sha256
+    ).hexdigest()
+    if not any(
+        k == "v1" and v.isascii() and hmac.compare_digest(expected, v)
+        for k, _, v in parts
+    ):
+        raise HTTPException(400, "Invalid webhook signature")
+    try:
+        event = json.loads(raw)
+        if event["livemode"] is not False:
+            raise HTTPException(400, "Sandbox events only")
+        if event["type"] not in {
+            "customer.subscription.created",
+            "customer.subscription.updated",
+            "customer.subscription.deleted",
+            "invoice.paid",
+            "invoice.payment_failed",
+            "checkout.session.completed",
+        }:
+            return None
+        customer = event["data"]["object"].get("customer")
+        event_id = event["id"]
+        if (
+            not isinstance(customer, str)
+            or not customer.startswith("cus_")
+            or not isinstance(event_id, str)
+            or not event_id.startswith("evt_")
+        ):
+            raise ValueError
+        return event_id, customer
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise HTTPException(400, "Invalid webhook event") from exc

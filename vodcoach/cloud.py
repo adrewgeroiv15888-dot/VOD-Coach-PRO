@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -80,12 +81,15 @@ def create_cloud(root=None):
         CREATE TABLE IF NOT EXISTS members(owner TEXT, member TEXT, PRIMARY KEY(owner, member));
         CREATE TABLE IF NOT EXISTS shares(owner TEXT, match TEXT, player TEXT, payload TEXT,
            PRIMARY KEY(owner,match,player));
+        CREATE TABLE IF NOT EXISTS billing_events(event TEXT PRIMARY KEY, received REAL);
         CREATE TABLE IF NOT EXISTS billing(owner TEXT PRIMARY KEY, customer TEXT UNIQUE,
           tier TEXT DEFAULT 'free',status TEXT DEFAULT 'none',ending INTEGER DEFAULT 0,updated REAL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS usage(owner TEXT,created REAL,input INTEGER,output INTEGER,cost REAL);
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT UNIQUE, salt BLOB,
           verifier BLOB, profile TEXT DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, owner TEXT, expires REAL);
+        CREATE TABLE IF NOT EXISTS completed_jobs(owner TEXT, job TEXT, state TEXT NOT NULL,
+          elapsed REAL NOT NULL, PRIMARY KEY(owner,job));
         CREATE TABLE IF NOT EXISTS tasks(owner TEXT, key TEXT, payload TEXT, job TEXT UNIQUE,
           created REAL, PRIMARY KEY(owner,key));
         """)
@@ -106,6 +110,26 @@ def create_cloud(root=None):
             headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
         )
 
+    def public_state(state):
+        state = dict(state)
+        state.pop("path", None)
+        if state["kind"] == "analyze":
+            result = state.pop("result", None)
+            state["match_id"] = result and result["match_id"]
+        return state
+
+    def completed(uid, state):
+        with connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO completed_jobs VALUES(?,?,?,?)",
+                (
+                    uid,
+                    state["job_id"],
+                    json.dumps(public_state(state)),
+                    state["elapsed_s"],
+                ),
+            )
+
     def manager(uid):
         with lock:
             if uid not in workers:
@@ -113,7 +137,9 @@ def create_cloud(root=None):
                 home.mkdir(exist_ok=True)
                 caches[uid] = AICache(home / "coach.db")
                 workers[uid] = JobManager(
-                    Store(home / "history.db"), {"home": home, "data": home}
+                    Store(home / "history.db"),
+                    {"home": home, "data": home},
+                    on_finished=lambda state: completed(uid, state),
                 )
             return workers[uid]
 
@@ -187,6 +213,50 @@ def create_cloud(root=None):
                 db.execute("SELECT profile FROM users WHERE id=?", (uid,)).fetchone()[0]
             )
 
+    quota = int(os.getenv("VOD_UPLOAD_QUOTA_BYTES", "0"))
+    if quota < 0:
+        raise ValueError("VOD_UPLOAD_QUOTA_BYTES must be non-negative")
+
+    def uploaded(uid):
+        items = []
+        for path in (base / uid / "demos").glob("*.dem"):
+            try:
+                info = path.stat()
+            except FileNotFoundError:
+                continue
+            items.append(
+                {"id": path.stem, "bytes": info.st_size, "uploaded": info.st_mtime}
+            )
+        return sorted(items, key=lambda item: item["uploaded"], reverse=True)
+
+    @app.get("/demos")
+    def uploads(uid: User):
+        return {"files": uploaded(uid), "quota": quota or None}
+
+    @app.delete("/demos/{demo}")
+    def delete_upload(uid: User, demo: str):
+        if len(demo) != 64 or any(ch not in "0123456789abcdef" for ch in demo):
+            raise HTTPException(404, "Unknown demo")
+        target = base / uid / "demos" / (demo + ".dem")
+        with lock:
+            active = workers[uid].active_job() if uid in workers else None
+            if active and active["path"] == str(target):
+                raise HTTPException(409, "Этот файл сейчас обрабатывается")
+            if not target.is_file():
+                raise HTTPException(404, "Unknown demo")
+            target.unlink()
+        return {"deleted": True}
+
+    def commit_upload(uid, tmp, target, size):
+        with lock:
+            if target.exists():
+                return
+            if quota and sum(f["bytes"] for f in uploaded(uid)) + size > quota:
+                raise HTTPException(
+                    413, "Превышен лимит хранения DEM. Удалите ненужные загрузки."
+                )
+            tmp.replace(target)
+
     @app.post("/demos")
     async def upload(uid: User, request: Request):
         folder = base / uid / "demos"
@@ -206,16 +276,13 @@ def create_cloud(root=None):
                     raise HTTPException(422, "Expected uncompressed CS2 DEM")
             key = fingerprint.hexdigest()
             target = folder / (key + ".dem")
-            if not target.exists():
-                tmp.replace(target)
+            await run_in_threadpool(commit_upload, uid, tmp, target, size)
             return {"demo": key, "bytes": size}
         finally:
             tmp.unlink(missing_ok=True)
 
     def launch(uid, body, key):
         path = base / uid / "demos" / (body.demo + ".dem")
-        if not path.is_file():
-            raise HTTPException(404, "Upload demo first")
         payload = body.model_dump_json()
         with lock, connect() as db:
             prior = db.execute(
@@ -225,6 +292,8 @@ def create_cloud(root=None):
                 if prior[0] != payload:
                     raise HTTPException(409, "Different request for this key")
                 return {"job_id": prior[1]}
+            if not path.is_file():
+                raise HTTPException(404, "Upload demo first")
             limits = billing.subscription(db, uid)
             if body.team and "team" not in limits["features"]:
                 raise HTTPException(403, "Team subscription required")
@@ -273,13 +342,15 @@ def create_cloud(root=None):
     def status(uid: User, job: str):
         owned(uid, job)
         state = manager(uid).get(job)
-        if not state:
-            return {"status": "expired", "can_retry": True}
-        state.pop("path", None)
-        if state["kind"] == "analyze":
-            result = state.pop("result", None)
-            state["match_id"] = result and result["match_id"]
-        return state
+        if state:
+            return public_state(state)
+        with connect() as db:
+            saved = db.execute(
+                "SELECT state FROM completed_jobs WHERE owner=? AND job=?", (uid, job)
+            ).fetchone()
+        if saved:
+            return json.loads(saved["state"])
+        return {"status": "expired", "can_retry": True}
 
     @app.delete("/jobs/{job}")
     def cancel(uid: User, job: str):
@@ -300,11 +371,42 @@ def create_cloud(root=None):
         ]
 
     @app.get("/history/{match}/{player}")
-    def report(uid: User, match: str, player: str):
+    def read_report(uid: User, match: str, player: str):
+        return JSONResponse(report(uid, match, player))
+
+    def report(uid, match, player):
         data = manager(uid).store.get(match, player)
         if not data:
             raise HTTPException(404, "Missing report")
         return data
+
+    @app.post("/webhooks/stripe")
+    async def stripe_notice(request: Request):
+        raw = bytearray()
+        async for part in request.stream():
+            if len(raw) + len(part) > 1024 * 1024:
+                raise HTTPException(413, "Webhook payload too large")
+            raw.extend(part)
+        notice = billing.sandbox_event(
+            bytes(raw), request.headers.get("Stripe-Signature", "")
+        )
+        if notice:
+            await run_in_threadpool(invalidate_subscription, *notice)
+        return {"received": True}
+
+    def invalidate_subscription(event_id, customer):
+        # A late or duplicated notice cannot revert a more recent subscription.
+        # The next entitlement check pulls current state from Stripe.
+        with lock, connect() as db:
+            db.execute(
+                "DELETE FROM billing_events WHERE received < ?",
+                (time.time() - 30 * 86400,),
+            )
+            if db.execute(
+                "INSERT OR IGNORE INTO billing_events VALUES(?,?)",
+                (event_id, time.time()),
+            ).rowcount:
+                db.execute("UPDATE billing SET updated=0 WHERE customer=?", (customer,))
 
     @app.get("/subscription")
     def subscription(uid: User, refresh: bool = False):
@@ -316,11 +418,33 @@ def create_cloud(root=None):
         with lock, connect() as db:
             return {"url": billing.checkout(db, uid, tier, digest(key))}
 
+    @app.get("/team")
+    def current_team(uid: User):
+        # Keep revocation available even after a subscription expires.
+        with connect() as db:
+            team = db.execute("SELECT name FROM teams WHERE owner=?", (uid,)).fetchone()
+            members = db.execute(
+                """
+                SELECT u.name FROM members m JOIN users u ON m.member=u.id
+                WHERE m.owner=? ORDER BY u.name""",
+                (uid,),
+            ).fetchall()
+            shares = db.execute(
+                "SELECT match,player FROM shares WHERE owner=?", (uid,)
+            ).fetchall()
+        return {
+            "name": team[0] if team else "",
+            "members": [m[0] for m in members],
+            "published": [{"match": r[0], "player": r[1]} for r in shares],
+        }
+
     @app.put("/team")
     def update_team(uid: User, body: Team):
         if "team" not in subscription(uid)["features"]:
             raise HTTPException(403, "Team subscription required")
         with connect() as db:
+            if not body.name.strip():
+                raise HTTPException(422, "Team name required")
             members = set()
             for username in body.members:
                 row = db.execute(
@@ -328,7 +452,8 @@ def create_cloud(root=None):
                 ).fetchone()
                 if not row:
                     raise HTTPException(422, "Unknown team member")
-                members.add(row[0])
+                if row[0] != uid:
+                    members.add(row[0])
             db.execute("INSERT OR REPLACE INTO teams VALUES(?,?)", (uid, body.name))
             db.execute("DELETE FROM members WHERE owner=?", (uid,))
             db.executemany(
@@ -390,6 +515,16 @@ def create_cloud(root=None):
             {"team": r[1], "report": json.loads(r[2])} for r in rows if r[0] in allowed
         ]
 
+    def usage_bytes(home):
+        total = 0
+        for path in home.rglob("*"):
+            try:
+                if path.is_file():
+                    total += path.stat().st_size
+            except FileNotFoundError:
+                continue  # transient worker files can vanish during the walk
+        return total
+
     @app.get("/usage")
     def usage(uid: User):
         with connect() as db:
@@ -404,23 +539,21 @@ def create_cloud(root=None):
               sum(cost) estimated_cost,count(cost) priced_requests FROM usage WHERE owner=? AND created>=?""",
                 (uid, time.time() - 30 * 86400),
             ).fetchone()
+            elapsed = db.execute(
+                """
+                SELECT coalesce(sum(c.elapsed),0) FROM tasks t JOIN completed_jobs c
+                  ON t.owner=c.owner AND t.job=c.job WHERE t.owner=? AND t.created>=?
+            """,
+                (uid, time.time() - 30 * 86400),
+            ).fetchone()[0]
         home = base / uid
         return {
             **dict(counts),
             "ai": dict(ai),
             "period_days": 30,
-            "storage_bytes": sum(
-                p.stat().st_size for p in home.rglob("*") if p.is_file()
-            ),
-            "processing_seconds": sum(r["elapsed_s"] for r in running_history(uid)),
+            "storage_bytes": usage_bytes(home),
+            "processing_seconds": round(elapsed, 1),
         }
-
-    def running_history(uid):
-        worker = manager(uid)
-        for job in list(worker.jobs):
-            state = worker.get(job)
-            if state:
-                yield state
 
     @app.post("/coach/{match}/{player}")
     def coach(uid: User, match: str, player: str):
