@@ -62,6 +62,7 @@ def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict |
         "model": model,
         "prompt_revision": "full-match-review-v5",
         "role": analysis.get("role_used"),
+        "round_roles": analysis.get("round_roles") or {},
         "structured": analysis.get("structured_review"),
         "question": str(analysis.get("question", ""))[:400],
         "evidence": hashlib.sha256(json.dumps(analysis.get("decisions", [])[:24], sort_keys=True).encode()).hexdigest(),
@@ -1397,6 +1398,16 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
+            from .models import Role
+
+            assignments = req.analysis.get("round_roles", {})
+            valid_rounds = {str(r["round"]) for r in req.analysis.get("rounds", []) if isinstance(r, dict) and "round" in r}
+            valid_roles = {role.value for role in Role if role != Role.AUTO}
+            if not isinstance(assignments, dict) or any(
+                n not in valid_rounds or not isinstance(role, str) or role not in valid_roles
+                for n, role in assignments.items()
+            ):
+                raise HTTPException(422, "Проверь номера раундов и роли")
             analysis_payload = attach_shared_examples(req.analysis)
             provider = cfg.get("ai_provider", "deepseek")
             model = _configured_ai_model(cfg)

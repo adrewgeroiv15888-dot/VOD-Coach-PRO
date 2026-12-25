@@ -787,8 +787,11 @@ function openRoundReplay(tick,round,focus=selected){
 }
 const episodeResults=new Map();
 function episodeKey(){return JSON.stringify([analysis?.match_id,String(selected)])}
+function reviewKey(){
+ return JSON.stringify([episodeKey(),analysis?.role_used,analysis?window.tactical?.roundRoles?.():{}]);
+}
 function renderCoachEpisodes(){
- const host=$("#coachEpisodes"),results=episodeResults.get(episodeKey());
+ const host=$("#coachEpisodes"),results=episodeResults.get(reviewKey());
  if(!host)return;
  host.innerHTML=results?.size?[...results.values()].join(""):'В «Ключевых моментах» выбери эпизод и нажми «Разобрать с AI». Здесь появятся ответы для выбранного игрока.';
  host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>openRoundReplay(b.dataset.coachEpisodeTick,b.dataset.round));
@@ -801,7 +804,7 @@ async function jump2D(item,focus=selected){
  setReplayElapsed((episodeWindow(item).start-replayRoundStart)/replayTickRate);
 }
 async function reviewMoment(item,button){
- const key=episodeKey(),sid=String(selected),out=button.parentElement.querySelector("output");
+ const key=reviewKey(),sid=String(selected),out=button.parentElement.querySelector("output");
  button.disabled=true;button.textContent="Анализируем…";out.textContent="";
  try{
   const rate=analysis.tick_rate||64,rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
@@ -816,13 +819,13 @@ async function reviewMoment(item,button){
   const round_kills=analysis.kills.filter(k=>Number(k.round)===Number(item.round)&&(!k.phase||k.phase==="round")&&k.tick>=rd.start_tick&&k.tick<=windowTicks.end);
   const finding={title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
    time_in_round:start==null?null:(item.tick-start)/rate,position_samples,round_kills,
-   metrics:{episode:windowTicks,observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
+   metrics:{episode:windowTicks,observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
     before_contact:before.filter(s=>s.tick===before.at(-1)?.tick),buy:analysis.item_events?.find(e=>e.round==item.round&&String(e.fields?.steamid)===sid)?.fields},
    grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
    evidence:round_kills.filter(k=>k.tick==item.tick),alternatives:[]};
   if(!position_samples.length&&!finding.evidence.length&&!shots.length&&!hits.length)throw Error("Недостаточно данных для разбора этого эпизода");
   const result=await api("/api/explain-moment",{method:"POST",body:{finding}});
-  if(episodeKey()!==key)return;
+  if(reviewKey()!==key)return;
   if(!result.text?.trim())throw Error("Провайдер вернул пустой ответ");
   if(!episodeResults.has(key))episodeResults.set(key,new Map());
   episodeResults.get(key).set(item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>Подтверждённые факты · '+esc(round_kills.filter(k=>k.tick==item.tick).map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
@@ -1064,9 +1067,9 @@ function renderCoachAnswer(r){
  const summary=document.createElement("summary");summary.textContent="Данные анализа"+(r.cache_hit?" · из кэша":"");meta.append(summary);
  const p=document.createElement("p");const v=r.coverage||{};p.textContent="Урон: "+(v.damage_events??"—")+" · Бомба: "+(v.bomb_events??"—")+" · Ослепления: "+(v.blind_events??"—")+" · Чат: "+(v.chat_events??"—")+" · События: "+(v.raw_events??"—")+" · Предметы: "+(v.item_events??"—")+" · Позиции: "+(v.position_samples??"—")+" · Пакеты: "+(v.batches??"—");meta.append(p);host.append(meta);
 }
-$("#coachBtn").onclick=async()=>{if(!analysis)return $("#coachOutput").textContent="Сначала запусти анализ демки.";$("#coachBtn").disabled=true;$("#coachState").textContent="Анализирует…";$("#coachOutput").textContent="Отправляю один запрос на полный разбор. Повторные платные запросы автоматически не запускаются; при ошибке будет показана причина.";try{const current=analysis;
- const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{...current,structured_review:true,question:$("#coachQuery").value.trim()}}});
- if(current!==analysis){$("#coachState").textContent="Матч изменился";$("#coachOutput").textContent="Запусти разбор текущего матча.";return}
+$("#coachBtn").onclick=async()=>{if(!analysis)return $("#coachOutput").textContent="Сначала запусти анализ демки.";$("#coachBtn").disabled=true;$("#coachState").textContent="Анализирует…";$("#coachOutput").textContent="Отправляю один запрос на полный разбор. Повторные платные запросы автоматически не запускаются; при ошибке будет показана причина.";try{const current=analysis,identity=reviewKey();
+ const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{...current,structured_review:true,round_roles:window.tactical.roundRoles(),question:$("#coachQuery").value.trim()}}});
+ if(current!==analysis||identity!==reviewKey()){$("#coachState").textContent="Матч или роль изменились";$("#coachOutput").textContent="Запусти разбор текущего матча.";return}
  renderCoachAnswer(r);
  for(const id of r.references||[]){
   const d=current.decisions?.[id];if(!d)continue;

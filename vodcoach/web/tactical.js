@@ -434,7 +434,8 @@
     );
   }
   function weaponView() {
-    const rows = arsenal(selected),awp=evidenceRows(["awp_shot"]);
+    const rows = arsenal(selected),
+      awp = evidenceRows(["awp_shot"]);
     return (
       grid(
         ...rows
@@ -457,7 +458,14 @@
             ),
           ),
       ) +
-      (awp?box("После выстрела AWP",note("Смещение между двумя снимками по горизонтали. Смена угла и безопасность отхода требуют просмотра.")+awp):"")+
+      (awp
+        ? box(
+            "После выстрела AWP",
+            note(
+              "Смещение между двумя снимками по горизонтали. Смена угла и безопасность отхода требуют просмотра.",
+            ) + awp,
+          )
+        : "") +
       box(
         "Сравнение оружия",
         note(
@@ -467,11 +475,19 @@
       )
     );
   }
-  function evidenceRows(kinds){
-    return (analysis.observations||[]).filter(d=>kinds.includes(d.kind)).map(d=>{
-      const label=d.kind==="inventory"?d.grenades.join(", "):d.distance_xy==null?"Смещение неизвестно":d.distance_xy+" ед. за "+d.elapsed+" с";
-      return `<div class="ti-row"><b>R${d.round} · ${esc(label)}</b><button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">2D</button><button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">3D</button><output></output></div>`;
-    }).join("");
+  function evidenceRows(kinds) {
+    return (analysis.observations || [])
+      .filter((d) => kinds.includes(d.kind))
+      .map((d) => {
+        const label =
+          d.kind === "inventory"
+            ? d.grenades.join(", ")
+            : d.distance_xy == null
+              ? "Смещение неизвестно"
+              : d.distance_xy + " ед. за " + d.elapsed + " с";
+        return `<div class="ti-row"><b>R${d.round} · ${esc(label)}</b><button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">2D</button><button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">3D</button><output></output></div>`;
+      })
+      .join("");
   }
   function utility() {
     const u = analysis.personal_stats?.utility || {},
@@ -494,7 +510,11 @@
             Ослеплено: u.enemies_flashed,
           }) + go("demo", "Подробный отчёт"),
         ) +
-        box("Инвентарь перед смертью",note("Последний живой снимок за 0,25 с до события. Возможность броска не оценивалась.")+(evidenceRows(["inventory"])||note("Нет подтверждённых снимков с гранатами.")))+
+        box(
+          "Инвентарь перед смертью",
+          note("Последний живой снимок за 0,25 с до события. Возможность броска не оценивалась.") +
+            (evidenceRows(["inventory"]) || note("Нет подтверждённых снимков с гранатами.")),
+        ) +
         "</div>",
       box(
         "Траектории и последние точки",
@@ -594,19 +614,89 @@
       ) + decisions()
     );
   }
+  const roleNames = {
+    awper: "AWPer",
+    rifler: "Rifler",
+    entry: "Entry",
+    support: "Support",
+    lurker: "Lurker",
+    igl: "IGL",
+    anchor: "Anchor",
+    rotator: "Rotator",
+  };
+  const roleKey = () => "vod-roles-" + episodeKey();
+  function savedRoles() {
+    try {
+      const data = JSON.parse(localStorage.getItem(roleKey()) || "{}");
+      return Object.fromEntries(
+        Object.entries(data).filter(([k, v]) => /^(CT|T|R\d+)$/.test(k) && Object.hasOwn(roleNames, v)),
+      );
+    } catch {
+      return {};
+    }
+  }
+  function roundRoles() {
+    const choices = savedRoles(),
+      result = {};
+    for (const rd of analysis.rounds) {
+      const value = choices["R" + rd.round] || choices[rd.player_side];
+      if (value) result[rd.round] = value;
+    }
+    return result;
+  }
+  function roleControls() {
+    const choices = savedRoles();
+    const control = (scope, label, inherited) =>
+      `<label>${esc(label)} <select data-assignment="${esc(scope)}"><option value="">По умолчанию · ${esc(roleNames[inherited] || inherited || "—")}</option>${Object.entries(
+        roleNames,
+      )
+        .map(([v, name]) => `<option value="${v}" ${choices[scope] === v ? "selected" : ""}>${name}</option>`)
+        .join("")}</select></label>`;
+    return box(
+      "Роли для AI-разбора",
+      row(...["CT", "T"].map((side) => control(side, side, analysis.role_used))) +
+        `<details id="round-roles" class="trend-proof"><summary>Роли по раундам · ${analysis.rounds.filter((rd) => choices["R" + rd.round]).length} вручную</summary><div class="role-grid">${analysis.rounds.map((rd) => control("R" + rd.round, "R" + rd.round + " · " + (rd.player_side || "—"), choices[rd.player_side] || analysis.role_used)).join("")}</div></details>` +
+        note(
+          "Роль раунда имеет приоритет над ролью стороны и матча. Выбор сохраняется на этом устройстве. Статистика DEM не меняется.",
+        ),
+    );
+  }
+  document.addEventListener("change", (e) => {
+    const scope = e.target.dataset.assignment;
+    if (!scope) return;
+    const choices = savedRoles(),
+      expanded = q("#round-roles").open;
+    if (e.target.value) choices[scope] = e.target.value;
+    else delete choices[scope];
+    try {
+      localStorage.setItem(roleKey(), JSON.stringify(choices));
+    } catch {
+      alert("Не удалось сохранить выбор роли");
+      route("coach");
+      return;
+    }
+    q("#coachState").textContent = "Роли обновлены";
+    q("#coachOutput").textContent = "Запусти новый разбор с выбранными ролями.";
+    route("coach");
+    q("#round-roles").open = expanded;
+    renderCoachEpisodes();
+    renderDeathReviews();
+  });
   function coach() {
     const p = analysis.personal_stats || {},
       findings = analysis.findings || [];
-    return grid(
-      box(
-        "Результат игрока",
-        metrics({ "K/D": p.kd, ADR: p.adr, "Первые дуэли": p.opening?.wins }) + go("profile"),
-      ),
-      box("Сильные стороны", note(q("#hudStrength").textContent) + go("episodes", "К доказательствам")),
-      box(
-        "Фокус тренировки",
-        note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
-      ),
+    return (
+      grid(
+        box(
+          "Результат игрока",
+          metrics({ "K/D": p.kd, ADR: p.adr, "Первые дуэли": p.opening?.wins }) + go("profile"),
+        ),
+        box("Сильные стороны", note(q("#hudStrength").textContent) + go("episodes", "К доказательствам")),
+        box(
+          "Фокус тренировки",
+          note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
+        ),
+      ) + roleControls()
     );
   }
   function preview(item) {
@@ -641,7 +731,19 @@
       toolbar.className = "ti-row ti-actions";
       host.before(toolbar);
     }
-    const options = ["Все", "Эйс", "Мультикилл", "Клатч", "Первая дуэль", "Ошибка", "Смерть", "Тактика","Гранаты","AWP","Бомба"];
+    const options = [
+      "Все",
+      "Эйс",
+      "Мультикилл",
+      "Клатч",
+      "Первая дуэль",
+      "Ошибка",
+      "Смерть",
+      "Тактика",
+      "Гранаты",
+      "AWP",
+      "Бомба",
+    ];
     toolbar.innerHTML = options
       .map((v, i) => `<button data-cat="${i}" class="${i ? "" : "active"}">${v}</button>`)
       .join("");
@@ -680,20 +782,49 @@
     };
   }
   function versus(a, b) {
-    const first = new Map(),rounds=new Map(analysis.rounds.map(r=>[r.round,r]));
-    const kills=(analysis.kills||[]).filter(k=>{
-      const r=rounds.get(k.round);
-      return r&&k.is_duel!==false&&(!k.phase||k.phase==="round")&&k.tick>=r.start_tick&&k.tick<=r.end_tick&&k.attacker_side!==k.victim_side;
-    }).sort((a,b)=>a.tick-b.tick);
-    for(const k of kills)if(!first.has(k.round))first.set(k.round,k);
+    const first = new Map(),
+      rounds = new Map(analysis.rounds.map((r) => [r.round, r]));
+    const kills = (analysis.kills || [])
+      .filter((k) => {
+        const r = rounds.get(k.round);
+        return (
+          r &&
+          k.is_duel !== false &&
+          (!k.phase || k.phase === "round") &&
+          k.tick >= r.start_tick &&
+          k.tick <= r.end_tick &&
+          k.attacker_side !== k.victim_side
+        );
+      })
+      .sort((a, b) => a.tick - b.tick);
+    for (const k of kills) if (!first.has(k.round)) first.set(k.round, k);
     return grid(
       ...[a, b].map((x, i) => {
         const fights = [...first.values()].filter((k) => [k.attacker, k.victim].includes(x.id));
         const wins = count(fights, (k) => k.attacker === x.id);
-        const splits=Object.fromEntries(["T","CT"].map(side=>[side+" · K / D",count(kills,k=>k.attacker===x.id&&k.attacker_side===side)+" / "+count(kills,k=>k.victim===x.id&&k.victim_side===side)]));
-        const roles=[...new Set(archive.filter(r=>r.match_id===analysis.match_id&&r.steamid===x.id&&r.role_used).map(r=>r.role_used))];
-        if(x.id===selected&&analysis.role_used&&!roles.includes(analysis.role_used))roles.push(analysis.role_used);
-        const clips=fights.map(k=>`<div class="ti-row"><b>R${k.round} · ${k.attacker===x.id?"Фраг":"Смерть"}</b>${["2D","3D"].map(mode=>`<button data-proof="${mode}" data-focus="${esc(x.id)}" data-report-id="${esc(analysis.match_id)}" data-round="${k.round}" data-tick="${k.tick}">${mode}</button>`).join("")}<output></output></div>`).join("");
+        const splits = Object.fromEntries(
+          ["T", "CT"].map((side) => [
+            side + " · K / D",
+            count(kills, (k) => k.attacker === x.id && k.attacker_side === side) +
+              " / " +
+              count(kills, (k) => k.victim === x.id && k.victim_side === side),
+          ]),
+        );
+        const roles = [
+          ...new Set(
+            archive
+              .filter((r) => r.match_id === analysis.match_id && r.steamid === x.id && r.role_used)
+              .map((r) => r.role_used),
+          ),
+        ];
+        if (x.id === selected && analysis.role_used && !roles.includes(analysis.role_used))
+          roles.push(analysis.role_used);
+        const clips = fights
+          .map(
+            (k) =>
+              `<div class="ti-row"><b>R${k.round} · ${k.attacker === x.id ? "Фраг" : "Смерть"}</b>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-focus="${esc(x.id)}" data-report-id="${esc(analysis.match_id)}" data-round="${k.round}" data-tick="${k.tick}">${mode}</button>`).join("")}<output></output></div>`,
+          )
+          .join("");
         return box(
           x.name,
           row(
@@ -702,9 +833,11 @@
           ) +
             note("Каждая ось · доля от лучшего значения пары") +
             metrics({ "K/D": x.kd, ADR: x.adr, "KAST %": x.kast, Рейтинг: x.rating }) +
-            note("Роль в отчёте · "+(roles.join(", ")||"не определена"))+
-            metrics(splits)+
-            (clips?`<details class="trend-proof"><summary>Первые дуэли · ${wins} из ${fights.length}</summary>${clips}</details>`:note("Нет первых дуэлей")) +
+            note("Роль в отчёте · " + (roles.join(", ") || "не определена")) +
+            metrics(splits) +
+            (clips
+              ? `<details class="trend-proof"><summary>Первые дуэли · ${wins} из ${fights.length}</summary>${clips}</details>`
+              : note("Нет первых дуэлей")) +
             bars(
               arsenal(x.id)
                 .filter((r) => r.k)
@@ -743,88 +876,163 @@
       )
     );
   }
-  let series=null,seriesError="",mapScope="",roleScope="";
-  const signals={
-    lead:"Первый фраг в проигранном раунде",
-    spacing:"Смерть без размена · союзник от 650 ед.",
-    reply:"Ответный фраг",
+  let series = null,
+    seriesError = "",
+    mapScope = "",
+    roleScope = "";
+  const signals = {
+    lead: "Первый фраг в проигранном раунде",
+    spacing: "Смерть без размена · союзник от 650 ед.",
+    reply: "Ответный фраг",
   };
   function development() {
-    if(seriesError)return box("Динамика",note(seriesError)+'<button data-reload-series>Повторить</button>');
-    if(!series)return note("Читаю сохранённые отчёты…");
-    const rows=archive.filter(r=>r.steamid===selected&&Object.hasOwn(series.matches,r.match_id))
-      .map(r=>({...r,...series.matches[r.match_id]}));
-    const select=(field,label,value)=>`<select data-scope="${field}" aria-label="${label}"><option value="">${label}</option>${[...new Set(rows.map(r=>r[field]).filter(Boolean))].map(x=>`<option value="${esc(x)}" ${value===x?"selected":""}>${esc(x)}</option>`).join("")}</select>`;
-    const sample=rows.filter(r=>(!mapScope||r.map_name===mapScope)&&(!roleScope||r.role_used===roleScope));
-    const filters=row(select("map_name","Все карты",mapScope),select("role_used","Все роли",roleScope),go("history"))+
-      note("По дате анализа · до "+series.limit+" последних отчётов игрока · пропущено повреждённых или неполных: "+series.skipped);
-    if(!sample.length)return filters+note("В выборке нет матчей.");
-    function group(title,list){
-      const mean=key=>{
-        const values=list.map(r=>r[key]).filter(Number.isFinite);
-        return values.length?fmt(values.reduce((a,b)=>a+b,0)/values.length)+" · n="+values.length:"—";
+    if (seriesError)
+      return box("Динамика", note(seriesError) + "<button data-reload-series>Повторить</button>");
+    if (!series) return note("Читаю сохранённые отчёты…");
+    const rows = archive
+      .filter((r) => r.steamid === selected && Object.hasOwn(series.matches, r.match_id))
+      .map((r) => ({ ...r, ...series.matches[r.match_id] }));
+    const select = (field, label, value) =>
+      `<select data-scope="${field}" aria-label="${label}"><option value="">${label}</option>${[...new Set(rows.map((r) => r[field]).filter(Boolean))].map((x) => `<option value="${esc(x)}" ${value === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+    const sample = rows.filter(
+      (r) => (!mapScope || r.map_name === mapScope) && (!roleScope || r.role_used === roleScope),
+    );
+    const filters =
+      row(
+        select("map_name", "Все карты", mapScope),
+        select("role_used", "Все роли", roleScope),
+        go("history"),
+      ) +
+      note(
+        "По дате анализа · до " +
+          series.limit +
+          " последних отчётов игрока · пропущено повреждённых или неполных: " +
+          series.skipped,
+      );
+    if (!sample.length) return filters + note("В выборке нет матчей.");
+    function group(title, list) {
+      const mean = (key) => {
+        const values = list.map((r) => r[key]).filter(Number.isFinite);
+        return values.length
+          ? fmt(values.reduce((a, b) => a + b, 0) / values.length) + " · n=" + values.length
+          : "—";
       };
-      const fraction=fn=>{
-        let a=0,b=0;
-        for(const r of list){
-          const [x,y]=fn(r);
-          if(Number.isFinite(x)&&Number.isFinite(y)&&y>0){a+=x;b+=y}
+      const fraction = (fn) => {
+        let a = 0,
+          b = 0;
+        for (const r of list) {
+          const [x, y] = fn(r);
+          if (Number.isFinite(x) && Number.isFinite(y) && y > 0) {
+            a += x;
+            b += y;
+          }
         }
-        return b?Math.round(a*100/b)+"% · "+a+"/"+b:"—";
+        return b ? Math.round((a * 100) / b) + "% · " + a + "/" + b : "—";
       };
-      return box(title+" · "+list.length,metrics({
-        ADR:mean("adr"),"K/D":mean("kd"),"Первые дуэли":fraction(r=>[r.openings,r.attempts]),
-        "Клатчи":fraction(r=>[r.clutch_wins,r.clutches]),"Выживаемость":fraction(r=>[r.survived,r.played]),
-        "Размены / матч":mean("trades"),"Урон гранат / матч":mean("utility"),
-        "Победы CT":fraction(r=>r.outcomes.CT),"Победы T":fraction(r=>r.outcomes.T)
-      }));
+      return box(
+        title + " · " + list.length,
+        metrics({
+          ADR: mean("adr"),
+          "K/D": mean("kd"),
+          "Первые дуэли": fraction((r) => [r.openings, r.attempts]),
+          Клатчи: fraction((r) => [r.clutch_wins, r.clutches]),
+          Выживаемость: fraction((r) => [r.survived, r.played]),
+          "Размены / матч": mean("trades"),
+          "Урон гранат / матч": mean("utility"),
+          "Победы CT": fraction((r) => r.outcomes.CT),
+          "Победы T": fraction((r) => r.outcomes.T),
+        }),
+      );
     }
-    const cards=Object.entries(signals).map(([kind,title])=>{
-      const matches=sample.filter(r=>r.evidence.some(e=>e.kind===kind));
-      return box(title,note("Матчей с событием · "+matches.length+" из "+sample.length)+matches.map(r=>{
-        const items=r.evidence.filter(e=>e.kind===kind);
-        return `<details class="trend-proof" ${matches.length===1?"open":""}><summary>${esc(r.map_name)} · ${new Date(r.analyzed_at*1000).toLocaleDateString("ru")} · ${items.length}</summary>`+
-          items.map(e=>`<div class="ti-row"><b>R${e.round} · ${esc(e.side)} ${e.value==null?"":esc(e.value)+(kind==="reply"?" с":" ед.")}</b>${["2D","3D"].map(mode=>`<button data-proof="${mode}" data-report-id="${esc(r.match_id)}" data-round="${e.round}" data-tick="${e.tick}">${mode}</button>`).join("")}<output></output></div>`).join("")+"</details>";
-      }).join(""));
+    const cards = Object.entries(signals).map(([kind, title]) => {
+      const matches = sample.filter((r) => r.evidence.some((e) => e.kind === kind));
+      return box(
+        title,
+        note("Матчей с событием · " + matches.length + " из " + sample.length) +
+          matches
+            .map((r) => {
+              const items = r.evidence.filter((e) => e.kind === kind);
+              return (
+                `<details class="trend-proof" ${matches.length === 1 ? "open" : ""}><summary>${esc(r.map_name)} · ${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")} · ${items.length}</summary>` +
+                items
+                  .map(
+                    (e) =>
+                      `<div class="ti-row"><b>R${e.round} · ${esc(e.side)} ${e.value == null ? "" : esc(e.value) + (kind === "reply" ? " с" : " ед.")}</b>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-report-id="${esc(r.match_id)}" data-round="${e.round}" data-tick="${e.tick}">${mode}</button>`).join("")}<output></output></div>`,
+                  )
+                  .join("") +
+                "</details>"
+              );
+            })
+            .join(""),
+      );
     });
-    return filters+grid(group("Последние 5",sample.slice(0,5)),group("Весь период",sample))+
-      note("n — число матчей с доступной метрикой. Доли рассчитаны по всем известным попыткам. Одного матча недостаточно для вывода о закономерности.")+
-      grid(...cards)+note("Расстояние измерено в плоскости карты по снимку не старше секунды. Оно не подтверждает видимость или возможность безопасного размена.");
+    return (
+      filters +
+      grid(group("Последние 5", sample.slice(0, 5)), group("Весь период", sample)) +
+      note(
+        "n — число матчей с доступной метрикой. Доли рассчитаны по всем известным попыткам. Одного матча недостаточно для вывода о закономерности.",
+      ) +
+      grid(...cards) +
+      note(
+        "Расстояние измерено в плоскости карты по снимку не старше секунды. Оно не подтверждает видимость или возможность безопасного размена.",
+      )
+    );
   }
-  function loadSeries(){
-    const current=analysis;
-    series=null;seriesError="";
-    api("/api/development/"+encodeURIComponent(selected)).then(data=>{
-      if(current!==analysis)return;
-      series=data;
-      if(active==="performance")route(active);
-    }).catch(err=>{
-      if(current!==analysis)return;
-      seriesError=err.message;
-      if(active==="performance")route(active);
-    });
+  function loadSeries() {
+    const current = analysis;
+    series = null;
+    seriesError = "";
+    api("/api/development/" + encodeURIComponent(selected))
+      .then((data) => {
+        if (current !== analysis) return;
+        series = data;
+        if (active === "performance") route(active);
+      })
+      .catch((err) => {
+        if (current !== analysis) return;
+        seriesError = err.message;
+        if (active === "performance") route(active);
+      });
   }
-  let pendingProof=0;
-  async function replayProof(b){
-    const seq=++pendingProof,current=analysis,sid=selected,origin=active;
-    const item={round:Number(b.dataset.round),tick:Number(b.dataset.tick)};
-    const out=b.parentElement.querySelector("output");
-    b.disabled=true;out.textContent="Открываю…";
-    try{
-      const id=b.dataset.reportId;
-      const report=id===current.match_id?current:await api("/api/analyses/"+encodeURIComponent(id)+"/"+encodeURIComponent(sid));
-      if(seq!==pendingProof||analysis!==current||active!==origin||!b.isConnected)return;
-      if(report.match_id!==id||report.steamid!==sid||!report.rounds.some(r=>r.round===item.round&&r.start_tick<=item.tick&&item.tick<=r.end_tick))throw Error("Отчёт изменился. Обнови историю.");
-      if(report!==current){
-        analysis=report;
+  let pendingProof = 0;
+  async function replayProof(b) {
+    const seq = ++pendingProof,
+      current = analysis,
+      sid = selected,
+      origin = active;
+    const item = { round: Number(b.dataset.round), tick: Number(b.dataset.tick) };
+    const out = b.parentElement.querySelector("output");
+    b.disabled = true;
+    out.textContent = "Открываю…";
+    try {
+      const id = b.dataset.reportId;
+      const report =
+        id === current.match_id
+          ? current
+          : await api("/api/analyses/" + encodeURIComponent(id) + "/" + encodeURIComponent(sid));
+      if (seq !== pendingProof || analysis !== current || active !== origin || !b.isConnected) return;
+      if (
+        report.match_id !== id ||
+        report.steamid !== sid ||
+        !report.rounds.some(
+          (r) => r.round === item.round && r.start_tick <= item.tick && item.tick <= r.end_tick,
+        )
+      )
+        throw Error("Отчёт изменился. Обнови историю.");
+      if (report !== current) {
+        analysis = report;
         renderAnalysis();
       }
-      out.textContent="";
-      const focus=b.dataset.focus||sid;
-      if(b.dataset.proof==="2D")await jump2D(item,focus);
-      else openRoundReplay(item.tick,item.round,focus);
-    }catch(err){out.textContent=err.message;status(err.message,"error")}
-    finally{b.disabled=false}
+      out.textContent = "";
+      const focus = b.dataset.focus || sid;
+      if (b.dataset.proof === "2D") await jump2D(item, focus);
+      else openRoundReplay(item.tick, item.round, focus);
+    } catch (err) {
+      out.textContent = err.message;
+      status(err.message, "error");
+    } finally {
+      b.disabled = false;
+    }
   }
   function history(rows) {
     archive = rows;
@@ -965,7 +1173,7 @@
     if (!analysis) return;
     if (loaded !== analysis) {
       loaded = analysis;
-      mapScope=roleScope="";
+      mapScope = roleScope = "";
       loadSeries();
       q("#matchBadge").textContent = analysis.map_name + " · " + analysis.rounds.length + " раундов";
       mapData = null;
@@ -986,12 +1194,12 @@
         });
       api("/api/analyses")
         .then((rows) => {
-          if(current!==analysis)return;
+          if (current !== analysis) return;
           archive = rows;
           if (["profile", "performance"].includes(active)) route(active);
         })
         .catch(() => {
-          if(current!==analysis)return;
+          if (current !== analysis) return;
           archive = [];
         });
     }
@@ -1000,8 +1208,12 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if(b.dataset.proof)return replayProof(b);
-    if(b.hasAttribute("data-reload-series")){loadSeries();route(active);return}
+    if (b.dataset.proof) return replayProof(b);
+    if (b.hasAttribute("data-reload-series")) {
+      loadSeries();
+      route(active);
+      return;
+    }
     if (b.matches("[data-repeat],[data-delete-report]")) {
       const open = b.closest("tr").querySelector("[data-match]");
       const report = archive.find(
@@ -1042,7 +1254,8 @@
         .catch((e) => (out.textContent = e.message));
     }
     if (b.dataset.decision) jump2D(analysis.decisions[b.dataset.decision]);
-    if (b.dataset.film) openRoundReplay(analysis.decisions[b.dataset.film].tick,analysis.decisions[b.dataset.film].round);
+    if (b.dataset.film)
+      openRoundReplay(analysis.decisions[b.dataset.film].tick, analysis.decisions[b.dataset.film].round);
     if (b.dataset.go) page(b.dataset.go);
     if (b.dataset.jump) {
       showRound(Number(b.dataset.jump));
@@ -1058,9 +1271,9 @@
       rows.sort((a, b) => value(b) - value(a));
       for (const row of rows) row.parentElement.append(row);
     }
-    if(e.target.dataset.scope){
-      if(e.target.dataset.scope==="map_name")mapScope=e.target.value;
-      else roleScope=e.target.value;
+    if (e.target.dataset.scope) {
+      if (e.target.dataset.scope === "map_name") mapScope = e.target.value;
+      else roleScope = e.target.value;
       route(active);
     }
     if (e.target.id === "buySide")
@@ -1095,6 +1308,6 @@
       }
     }
   });
-  window.tactical = { route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { roundRoles, route, refresh, history, library, versus, preview, catalog };
   route("review");
 })();

@@ -722,7 +722,13 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "разобранных эпизодов из evidence с нуля, пустой при их отсутствии. Используй выбранную роль. "
             "Отделяй факты от гипотез. Не выдумывай видимость, намерения, связь или движение мыши."
         )
-        payload["prompt"] += "\n" + json.dumps({"evidence": evidence, "role": analysis.get("role_used"),
+        if analysis.get("round_roles"):
+            payload["system"] += (
+                " В round_roles указаны заданные пользователем роли по номерам раундов. "
+                "При разборе этих раундов они приоритетнее общей роли. Это контекст задачи, "
+                "а не доказательство конкретных намерений или действий."
+            )
+        payload["prompt"] += "\n" + json.dumps({"round_roles": analysis.get("round_roles") or {}, "evidence": evidence, "role": analysis.get("role_used"),
                                                    "question": str(analysis.get("question", ""))[:400]}, ensure_ascii=False)
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
     references = []

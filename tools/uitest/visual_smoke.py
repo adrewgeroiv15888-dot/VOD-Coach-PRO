@@ -64,6 +64,15 @@ def verify(port):
                     expect(slot.locator("img")).to_be_visible()
                     slot.locator(".reset-art").click()
                     expect(slot.locator("img")).to_have_count(0)
+                if name == "coach":
+                    page.select_option('[data-assignment="CT"]', value="anchor")
+                    page.locator('#round-roles summary').click()
+                    inherited = page.evaluate('window.tactical.roundRoles()[1] || null')
+                    page.select_option('[data-assignment="R1"]', value="awper")
+                    assert page.evaluate('window.tactical.roundRoles()[1]') == "awper"
+                    page.select_option('[data-assignment="R1"]', value="")
+                    assert page.evaluate('window.tactical.roundRoles()[1] || null') == inherited
+                    page.select_option('[data-assignment="CT"]', value="")
                 if name == "episodes":
                     expect(
                         pane.locator(".ti-preview svg circle").first

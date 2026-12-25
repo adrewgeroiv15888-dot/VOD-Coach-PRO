@@ -118,3 +118,15 @@ def test_full_demo_review_uses_one_bounded_request_for_all_rounds(monkeypatch):
     assert '"round_coverage":[1,2,3' in captured[0]["prompt"]
     assert '"round":41' in captured[0]["prompt"]
     assert captured[0]["max_output_tokens"] == 8192
+
+
+def test_round_roles_in_structured_prompt(monkeypatch):
+    captured = []
+    monkeypatch.setattr(llm, "_cloud_text", lambda payload, *args: captured.append(payload) or '{"text":"Разбор","priorities":[],"references":[]}')
+    llm.explain_demo(
+        {"rounds": [{"round": 1, "kills": []}], "players": {}, "steamid": "1",
+         "structured_review": True, "round_roles": {"1": "awper"}, "role_used": "entry"},
+        api_key="test-key", provider="deepseek",
+    )
+    assert '"round_roles": {"1": "awper"}' in captured[0]["prompt"]
+    assert "round_roles" in captured[0]["system"]

@@ -983,9 +983,43 @@
 #ti .strip-7 {
   --strip: calc((1.5625% + 7 * 103.125%) / 7.25);
 }
-#ti .trend-proof{border-top:1px solid #303947;padding:9px 0}
-#ti .trend-proof summary{cursor:pointer;color:var(--blue)}
-#ti .trend-proof .ti-row{margin-top:8px;font-size:12px}
-#ti .trend-proof b{margin-right:auto}
-#ti #ti-performance .ti-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px}
-#ti #ti-performance .ti-kpis strong{font-size:16px;white-space:normal}
+#ti .trend-proof {
+  border-top: 1px solid #303947;
+  padding: 9px 0;
+}
+#ti .trend-proof summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+#ti .trend-proof .ti-row {
+  margin-top: 8px;
+  font-size: 12px;
+}
+#ti .trend-proof b {
+  margin-right: auto;
+}
+#ti #ti-performance .ti-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 12px;
+}
+#ti #ti-performance .ti-kpis strong {
+  font-size: 16px;
+  white-space: normal;
+}
+#ti .role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+#ti #ti-coach label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#ti #ti-coach select {
+  min-width: 0;
+  max-width: 215px;
+}

@@ -306,6 +306,10 @@ def test_demo_ai_cache_identity_requires_verified_match_id():
     ) != _demo_ai_cache_identity(
         {**base, "match_id": "match-b"}, "deepseek", "deepseek-flash"
     )
+    match = {**base, "match_id": "match-a"}
+    assert _demo_ai_cache_identity(match, "deepseek", "deepseek-flash") != _demo_ai_cache_identity(
+        {**match, "round_roles": {"1": "anchor"}}, "deepseek", "deepseek-flash"
+    )
 
 
 def test_3d_voice_cache_reopens_without_source_or_extractor(tmp_path, monkeypatch):

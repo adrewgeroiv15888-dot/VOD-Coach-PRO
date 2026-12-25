@@ -262,3 +262,13 @@ def test_legacy_trade_recount_preserves_cached_payload(tmp_path):
     assert result["personal_stats"]["situations"]["trade_kills"] == 1
     assert result["rounds"][0]["kills"][0]["trade_kill"]
     assert store.db.execute("SELECT payload FROM analyses").fetchone()[0] == raw
+
+
+def test_invalid_round_assignments(tmp_path):
+    from fastapi.testclient import TestClient
+    from vodcoach.server import create_app
+
+    with TestClient(create_app(Store(tmp_path / "local.db"))) as client:
+        for roles in ({"2": "entry"}, {"1": "unknown"}, {"1": "auto"}, []):
+            analysis = {"rounds": [{"round": 1}], "round_roles": roles}
+            assert client.post("/api/explain-demo", json={"analysis": analysis}).status_code == 422
