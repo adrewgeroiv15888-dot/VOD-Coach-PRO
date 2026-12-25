@@ -56,6 +56,7 @@ def verify(port):
                 pane = page.locator("#page-" + name)
                 expect(pane).to_be_visible()
                 if name == "review":
+                    expect(pane.locator(".match-stats .ti-chart")).to_be_visible()
                     slot = pane.locator(".match-cover.mirage .art-slot").first
                     slot.locator("input").set_input_files(cover)
                     expect(slot.locator("img")).to_be_visible()
@@ -64,7 +65,22 @@ def verify(port):
                     expect(slot.locator("img")).to_be_visible()
                     slot.locator(".reset-art").click()
                     expect(slot.locator("img")).to_have_count(0)
+                if name in ("weapons", "utility"):
+                    breakdown = pane.locator(".breakdown")
+                    expect(breakdown).to_be_visible()
+                    values = breakdown.locator(".legend b").all_text_contents()
+                    assert int(breakdown.locator(".wheel strong").inner_text()) == sum(map(int, values))
+                if name == "tactical":
+                    known = page.evaluate("""analysis.rounds.filter(
+                        r => ["CT","T"].includes(r.player_side) && r.won != null).length""")
+                    assert known > 0
+                    expect(pane.locator(".side-rounds button")).to_have_count(known)
+                if name == "replay":
+                    expect(pane.locator(".map-hud-roster-player .life").first).to_be_visible()
+                if name == "history":
+                    expect(pane.locator(".archive-summary")).to_be_visible()
                 if name == "coach":
+                    expect(pane.locator(".brief .ti-ring")).to_be_visible()
                     page.select_option('[data-assignment="CT"]', value="anchor")
                     page.locator('#round-roles summary').click()
                     inherited = page.evaluate('window.tactical.roundRoles()[1] || null')

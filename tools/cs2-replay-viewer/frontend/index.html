@@ -73,6 +73,11 @@
 .hud-player{font-size:clamp(10px,0.86vw,13px)}
 @media(max-width:720px){.hud-top{width:calc(100% - 16px)!important;min-width:0!important}.hud-score{font-size:15px!important}.hud-roster{width:124px!important}.hud-match-center{min-width:70px!important}.hud-clock{font-size:15px!important}}
 
+
+.hud-player {position:relative;--team:var(--ct);background-image:linear-gradient(100deg,#448ee71a,transparent)!important}
+.right .hud-player {--team:var(--t);background-image:linear-gradient(260deg,#ff782e18,transparent)!important}
+.hud-player .life {display:block;position:absolute;bottom:2px;left:5px;right:5px;height:3px;border-radius:4px;background:linear-gradient(90deg,var(--team) var(--hp),#ffffff12 0);pointer-events:none}
+.hud-player.dead {opacity:.55}
 </style>
 <style>.hud-player{pointer-events:auto!important;cursor:pointer}.hud-player[aria-pressed=true]{background:#35271f}#tick{accent-color:#79f4c2;width:100%}label[for=tick]{color:#79f4c2;font-weight:700}</style><style>
 :root{--accent:#ff782e;--line:#303947;--panel:#11151a;--ct:#69adff;--t:#ffaa55}

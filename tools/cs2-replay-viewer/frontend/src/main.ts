@@ -231,6 +231,7 @@ function updateBroadcastHud(force = false) {
         (f.hasBomb ? itemIcon('c4', 'C4') : '') +
         (f.hasDefuseKit ? itemIcon('defuser', 'Defuse kit') : '');
       return '<div role="button" tabindex="0" data-steamid="'+player.steamId+'" aria-pressed="'+(player.steamId===selectedPlayer)+'" class="hud-player ' + (dead ? 'dead' : '') + '">' +
+        '<i class="life" style="--hp:'+ (dead ? 0 : Math.min(100, Math.max(0, f.health || 0))) +'%"></i>' +
         '<div class="hud-player-main"><span class="hud-player-name">' + escapeHtml(player.name) + '</span>' +
         '<span class="hud-vitals">' + (dead ? '<b class="dead-mark">ELIM</b>' :
         '<b class="hp-pill">' + Math.max(0, f.health) + '<small>HP</small></b>' +

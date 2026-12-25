@@ -91,11 +91,31 @@
   function ring(n, total, tone = "orange") {
     return `<div class="ti-ring" style="--fill:${pct(n, total)}%;--tone:var(--${tone})">${total ? Math.round(pct(n, total)) + "%" : "—"}</div>`;
   }
+  // The legend and the arcs share a denominator, including the long tail.
+  function distribution(values, unit) {
+    const ordered = values.filter(([, v]) => Number.isFinite(v) && v > 0).sort((a, b) => b[1] - a[1]);
+    const sum = (rows) => rows.reduce((n, [, v]) => n + v, 0);
+    const total = sum(ordered);
+    if (!total) return note("Нет наблюдений");
+    const groups = ordered.slice(0, 5);
+    if (ordered.length > 5) groups.push(["Другие", sum(ordered.slice(5))]);
+    const colors = ["var(--orange)", "var(--blue)", "#58c6af", "var(--gold)", "#af9bf9", "#7c8ca4"];
+    let acc = 0;
+    const stops = groups.map(([, v], i) => {
+      const start = pct(acc, total);
+      acc += v;
+      return colors[i] + " " + start + "% " + pct(acc, total) + "%";
+    });
+    return `<div class="breakdown"><div class="wheel" style="--slices:conic-gradient(${stops.join(",")})"><strong>${total}</strong><small>${esc(unit)}</small></div>
+      <div class="legend">${groups.map(([name, v], i) => `<div style="--series:${colors[i]}">${gun(name)}<span>${esc(name)}</span><b>${v}</b><small>${Math.round(pct(v, total))}%</small></div>`).join("")}</div></div>`;
+  }
+  let plotId = 0;
   function chart(points, tone = "orange") {
+    const id = "curve-" + ++plotId;
     if (points.length < 2) return note("Для графика нужно минимум два наблюдения");
     const max = Math.max(1, ...points),
       xy = points.map((v, i) => [(i * 400) / (points.length - 1), 90 - (v * 80) / max]);
-    return `<svg class="ti-chart" viewBox="-4 0 408 100" preserveAspectRatio="none" style="color:var(--${tone})"><path d="M0 10H400M0 50H400M0 90H400" stroke="#313945"/><polygon fill="currentColor" opacity=".09" points="0,90 ${xy.join(" ")} 400,90"/><polyline points="${xy.join(" ")}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>${xy.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="2.6" fill="currentColor"><title>${i + 1} · ${fmt(points[i])}</title></circle>`).join("")}</svg>`;
+    return `<svg class="ti-chart" viewBox="-4 0 408 100" preserveAspectRatio="none" style="color:var(--${tone})"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".46"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path stroke-dasharray="4 4" d="M0 10H400M0 50H400M0 90H400" stroke="#313945"/><polygon fill="url(#${id})" points="0,90 ${xy.join(" ")} 400,90"/><polyline points="${xy.join(" ")}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>${xy.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="2.6" fill="currentColor"><title>${i + 1} · ${fmt(points[i])}</title></circle>`).join("")}</svg>`;
   }
   let active = "review",
     mapData = null,
@@ -107,9 +127,9 @@
     );
   const count = (rows, key) => rows.filter(key).length;
   const result = (w, l) => (w > l ? "Победа" : w < l ? "Поражение" : "Ничья");
-  function strip(rounds) {
+  function strip(rounds, bySide = false) {
     return (
-      `<div class="ti-rounds">${rounds.map((r) => `<button data-jump="${Number(r.round)}" title="${esc(r.score?.join(":") || "—")} · ${esc(r.win_reason || "Причина неизвестна")} · Раунд ${Number(r.round)} · ${r.won == null ? "—" : r.won ? "Победа" : "Поражение"}" style="--tone:${r.winner_side === "CT" ? "var(--blue)" : r.winner_side === "T" ? "var(--orange)" : "#888"};--h:${r.won ? 100 : 62}%">${Number(r.round)}</button>`).join("")}</div>` +
+      `<div class="${bySide ? "side-rounds" : "ti-rounds"}">${rounds.map((r) => `<button data-jump="${Number(r.round)}" title="${esc(r.score?.join(":") || "—")} · ${esc(r.win_reason || "Причина неизвестна")} · Раунд ${Number(r.round)} · ${r.won == null ? "—" : r.won ? "Победа" : "Поражение"}" style="--tone:${r.winner_side === "CT" ? "var(--blue)" : r.winner_side === "T" ? "var(--orange)" : "#888"};--h:${r.won ? 100 : 62}%">${Number(r.round)}</button>`).join("")}</div>` +
       note("Победитель раунда · синий CT / оранжевый T. Высокие столбцы — победы игрока.")
     );
   }
@@ -335,6 +355,7 @@
       stats = a.player_stats || {},
       w = count(r, (x) => x.won === true),
       l = count(r, (x) => x.won === false);
+    const frags = mine();
     const ranked = Object.entries(stats)
       .filter(([, v]) => v.kills != null)
       .sort((a, b) => b[1].kills - a[1].kills);
@@ -353,7 +374,7 @@
       .join("");
     return (
       scoreboard(a, teams, w, l, known) +
-      '<div class="match-stats">' +
+      '<div class="match-stats"><article class="ti-box">' +
       metrics({
         "K/D": p.kd,
         ADR: p.adr,
@@ -361,25 +382,31 @@
         Рейтинг: stats[selected]?.rating,
         Вклад: p.impact_score,
       }) +
+      note("Фраги по раундам") +
+      chart(r.map((x) => count(frags, (k) => k.round === x.round))) +
+      "</article>" +
       box("История раундов", strip(r) + go("tactical")) +
       "</div>" +
       grid(
         box("Команды", totals),
         box(
           "Лидеры по убийствам",
-          bars(
-            ranked.slice(0, 4).map(([id, v]) => [a.players[id]?.name, v.kills]),
-            "blue",
-          ),
+          ranked
+            .slice(0, 4)
+            .map(
+              ([id, v], i) =>
+                `<div class="leader"><small>0${i + 1}</small><span>${esc(a.players[id]?.name || id)}</span><i style="--fill:${pct(v.kills, ranked[0][1].kills)}%"></i><b>${esc(v.kills)}</b></div>`,
+            )
+            .join("") || note("Нет статистики"),
         ),
         box(
           "Ключевые события",
           r
-            .filter((x) => count(mine(), (k) => k.round === x.round) >= 2)
+            .filter((x) => count(frags, (k) => k.round === x.round) >= 2)
             .slice(0, 3)
             .map(
               (x) =>
-                `<p><button data-jump="${Number(x.round)}">Раунд ${Number(x.round)}</button>　${count(mine(), (k) => k.round === x.round)} фрага</p>`,
+                `<p><button data-jump="${Number(x.round)}">Раунд ${Number(x.round)}</button>　${count(frags, (k) => k.round === x.round)} фрага</p>`,
             )
             .join("") || go("episodes"),
         ),
@@ -396,16 +423,31 @@
     return (
       grid(
         box(
-          a.player_name || "Игрок",
-          row(badge(selected, a.player_name), note(a.role_used || "Роль не определена")) +
-            metrics({ "K/D": p.kd, ADR: p.adr, "HS %": p.hs_pct }) +
+          "Профиль игрока",
+          `<div class="identity">${badge(selected, a.player_name)}<div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
+            metrics({
+              "K/D": p.kd,
+              ADR: p.adr,
+              "KAST %": a.player_stats?.[selected]?.kast,
+              "HS %": p.hs_pct,
+            }) +
             note("Убийства по раундам") +
             chart(a.rounds.map((r) => count(kills, (k) => k.round === r.round))),
         ),
         box(
           "Первые дуэли",
           row(ring(o.wins, o.attempts), metrics({ Побед: o.wins, Всего: o.attempts })) +
-            metrics({ Смерти: p.deaths, "Без размена": u.untraded_deaths }),
+            metrics({ Смерти: p.deaths, "Без размена": u.untraded_deaths }) +
+            note("Смерти по раундам") +
+            chart(
+              a.rounds.map((r) =>
+                count(
+                  analysis.kills || [],
+                  (k) => k.round === r.round && String(k.victim) === String(selected),
+                ),
+              ),
+              "blue",
+            ),
         ),
       ) +
       grid(
@@ -437,6 +479,28 @@
     const rows = arsenal(selected),
       awp = evidenceRows(["awp_shot"]);
     return (
+      grid(
+        box(
+          "Распределение фрагов",
+          distribution(
+            rows.map((x) => [x.name, x.k]),
+            "фрагов",
+          ),
+        ),
+        box(
+          "Урон по оружию · HP",
+          analysis.damage_events?.length
+            ? bars(
+                rows
+                  .filter((x) => x.hp > 0)
+                  .sort((a, b) => b.hp - a.hp)
+                  .slice(0, 6)
+                  .map((x) => [x.name, x.hp]),
+                "blue",
+              )
+            : note("Нет событий урона"),
+        ),
+      ) +
       grid(
         ...rows
           .filter((x) => x.k)
@@ -496,12 +560,7 @@
       );
     return grid(
       "<div>" +
-        box(
-          "Использование",
-          Object.entries(u.by_type || {})
-            .map(([k, v]) => row(gun(k), `<b>${esc(k)} · ${esc(v)}</b>`))
-            .join("") || note("Нет записей о бросках"),
-        ) +
+        box("Использование", distribution(Object.entries(u.by_type || {}), "бросков")) +
         box(
           "Эффект гранат",
           metrics({
@@ -596,6 +655,7 @@
               ring(w, r.length, side === "T" ? "orange" : "blue"),
               metrics({ Побед: w, Раундов: r.length }),
             ) +
+              (r.length ? strip(r, true) : "") +
               (retakes.length
                 ? note(
                     "После установки бомбы выиграно " +
@@ -685,7 +745,12 @@
   function coach() {
     const p = analysis.personal_stats || {},
       findings = analysis.findings || [];
+    const scored = analysis.rounds.filter((r) => typeof r.won === "boolean");
     return (
+      `<div class="brief map-label ${coverClass(analysis.map_name)}">${ring(
+        count(scored, (r) => r.won),
+        scored.length,
+      )}<div><small>Доля выигранных раундов · ${esc(analysis.map_name)}</small><strong>${esc(analysis.player_name)}</strong>${go("episodes", "Ключевые эпизоды ↗")}</div></div>` +
       grid(
         box(
           "Результат игрока",
@@ -696,7 +761,8 @@
           "Фокус тренировки",
           note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
         ),
-      ) + roleControls()
+      ) +
+      roleControls()
     );
   }
   function preview(item) {
@@ -721,7 +787,7 @@
         frame.set(p.steamid, p);
     }
     const line = frame.size && mapData ? radar([samples, ...[...frame.values()].map((p) => [p])], true) : "";
-    return `<div class="ti-preview" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
+    return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.player_name)}</strong><span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
   }
   function catalog(host) {
     let toolbar = q("#ti-categories");
@@ -1037,7 +1103,12 @@
   function history(rows) {
     archive = rows;
     if (!rows.length) return note("Нет сохранённых анализов");
+    const complete = rows.filter((r) => r.rounds && r.wins + r.losses === r.rounds);
+    const wins = count(complete, (r) => r.wins > r.losses);
+    const losses = count(complete, (r) => r.wins < r.losses);
     return (
+      `<div class="archive-summary">${ring(wins, complete.length)}${metrics({ Отчётов: rows.length, Победы: wins, Поражения: losses, Ничьи: complete.length - wins - losses })}</div>` +
+      note("Доля побед среди полных отчётов всех игроков до фильтрации.") +
       row(
         '<select id="sortReports" aria-label="Сортировка"><option value="analyzed_at">Сначала новые</option><option value="adr">ADR ↓</option><option value="kd">K/D ↓</option></select>',
         '<input id="ti-search" placeholder="Карта или игрок" type="search" aria-label="Поиск матчей">',
@@ -1064,12 +1135,15 @@
       <textarea maxlength="2000">${esc(notes[id]?.note || "")}</textarea>
       <button data-annotate="${esc(id)}">Сохранить</button><output></output></details>`;
     q("#ti-knowledge").innerHTML = box(
-      "Каталог ситуаций",
+      "Каталог ситуаций · " + rows.length,
       row(
         '<input id="ti-query" type="search" placeholder="Карта, ситуация, команда" aria-label="Поиск ситуаций">',
         `<select id="ti-kind" aria-label="Тип ситуации"><option value="">Все категории</option>${[...new Set(rows.map((r) => r.kind).filter(Boolean))].map((k) => `<option>${esc(k)}</option>`).join("")}</select>`,
         "<button data-library>Добавить и проверить источники</button>",
       ) +
+        (!rows.length
+          ? `<div class="library-empty"><strong>Соберите библиотеку тактик</strong><p>Добавьте демки через источники. Для каждого эпизода можно сохранить наблюдение, гипотезу или принцип.</p><button data-library>Открыть источники ↗</button></div>`
+          : "") +
         grid(
           ...rows.map(
             (r) =>
@@ -1119,7 +1193,13 @@
       ),
       box(
         "Завершённые занятия",
-        bars(weeks, "blue") +
+        (weeks.length > 1
+          ? chart(
+              weeks.map(([, v]) => v),
+              "blue",
+            )
+          : "") +
+          bars(weeks, "blue") +
           note("Последние шесть недель с учётом всех планов игрока. Показаны недели с отметками.") +
           (done.length
             ? `<details><summary>Эта неделя · ${done.length}</summary><ul>${done.map((v) => "<li>" + esc(v.slice(2)) + "</li>").join("")}</ul></details>`

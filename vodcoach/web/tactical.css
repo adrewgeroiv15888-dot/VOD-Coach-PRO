@@ -31,7 +31,7 @@
 }
 #ti #appLayout {
   display: grid !important;
-  grid-template-columns: 202px minmax(0, 1fr) !important;
+  grid-template-columns: 184px minmax(0, 1fr) !important;
   height: 100dvh;
   max-width: none;
   margin: 0;
@@ -115,6 +115,7 @@
   display: grid;
   place-items: center;
   width: 30px;
+  flex-shrink: 0;
   height: 30px;
   border-radius: 9px;
   transform: skew(-9deg);
@@ -350,7 +351,7 @@
   height: 100%;
   border-radius: 5px;
 }
-#ti .ti-rounds {
+#ti :is(.ti-rounds, .side-rounds) {
   display: flex;
   gap: 4px;
   align-items: end;
@@ -358,7 +359,7 @@
   overflow-x: auto;
   margin: 12px 0;
 }
-#ti .ti-rounds button {
+#ti :is(.ti-rounds, .side-rounds) button {
   flex: 1;
   min-width: 12px;
   padding: 0;
@@ -436,9 +437,19 @@
   display: none !important;
 }
 @media (max-height: 820px) {
+  #ti #nav {
+    gap: 1px;
+  }
+  #ti #primarySidebar {
+    padding: 8px !important;
+    gap: 3px;
+  }
+  #ti .nav-label {
+    margin: 5px 5px 2px;
+  }
   #ti #nav button {
-    padding: 5px 8px !important;
-    min-height: 29px;
+    padding: 3px 8px !important;
+    min-height: clamp(26px, 3.78vh, 32px);
   }
   #ti .aim-profile {
     display: none;
@@ -491,16 +502,7 @@
   margin: 0;
   overflow: hidden;
 }
-#ti .ti-preview {
-  position: relative;
-  height: 118px;
-  overflow: hidden;
-  margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) 14px;
-  background:
-    linear-gradient(100deg, #11151a 0%, #11151a36 60%),
-    var(--ti-radar) center/cover,
-    #202630;
-}
+
 #ti .ti-preview span {
   position: absolute;
   bottom: 10px;
@@ -511,13 +513,7 @@
   padding: 4px 8px;
   font-size: 12px;
 }
-#ti .ti-preview .ti-map {
-  width: 118px;
-  background: var(--ti-radar) center/contain;
-  position: absolute;
-  right: 8px;
-  top: 0;
-}
+
 #ti .ti-moment button {
   font-size: 12px;
   padding: 7px;
@@ -571,13 +567,7 @@
 #ti #page-replay {
   padding: 10px 14px !important;
 }
-#ti #page-3d #viewerFrame {
-  width: 100%;
-  height: calc(100dvh - 132px) !important;
-  min-height: 320px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-}
+
 #ti #page-replay .map-head {
   display: none;
 }
@@ -613,15 +603,7 @@
   background: #0d1117;
   border-radius: 8px;
 }
-#ti #mapHud button.map-hud-roster-player {
-  background: #1b222c;
-  border: 1px solid #303947 !important;
-  border-left: 3px solid var(--blue) !important;
-  padding: 6px 9px;
-}
-#ti #mapHud section + section button.map-hud-roster-player {
-  border-left-color: var(--orange) !important;
-}
+
 #ti #mapHud button.map-hud-roster-player[aria-pressed="true"] {
   background: #35271f;
   outline: 1px solid var(--gold);
@@ -845,25 +827,34 @@
   gap: var(--gap);
   margin-bottom: var(--gap);
 }
-#ti .match-stats > .ti-kpis {
-  background: var(--card);
-  border: 1px solid var(--edge);
-  border-radius: 11px;
-  align-items: center;
+#ti .match-stats .ti-kpis {
+  margin: 0 0 8px;
+  gap: 6px;
+}
+#ti .match-stats .ti-kpis > div {
+  min-width: 62px;
+  padding-left: 7px;
+}
+#ti .match-stats .ti-chart {
+  height: 58px;
   margin: 0;
-  padding: var(--gap);
+}
+#ti .match-stats .ti-note {
+  margin: 6px 0;
 }
 #ti .weapon-stage {
   display: grid;
   place-items: center;
-  gap: 12px;
-  padding: 18px;
+  gap: 4px;
+  padding: 5px 12px 10px;
+  grid-template-rows: minmax(0, 1fr) auto;
   background: radial-gradient(ellipse, #344052, transparent 71%);
   border-bottom: 1px solid var(--edge);
 }
 #ti .weapon-stage img {
   width: 85%;
-  height: 76px;
+  height: 100%;
+  object-fit: contain;
   filter: brightness(0) invert(0.9) drop-shadow(0 10px 6px #0008);
 }
 #ti .weapon-stage em {
@@ -875,22 +866,12 @@
   flex: 1;
   min-width: 200px;
 }
-#ti .ti-preview {
-  height: 170px;
-  background:
-    linear-gradient(100deg, #11151af5, #11151ac4),
-    var(--ti-radar, none) center/cover;
-}
-#ti .ti-preview .ti-map {
-  width: 170px;
-  right: 4%;
-  background: var(--ti-radar, none) center/contain;
-}
+
 #ti #page-review:has(.match-cover) .aim-main-head {
   display: none;
 }
 #ti .ti-box {
-  background: linear-gradient(130deg, #171d26, #11161e) !important;
+  background: linear-gradient(130deg, #161d27, #10151d 74%) !important;
 }
 @media (max-width: 1100px) {
   #ti .match-stats {
@@ -1022,4 +1003,337 @@
 #ti #ti-coach select {
   min-width: 0;
   max-width: 215px;
+}
+
+/* Shared visual hierarchy */
+#ti main > section {
+  background: radial-gradient(ellipse at 70% 0%, #15203075, transparent 58%);
+}
+#ti .ti-box > h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+#ti .ti-box > h2:before {
+  content: "";
+  height: 14px;
+  width: 3px;
+  border-radius: 4px;
+  background: var(--series, var(--orange));
+}
+#ti .ti-grid > .ti-box:nth-child(2) {
+  --series: var(--blue);
+}
+#ti .ti-kpis strong {
+  letter-spacing: -0.035em;
+  font-weight: 720;
+}
+#ti button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+#ti .leader {
+  display: grid;
+  grid-template-columns: 22px minmax(60px, 1fr) 35% 22px;
+  gap: 8px;
+  align-items: center;
+  min-height: 34px;
+  border-top: 1px solid #ffffff0d;
+}
+#ti .leader span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#ti .leader i {
+  height: 5px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--blue) var(--fill), var(--edge) 0);
+}
+#ti .leader:first-of-type :is(small, b) {
+  color: var(--gold);
+}
+#ti .identity,
+#ti .archive-summary,
+#ti .brief {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+#ti .identity .art-slot {
+  margin: 0;
+}
+#ti :is(.identity, .brief) strong {
+  display: block;
+  font-size: clamp(22px, 1.9vw, 38px);
+  letter-spacing: -0.04em;
+}
+#ti .identity small {
+  color: var(--blue);
+  font-weight: 600;
+}
+#ti .breakdown {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: clamp(16px, 2vw, 40px);
+  padding: 6px 1%;
+}
+#ti .wheel {
+  width: clamp(112px, 10vw, 170px);
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #121923 79%, transparent 81%), var(--slices);
+}
+#ti .wheel strong {
+  font-size: 29px;
+  line-height: 1.15;
+}
+#ti .legend {
+  flex: 1;
+  min-width: min(100%, 210px);
+}
+#ti .legend > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 1px solid #ffffff0c;
+  min-height: 32px;
+}
+#ti .legend > div:before {
+  content: "";
+  background: var(--series);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+#ti .legend b {
+  margin-left: auto;
+}
+#ti .legend small {
+  width: 36px;
+  text-align: right;
+  color: var(--series);
+}
+#ti .legend .ti-gun {
+  width: 42px;
+  height: 25px;
+}
+#ti #ti-utility .legend .ti-gun {
+  height: 39px;
+}
+#ti #ti-weapons .weapon-stage {
+  height: clamp(95px, 14vh, 165px);
+}
+
+#ti .side-rounds {
+  margin-top: 16px;
+  height: 44px;
+}
+#ti .brief {
+  margin-bottom: var(--gap);
+  padding: 18px 3%;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+}
+#ti .brief small {
+  color: var(--fg);
+}
+#ti .brief button {
+  margin-top: 6px;
+}
+#ti .map-label.ti-preview {
+  position: relative;
+  overflow: hidden;
+  height: 166px;
+  margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) 14px;
+  padding: 22px 48% 0 15px;
+  border-radius: 0;
+  background-color: var(--base);
+}
+#ti .ti-preview strong {
+  display: block;
+  font-size: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 5px black;
+}
+#ti .ti-preview small {
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+#ti .ti-preview .ti-map {
+  position: absolute;
+  width: min(49%, 156px);
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background:
+    var(--ti-radar, none) center/contain no-repeat,
+    #090e17d9;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+}
+#ti .ti-moment:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+}
+#ti .ti-moment p {
+  flex: 1;
+}
+#ti .moment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#ti .moment-actions button {
+  flex: 1 1 auto;
+  margin: 0;
+}
+#ti #compareResult .ti-grid:first-child > .ti-box {
+  border-top: 2px solid var(--series, var(--orange)) !important;
+}
+#ti #compareResult .ti-box > .ti-row:first-of-type {
+  justify-content: space-evenly;
+  background: radial-gradient(
+    ellipse at 25% 60%,
+    color-mix(in srgb, var(--series, var(--orange)) 10%, transparent),
+    transparent 72%
+  );
+}
+#ti .archive-summary .ti-ring {
+  width: 82px;
+  height: 82px;
+}
+#ti .archive-summary .ti-kpis {
+  flex: 1;
+  min-width: min(100%, 320px);
+}
+#ti [data-verdict="Победа"] td:nth-child(4) {
+  color: #68dbac;
+}
+#ti [data-verdict="Поражение"] td:nth-child(4) {
+  color: #ff977c;
+}
+#ti [data-report] td:nth-child(3) {
+  white-space: nowrap;
+  font-weight: 700;
+}
+#ti .ti-week label {
+  border-bottom: 1px solid #ffffff0e;
+  padding: 5px 0;
+}
+#ti .ti-week label:has(:checked) {
+  color: #76e3ba;
+}
+#ti .ti-week input {
+  accent-color: #59ce9e;
+}
+#ti :is(#ti-training, #ti-goals) .ti-ring {
+  width: clamp(110px, 10vw, 174px);
+  height: auto;
+  aspect-ratio: 1;
+  --tone: #59ce9e !important;
+}
+#ti .library-empty {
+  margin-top: 14px;
+  padding: 24px;
+  border-radius: 9px;
+  background:
+    linear-gradient(90deg, #0d151f 22%, #0d151fd9 55%, #0d151f20),
+    url(/mirage.webp) center 44% / cover;
+}
+#ti .library-empty strong {
+  font-size: 21px;
+}
+#ti .library-empty p {
+  max-width: 52ch;
+}
+#ti [data-topic] .map-label {
+  min-height: 110px;
+  display: flex;
+  align-items: flex-end;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #ti :is(.ti-moment, [data-topic], .weapon-stage img) {
+    transition:
+      transform 0.18s ease,
+      filter 0.18s ease;
+  }
+  #ti :is(.ti-moment, [data-topic]):hover {
+    transform: translateY(-2px);
+    filter: brightness(1.08);
+  }
+  #ti .weapon-stage:hover img {
+    transform: scale(1.05);
+  }
+}
+
+#ti #mapHud button.map-hud-roster-player .life {
+  display: block;
+  position: absolute;
+  bottom: 2px;
+  left: 5px;
+  right: 5px;
+  height: 3px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--team) var(--hp), #ffffff12 0);
+  pointer-events: none;
+}
+#ti #mapHud button.map-hud-roster-player.dead {
+  opacity: 0.55;
+}
+
+#ti #mapHud button.map-hud-roster-player b {
+  color: var(--team);
+  font-size: clamp(12px, 1vw, 17px);
+}
+#ti #mapHud button.map-hud-roster-player small {
+  display: block;
+  width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#ti #mapHud button.map-hud-roster-player {
+  background: #1b222c;
+  border: 1px solid #303947 !important;
+  border-left: 3px solid var(--blue) !important;
+  padding: 6px 9px;
+  position: relative;
+  --team: var(--blue);
+  background-image: linear-gradient(100deg, #448ee71a, transparent) !important;
+
+  min-width: 0;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+
+#ti #mapHud section + section button.map-hud-roster-player {
+  --team: var(--orange);
+  background-image: linear-gradient(260deg, #ff782e18, transparent) !important;
+
+  border-left: 1px solid var(--edge) !important;
+  border-right: 3px solid var(--orange) !important;
+  text-align: right;
+}
+
+#ti #page-3d #viewerFrame {
+  width: 100%;
+  height: calc(100dvh - 132px) !important;
+  min-height: 320px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+
+  display: block;
 }
