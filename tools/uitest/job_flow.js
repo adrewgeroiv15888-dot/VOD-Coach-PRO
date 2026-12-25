@@ -171,6 +171,16 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
       replayRadarImages.upper.onload();replayRadarImages.lower.onload();
       observations.push([$("#mapHud").textContent,$("#mapInner").textContent,$("#mapInnerLower").textContent]);
     }
+    mapInfoUpper={...radar,verticalsections:{lower:{AltitudeMax:"invalid"}}};
+    mapInfoLower={...radar,verticalsections:{lower:{altitude_max:0}}};
+    $("#floorMode").value="auto";
+    for(const [z,upperHidden,lowerHidden] of [[-1,true,false],[0,false,true],[null,false,false]]){
+      snapshotsByTick.get(100)[0].z=z;
+      drawMap();
+      if($("#mapUpperPanel").hidden!==upperHidden||$("#mapLowerPanel").hidden!==lowerHidden||replaySelected!=="42")
+        throw Error("automatic floor mismatch at "+z);
+    }
+    mapInfoUpper=mapInfoLower=radar;
     const roster=[
       {steamid:"44",name:"Duplicate",side:"CT",is_alive:true},
       {steamid:"42",name:"Duplicate",side:"CT",is_alive:true}

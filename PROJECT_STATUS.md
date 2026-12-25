@@ -24,3 +24,4 @@
 ## Проверенные версии
 
 - ac5bd606b819df9b6248dc101da53f367c58c2f2 — локально 268 passed за 236,06 с с Mirage. [Windows CI](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/actions/runs/51749304957) — 260 passed, 8 skipped без частной DEM. Проверены TypeScript, Vite, Ruff и архив. [Сборка](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/actions/runs/51749304957/artifacts/17834483237).
+- Этап 4 после 5d1b9e8. Общая функция replayFloor выбирает этаж для камеры и маркеров, учитывает метаданные второго радара. В tests/test_ui_jsdom.py и tests/test_map_hud.py прошли 5 тестов. Проверены граничная высота, повреждённое поле, отсутствие Z и сохранение выбора. Реальные Nuke и Vertigo ещё не проверены.
