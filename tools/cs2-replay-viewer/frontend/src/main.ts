@@ -165,7 +165,7 @@ function updateBroadcastHud(force = false) {
   let firstTeamScore = 0, secondTeamScore = 0;
   for (const item of rounds.filter(r => r.roundNumber < activeRound || (r.roundNumber === activeRound && currentTick >= r.endTick))) {
     const teamAIsCT = teamAIsCTAtRound(item.roundNumber);
-    if (teamAIsCT===undefined){complete=false;continue}
+    if (teamAIsCT===undefined || ![2,3].includes(item.winnerTeam)){complete=false;continue}
     if ((teamAIsCT && item.winnerTeam === 3) || (!teamAIsCT && item.winnerTeam === 2)) firstTeamScore++;
     else if ((teamAIsCT && item.winnerTeam === 2) || (!teamAIsCT && item.winnerTeam === 3)) secondTeamScore++;
   }

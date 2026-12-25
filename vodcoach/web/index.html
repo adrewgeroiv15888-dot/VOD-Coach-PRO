@@ -1009,7 +1009,7 @@ function replayScoreBefore(round){
  for(const x of analysis.rounds||[]){
   if(Number(x.round)>=Number(round))continue;
   const winner=normSideForTrend(x.winner_side);
-  if(!winner)continue;
+  if(!["ct","t"].includes(winner)){score.incomplete=true;continue}
   const voters=new Set(),votes={A:0,B:0};
   for(const row of snapshotsByRound.get(Number(x.round))||[]){
    const id=String(row.steamid),base=initialReplaySides.get(id)?.side;
@@ -1024,17 +1024,44 @@ function replayScoreBefore(round){
  scores.set(round,score);
  return score;
 }
+function replaySideScore(round,tick,frame){
+ const rd=analysis.rounds?.find(r=>Number(r.round)===Number(round));
+ const ended=rd?.end_tick!=null&&tick>=rd.end_tick;
+ const unknown={ct:"—",t:"—"};
+ // Early freeze-time frames can still carry the previous half's team assignments.
+ const mySide=normSideForTrend(rd?.player_side);
+ if(mySide==="ct"||mySide==="t"){
+  const completed=ended?rd:analysis.rounds.find(x=>Number(x.round)===Number(round)-1);
+  const totals=completed?.score;
+  if(Array.isArray(totals)&&totals.length===2&&totals.every(Number.isInteger))
+   return mySide==="ct"?{ct:totals[0],t:totals[1]}:{ct:totals[1],t:totals[0]};
+  if(!ended&&Number(round)===1)return {ct:0,t:0};
+  if(completed?.score===null)return unknown;
+ }
+ const score=replayScoreBefore(Number(round)+(ended?1:0));
+ if(score.incomplete)return unknown;
+ let orientation=0;
+ for(const p of frame){
+  const id=String(p.steamid),side=normSideForTrend(p.side);
+  const initial=initialReplaySides.get(id)?.side;
+  const team=analysis.players?.[id]?.match_team||(initial==="t"?"A":initial==="ct"?"B":null);
+  if(!["ct","t"].includes(side)||!["A","B"].includes(team))continue;
+  orientation+=(team==="A")===(side==="ct")?1:-1;
+ }
+ if(!orientation)return unknown;
+ return orientation>0?{ct:score.A,t:score.B}:{ct:score.B,t:score.A};
+}
 function drawGlobalHud(fullFrame,snap,freezeTick){
  const byId=new Map(fullFrame.map(p=>[String(p.steamid),p]));
  for(const [id,p] of roundRoster)if(!byId.has(id))byId.set(id,p);
  fullFrame=[...byId.values()];
  const living=fullFrame.filter(snapshotAlive),focus=fullFrame.find(x=>String(x.steamid)===String(replaySelected??selected)),aliveT=living.filter(x=>normSideForTrend(x.side)==="t").length,aliveCT=living.filter(x=>normSideForTrend(x.side)==="ct").length;
- const score=replayScoreBefore(roundNum),elapsed=Math.max(0,(snap-freezeTick)/(Number(analysis.tick_rate)||64)),remaining=Math.max(0,115-Math.floor(elapsed)),bombEvents=(analysis.bomb_events||[]).filter(e=>Number(e.round)===Number(roundNum)&&Number(e.tick)<=snap).sort((a,b)=>Number(a.tick)-Number(b.tick)),lastPlant=[...bombEvents].reverse().find(e=>String(e.event_type||"").toLowerCase()==="planted"),bombEnd=lastPlant?bombEvents.find(e=>Number(e.tick)>Number(lastPlant.tick)&&["defused","exploded"].includes(String(e.event_type||"").toLowerCase())):null,bombSeconds=Math.max(1,Number(analysis.bomb_time_seconds)||40),bombRemaining=lastPlant&&!bombEnd?Math.max(0,bombSeconds-Math.floor((snap-Number(lastPlant.tick))/(Number(analysis.tick_rate)||64))):null,bombStatus=bombEnd?String(bombEnd.event_type).toLowerCase():null,clock=bombRemaining!=null?String(Math.floor(bombRemaining/60)).padStart(2,"0")+":"+String(bombRemaining%60).padStart(2,"0"):bombStatus==="defused"?"DEFUSED":bombStatus==="exploded"?"BOOM":String(Math.floor(remaining/60)).padStart(2,"0")+":"+String(remaining%60).padStart(2,"0"),roster=side=>fullFrame.filter(p=>normSideForTrend(p.side)===side).sort((a,b)=>String(a.steamid).localeCompare(String(b.steamid))).map(p=>{
+ const score=replaySideScore(roundNum,snap,fullFrame),elapsed=Math.max(0,(snap-freezeTick)/(Number(analysis.tick_rate)||64)),remaining=Math.max(0,115-Math.floor(elapsed)),bombEvents=(analysis.bomb_events||[]).filter(e=>Number(e.round)===Number(roundNum)&&Number(e.tick)<=snap).sort((a,b)=>Number(a.tick)-Number(b.tick)),lastPlant=[...bombEvents].reverse().find(e=>String(e.event_type||"").toLowerCase()==="planted"),bombEnd=lastPlant?bombEvents.find(e=>Number(e.tick)>Number(lastPlant.tick)&&["defused","exploded"].includes(String(e.event_type||"").toLowerCase())):null,bombSeconds=Math.max(1,Number(analysis.bomb_time_seconds)||40),bombRemaining=lastPlant&&!bombEnd?Math.max(0,bombSeconds-Math.floor((snap-Number(lastPlant.tick))/(Number(analysis.tick_rate)||64))):null,bombStatus=bombEnd?String(bombEnd.event_type).toLowerCase():null,clock=bombRemaining!=null?String(Math.floor(bombRemaining/60)).padStart(2,"0")+":"+String(bombRemaining%60).padStart(2,"0"):bombStatus==="defused"?"DEFUSED":bombStatus==="exploded"?"BOOM":String(Math.floor(remaining/60)).padStart(2,"0")+":"+String(remaining%60).padStart(2,"0"),roster=side=>fullFrame.filter(p=>normSideForTrend(p.side)===side).sort((a,b)=>String(a.steamid).localeCompare(String(b.steamid))).map(p=>{
  const equipment=[p.active_weapon||"—",p.inventory].filter(Boolean).join(" · ");
  return `<button class="map-hud-roster-player ${snapshotAlive(p)?"":"dead"}" data-sid="${esc(p.steamid)}" aria-pressed="${p===focus}" title="${esc(p.name+" · "+equipment)}"><i class="life" style="--hp:${snapshotAlive(p)?Math.min(100,Math.max(0,Number(p.health)||0)):0}%"></i><b>${esc(p.name||p.steamid)}</b><small>${snapshotAlive(p)?esc(p.health??"—")+" HP":p.missing?"Нет кадра":"Погиб"} · ${esc(p.armor??"—")} ARM</small><small>${esc(equipment)}</small></button>`
  }).join("");
  $("#mapHud").onpointerdown=$("#mapHud").onclick=e=>{if(e.type==="click"&&e.detail>0)return;const btn=e.target.closest("[data-sid]");if(btn&&replaySelected!==btn.dataset.sid){replaySelected=btn.dataset.sid;drawMap()}};
- $("#mapHud").innerHTML='<div class="map-hud-top"><span class="map-hud-round">ROUND '+esc(roundNum??"—")+'</span><b class="map-hud-clock">'+(bombRemaining!=null?"C4 · ":bombStatus==="defused"?"C4 · ":bombStatus==="exploded"?"C4 · ":snap<freezeTick?"BUY · ":"")+clock+'</b></div><div class="map-hud-score"><b class="team-t">TEAM A '+(score.incomplete?'—':score.A)+'</b><span>—</span><b class="team-ct">TEAM B '+(score.incomplete?'—':score.B)+'</b></div><div class="map-hud-alive"><b class="team-t">T '+aliveT+'</b> ALIVE · <b class="team-ct">CT '+aliveCT+'</b> ALIVE</div><div class="map-hud-rosters"><section><b class="team-ct">CT SIDE</b>'+roster("ct")+'</section><section><b class="team-t">T SIDE</b>'+roster("t")+'</section></div><div class="map-hud-player"><b>'+esc(focus?.name||"Выбери игрока")+'</b><span>'+(focus?!snapshotAlive(focus)?"Погиб":esc(focus.health??"—")+" HP · "+esc(focus.armor??"—")+" ARM · "+esc(focus.active_weapon||"оружие неизвестно"):"")+'</span></div>';
+ $("#mapHud").innerHTML='<div class="map-hud-top"><span class="map-hud-round">ROUND '+esc(roundNum??"—")+'</span><b class="map-hud-clock">'+(bombRemaining!=null?"C4 · ":bombStatus==="defused"?"C4 · ":bombStatus==="exploded"?"C4 · ":snap<freezeTick?"BUY · ":"")+clock+'</b></div><div class="map-hud-score"><b class="team-ct">CT '+score.ct+'</b><span>—</span><b class="team-t">T '+score.t+'</b></div><div class="map-hud-alive"><b class="team-t">T '+aliveT+'</b> ALIVE · <b class="team-ct">CT '+aliveCT+'</b> ALIVE</div><div class="map-hud-rosters"><section><b class="team-ct">CT SIDE</b>'+roster("ct")+'</section><section><b class="team-t">T SIDE</b>'+roster("t")+'</section></div><div class="map-hud-player"><b>'+esc(focus?.name||"Выбери игрока")+'</b><span>'+(focus?!snapshotAlive(focus)?"Погиб":esc(focus.health??"—")+" HP · "+esc(focus.armor??"—")+" ARM · "+esc(focus.active_weapon||"оружие неизвестно"):"")+'</span></div>';
  {const feed=$("#replayKillFeed");if(feed){const recent=(analysis.kills||[]).filter(k=>Number(k.round)===Number(roundNum)&&Number(k.tick)<=snap&&snap-Number(k.tick)<(Number(analysis.tick_rate)||64)*6).sort((a,b)=>Number(b.tick)-Number(a.tick)).slice(0,5);
  const name=id=>analysis.players?.[String(id)]?.name||replaySnapshots.find(p=>String(p.steamid)===String(id))?.name||String(id||"Мир");feed.innerHTML=recent.map(k=>'<div class="replay-feed-row"><b>'+esc(name(k.attacker))+'</b><span>'+esc(k.weapon||"→")+(k.headshot?" · HS":"")+'</span><b>'+esc(name(k.victim))+'</b></div>').join("")}}$("#tickLabel").textContent=(snap<freezeTick?"BUY · ":"")+clock;
  $("#mapDataNote").textContent="Раунд "+roundNum+" · "+clock+" · время раунда"

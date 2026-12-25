@@ -198,6 +198,21 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
     initialReplaySides=new Map([["42",{side:"t"}]]);
     const score=replayScoreBefore(14);
     if(score.A!==1||score.B!==0)throw Error("score switched teams at halftime");
+    analysis.rounds=[{round:12,winner_side:"T",end_tick:90},{round:13,winner_side:"CT",end_tick:200}];
+    const switched=[{steamid:"42",side:"CT"}];
+    snapshotsByRound=new Map([[12,[{steamid:"42",side:"T"}]],[13,switched]]);
+    for(const [tick,expected] of [[199,1],[200,2],[199,1]]){
+      const hud=replaySideScore(13,tick,switched);
+      if(hud.ct!==expected||hud.t!==0)throw Error("score drift after seek across round end");
+    }
+    analysis.rounds[0].winner_side=null;
+    snapshotsByRound=new Map(snapshotsByRound);
+    if(replaySideScore(13,199,switched).ct!=="—")throw Error("unknown winner counted as zero");
+    analysis.rounds=[{round:12,score:[4,8]},{round:13,player_side:"T",end_tick:200,score:[4,9]}];
+    for(const [t,ct] of [[199,8],[200,9],[199,8]]){
+      const shown=replaySideScore(13,t,switched);
+      if(shown.ct!==ct||shown.t!==4)throw Error("stale halftime frame overrode round score");
+    }
     return observations;
   })()`);
   check("HUD counts both teams and retains selection across floors",
