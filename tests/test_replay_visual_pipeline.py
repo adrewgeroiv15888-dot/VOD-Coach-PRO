@@ -109,7 +109,7 @@ def test_3d_viewer_persists_and_reopens_replay_using_match_id():
     assert "url.searchParams.set('match_id', resolvedMatchId)" in frontend
     assert "params.get('match_id')" in frontend
     assert '@app.get("/api/3d-viewer/replay/{match_id}")' in server
-    assert 'f"replay-{match_id}-v8.pb"' in server
+    assert 'f"replay-{match_id}-v9.pb"' in server
     assert 'headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",' in server
 
 

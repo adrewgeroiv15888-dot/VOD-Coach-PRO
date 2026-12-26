@@ -461,3 +461,19 @@ def test_ai_model_routing_uses_cheap_luna_for_single_findings_only():
     assert _configured_ai_model(config, "demo") == "gpt-6.2-sol"
     config["ai_model"] = "gpt-6.3-astra"
     assert _configured_ai_model(config, "finding") == "gpt-6.3-astra"
+
+
+def test_clutch_without_final_duel_and_posthumous_kill():
+    # The fourth T dies, then their grenade kills a CT. Only the fifth T
+    # can win the clutch, even when they never engage another opponent.
+    kills = [kill(1, n, "6", str(n), side_att="CT") for n in range(1, 5)]
+    kills.append(kill(1, 6, "4", "7", side_att="T"))
+    match = make(1, kills, {1: "T"})
+    match.item_events = [
+        {"event": "round_buy", "round": 1, "fields": {"steamid": str(n), "side": "T"}}
+        for n in range(1, 6)
+    ]
+    assert _derived_clutch_wins(match, "5") == 1
+    assert _derived_clutch_wins(match, "4") == 0
+    match.item_events = []
+    assert _derived_clutch_wins(match, "5") == 0

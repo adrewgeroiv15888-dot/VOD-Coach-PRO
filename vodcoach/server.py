@@ -412,12 +412,14 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         # The parser version belongs in the cache filename so format changes invalidate old data.
         if not re.fullmatch(r"[0-9a-f]{16}", match_id):
             raise HTTPException(400, "Некорректный match_id")
-        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v8.pb"
+        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v9.pb"
 
     @app.get("/api/3d-viewer/replay/{match_id}")
     def get_3d_replay(match_id: str):
         """Open an already parsed replay by stable match ID, without the original .dem."""
         cached = replay_cache_path(match_id)
+        if not cached.is_file() or cached.stat().st_size <= 0:
+            cached = cached.with_name(f"replay-{match_id}-v8.pb")
         if not cached.is_file() or cached.stat().st_size <= 0:
             # v7 uses the same wire format. Keep offline replays available.
             cached = cached.with_name(f"replay-{match_id}-v7.pb")

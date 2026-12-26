@@ -190,3 +190,30 @@ def test_cloud_real(tmp_path):
         assert restarted.get('/jobs/'+job, headers=other).status_code == 404
         assert restarted.get('/usage', headers=auth).json()["processing_seconds"] == elapsed
         assert restarted.get('/usage', headers=other).json()["processing_seconds"] == 0
+
+
+def test_scoreboard_reconciles_with_live_events(parsed):
+    """Check both directions of utility damage and enemy-only combat totals."""
+    kills, deaths, assists, damage = Counter(), Counter(), Counter(), Counter()
+    for event in parsed.kills:
+        rd = parsed.round_by_num(event.round)
+        assert not rd.freeze_end_tick or event.tick >= rd.freeze_end_tick
+        deaths[event.victim] += 1
+        if event.is_duel:
+            kills[event.attacker] += 1
+            if event.assister:
+                assists[event.assister] += 1
+    for event in parsed.damage_events:
+        fields = event["fields"]
+        if event["round"] and {fields["attacker_side"], fields["victim_side"]} == {"T", "CT"}:
+            damage[fields["attacker_steamid"]] += fields["dmg_health"]
+    stats = parsed.player_stats
+    assert stats
+    assert sum(p["utility_damage"] for p in stats.values()) == sum(p["utility_damage_taken"] for p in stats.values())
+    for sid, player in stats.items():
+        assert player["kills"] == kills[sid]
+        assert player["deaths"] == deaths[sid]
+        assert player["assists"] == assists[sid]
+        assert player["total_damage"] == damage[sid]
+        if player["rounds_played"]:
+            assert player["adr"] == pytest.approx(damage[sid] / player["rounds_played"])

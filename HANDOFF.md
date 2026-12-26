@@ -1,6 +1,8 @@
 # Продолжение разработки
 
 Репозиторий adrewgeroiv15888-dot/VOD-Coach-PRO, ветка `feature/full-commercial-release`, [черновик PR #21](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/pull/21). Не менять main, не выполнять merge, не трогать work. Перед работой проверить `git status -sb`, `git fetch origin` и `git log -3 --oneline --decorate`. При расхождении сохранить местные изменения.
+Текущий блок — сверка данных. База 8944aae. Из 34 файлов 33 уникальных SHA-256. Исправления и тесты описаны в PROJECT_STATUS.md. Следующее действие — завершить проверку повторных импортов, сверить статистику и данные реплеев. Ранее сохранённые отчёты требуют нового анализа оригинальной демки.
+
 
 Предыдущий код — ac5bd606b819df9b6248dc101da53f367c58c2f2. SHA самого документа показывает `git log -1 --format=%H -- HANDOFF.md`. Добавлены postplant, сравнение в библиотеке и защита PBR при загрузке. Локально 268 тестов, Windows 260 и 8 пропусков. Подробности в [PROJECT_STATUS.md](PROJECT_STATUS.md).
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__
 from .models import Econ, Kill, Match, Round
 
-CACHE_VERSION = 17
+CACHE_VERSION = 18
 KEEP = 5
 log = logging.getLogger("vodcoach.cache")
 

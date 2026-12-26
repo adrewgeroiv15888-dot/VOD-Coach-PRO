@@ -259,22 +259,39 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
 
 
 
+def _round_clutches(match, number, timeline):
+    """Map each observed last player in a live 1vX to their side."""
+    roster = {}
+    for event in match.item_events:
+        if event.get("event") == "round_buy" and event.get("round") == number:
+            fields = event["fields"]
+            if fields.get("steamid") and fields.get("side") in ("T", "CT"):
+                roster[str(fields["steamid"])] = fields["side"]
+    found = {}
+    dead = set()
+    for ctx in timeline:
+        kill = ctx.kill
+        # A duel identifies the survivor even in older demos without buy data.
+        if kill.is_duel:
+            for pid, side in ((kill.attacker, kill.attacker_side), (kill.victim, kill.victim_side)):
+                own, enemy = (ctx.t_before, ctx.ct_before) if side == "T" else (ctx.ct_before, ctx.t_before)
+                if own == 1 and enemy > 0 and pid not in dead:
+                    found[pid] = side
+        dead.add(kill.victim)
+        roster.pop(kill.victim, None)
+        for side, before, opponents in (("T", ctx.t_before, ctx.ct_before), ("CT", ctx.ct_before, ctx.t_before)):
+            if kill.victim_side == side and before == 2 and opponents > 0:
+                remaining = [pid for pid, team in roster.items() if team == side]
+                if len(remaining) == 1:
+                    found[remaining[0]] = side
+    return found
+
+
 def _derived_clutch_wins(match, pid: str) -> int:
-    """Count only round wins where this player is the sole recorded survivor during a live 1vX duel."""
-    wins = 0
-    for rd in match.rounds:
-        if not rd.winner_side:
-            continue
-        for ctx in round_timeline(match, rd.num):
-            kill = ctx.kill
-            if kill.attacker != pid or kill.attacker_side != rd.winner_side:
-                continue
-            own_alive = ctx.t_before if kill.attacker_side == "T" else ctx.ct_before
-            enemy_alive = ctx.ct_before if kill.attacker_side == "T" else ctx.t_before
-            if own_alive == 1 and enemy_alive >= 1:
-                wins += 1
-                break
-    return wins
+    return sum(
+        _round_clutches(match, rd.num, round_timeline(match, rd.num)).get(pid) == rd.winner_side
+        for rd in match.rounds if rd.winner_side
+    )
 
 
 def _belongs_to(match, sid, steamid, name):
@@ -469,9 +486,14 @@ def build_personal_stats(match, sid: str) -> dict:
     # Derive round situations from the actual kill timeline; do not infer them from generic rules.
     trade_kills = traded_deaths = untraded_deaths = 0
     clutch_rounds = set()
+    clutch_wins = 0
     multikill_rounds = 0
     for rd in match.rounds:
         timeline = round_timeline(match, rd.num)
+        clutch_side = _round_clutches(match, rd.num, timeline).get(sid)
+        if clutch_side:
+            clutch_rounds.add(rd.num)
+            clutch_wins += int(rd.winner_side == clutch_side)
         my_kills = 0
         for ctx in timeline:
             kill = ctx.kill
@@ -479,15 +501,7 @@ def build_personal_stats(match, sid: str) -> dict:
                 my_kills += 1
                 if ctx.trade_kill:
                     trade_kills += 1
-                own_alive = ctx.t_before if kill.attacker_side == "T" else ctx.ct_before
-                enemy_alive = ctx.ct_before if kill.attacker_side == "T" else ctx.t_before
-                if own_alive == 1 and enemy_alive >= 1:
-                    clutch_rounds.add(rd.num)
             if kill.victim == sid and kill.is_duel:
-                own_alive = ctx.t_before if kill.victim_side == "T" else ctx.ct_before
-                enemy_alive = ctx.ct_before if kill.victim_side == "T" else ctx.t_before
-                if own_alive == 1 and enemy_alive >= 1:
-                    clutch_rounds.add(rd.num)
                 if ctx.traded:
                     traded_deaths += 1
                 else:
@@ -533,7 +547,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "opening_duels": opening["attempts"], "opening_wins": opening["wins"],
         "trade_kills": trade_kills, "traded_deaths": traded_deaths,
         "untraded_deaths": untraded_deaths, "multikill_rounds": multikill_rounds,
-        "clutch_rounds": len(clutch_rounds), "clutch_wins": _derived_clutch_wins(match, sid),
+        "clutch_rounds": len(clutch_rounds), "clutch_wins": clutch_wins,
         "clutch_round_numbers": sorted(clutch_rounds),
     }
     utility = {
