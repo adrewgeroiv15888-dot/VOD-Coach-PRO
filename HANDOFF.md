@@ -95,3 +95,6 @@ Windows CI для c7e0c7e прошёл, 261 passed и 8 skipped. Ссылка и
 
 ### feature/full-commercial-release после c423b06 — проверка кеша
 Точка — git log -1 -- vodcoach/replay_cache.py. 19 тестов и Ruff прошли, /tmp/vod9/api.py проверил подготовку Mirage через API. Следующий шаг — сверить скриншоты из /tmp/vod9/test.py (подставлены только URL готовых ресурсов вместо двух вызовов подготовки, реальный PB и файлы) и журнал /tmp/vod9/alllog. Не выдавать Linux-проверку за тест установщика.
+
+### После d00ef67 — семь экспортов завершены
+Ветка feature/full-commercial-release, коммит отчёта через git log -1 -- HANDOFF.md. См. PROJECT_STATUS.md. В /tmp/vod9 есть map/maps/de_mirage.gltf, de_*/maps/de_*.gltf для остальных, test.py, api.py, stats.py и browserlog. Кадры в shared/Mirage-textured-R{1,13}.png. Следующее действие — проверить воспроизведение с движением на реальном матче для тяжёлой сцены Inferno и замерить память. Для нового окружения использовать приватные ссылки, не переносить игровые файлы в Git.

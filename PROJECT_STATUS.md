@@ -114,3 +114,8 @@
 ### Кеш карт Replay — VERIFIED для проверки базовой текстуры
 - [x] Старый glTF Mirage без materials проходил проверку геометрии. Теперь scene_valid проверяет путь primitive → material → baseColorTexture → texture → image и наличие UV. Старый экспорт отклонён, новый принят. Ошибка экспорта указывает на общие пакеты CS2.
 - [x] 19 passed (test_replay_visual_pipeline, test_agent_texture_api, test_replay_crosscheck), Ruff прошёл. Временный TestClient с реальным CLI и локальными ресурсами — POST map preparing → ready, GET glTF 619 изображений. Из 375 материалов 373 имеют базовую текстуру. Это проверка наличия связей, не полноты шейдеров.
+
+### Семь карт — VERIFIED экспорт, PARTIAL визуальная проверка
+- [x] Source2Viewer-CLI, --game с общими ресурсами, normalize_export_paths и scene_valid прошли для всех семи карт. Ошибок Failed to load *.vmat_c в логах 0. Материалы с baseColorTexture / всего — Mirage 373/375, Ancient 298/301, Anubis 401/405, Cache 990/1008, Dust2 712/713, Inferno 924/931, Nuke 592/603.
+- [x] Chromium SwiftShader 810×490, Mirage, реальный кеш PB. Перемотка на +600 тиков и выбор через HUD в R1 T и R13 CT. На обоих кадрах видны текстуры и модели, один SteamID, ошибок pageerror и HTTP 4xx/5xx нет. По 4 клипа и 5/5 цветовых текстур у обеих моделей. Два POST подготовки перехвачены для указания локальных URL, отдельно проверен реальный POST карты. На Mirage есть предупреждения о шейдерах и claypot03.vmdl_c.
+- [ ] Другие шесть сцен визуально, непрерывное движение, Windows, полная установка и GPU требуют проверки.
