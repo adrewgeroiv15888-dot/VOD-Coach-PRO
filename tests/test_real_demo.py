@@ -2,7 +2,6 @@
 import gzip
 import os
 import shutil
-import tempfile
 import time
 from pathlib import Path
 from collections import Counter
@@ -108,7 +107,12 @@ def test_gz_real_demo_works_and_leaves_no_temp_files(tmp_path, monkeypatch):
     gz = tmp_path / "real.dem.gz"
     with DEMO.open("rb") as src, gzip.open(gz, "wb", compresslevel=1) as dst:
         shutil.copyfileobj(src, dst)
-    before = set(Path(tempfile.gettempdir()).glob("vodcoach_go_*"))
+    # The worker runs in a spawned process. Give it a private fallback
+    # temp root so concurrent imports cannot cause false leak reports.
+    fallback = tmp_path / "worker-temp"
+    fallback.mkdir()
+    for name in ("TMPDIR", "TMP", "TEMP"):
+        monkeypatch.setenv(name, str(fallback))
     job = manager.submit("scan", {"path": str(gz)})
     started = time.time()
     while time.time() - started < 180:
@@ -117,7 +121,8 @@ def test_gz_real_demo_works_and_leaves_no_temp_files(tmp_path, monkeypatch):
             break
         time.sleep(.1)
     assert state["status"] == "done", state.get("error")
-    assert set(Path(tempfile.gettempdir()).glob("vodcoach_go_*")) == before
+    assert not list(fallback.glob("vodcoach_go_*"))
+    assert not list(manager.tmp_root.glob("job_*"))
 
 
 def test_timeline_provenance_and_clips(parsed):
