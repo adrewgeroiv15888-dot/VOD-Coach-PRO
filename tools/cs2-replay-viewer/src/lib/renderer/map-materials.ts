@@ -23,3 +23,32 @@ export function skipLightingTextures({ json }: GLTFParser): GLTFLoaderPlugin {
     }
   };
 }
+
+// Source 2 computes water colour from depth. VRF leaves an opaque white
+// glTF default for this shader. Approximate a shallow layer using the VMAT
+// fog parameters, while preserving any explicitly exported PBR values.
+export function sourceWater({ json }: GLTFParser): GLTFLoaderPlugin {
+  return {
+    name: 'sourceWater',
+    beforeRoot() {
+      for (const material of json.materials ?? []) {
+        const source = material.extras?.vmat;
+        const pbr = material.pbrMetallicRoughness;
+        if (source?.ShaderName !== 'csgo_water_fancy.vfx' || material.alphaMode !== 'BLEND' ||
+            !pbr || pbr.baseColorTexture || pbr.baseColorFactor) continue;
+        const fog = source.VectorParams?.g_vWaterFogColor;
+        const strength = source.FloatParams?.g_flWaterFogStrength;
+        if (!Array.isArray(fog) || fog.length < 3 || !fog.slice(0, 3).every(Number.isFinite) ||
+            !Number.isFinite(strength) || strength < 0) continue;
+        const linear = fog.slice(0, 3).map((value: number) => {
+          const c = Math.max(0, Math.min(1, value));
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        pbr.baseColorFactor = [...linear, 1 - Math.exp(-strength)];
+        const roughness = source.FloatParams?.g_flWaterRoughnessMin;
+        if (Number.isFinite(roughness)) pbr.roughnessFactor ??= Math.max(0, Math.min(1, roughness));
+      }
+      return null;
+    }
+  };
+}

@@ -62,7 +62,7 @@ import { frameAt, indexFrames, lerpAngleDegrees, type FrameIndex } from '$lib/re
 import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
 import { SOURCE_UNIT_METERS, sourceToThree, sourceViewDirection } from './coordinates';
 import { CompactMapBitmaps, softwareRenderer } from './map-bitmaps';
-import { skipLightingTextures } from './map-materials';
+import { skipLightingTextures, sourceWater } from './map-materials';
 
 export type CameraMode = 'free' | 'follow' | 'player';
 
@@ -841,6 +841,7 @@ export class ReplayScene {
       manager.addHandler(/\.png$/i, images);
       this.assetReport.push('Программный рендер · текстуры карты до 512 px');
     }
+    loader.register(sourceWater);
     if (this.analysisMode) loader.register(skipLightingTextures);
     let gltf;
     try {

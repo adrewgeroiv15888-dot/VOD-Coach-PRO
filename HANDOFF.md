@@ -104,3 +104,6 @@ Windows CI для c7e0c7e прошёл, 261 passed и 8 skipped. Ссылка и
 
 ### После b21b75b — вход в раунд
 feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/src/lib/replay/rounds.ts. Проверки в PROJECT_STATUS.md. Успешные логи /tmp/run10/round-nuke.out и final-inferno.out, снимки в /workspace/shared/*-optimized.png. Проверить оставшиеся четыре прогона, отдельно смотреть визуальную позицию камеры после паузы.
+
+### После 692b63c — проверка семи карт и вода
+feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/src/lib/renderer/map-materials.ts. Кадры в shared, до исправления /tmp/run10/ancient-before.png. См. PROJECT_STATUS.md. В /tmp/run10/movement-nuke.out у Soldier последний кадр 4916, затем World 4917, HUD показывает устаревшие HP при тике 5900. Синхронизировать HUD с доступностью модели и проверить движение на активном игроке.
