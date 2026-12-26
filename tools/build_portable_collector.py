@@ -16,7 +16,7 @@ pause
 """
 
 
-def build(runtime, output, maps=False):
+def build(runtime, output, maps=False, *, universal=False):
     if hashlib.sha256(runtime.read_bytes()).hexdigest() != SHA256:
         raise ValueError("Unexpected CPython distribution")
     with ZipFile(runtime) as source, ZipFile(output, "x", ZIP_DEFLATED) as result:
@@ -24,6 +24,10 @@ def build(runtime, output, maps=False):
             result.writestr("runtime/" + name, source.read(name))
         result.write(Path(__file__).with_name("collect_agents.py"), "collect_agents.py")
         launch = LAUNCH.replace("\n", "\r\n")
+        if universal:
+            launch = launch.replace(
+                'collect_agents.py" --portable', 'collect_universal.py"'
+            )
         if maps:
             launch = launch.replace(
                 '--portable "%~1"', '--portable "%~1" --maps de_mirage'

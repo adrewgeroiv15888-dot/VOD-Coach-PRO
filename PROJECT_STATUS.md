@@ -99,3 +99,8 @@
 - [x] Сборщик карт без установки Python. Команда сборки python tools/build_portable_collector.py python-3.13.12-embed-amd64.zip VOD-Map-Collector-Win64.zip --maps. В новой папке ALL_7.cmd обходит Mirage, Nuke, Dust2, Inferno, Cache, Ancient и Anubis из имеющегося комплекта, START.cmd только Mirage. Выход VOD_map_materials.zip. Индекс core при наличии проверяется вторым. SHA через git log -1 --format=%H -- tools/collect_agents.py.
 - [x] Проверка на Linux. Из 356 ссылок Mirage покрыты все 342 отсутствующие VMAT из журнала CLI. На семи картах 1806 ссылок, на неполной установке извлечён 61 ресурс, 182 записи в missing.txt (включая отсутствующие пакеты). CRC проверена, исходный режим агентов даёт те же 156 ресурсов.
 - [ ] Дождаться одного VOD_map_materials.zip из полной установки. Проверить CRC, missing.txt, переэкспортировать Mirage из чистой папки и проверить материалы, UV и кадры R1/R13. На Windows новый режим не запускался.
+
+### Единый сбор ресурсов Replay — IMPLEMENTED NOT VERIFIED
+- [x] tools/collect_universal.py, tools/build_universal.py. Семь карт без Vertigo, зависимости RERL, модели оружия, анимации, эффекты, доступные варианты шейдеров. Проверка CRC и исключение известных ресурсов.
+- [x] pytest tests/test_collect_universal.py — 2 passed, Ruff и unzip -tq прошли. Linux, изолированный Python, реальные 7 карт и неполный pak01 (4 части) — 448 повторов, 0 новых, 10596 замечаний, включая недоступные части и ссылки. Отдельно VPK агентов без исключений — 2958 ресурсов, 683 замечания на неполной установке.
+- [ ] Запуск START.cmd на полной Windows-установке и проверка результата в Replay.
