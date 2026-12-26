@@ -113,3 +113,6 @@ feature/full-commercial-release, коммит через git log -1 -- tools/cs2
 
 ### После 4c070ac — обработка классов гранат
 feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/backend/parser/projectile_class_test.go. Результаты в PROJECT_STATUS.md, /tmp/run10/dust11.pb и /tmp/nades11log. Для старых временных проверок с ручным подключением кеша учитывать v8 и поддержку чтения v7. Следующий шаг — сверить частоту тиков при переключении скоростей и перемотке.
+
+### После fd08916 — часы Replay
+feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/src/lib/replay/clock.ts. Подробности в PROJECT_STATUS.md. Замеры /tmp/run10/speed-nuke.out и speed.py. Следующее действие — сверить /tmp/run10/full12 с VODCOACH_TEST_DEMO=/tmp/vodmatch.dem и GitHub Actions для нового HEAD, затем проверить производительность на GPU и звук ×8.

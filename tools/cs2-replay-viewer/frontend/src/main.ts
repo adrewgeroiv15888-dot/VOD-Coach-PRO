@@ -1,3 +1,4 @@
+import { ReplayClock } from '$lib/replay/clock';
 import { hudFrameAt } from '$lib/replay';
 import { roundEntryTick } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
@@ -26,7 +27,7 @@ let playing = false;
 let cancelledStart = false;
 let clip: {start:number;end:number;event:number}|null=null;
 function pausePlayback(){
- playing=false;lastFrame=0;stopSounds();pauseVoice();$('play').textContent='▶';
+ playing=false;playbackClock.reset();stopSounds();pauseVoice();$('play').textContent='▶';
 }
 let frameId = 0;
 let foreground = true;
@@ -52,7 +53,7 @@ window.addEventListener('message',e=>{
 document.addEventListener('visibilitychange',()=>setVisible(foreground));
 window.addEventListener('pageshow',()=>setVisible(foreground));
 let speed = 1;
-let lastFrame = 0;
+const playbackClock = new ReplayClock();
 let selectedPlayer: bigint | null = null;
 let activeRound = 1;
 const orientation = new Map<number, boolean>();
@@ -403,7 +404,7 @@ function syncVoice(force = false) {
     const a = track.audio;
     try {
       a.volume = Number(voiceVolume.value) / 100;
-      a.playbackRate = Math.max(0.5, Math.min(4, speed));
+      a.playbackRate = Math.max(0.5, Math.min(8, speed));
       if (!playing || !allowed || (Number.isFinite(a.duration) && seconds >= a.duration)) { a.pause(); continue; }
       if (force || Math.abs(a.currentTime - seconds) > 0.18) {
         a.currentTime = seconds;
@@ -452,7 +453,8 @@ voiceButton.addEventListener('click', async () => {
   } finally { voiceButton.disabled = false; }
 });
 
-function setTick(value: number) {
+function setTick(value: number, fromClock = false) {
+  if (!fromClock && playing) playbackClock.reset(performance.now());
   if(clip)value=Math.max(clip.start,Math.min(clip.end,value));
   if (!playing || Math.abs(value - currentTick) > tickRate * 0.5) { stopSounds(); audioCursor = value; }
   currentTick = Math.max(0, Math.min(maxTick, value));
@@ -694,26 +696,19 @@ async function loadReplay(demoPath: string, matchId = '') {
   }
 }
 
-function animationFrame(now: number) {
-  if (playing && replay) {
-    if (lastFrame) {
-      const deltaSeconds = Math.max(0, (now - lastFrame) / 1000);
-      const nextTick = currentTick + deltaSeconds * tickRate * speed;
-      const limit=clip?.end??maxTick;
-      advanceAudio(Math.min(nextTick, limit));
-      if (nextTick >= limit) {
-        setTick(limit);
-        playing = false;
-        stopSounds(); pauseVoice();
-        $('play').textContent = '▶';
-      } else {
-        setTick(nextTick);
-      }
-    }
-    lastFrame = now;
-  } else {
-    lastFrame = 0;
+function advancePlayback(now: number) {
+  if (!playing || !replay) return;
+  const limit = clip?.end ?? maxTick;
+  const nextTick = playbackClock.advance(now, currentTick, tickRate, speed, limit);
+  if (nextTick !== currentTick) {
+    advanceAudio(nextTick);
+    setTick(nextTick, true);
   }
+  if (nextTick >= limit) pausePlayback();
+}
+
+function animationFrame(now: number) {
+  advancePlayback(now);
   frameId=requestAnimationFrame(animationFrame);
 }
 
@@ -762,11 +757,12 @@ $('play').addEventListener('click', () => {
   audioCursor = currentTick;
   if (!playing) { stopSounds(); pauseVoice(); } else syncVoice(true);
   $('play').textContent = playing ? 'Ⅱ' : '▶';
-  lastFrame = 0;
+  playbackClock.reset(playing ? performance.now() : null);
 });
 $('back').addEventListener('click', () => setTick(currentTick - tickRate));
 $('forward').addEventListener('click', () => setTick(currentTick + tickRate));
 $('speed').addEventListener('change', e => {
+  advancePlayback(performance.now());
   speed = Number((e.target as HTMLSelectElement).value) || 1;
   syncVoice(true);
 });
@@ -788,7 +784,7 @@ $('sight').addEventListener('change', e => {
 });
 scene.setPlayerSelectHandler(selectPlayer);
 setVisible(foreground);
-document.addEventListener('visibilitychange', () => { lastFrame = 0; });
+
 
 const params = new URLSearchParams(window.location.search);
 const demoPath = params.get('demo') || '';
