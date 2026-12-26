@@ -31,7 +31,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  ];
  for(const [route,selector] of preAnalysisRoutes){d.querySelector('[data-page="'+route+'"]').click();check("pre-analysis "+route+" page explains required data",d.querySelector(selector).textContent.trim().length>0)}
  d.querySelector('[data-page="3d"]').click();
- for(const route of ["review","demo","profile","weapons","utility","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history","knowledge","settings"]){
+ for(const route of ["review","demo","profile","weapons","utility","economy","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history","knowledge","settings"]){
   d.querySelector('[data-page="'+route+'"]').click();
   const visible=[...d.querySelectorAll("main > section[id^='page-']")].filter(x=>!x.hidden&&!x.classList.contains("hidden"));
   check("navigation selects exactly one workspace: "+route,visible.length===1&&visible[0].id==="page-"+route);
@@ -171,6 +171,16 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
       replayRadarImages.upper.onload();replayRadarImages.lower.onload();
       observations.push([$("#mapHud").textContent,$("#mapInner").textContent,$("#mapInnerLower").textContent]);
     }
+    mapInfoUpper={...radar,verticalsections:{lower:{AltitudeMax:"invalid"}}};
+    mapInfoLower={...radar,verticalsections:{lower:{altitude_max:0}}};
+    $("#floorMode").value="auto";
+    for(const [z,upperHidden,lowerHidden] of [[-1,true,false],[0,false,true],[null,false,false]]){
+      snapshotsByTick.get(100)[0].z=z;
+      drawMap();
+      if($("#mapUpperPanel").hidden!==upperHidden||$("#mapLowerPanel").hidden!==lowerHidden||replaySelected!=="42")
+        throw Error("automatic floor mismatch at "+z);
+    }
+    mapInfoUpper=mapInfoLower=radar;
     const roster=[
       {steamid:"44",name:"Duplicate",side:"CT",is_alive:true},
       {steamid:"42",name:"Duplicate",side:"CT",is_alive:true}
@@ -188,6 +198,21 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
     initialReplaySides=new Map([["42",{side:"t"}]]);
     const score=replayScoreBefore(14);
     if(score.A!==1||score.B!==0)throw Error("score switched teams at halftime");
+    analysis.rounds=[{round:12,winner_side:"T",end_tick:90},{round:13,winner_side:"CT",end_tick:200}];
+    const switched=[{steamid:"42",side:"CT"}];
+    snapshotsByRound=new Map([[12,[{steamid:"42",side:"T"}]],[13,switched]]);
+    for(const [tick,expected] of [[199,1],[200,2],[199,1]]){
+      const hud=replaySideScore(13,tick,switched);
+      if(hud.ct!==expected||hud.t!==0)throw Error("score drift after seek across round end");
+    }
+    analysis.rounds[0].winner_side=null;
+    snapshotsByRound=new Map(snapshotsByRound);
+    if(replaySideScore(13,199,switched).ct!=="—")throw Error("unknown winner counted as zero");
+    analysis.rounds=[{round:12,score:[4,8]},{round:13,player_side:"T",end_tick:200,score:[4,9]}];
+    for(const [t,ct] of [[199,8],[200,9],[199,8]]){
+      const shown=replaySideScore(13,t,switched);
+      if(shown.ct!==ct||shown.t!==4)throw Error("stale halftime frame overrode round score");
+    }
     return observations;
   })()`);
   check("HUD counts both teams and retains selection across floors",

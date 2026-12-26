@@ -1,3 +1,6 @@
+import { ReplayClock } from '$lib/replay/clock';
+import { hudFrameAt } from '$lib/replay';
+import { roundEntryTick } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
 import { ReplayScene } from '$lib/renderer/ReplayScene';
 import { ReplayDataSchema, type PlayerFrame, type ReplayData } from '$lib/types/replay/replay_pb';
@@ -12,6 +15,7 @@ const playerSelect = $('player') as HTMLSelectElement;
 const clockLabel = $('clock');
 const scene = new ReplayScene(canvas);
 window.addEventListener('pagehide', (event) => {
+  setVisible(false);
   if (!event.persisted) scene.dispose();
 });
 
@@ -20,16 +24,36 @@ let currentTick = 0;
 let maxTick = 0;
 let tickRate = 64;
 let playing = false;
+let cancelledStart = false;
 let clip: {start:number;end:number;event:number}|null=null;
 function pausePlayback(){
- playing=false;lastFrame=0;stopSounds();pauseVoice();$('play').textContent='▶';
+ playing=false;playbackClock.reset();stopSounds();pauseVoice();$('play').textContent='▶';
+}
+let frameId = 0;
+let foreground = true;
+let loadFailed = false;
+function setVisible(visible: boolean){
+  const active = visible && !document.hidden && !loadFailed;
+  scene.setRendering(active);
+  if (!active) {
+    cancelledStart = true;
+    pausePlayback();
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+  } else if (!frameId) {
+    frameId = requestAnimationFrame(animationFrame);
+  }
 }
 window.addEventListener('message',e=>{
- if(e.origin===location.origin && e.source===window.parent && e.data==='pause-replay')pausePlayback();
+  if(e.origin!==location.origin || e.source!==window.parent)return;
+  if(e.data!=='pause-replay' && e.data!=='show-replay')return;
+  foreground=e.data==='show-replay';
+  setVisible(foreground);
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pausePlayback()});
+document.addEventListener('visibilitychange',()=>setVisible(foreground));
+window.addEventListener('pageshow',()=>setVisible(foreground));
 let speed = 1;
-let lastFrame = 0;
+const playbackClock = new ReplayClock();
 let selectedPlayer: bigint | null = null;
 let activeRound = 1;
 const orientation = new Map<number, boolean>();
@@ -74,10 +98,15 @@ function escapeHtml(value: unknown): string {
 }
 
 function showError(message: string) {
+  loadFailed=true;setVisible(false);
   canvas.style.visibility = "hidden";
   loading.hidden = false;
   loading.innerHTML = '<div class="error"></div>';
   loading.querySelector('.error')!.textContent = message;
+  const retry=document.createElement('button');
+  retry.textContent='Повторить загрузку';
+  retry.onclick=()=>location.reload();
+  loading.querySelector('.error')!.append(document.createElement('br'),retry);
   status.textContent = 'Ошибка загрузки';
 }
 
@@ -87,6 +116,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(600_000),
     body: JSON.stringify(body)
   });
   if (!response.ok) {
@@ -127,10 +157,13 @@ function updateBroadcastHud(force = false) {
   tickInput.max=String(clip?.end??round.endTick);
   tickInput.value=String(Math.floor(currentTick));
   $('round-time').textContent=(clip?'Эпизод · событие '+roundTime(clip.event-clip.start)+' · ':'')+roundTime(currentTick-Number(tickInput.min))+' / '+roundTime(Number(tickInput.max)-Number(tickInput.min));
+  const hudFrames = new Map(replay.players.map(player => [
+    player.steamId, hudFrameAt(framesByPlayer.get(player.steamId) ?? [], currentTick, round.startTick, round.endTick)
+  ]));
   for(const opt of Array.from(playerSelect.options)){
     if(!opt.value)continue;
-    const id=BigInt(opt.value),side=currentSide(id);
-    const label=(side===3?'CT':side===2?'T':'—')+' · '+playerNames.get(id)+' · '+opt.value.slice(-5);
+    const id=BigInt(opt.value),side=hudFrames.get(id)?.team;
+    const label=(side===3?'CT':side===2?'T':'Нет данных')+' · '+playerNames.get(id)+' · '+opt.value.slice(-5);
     if(opt.text!==label)opt.text=label;
   }
   const teamAIsCTAtRound=(n:number)=>orientation.get(n);
@@ -138,7 +171,7 @@ function updateBroadcastHud(force = false) {
   let firstTeamScore = 0, secondTeamScore = 0;
   for (const item of rounds.filter(r => r.roundNumber < activeRound || (r.roundNumber === activeRound && currentTick >= r.endTick))) {
     const teamAIsCT = teamAIsCTAtRound(item.roundNumber);
-    if (teamAIsCT===undefined){complete=false;continue}
+    if (teamAIsCT===undefined || ![2,3].includes(item.winnerTeam)){complete=false;continue}
     if ((teamAIsCT && item.winnerTeam === 3) || (!teamAIsCT && item.winnerTeam === 2)) firstTeamScore++;
     else if ((teamAIsCT && item.winnerTeam === 2) || (!teamAIsCT && item.winnerTeam === 3)) secondTeamScore++;
   }
@@ -185,9 +218,8 @@ function updateBroadcastHud(force = false) {
       '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
   };
   const renderTeam = (team: number) => replay!.players
-    .map(p => ({ player: p, frame: latestFrameAt(framesByPlayer.get(p.steamId) || [], currentTick) }))
-    .filter(x => x.frame !== null && x.frame.team === team &&
-      x.frame.tick >= round.startTick && x.frame.tick <= round.endTick)
+    .map(p => ({ player: p, frame: hudFrames.get(p.steamId) ?? null }))
+    .filter(x => x.frame !== null && x.frame.team === team)
     .sort((a,b)=>a.player.steamId.toString().localeCompare(b.player.steamId.toString()))
     .map(({ player, frame }) => {
       const f = frame!;
@@ -204,6 +236,7 @@ function updateBroadcastHud(force = false) {
         (f.hasBomb ? itemIcon('c4', 'C4') : '') +
         (f.hasDefuseKit ? itemIcon('defuser', 'Defuse kit') : '');
       return '<div role="button" tabindex="0" data-steamid="'+player.steamId+'" aria-pressed="'+(player.steamId===selectedPlayer)+'" class="hud-player ' + (dead ? 'dead' : '') + '">' +
+        '<i class="life" style="--hp:'+ (dead ? 0 : Math.min(100, Math.max(0, f.health || 0))) +'%"></i>' +
         '<div class="hud-player-main"><span class="hud-player-name">' + escapeHtml(player.name) + '</span>' +
         '<span class="hud-vitals">' + (dead ? '<b class="dead-mark">ELIM</b>' :
         '<b class="hp-pill">' + Math.max(0, f.health) + '<small>HP</small></b>' +
@@ -371,7 +404,7 @@ function syncVoice(force = false) {
     const a = track.audio;
     try {
       a.volume = Number(voiceVolume.value) / 100;
-      a.playbackRate = Math.max(0.5, Math.min(4, speed));
+      a.playbackRate = Math.max(0.5, Math.min(8, speed));
       if (!playing || !allowed || (Number.isFinite(a.duration) && seconds >= a.duration)) { a.pause(); continue; }
       if (force || Math.abs(a.currentTime - seconds) > 0.18) {
         a.currentTime = seconds;
@@ -420,7 +453,8 @@ voiceButton.addEventListener('click', async () => {
   } finally { voiceButton.disabled = false; }
 });
 
-function setTick(value: number) {
+function setTick(value: number, fromClock = false) {
+  if (!fromClock && playing) playbackClock.reset(performance.now());
   if(clip)value=Math.max(clip.start,Math.min(clip.end,value));
   if (!playing || Math.abs(value - currentTick) > tickRate * 0.5) { stopSounds(); audioCursor = value; }
   currentTick = Math.max(0, Math.min(maxTick, value));
@@ -461,11 +495,13 @@ function setRound(roundNumber: number) {
   const round = replay?.rounds.find(r => r.roundNumber === roundNumber);
   if (!round) return;
   clip=null;activeRound = roundNumber;
-  stopSounds(); audioCursor = round.startTick;
-  setTick(round.startTick); syncVoice(true);
+  stopSounds(); audioCursor = roundEntryTick(round, framesByPlayer.values(), tickRate);
+  setTick(audioCursor); syncVoice(true);
 }
 
 async function loadReplay(demoPath: string, matchId = '') {
+  // Switching during export would strip PBR texture slots in the analysis loader.
+  renderModeButton.disabled = true;
   activeDemoPath = demoPath;
   try {
     canvas.style.visibility = "visible";
@@ -557,7 +593,15 @@ async function loadReplay(demoPath: string, matchId = '') {
     $('map-name').textContent = replay.header.mapName.toUpperCase();
     const params=new URLSearchParams(location.search);
     const requestedTick=Number(params.get('tick'));
-    if(params.has('player')){
+    if(params.has('focus')){
+      const rd=replay.rounds.find(r=>r.roundNumber===Number(params.get('round')));
+      const id=BigInt(params.get('focus')!);
+      if(!rd||!framesByPlayer.has(id)||!Number.isFinite(requestedTick))throw Error('Не найден раунд или игрок для перехода из 2D');
+      setTick(Math.max(rd.startTick,Math.min(rd.endTick,requestedTick)));
+      selectPlayer(id);
+      const rate=Number(params.get('speed'));
+      if([0.5,1,1.5,2,4,8].includes(rate)){speed=rate;($('speed') as HTMLSelectElement).value=String(rate)}
+    }else if(params.has('player')){
       const id=BigInt(params.get('player')!);
       const rd=replay.rounds.find(r=>r.roundNumber===Number(params.get('round')));
       const start=Number(params.get('start')),end=Number(params.get('end'));
@@ -565,7 +609,7 @@ async function loadReplay(demoPath: string, matchId = '') {
         throw Error('Эпизод не соответствует игроку или раунду этой демки');
       clip={start,end,event:requestedTick};
       setTick(start);selectPlayer(id);
-    }else setTick(Number.isFinite(requestedTick)&&requestedTick>0?requestedTick:(firstRound?.startTick||0));
+    }else setTick(Number.isFinite(requestedTick)&&requestedTick>0?requestedTick:(firstRound ? roundEntryTick(firstRound, framesByPlayer.values(), tickRate) : 0));
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
@@ -613,11 +657,10 @@ async function loadReplay(demoPath: string, matchId = '') {
     try {
       await scene.loadMap(map.url);
     } catch (error) {
-      throw new Error(error instanceof TypeError ? 'Ошибка загрузки ресурсов карты.' :
-        'Не удалось прочитать геометрию или текстуры карты.');
+      throw new Error('Карта ' + replay.header.mapName + ' · ' + (error instanceof Error ? error.message : 'ошибка чтения ресурсов'));
     }
     loading.hidden = true;
-    if(clip && !document.hidden && !playing)$('play').click();
+    if((clip || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
     canvas.focus();
 
     // Player-agent models are exported from the user's own CS2 pak01 VPK.
@@ -631,11 +674,12 @@ async function loadReplay(demoPath: string, matchId = '') {
       }>('/api/3d-viewer/agents', { map_name: replay.header.mapName, game_path:mapGamePath });
       if (agents.available && (agents.models.ct || agents.models.t)) {
         const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null);
-        status.textContent = loaded
-          ? (agents.models.ct && agents.models.t
-            ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
-            : 'Оригинальная модель одной стороны загружена; для другой стороны включены тактические фигуры.')
-          : 'Тактические фигуры. Не удалось загрузить геометрию оригинальных агентов CS2; проверь установку игры и журнал экспорта.';
+        status.textContent = loaded.ct && loaded.t
+          ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
+          : loaded.ct || loaded.t
+            ? 'Модель ' + (loaded.ct ? 'CT' : 'T') + ' подключена. Для другой стороны используются тактические фигуры.'
+            : 'Модели не подключены. Показаны тактические фигуры.';
+        if (agents.warnings?.length) status.textContent += ' · ' + agents.warnings.join(' · ');
       } else {
         status.textContent = 'Оригинальные агенты недоступны: ' +
           (agents.warnings || []).join(' · ') + ' · показаны тактические фигуры по данным DEM.';
@@ -644,36 +688,32 @@ async function loadReplay(demoPath: string, matchId = '') {
       status.textContent = 'Модели агентов не загружены; доступны тактические фигуры. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
-    status.textContent+=" · "+scene.assetReport.join(" · ");
+    assetStatus = [status.textContent, ...scene.assetReport].filter(Boolean).join(" · ");
+    status.textContent = assetStatus;
+    renderModeButton.disabled = false;
   } catch (error) {
     showError(error instanceof Error ? error.message : String(error));
   }
 }
 
-function animationFrame(now: number) {
-  if (playing && replay) {
-    if (lastFrame) {
-      const deltaSeconds = Math.max(0, (now - lastFrame) / 1000);
-      const nextTick = currentTick + deltaSeconds * tickRate * speed;
-      const limit=clip?.end??maxTick;
-      advanceAudio(Math.min(nextTick, limit));
-      if (nextTick >= limit) {
-        setTick(limit);
-        playing = false;
-        stopSounds(); pauseVoice();
-        $('play').textContent = '▶';
-      } else {
-        setTick(nextTick);
-      }
-    }
-    lastFrame = now;
-  } else {
-    lastFrame = 0;
+function advancePlayback(now: number) {
+  if (!playing || !replay) return;
+  const limit = clip?.end ?? maxTick;
+  const nextTick = playbackClock.advance(now, currentTick, tickRate, speed, limit);
+  if (nextTick !== currentTick) {
+    advanceAudio(nextTick);
+    setTick(nextTick, true);
   }
-  requestAnimationFrame(animationFrame);
+  if (nextTick >= limit) pausePlayback();
+}
+
+function animationFrame(now: number) {
+  advancePlayback(now);
+  frameId=requestAnimationFrame(animationFrame);
 }
 
 let analysisView = false;
+let assetStatus = "";
 const renderModeButton = $('render-mode') as HTMLButtonElement;
 renderModeButton.classList.add('active');
 renderModeButton.addEventListener('click', () => {
@@ -683,7 +723,7 @@ renderModeButton.addEventListener('click', () => {
   renderModeButton.textContent = analysisView ? 'Аналитический режим' : 'Режим CS2';
   status.textContent = analysisView
     ? 'Аналитический режим: упрощённые материалы для читаемости'
-    : 'Визуальный режим: PBR-материалы, освещение и тени';
+    : assetStatus;
 });
 
 $('crosscheck').addEventListener('click', async () => {
@@ -717,11 +757,12 @@ $('play').addEventListener('click', () => {
   audioCursor = currentTick;
   if (!playing) { stopSounds(); pauseVoice(); } else syncVoice(true);
   $('play').textContent = playing ? 'Ⅱ' : '▶';
-  lastFrame = 0;
+  playbackClock.reset(playing ? performance.now() : null);
 });
 $('back').addEventListener('click', () => setTick(currentTick - tickRate));
 $('forward').addEventListener('click', () => setTick(currentTick + tickRate));
 $('speed').addEventListener('change', e => {
+  advancePlayback(performance.now());
   speed = Number((e.target as HTMLSelectElement).value) || 1;
   syncVoice(true);
 });
@@ -742,12 +783,20 @@ $('sight').addEventListener('change', e => {
   scene.setSightSettings(sightVisible, 650, 5, 0.5);
 });
 scene.setPlayerSelectHandler(selectPlayer);
-requestAnimationFrame(animationFrame);
-document.addEventListener('visibilitychange', () => { lastFrame = 0; });
+setVisible(foreground);
+
 
 const params = new URLSearchParams(window.location.search);
 const demoPath = params.get('demo') || '';
 const matchId = params.get('match_id') || '';
+if(window.parent!==window && matchId){
+ $('return2d').hidden=false;
+ $('return2d').onclick=()=>{
+   window.parent.postMessage({type:'return-2d',matchId,round:activeRound,tick:currentTick,
+     player:selectedPlayer?.toString(),speed,playing},location.origin);
+   pausePlayback();
+ };
+}
 if (matchId) void loadReplay(demoPath, matchId);
 else if (demoPath) void loadReplay(demoPath);
 else showError('Сначала открой матч в VOD Coach PRO, затем выбери «3D Replay».');

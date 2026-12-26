@@ -34,7 +34,13 @@ from .paths import ensure_dirs, is_portable
 from .perf import machine_info
 from .pro_knowledge import ProKnowledge
 from .recurring import recurring_patterns
-from .replay_cache import check_audio, normalize_export_paths, scene_valid, voice_ids
+from .replay_cache import (
+    check_audio,
+    normalize_export_paths,
+    scene_valid,
+    shared_vpk_identity,
+    voice_ids,
+)
 from .replay_crosscheck import diagnose_demo
 from .report import save_report
 from .settings import Settings
@@ -60,7 +66,13 @@ def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict |
         "steamid": steamid,
         "provider": provider,
         "model": model,
-        "prompt_revision": "full-match-review-v4",
+        "prompt_revision": "full-match-review-v6",
+        "role": analysis.get("role_used"),
+        "round_roles": analysis.get("round_roles") or {},
+        "postplants": hashlib.sha256(json.dumps(analysis.get("postplants") or [], sort_keys=True).encode()).hexdigest(),
+        "structured": analysis.get("structured_review"),
+        "question": str(analysis.get("question", ""))[:400],
+        "evidence": hashlib.sha256(json.dumps(analysis.get("decisions", [])[:24], sort_keys=True).encode()).hexdigest(),
         "analysis_version": analysis.get("analysis_version"),
         "library_digest": hashlib.sha256(json.dumps(analysis.get("coach_method_references", []),
                                                     sort_keys=True).encode()).hexdigest(),
@@ -172,6 +184,14 @@ def _drives() -> list:
         return list(os.listdrives())
     import string
     return [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
+
+
+def _configured_ai_key(config: dict) -> str:
+    """Only the local DeepSeek client may use the environment credential."""
+    saved = str(config.get("ai_api_key") or "").strip()
+    if saved or config.get("ai_provider", "deepseek") != "deepseek":
+        return saved
+    return os.environ.get("DEEPSEEK_API_KEY", "").strip()
 
 
 def _configured_ai_model(config: dict, task: str = "demo") -> str:
@@ -392,12 +412,17 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         # The parser version belongs in the cache filename so format changes invalidate old data.
         if not re.fullmatch(r"[0-9a-f]{16}", match_id):
             raise HTTPException(400, "Некорректный match_id")
-        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v7.pb"
+        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v9.pb"
 
     @app.get("/api/3d-viewer/replay/{match_id}")
     def get_3d_replay(match_id: str):
         """Open an already parsed replay by stable match ID, without the original .dem."""
         cached = replay_cache_path(match_id)
+        if not cached.is_file() or cached.stat().st_size <= 0:
+            cached = cached.with_name(f"replay-{match_id}-v8.pb")
+        if not cached.is_file() or cached.stat().st_size <= 0:
+            # v7 uses the same wire format. Keep offline replays available.
+            cached = cached.with_name(f"replay-{match_id}-v7.pb")
         if not cached.is_file() or cached.stat().st_size <= 0:
             raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены")
         return FileResponse(
@@ -413,6 +438,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
         # A match ID is sufficient to reopen the durable replay. The source demo is
         # deliberately not required once the protobuf has been committed.
+        source = req.path
         if req.match_id:
             cached = replay_cache_path(req.match_id)
             if cached.is_file() and cached.stat().st_size > 0:
@@ -423,12 +449,15 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 )
             # A deep link may carry both the stable ID and original source path.
             # If this is the first 3D open, parse the source and verify its identity below.
-            if not req.path:
-                raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены; открой исходную демку один раз")
+            if not source:
+                source = next((path for path in store.demo_sources(req.match_id)
+                               if Path(path).is_file()), "")
+            if not source or not Path(source).expanduser().is_file():
+                return get_3d_replay(req.match_id)
 
-        if not req.path:
+        if not source:
             raise HTTPException(400, "Укажи путь к демке или match_id")
-        source_demo = Path(req.path).expanduser().resolve()
+        source_demo = Path(source).expanduser().resolve()
         name = source_demo.name.lower()
         supported = (".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")
         if not source_demo.is_file() or not name.endswith(supported):
@@ -763,10 +792,13 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         extractor = _source2viewer_executable()
         if not extractor.is_file():
             raise HTTPException(503, "Не установлен Source 2 Viewer CLI")
+        shared_folder = asset.parent if asset.name == "pak01_dir.vpk" else asset.parent.parent
         asset_stat = asset.stat()
         extractor_stat = extractor.stat()
         identity = "|".join((
-            "pbr-agents-3", str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
+            "agent-clips-4" if asset.name == "pak01_dir.vpk" else "map-materials-4",
+            shared_vpk_identity(shared_folder),
+            str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
             str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
         ))
         return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
@@ -797,7 +829,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
             normalize_export_paths(scene)
             if not scene_valid(scene):
-                raise RuntimeError("Повреждена геометрия карты или отсутствуют ресурсы")
+                raise RuntimeError("Экспорт карты повреждён или нет привязанных цветовых текстур. Проверьте pak01_dir.vpk и части pak01_*.vpk в game\\csgo.")
             marker.write_text(map_name, encoding="utf-8")
             with map_preparation_lock:
                 map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "ready"}
@@ -941,9 +973,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 exported = False
                 # CS2 builds use both characters/models and agents/models.
                 paths = [candidate.replace("agents/", "characters/") for candidate in candidates]
-                for model_path in paths + list(candidates):
+                for model_path in list(candidates) + paths:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
-                        for animation_filter in ("idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
+                        for animation_filter in ("idle_rifle,walk_n_rifle,run_n_rifle,idle_crouch_rifle", "idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
                             remaining = export_deadline - time.monotonic()
                             if remaining <= 0:
                                 last_error = "Экспорт модели превысил общий лимит 15 минут"
@@ -1013,13 +1045,23 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
     def serve_3d_agent_asset(cache_key: str, asset_name: str):
-        if not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key) or asset_name not in ("ct.glb", "t.glb"):
+        if not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key) or not (
+            asset_name in ("ct.glb", "t.glb") or re.fullmatch(r"[a-zA-Z0-9_.-]{1,240}\.png", asset_name)
+        ):
             raise HTTPException(400, "Некорректный путь к модели агента")
         root = (dirs["data"] / "3d_agents" / cache_key).resolve()
         target = (root / asset_name).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, "Модель агента не найдена")
-        return FileResponse(target, media_type="model/gltf-binary",
+        # Source 2 Viewer writes PNGs beside binary GLTF, even for GLB exports.
+        texture = asset_name.endswith(".png")
+        if texture:
+            if target != root / asset_name:
+                raise HTTPException(404, "Недопустимый путь к текстуре")
+            with target.open("rb") as stream:
+                if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+                    raise HTTPException(404, "Повреждённая текстура агента")
+        return FileResponse(target, media_type="image/png" if texture else "model/gltf-binary",
                             headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")
@@ -1073,7 +1115,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                         payload = json.loads(response.read().decode("utf-8"))
                     nickname = str(payload.get("nickname") or "").strip()
                     if nickname:
-                        profile = {"nickname": nickname, "url": payload.get("faceit_url") or "", "player_id": payload.get("player_id") or ""}
+                        profile = {"nickname": nickname, "avatar": payload.get("avatar") or "", "url": payload.get("faceit_url") or "", "player_id": payload.get("player_id") or ""}
                         break
                 except HTTPError as exc:
                     if exc.code == 404:
@@ -1156,6 +1198,14 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "Pro Knowledge UI не найдена")
         return FileResponse(path, media_type="application/javascript")
 
+    @app.get("/covers.webp")
+    def map_covers():
+        return FileResponse(web_dir() / "covers.webp", media_type="image/webp")
+
+    @app.get("/mirage.webp")
+    def mirage_banner():
+        return FileResponse(web_dir() / "mirage.webp", media_type="image/webp")
+
     @app.get("/tactical.css")
     def tactical_styles():
         return FileResponse(web_dir() / "tactical.css", media_type="text/css")
@@ -1214,6 +1264,18 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(404, "Источник не найден")
         return {"deleted": True}
 
+    @app.get("/api/pro-knowledge/notes")
+    def knowledge_notes():
+        return pro_knowledge.notes()
+
+    @app.post("/api/pro-knowledge/notes")
+    def save_note(payload: dict[str, str]):
+        try:
+            pro_knowledge.annotate(payload["id"], payload["category"], payload["note"])
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"ok": True}
+
     @app.get("/api/pro-knowledge")
     def pro_knowledge_status():
         return pro_knowledge.status()
@@ -1238,7 +1300,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     @app.get("/api/system")
     def system():
         cfg = settings.get()
-        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(cfg.get("ai_api_key")), "db": store.path,
+        return {"version": __version__, "gpu": llm.gpu_info(), "ai_configured": bool(_configured_ai_key(cfg)), "db": store.path,
                 "database_mode": "local", "cloud_database_configured": False,
                 "cloud_backend_ready": False, "local_training_db": local_training.path,
                 "home": str(dirs["home"]), "configured_database": str(cfg.get("database_path") or store.path), "log": str(dirs["logs"] / "vodcoach.log"), "portable": is_portable(), "machine": machine_info(), "active_job": manager.active_job()}
@@ -1288,7 +1350,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             result = store.get(meta.get("match_id", ""), meta.get("steamid", ""))
             if result is None:
                 raise HTTPException(500, "Сохранённый результат анализа не найден в локальном хранилище")
-            return {"result": result}
+            return JSONResponse({"result": result})
         return {"result": j["result"]}
 
     @app.post("/api/jobs/{job_id}/cancel")
@@ -1308,6 +1370,10 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         except ValueError as e:
             raise HTTPException(409, str(e))
 
+    @app.get("/api/development/{steamid}")
+    def player_development(steamid: str):
+        return store.development(steamid)
+
     @app.get("/api/analyses")
     def analyses():
         return store.list_analyses()
@@ -1317,7 +1383,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         r = store.get(match_id, steamid)
         if not r:
             raise HTTPException(404, "not found")
-        return r
+        return JSONResponse(r)
 
     @app.delete("/api/analyses/{match_id}/{steamid}")
     def del_analysis(match_id: str, steamid: str):
@@ -1343,7 +1409,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         try:
             cfg = settings.get()
             payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
-            result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=_configured_ai_key(cfg), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
@@ -1354,7 +1420,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         try:
             cfg = settings.get()
             payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
-            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=cfg.get("ai_api_key", ""), provider=payload["provider"]))
+            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=_configured_ai_key(cfg), provider=payload["provider"]))
             result["cache_hit"] = cached
             result["context_sources"] = [ref["source_title"] for ref in payload["finding"]["coach_method_references"][:4]]
             return result
@@ -1365,6 +1431,16 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     def explain_demo(req: DemoExplainReq):
         try:
             cfg = settings.get()
+            from .models import Role
+
+            assignments = req.analysis.get("round_roles", {})
+            valid_rounds = {str(r["round"]) for r in req.analysis.get("rounds", []) if isinstance(r, dict) and "round" in r}
+            valid_roles = {role.value for role in Role if role != Role.AUTO}
+            if not isinstance(assignments, dict) or any(
+                n not in valid_rounds or not isinstance(role, str) or role not in valid_roles
+                for n, role in assignments.items()
+            ):
+                raise HTTPException(422, "Проверь номера раундов и роли")
             analysis_payload = attach_shared_examples(req.analysis)
             provider = cfg.get("ai_provider", "deepseek")
             model = _configured_ai_model(cfg)
@@ -1374,7 +1450,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             cache_identity = _demo_ai_cache_identity(analysis_payload, provider, model)
             compute = lambda: llm.explain_demo(
                 analysis_payload, url=ollama_url, model=model,
-                api_key=cfg.get("ai_api_key", ""), provider=provider
+                api_key=_configured_ai_key(cfg), provider=provider
             )
             if cache_identity is None:
                 result, cached = compute(), False

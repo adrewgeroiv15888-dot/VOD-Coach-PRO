@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import urllib.error
 import urllib.request
+from contextvars import ContextVar
 
 from .analyzers.coaching import (
     tactical_principles_for_context,
@@ -15,6 +16,9 @@ from .analyzers.coaching import (
 from .reasoning_policy import choose_effort
 
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
+
+usage_data = ContextVar("usage_data")
+
 
 def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "openai", ollama_url: str = "http://127.0.0.1:11434") -> str:
     """Call selected cloud provider; API keys stay on the local app server."""
@@ -56,6 +60,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     req = urllib.request.Request(url, method="POST", headers=headers, data=json.dumps(body,ensure_ascii=False).encode("utf-8"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response: data = json.loads(response.read().decode("utf-8"))
+        usage_data.set(data.get("usage") or {})
         if provider == "ollama":
             answer = ((data.get("message") or {}).get("content") or "").strip()
             if not answer: raise RuntimeError("Ollama вернул пустой ответ. Проверьте модель и её загрузку.")
@@ -464,7 +469,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             if index == 0:
                 situations.append({"type": "opening_duel", "tick": event.get("tick"),
                                    "description": "Первое зарегистрированное убийство раунда."})
-            if event.get("traded"):
+            if event.get("trade_kill"):
                 situations.append({"type": "trade", "tick": event.get("tick"),
                                    "description": "Зафиксирован ответный фраг после смерти тиммейта."})
             if alive:
@@ -474,7 +479,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             if event.get("involves_player"):
                 situations.append({"type": "selected_player_event", "tick": event.get("tick"),
                                    "attacker": event.get("attacker"), "victim": event.get("victim"),
-                                   "weapon": event.get("weapon"), "traded": event.get("traded")})
+                                   "weapon": event.get("weapon"), "trade_kill": event.get("trade_kill"), "death_avenged": event.get("traded")})
 
         # Keep all event-adjacent ticks plus up to 24 evenly spaced background ticks.
         # Event-focused frames above retain the selected player and nearby opponents;
@@ -707,10 +712,37 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "stream": False, "reasoning_effort": "low",
         "max_output_tokens": 8192, "options": {"temperature": 0.15},
     }
+    structured = analysis.get("structured_review") is True
+    evidence = (analysis.get("decisions") or [])[:24]
+    if structured:
+        payload["system"] += (
+            " Для этого запроса формат JSON имеет приоритет над прежним оформлением. "
+            "Верни только JSON объект. text — текст разбора со всеми разделами и ответом на вопрос. "
+            "priorities — список до трёх конкретных задач строками. references — список целых индексов "
+            "разобранных эпизодов из evidence с нуля, пустой при их отсутствии. Используй выбранную роль. "
+            "Отделяй факты от гипотез. Не выдумывай видимость, намерения, связь или движение мыши."
+        )
+        if analysis.get("round_roles"):
+            payload["system"] += (
+                " В round_roles указаны заданные пользователем роли по номерам раундов. "
+                "При разборе этих раундов они приоритетнее общей роли. Это контекст задачи, "
+                "а не доказательство конкретных намерений или действий."
+            )
+        if analysis.get("postplants"):
+            payload["system"] += (" postplants — установки бомбы. ct и t — живые на ближайшем снимке, "
+                "first_damage_s — секунды до нанесённого или полученного урона противника. "
+                "Не приравнивай урон к первому визуальному контакту. Не оценивай ретейк погибшего до установки игрока.")
+            payload["prompt"] += "\n" + json.dumps({"postplants": analysis["postplants"][:64]}, ensure_ascii=False)
+        payload["prompt"] += "\n" + json.dumps({"round_roles": analysis.get("round_roles") or {}, "evidence": evidence, "role": analysis.get("role_used"),
+                                                   "question": str(analysis.get("question", ""))[:400]}, ensure_ascii=False)
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
+    references = []
+    if structured:
+        answer, references = validated_review(answer, len(evidence))
     batch_reviews = [{"rounds": [item.get("round") for item in compact_rounds], "review": answer}]
     return {
         "text": answer, "model": model,
+        "references": references,
         "coverage": {"rounds_total": len(rounds), "rounds_reviewed": sum(len(x["rounds"]) for x in batch_reviews),
                      "batches": 1, "rounds": [item.get("round") for item in rounds],
                      "kill_events": len(analysis.get("kill_events") or analysis.get("kills") or []),
@@ -727,3 +759,18 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                       "position_samples_sent": sum(len(item.get("position_samples") or []) for item in rounds)},
         "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
     }
+
+
+def validated_review(answer, count):
+    try:
+        data = json.loads(answer.strip().removeprefix("```json").removesuffix("```"))
+        text, tasks, refs = data["text"], data["priorities"], data["references"]
+        if not isinstance(text, str) or not text.strip() or not isinstance(tasks, list) or len(tasks) > 3:
+            raise ValueError
+        if not all(isinstance(t, str) and t.strip() for t in tasks):
+            raise ValueError
+        if not isinstance(refs, list) or not all(type(i) is int and 0 <= i < count for i in refs):
+            raise ValueError
+        return text + ("\nПриоритеты\n- " + "\n- ".join(tasks) if tasks else ""), list(dict.fromkeys(refs))
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ValueError("AI вернул неверный формат или ссылку на неизвестный эпизод. Повтори запрос.") from exc

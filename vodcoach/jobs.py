@@ -148,10 +148,11 @@ class Job:
 class JobManager:
     def __init__(self, store, dirs: dict, *, mode: str = "process", loader=None,
                  loader_spec: str = "vodcoach.parser:load_demo", max_seconds: float = DEFAULT_MAX_SECONDS,
-                 use_cache: bool = True, on_analysis_saved=None):
+                 use_cache: bool = True, on_analysis_saved=None, on_finished=None):
         self.store, self.dirs, self.mode = store, dirs, mode
         self.loader, self.loader_spec, self.max_seconds = loader, loader_spec, max_seconds
         self.on_analysis_saved = on_analysis_saved
+        self.on_finished = on_finished
         self.cache_dir = (Path(dirs["data"]) / "cache") if use_cache else None
         self.jobs: dict[str, Job] = {}
         self.active: str | None = None
@@ -377,7 +378,7 @@ class JobManager:
                                          name=f"pro-knowledge-learn-{job.id[:8]}").start()
                 if job.kind != "analyze":
                     job.result = result
-                job.status = status = "done"
+                status = "done"
             except Exception as e:
                 log.exception("Задача %s: не удалось сохранить результат", job.id[:8])
                 error = f"Анализ выполнен, но результат не сохранён в базу: {e}"
@@ -395,5 +396,14 @@ class JobManager:
         job.error = error
         job.stage = {"done": "Готово", "cancelled": "Отменено"}.get(status, "Ошибка")
         job.t_end = time.monotonic()
+        if self.on_finished:
+            try:
+                # The worker may finish without a client ever polling it.
+                state = job.public()
+                state.update(status=status, can_cancel=False, can_retry=status in ("error", "cancelled"),
+                             result=job.result if status == "done" else None)
+                self.on_finished(state)
+            except Exception:
+                log.exception("Failed to persist terminal state of job %s", job.id[:8])
         job.status = status  # published last: a "done" job is already saved
         log.info("Задача %s завершена: %s, %s", job.id[:8], status, job.perf)

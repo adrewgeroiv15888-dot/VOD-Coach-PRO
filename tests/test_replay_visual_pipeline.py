@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "tools" / "cs2-replay-viewer" / "src" / "lib" / "renderer" / "ReplayScene.ts"
 FRONTEND = ROOT / "tools" / "cs2-replay-viewer" / "frontend" / "src" / "main.ts"
@@ -110,7 +109,7 @@ def test_3d_viewer_persists_and_reopens_replay_using_match_id():
     assert "url.searchParams.set('match_id', resolvedMatchId)" in frontend
     assert "params.get('match_id')" in frontend
     assert '@app.get("/api/3d-viewer/replay/{match_id}")' in server
-    assert 'f"replay-{match_id}-v7.pb"' in server
+    assert 'f"replay-{match_id}-v9.pb"' in server
     assert 'headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",' in server
 
 
@@ -129,7 +128,9 @@ def test_3d_navigation_and_key_moment_links_open_cached_match_without_source_dem
 
 def test_export_paths_keep_texture_binding_and_reject_missing_resource(tmp_path):
     import json
+
     import pytest
+
     from vodcoach.replay_cache import normalize_export_paths
     scene = tmp_path / "maps" / "de_test.gltf"
     scene.parent.mkdir()
@@ -144,3 +145,34 @@ def test_export_paths_keep_texture_binding_and_reject_missing_resource(tmp_path)
     texture.unlink()
     with pytest.raises(ValueError, match="tile"):
         normalize_export_paths(scene)
+
+
+def test_map_cache_requires_bound_color_texture_and_uv(tmp_path):
+    import json
+
+    from vodcoach.replay_cache import scene_valid
+
+    scene = tmp_path / "maps" / "de_test.gltf"
+    scene.parent.mkdir()
+    marker = tmp_path / ".extraction-complete"
+    marker.write_text(scene.stem)
+    primitive = {"attributes": {"POSITION": 0}}
+    doc = {"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}],
+           "nodes": [{"mesh": 0}], "meshes": [{"primitives": [primitive]}]}
+
+    def ready():
+        scene.write_text(json.dumps(doc))
+        return scene_valid(scene, marker)
+
+    assert not ready()
+    (scene.parent / "tile.png").write_bytes(b"fixture")
+    doc.update(images=[{"uri": "tile.png"}], textures=[{"source": 0}],
+               materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}])
+    assert not ready()
+    primitive["material"] = 0
+    assert not ready()
+    primitive["attributes"]["TEXCOORD_0"] = 1
+    assert ready()
+    for invalid in (-1, 1, None):
+        doc["textures"][0]["source"] = invalid
+        assert not ready()

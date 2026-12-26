@@ -8,6 +8,7 @@
     profile: "Игрок",
     weapons: "Оружие",
     utility: "Гранаты",
+    economy: "Экономика",
     tactical: "Тактика",
     episodes: "Эпизоды",
     coach: "AI-тренер",
@@ -27,6 +28,7 @@
     profile: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",
     weapons: "M2 9h20v4H2z M7 13l-2 6h4l2-6M15 13l2 5h-3l-2-5",
     utility: "M9 8V4h6v4M15 4h4l2 6M18 15a6 7 0 1 1-12 0 6 7 0 1 1 12 0M6 15h12",
+    economy: "M2 5h20v14H2z M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
     tactical: "M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17M15 5v17",
     replay: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M10 8l6 4-6 4z",
     "3d": "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10",
@@ -42,17 +44,75 @@
   };
   for (const b of all("#nav [data-page]")) {
     const key = b.dataset.page;
-    b.title = names[key];
-    b.setAttribute("aria-label", names[key]);
-    b.lastElementChild.textContent = names[key];
     b.firstElementChild.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[key]}"/></svg>`;
   }
   q(".aim-mark").textContent = "V";
   q(".aim-brand small").textContent = "TACTICAL INTELLIGENCE";
   q(".hud-topbar").insertAdjacentHTML(
     "afterbegin",
-    '<div id="ti-context"></div><button id="ti-open">＋ Импорт DEM</button>',
+    '<button id="ti-fold" title="Свернуть меню" aria-label="Свернуть меню" aria-expanded="true">☰</button><div id="ti-context"></div><button id="ti-open">＋ Импорт DEM</button>',
   );
+  const navEnglish = {
+    review: "Match Overview", demo: "Demo Report", profile: "Player Stats",
+    weapons: "Weapons", utility: "Utility", economy: "Economy", tactical: "Tactics",
+    replay: "2D Replay", "3d": "3D Replay", coach: "AI Coach", episodes: "Key Moments",
+    compare: "Comparison", performance: "Development", training: "Training",
+    goals: "Goals", history: "History", knowledge: "Knowledge", settings: "Settings",
+  };
+  const display = document.createElement("article");
+  display.className = "ti-box";
+  display.id = "ti-display";
+  display.innerHTML = `<h2>Рабочее пространство</h2>
+    <div class="ti-row">
+      <label>Язык навигации<select id="ti-lang"><option value="ru">Русский</option><option value="en">English</option></select></label>
+      <label>Тема<select id="ti-theme"><option value="graphite">Графит</option><option value="contrast">Высокий контраст</option></select></label>
+      <label>Начальная скорость 2D<select id="ti-speed">${all(".replay-speed").map(b=>`<option value="${b.dataset.speed}">×${b.dataset.speed}</option>`).join("")}</select></label>
+    </div><small role="status">Настройки действуют на этом устройстве.</small>`;
+  q("#page-settings .intro").after(display);
+  const preference = key => {
+    try { return localStorage.getItem("ti." + key); } catch { return null; }
+  };
+  function save(key, value) {
+    try { localStorage.setItem("ti." + key, value); }
+    catch { display.querySelector("small").textContent = "Хранилище недоступно. Изменения действуют до перезагрузки."; }
+  }
+  let labels = names;
+  function applyDisplay() {
+    document.getElementById("ti").dataset.theme = q("#ti-theme").value;
+    labels = q("#ti-lang").value === "en" ? navEnglish : names;
+    for (const b of all("#nav [data-page]")) {
+      const label = labels[b.dataset.page];
+      b.title = b.lastElementChild.textContent = label;
+      b.setAttribute("aria-label", label);
+    }
+    const header = q("#ti-context strong");
+    if (header) header.textContent = labels[active];
+  }
+  for (const key of ["lang","theme","speed"]) {
+    const field = q("#ti-" + key);
+    const value = preference(key) || (key === "speed" ? "1" : field.value);
+    if ([...field.options].some(o=>o.value===value)) field.value = value;
+    field.onchange = () => {
+      save(key, field.value);
+      applyDisplay();
+      if (key === "speed") q(`.replay-speed[data-speed="${field.value}"]`)?.click();
+    };
+  }
+  applyDisplay();
+  if (preference("speed")) q(`.replay-speed[data-speed="${q("#ti-speed").value}"]`)?.click();
+  function toggleSidebar() {
+    const folded = q("#appLayout").classList.toggle("folded");
+    q("#ti-fold").setAttribute("aria-expanded", String(!folded));
+    q("#ti-fold").title = folded ? "Развернуть меню" : "Свернуть меню";
+    q("#ti-fold").setAttribute("aria-label", q("#ti-fold").title);
+  }
+  q("#ti-fold").onclick = () => {
+    toggleSidebar();
+    save("folded", String(q("#appLayout").classList.contains("folded")));
+  };
+  if (preference("folded") === "true") toggleSidebar();
+  q("#ti-open").before(q("#close3d"));
+  q("#close3d").hidden = true;
   q("#ti-open").onclick = () => {
     page("review");
     q("#demoPath").focus();
@@ -83,11 +143,31 @@
   function ring(n, total, tone = "orange") {
     return `<div class="ti-ring" style="--fill:${pct(n, total)}%;--tone:var(--${tone})">${total ? Math.round(pct(n, total)) + "%" : "—"}</div>`;
   }
+  // The legend and the arcs share a denominator, including the long tail.
+  function distribution(values, unit) {
+    const ordered = values.filter(([, v]) => Number.isFinite(v) && v > 0).sort((a, b) => b[1] - a[1]);
+    const sum = (rows) => rows.reduce((n, [, v]) => n + v, 0);
+    const total = sum(ordered);
+    if (!total) return note("Нет наблюдений");
+    const groups = ordered.slice(0, 5);
+    if (ordered.length > 5) groups.push(["Другие", sum(ordered.slice(5))]);
+    const colors = ["var(--orange)", "var(--blue)", "#58c6af", "var(--gold)", "#af9bf9", "#7c8ca4"];
+    let acc = 0;
+    const stops = groups.map(([, v], i) => {
+      const start = pct(acc, total);
+      acc += v;
+      return colors[i] + " " + start + "% " + pct(acc, total) + "%";
+    });
+    return `<div class="breakdown"><div class="wheel" style="--slices:conic-gradient(${stops.join(",")})"><strong>${total}</strong><small>${esc(unit)}</small></div>
+      <div class="legend">${groups.map(([name, v], i) => `<div style="--series:${colors[i]}">${gun(name)}<span>${esc(name)}</span><b>${v}</b><small>${Math.round(pct(v, total))}%</small></div>`).join("")}</div></div>`;
+  }
+  let plotId = 0;
   function chart(points, tone = "orange") {
+    const id = "curve-" + ++plotId;
     if (points.length < 2) return note("Для графика нужно минимум два наблюдения");
     const max = Math.max(1, ...points),
       xy = points.map((v, i) => [(i * 400) / (points.length - 1), 90 - (v * 80) / max]);
-    return `<svg class="ti-chart" viewBox="-4 0 408 100" preserveAspectRatio="none" style="color:var(--${tone})"><path d="M0 10H400M0 50H400M0 90H400" stroke="#313945"/><polygon fill="currentColor" opacity=".09" points="0,90 ${xy.join(" ")} 400,90"/><polyline points="${xy.join(" ")}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>${xy.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="2.6" fill="currentColor"><title>${i + 1} · ${fmt(points[i])}</title></circle>`).join("")}</svg>`;
+    return `<svg class="ti-chart" viewBox="-4 0 408 100" preserveAspectRatio="none" style="color:var(--${tone})"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".46"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path stroke-dasharray="4 4" d="M0 10H400M0 50H400M0 90H400" stroke="#313945"/><polygon fill="url(#${id})" points="0,90 ${xy.join(" ")} 400,90"/><polyline points="${xy.join(" ")}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>${xy.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="2.6" fill="currentColor"><title>${i + 1} · ${fmt(points[i])}</title></circle>`).join("")}</svg>`;
   }
   let active = "review",
     mapData = null,
@@ -99,9 +179,9 @@
     );
   const count = (rows, key) => rows.filter(key).length;
   const result = (w, l) => (w > l ? "Победа" : w < l ? "Поражение" : "Ничья");
-  function strip(rounds) {
+  function strip(rounds, bySide = false) {
     return (
-      `<div class="ti-rounds">${rounds.map((r) => `<button data-jump="${Number(r.round)}" title="Раунд ${Number(r.round)} · ${r.won == null ? "—" : r.won ? "Победа" : "Поражение"}" style="--tone:${r.winner_side === "CT" ? "var(--blue)" : r.winner_side === "T" ? "var(--orange)" : "#888"};--h:${r.won ? 100 : 62}%">${Number(r.round)}</button>`).join("")}</div>` +
+      `<div class="${bySide ? "side-rounds" : "ti-rounds"}">${rounds.map((r) => `<button data-jump="${Number(r.round)}" title="${esc(r.score?.join(":") || "—")} · ${esc(r.win_reason || "Причина неизвестна")} · Раунд ${Number(r.round)} · ${r.won == null ? "—" : r.won ? "Победа" : "Поражение"}" style="--tone:${r.winner_side === "CT" ? "var(--blue)" : r.winner_side === "T" ? "var(--orange)" : "#888"};--h:${r.won ? 100 : 62}%">${Number(r.round)}</button>`).join("")}</div>` +
       note("Победитель раунда · синий CT / оранжевый T. Высокие столбцы — победы игрока.")
     );
   }
@@ -169,9 +249,156 @@
         const pts = path.map(project).filter((pair) => pair.every(Number.isFinite));
         if (!pts.length) return "";
         const [x, y] = pts.at(-1);
+        if (preview && i > 0) {
+          const p = path[0],
+            color =
+              p.steamid === selected
+                ? "white"
+                : String(p.side).toLowerCase() === "ct"
+                  ? "#69adff"
+                  : "#ff782e";
+          return `<circle cx="${x}" cy="${y}" r="${p.steamid === selected ? 29 : 19}" fill="${color}" stroke="#0a1018" stroke-width="7"><title>${esc(p.name)}</title></circle>`;
+        }
         return `<g stroke="${["#ffaa55", "#69adff", "#ff7852", "#b490ef"][i % 4]}"><polyline points="${pts.join(" ")}" fill="none" stroke-width="4"/><circle cx="${x}" cy="${y}" r="10" stroke-width="6" fill="#11151a"/></g>`;
       })
       .join("")}</svg></div>`;
+  }
+  function badge(key, name, team = false, tone = "orange") {
+    const id = "vod-art-" + key;
+    let src;
+    try {
+      src = localStorage.getItem(id);
+    } catch {}
+    const custom = !!src;
+    const remote = team ? null : faceitNames?.[key]?.avatar;
+    if (!src && /^https:\/\/distribution\.faceit-cdn\.net\//i.test(remote || "")) src = remote;
+    const mark = String(name || "?")
+      .trim()
+      .slice(0, 2)
+      .toUpperCase();
+    return `<div class="art-slot"><label class="identity ${team ? "crest" : ""}" style="--ink:var(--${tone})" title="Выбрать локальное изображение PNG, JPEG или WebP">
+      <b>${esc(mark)}</b>${src ? `<img alt="" referrerpolicy="no-referrer" src="${esc(src)}">` : ""}
+      <input type="file" aria-label="Изображение · ${esc(name)}" data-art="${esc(id)}" accept="image/png,image/jpeg,image/webp"></label>
+      <button type="button" class="reset-art" aria-label="Сбросить изображение · ${esc(name)}" ${custom ? "" : "hidden"}>×</button></div>`;
+  }
+  document.addEventListener("click", (e) => {
+    if (!e.target.matches(".reset-art")) return;
+    const slot = e.target.parentElement,
+      input = slot.querySelector("input");
+    try {
+      localStorage.removeItem(input.dataset.art);
+    } catch {
+      return alert("Не удалось сбросить изображение");
+    }
+    for (const field of all("[data-art]")) {
+      if (field.dataset.art !== input.dataset.art) continue;
+      const parent = field.closest(".art-slot");
+      parent.querySelector("img")?.remove();
+      parent.querySelector("button").hidden = true;
+      field.value = "";
+      const remote = faceitNames?.[field.dataset.art.slice(8)]?.avatar;
+      if (/^https:\/\/distribution\.faceit-cdn\.net\//i.test(remote || "")) {
+        const img = new Image();
+        img.referrerPolicy = "no-referrer";
+        img.alt = "";
+        img.src = remote;
+        field.before(img);
+      }
+    }
+  });
+  document.addEventListener(
+    "error",
+    (e) => {
+      if (e.target.matches?.(".identity img")) e.target.remove();
+    },
+    true,
+  );
+  document.addEventListener("change", (e) => {
+    const input = e.target,
+      id = input.dataset.art;
+    if (!id) return;
+    const file = input.files[0];
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 524288)
+      return alert("Выберите PNG, JPEG или WebP до 512 КБ");
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          localStorage.setItem(id, reader.result);
+        } catch {
+          return alert("Недостаточно места для изображения");
+        }
+        for (const el of all("[data-art]"))
+          if (el.dataset.art === id) {
+            el.parentElement.querySelector("img")?.remove();
+            el.before(img.cloneNode());
+            el.closest(".art-slot").querySelector("button").hidden = false;
+          }
+      };
+      img.onerror = () => alert("Изображение не читается");
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  function coverClass(map) {
+    const index = ["dust2", "inferno", "nuke", "ancient", "anubis", "overpass", "train", "vertigo"].indexOf(
+      String(map).replace(/^de_/, ""),
+    );
+    return index >= 0 ? "panorama strip-" + index : map === "de_mirage" ? "mirage" : "";
+  }
+  function scoreboard(a, teams, w, l, known) {
+    const mine = teams.teamForPlayer[selected],
+      other = mine === "A" ? "B" : "A";
+    function side(key, tone) {
+      if (!mine) return "";
+      const name = teams["label" + key];
+      return `<div class="squad">${badge(
+        "team-" +
+          Object.keys(teams.teamForPlayer)
+            .filter((id) => teams.teamForPlayer[id] === key)
+            .sort()
+            .join("-"),
+        name,
+        true,
+        tone,
+      )}<strong>${esc(name)}</strong></div>`;
+    }
+    return `<div class="match-cover ${coverClass(a.map_name)}">
+      <div class="match-line">${side(mine, "orange")}<div class="result-line">
+      <small>${esc(
+        String(a.map_name || "")
+          .replace(/^de_/, "")
+          .toUpperCase(),
+      )} · ${a.rounds.length} РАУНДОВ</small>
+      <strong>${known ? w + " <i>:</i> " + l : "—"}</strong>
+      <small>${known ? result(w, l) : "Неполные данные"}</small></div>${side(other, "blue")}</div>
+      ${row(go("demo"), go("episodes"), go("replay"), go("3d"))}</div>`;
+  }
+  function spider(x, y, tone) {
+    const axes = [
+      ["Фраги", "kills"],
+      ["ADR", "adr"],
+      ["HS %", "hsPct"],
+      ["KAST", "kast"],
+      ["Помощь", "assists"],
+    ];
+    if (axes.some(([, k]) => [x[k], y[k]].some((v) => v == null || !Number.isFinite(Number(v))))) return "";
+    const point = (i, r) => [
+      150 + Math.sin((i * Math.PI * 2) / 5) * r,
+      115 - Math.cos((i * Math.PI * 2) / 5) * r,
+    ];
+    const shape = (scale) => axes.map(([, k], i) => point(i, scale(k)).join(",")).join(" ");
+    return `<svg class="duel-chart" viewBox="0 0 300 230" role="img" aria-label="Доля лучшего показателя пары по каждой оси" style="color:var(--${tone})">
+      ${[20, 40, 60, 80].map((r) => `<polygon points="${shape(() => r)}" fill="none" stroke="#394454"/>`).join("")}
+      <polygon points="${shape((k) => (80 * Number(x[k])) / (Math.max(x[k], y[k]) || 1))}" fill="currentColor" fill-opacity=".26" stroke="currentColor" stroke-width="2"/>
+      ${axes
+        .map(([label, k], i) => {
+          const [cx, cy] = point(i, 103);
+          return `<text x="${cx}" y="${cy}" fill="#dbe4ef" font-size="11" text-anchor="middle">${label} ${esc(x[k])}</text>`;
+        })
+        .join("")}</svg>`;
   }
   function overview() {
     const a = analysis,
@@ -180,6 +407,7 @@
       stats = a.player_stats || {},
       w = count(r, (x) => x.won === true),
       l = count(r, (x) => x.won === false);
+    const frags = mine();
     const ranked = Object.entries(stats)
       .filter(([, v]) => v.kills != null)
       .sort((a, b) => b[1].kills - a[1].kills);
@@ -197,32 +425,40 @@
       })
       .join("");
     return (
-      `<div class="ti-hero">${mapData?.image ? `<img src="${esc(mapData.image)}" alt="">` : ""}<b class="ti-hot">${esc(a.map_name)}　 /　 ${r.length} РАУНДОВ</b><div class="ti-score">${known ? w + " : " + l : "—"} <small>${known ? result(w, l) : "Неполные данные"}</small></div>${row(go("demo"), go("episodes"), go("replay"), go("3d"))}</div>` +
+      scoreboard(a, teams, w, l, known) +
+      '<div class="match-stats"><article class="ti-box">' +
       metrics({
         "K/D": p.kd,
         ADR: p.adr,
-        KAST: stats[selected]?.kast,
+        "KAST %": stats[selected]?.kast,
         Рейтинг: stats[selected]?.rating,
         Вклад: p.impact_score,
       }) +
+      note("Фраги по раундам") +
+      chart(r.map((x) => count(frags, (k) => k.round === x.round))) +
+      "</article>" +
       box("История раундов", strip(r) + go("tactical")) +
+      "</div>" +
       grid(
         box("Команды", totals),
         box(
           "Лидеры по убийствам",
-          bars(
-            ranked.slice(0, 4).map(([id, v]) => [a.players[id]?.name, v.kills]),
-            "blue",
-          ),
+          ranked
+            .slice(0, 4)
+            .map(
+              ([id, v], i) =>
+                `<div class="leader"><small>0${i + 1}</small><span>${esc(a.players[id]?.name || id)}</span><i style="--fill:${pct(v.kills, ranked[0][1].kills)}%"></i><b>${esc(v.kills)}</b></div>`,
+            )
+            .join("") || note("Нет статистики"),
         ),
         box(
           "Ключевые события",
           r
-            .filter((x) => count(mine(), (k) => k.round === x.round) >= 2)
+            .filter((x) => count(frags, (k) => k.round === x.round) >= 2)
             .slice(0, 3)
             .map(
               (x) =>
-                `<p><button data-jump="${Number(x.round)}">Раунд ${Number(x.round)}</button>　${count(mine(), (k) => k.round === x.round)} фрага</p>`,
+                `<p><button data-jump="${Number(x.round)}">Раунд ${Number(x.round)}</button>　${count(frags, (k) => k.round === x.round)} фрага</p>`,
             )
             .join("") || go("episodes"),
         ),
@@ -239,16 +475,31 @@
     return (
       grid(
         box(
-          a.player_name || "Игрок",
-          note(a.role_used || "Роль не определена") +
-            metrics({ "K/D": p.kd, ADR: p.adr, "HS %": p.hs_pct }) +
+          "Профиль игрока",
+          `<div class="identity">${badge(selected, a.player_name)}<div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
+            metrics({
+              "K/D": p.kd,
+              ADR: p.adr,
+              "KAST %": a.player_stats?.[selected]?.kast,
+              "HS %": p.hs_pct,
+            }) +
             note("Убийства по раундам") +
             chart(a.rounds.map((r) => count(kills, (k) => k.round === r.round))),
         ),
         box(
           "Первые дуэли",
           row(ring(o.wins, o.attempts), metrics({ Побед: o.wins, Всего: o.attempts })) +
-            metrics({ Смерти: p.deaths, "Без размена": u.untraded_deaths }),
+            metrics({ Смерти: p.deaths, "Без размена": u.untraded_deaths }) +
+            note("Смерти по раундам") +
+            chart(
+              a.rounds.map((r) =>
+                count(
+                  analysis.kills || [],
+                  (k) => k.round === r.round && String(k.victim) === String(selected),
+                ),
+              ),
+              "blue",
+            ),
         ),
       ) +
       grid(
@@ -277,8 +528,31 @@
     );
   }
   function weaponView() {
-    const rows = arsenal(selected);
+    const rows = arsenal(selected),
+      awp = evidenceRows(["awp_shot"]);
     return (
+      grid(
+        box(
+          "Распределение фрагов",
+          distribution(
+            rows.map((x) => [x.name, x.k]),
+            "фрагов",
+          ),
+        ),
+        box(
+          "Урон по оружию · HP",
+          analysis.damage_events?.length
+            ? bars(
+                rows
+                  .filter((x) => x.hp > 0)
+                  .sort((a, b) => b.hp - a.hp)
+                  .slice(0, 6)
+                  .map((x) => [x.name, x.hp]),
+                "blue",
+              )
+            : note("Нет событий урона"),
+        ),
+      ) +
       grid(
         ...rows
           .filter((x) => x.k)
@@ -286,7 +560,12 @@
           .map((x) =>
             box(
               x.name,
-              gun(x.name) +
+              `<div class="weapon-stage">${gun(x.name)}<em>${Math.round(
+                pct(
+                  x.k,
+                  rows.reduce((n, r) => n + r.k, 0),
+                ),
+              )}% фрагов</em></div>` +
                 metrics({
                   Фраги: x.k,
                   Выстрелы: analysis.shot_events?.length ? x.shots : null,
@@ -295,6 +574,14 @@
             ),
           ),
       ) +
+      (awp
+        ? box(
+            "После выстрела AWP",
+            note(
+              "Смещение между двумя снимками по горизонтали. Смена угла и безопасность отхода требуют просмотра.",
+            ) + awp,
+          )
+        : "") +
       box(
         "Сравнение оружия",
         note(
@@ -304,6 +591,20 @@
       )
     );
   }
+  function evidenceRows(kinds) {
+    return (analysis.observations || [])
+      .filter((d) => kinds.includes(d.kind))
+      .map((d) => {
+        const label =
+          d.kind === "inventory"
+            ? d.grenades.join(", ")
+            : d.distance_xy == null
+              ? "Смещение неизвестно"
+              : d.distance_xy + " ед. за " + d.elapsed + " с";
+        return `<div class="ti-row"><b>R${d.round} · ${esc(label)}</b><button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">2D</button><button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">3D</button><output></output></div>`;
+      })
+      .join("");
+  }
   function utility() {
     const u = analysis.personal_stats?.utility || {},
       n = (analysis.grenade_trajectories || []).filter(
@@ -311,12 +612,7 @@
       );
     return grid(
       "<div>" +
-        box(
-          "Использование",
-          Object.entries(u.by_type || {})
-            .map(([k, v]) => row(gun(k), `<b>${esc(k)} · ${esc(v)}</b>`))
-            .join("") || note("Нет записей о бросках"),
-        ) +
+        box("Использование", distribution(Object.entries(u.by_type || {}), "бросков")) +
         box(
           "Эффект гранат",
           metrics({
@@ -324,6 +620,11 @@
             "Флеш-ассисты": u.flash_assists,
             Ослеплено: u.enemies_flashed,
           }) + go("demo", "Подробный отчёт"),
+        ) +
+        box(
+          "Инвентарь перед смертью",
+          note("Последний живой снимок за 0,25 с до события. Возможность броска не оценивалась.") +
+            (evidenceRows(["inventory"]) || note("Нет подтверждённых снимков с гранатами.")),
         ) +
         "</div>",
       box(
@@ -339,50 +640,264 @@
     );
   }
 
+  function patterns(clips) {
+    return grid(
+      ...[
+        ["opening_win", "Первый фраг"],
+        ["opening_loss", "Первая смерть"],
+        ["trade", "Ответный фраг"],
+      ].map(([kind, title]) => {
+        const items = clips.map((d, i) => ({ ...d, i })).filter((d) => d.kind === kind);
+        const rounds = new Set(items.map((d) => d.round));
+        return box(
+          title + " · " + items.length,
+          note("Раундов " + rounds.size + " из " + analysis.rounds.length) +
+            '<div class="pattern-rounds">' +
+            items
+              .map(
+                (d) =>
+                  `<button data-decision="${d.i}" data-side="${esc(d.side)}" title="Открыть в 2D">R${Number(d.round)} · ${esc(d.side)}${d.response_seconds != null ? " · " + Number(d.response_seconds) + " с" : ""}</button>`,
+              )
+              .join("") +
+            "</div>",
+        );
+      }),
+    );
+  }
+  function decisions() {
+    const clips = analysis.decisions || [];
+    if (!clips.length) return "";
+    const name = (id) => esc(analysis.players?.[id]?.name || "Игрок");
+    return (
+      patterns(clips) +
+      box(
+        "Контакты · по событиям DEM",
+        '<select id="decisionSide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>' +
+          '<div class="decision-list">' +
+          clips
+            .map((d, i) => {
+              const side = analysis.rounds.find((r) => r.round === d.round)?.player_side;
+              return `<article data-side="${esc(side)}"><b>R${Number(d.round)} · ${esc(d.title)}</b>
+       <p>Факт · ${name(d.attacker)} → ${name(d.victim)} · ${esc(d.weapon)} · ticks ${Number(d.start)}–${Number(d.end)}</p>
+       ${note(d.review)}<button data-decision="${i}">2D</button> <button data-film="${i}">3D</button></article>`;
+            })
+            .join("") +
+          "</div>",
+      )
+    );
+  }
+  function postplantView() {
+    const rows = analysis.postplants || [];
+    if (!rows.length) return "";
+    const aliveCT = rows.filter((v) => v.side === "CT" && v.alive === true);
+    const aliveT = rows.filter((v) => v.side === "T" && v.alive === true);
+    const stat = (list) =>
+      count(list, (v) => v.won === true) + " / " + count(list, (v) => typeof v.won === "boolean");
+    const headers = [
+      "Раунд",
+      "Плент",
+      "CT : T",
+      "Игрок",
+      "Набор",
+      "Урон через",
+      "Попытки дефьюза",
+      "Итог",
+      "Просмотр",
+    ];
+    const yes = (v) => (v == null ? "—" : v ? "Да" : "Нет");
+    return box(
+      "После установки бомбы",
+      metrics({
+        Установок: rows.length,
+        "CT · победы / раунды": stat(aliveCT),
+        "T · победы / раунды": stat(aliveT),
+      }) +
+        note(
+          "В сводке побед учтены только раунды с известным исходом, где игрок был жив при установке. Составы — по последнему кадру за 0,25 с. Время до первого нанесённого или полученного урона противника не показывает момент обнаружения.",
+        ) +
+        `<div class="table-wrap"><table id="postplants"><thead><tr>${headers.map((h) => "<th>" + h + "</th>").join("")}</tr></thead><tbody>${rows
+          .map(
+            (v) => `<tr>
+      <td>R${Number(v.round)} · ${esc(v.side || "—")}</td><td>${esc(v.site || "—")}</td><td>${esc(v.ct ?? "—")} : ${esc(v.t ?? "—")}</td>
+      <td>${v.alive == null ? "—" : v.alive ? "Жив" : "Погиб"}</td><td>${yes(v.kit)}</td><td>${v.first_damage_s == null ? "—" : Number(v.first_damage_s) + " с"}</td>
+      <td>${v.side === "CT" && v.alive ? Number(v.defuse_starts) : "—"}</td><td>${v.won == null ? "—" : v.won ? "Победа" : "Поражение"}</td>
+      <td>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-report-id="${esc(analysis.match_id)}" data-round="${Number(v.round)}" data-tick="${Number(v.tick)}">${mode}</button>`).join(" ")} <button data-plant="${Number(v.round)}">Сравнить</button><output></output></td></tr>`,
+          )
+          .join("")}</tbody></table></div><div id="plant-examples" aria-live="polite"></div>`,
+    );
+  }
+  async function comparePlant(button) {
+    const target = q("#plant-examples");
+    const plant = analysis.postplants.find((v) => v.round === Number(button.dataset.plant));
+    const box = document.createElement("div");
+    target.replaceChildren(box);
+    box.textContent = "Поиск по библиотеке…";
+    box.scrollIntoView({ block: "nearest" });
+    try {
+      const result = await api("/api/pro-knowledge/similar", {
+        method: "POST",
+        body: {
+          context: { map: analysis.map_name, match_id: analysis.match_id, postplant: plant },
+          limit: 5,
+        },
+      });
+      if (!box.isConnected) return;
+      box.innerHTML =
+        note("Раунд " + plant.round + " · " + (result.warning || result.method)) +
+        (result.matches.length
+          ? result.matches
+              .map(
+                ({
+                  episode: e,
+                }) => `<article class="evidence"><b>${esc(e.map)} · R${Number(e.round)} · ${esc(e.postplant.site)} · CT ${Number(e.postplant.ct)} / T ${Number(e.postplant.t)}</b>
+      <p>${esc(e.team || "Команда не указана")} · Победитель ${esc(e.side_winner || "—")} · ${esc(e.source_file || e.match_id)}</p>
+      ${(e.facts?.kill_events || [])
+        .filter((k) => k.tick >= e.postplant.tick && k.tick <= e.end_tick)
+        .map(
+          (k) =>
+            `<div>Тик ${Number(k.tick)} · ${esc(k.attacker)} → ${esc(k.victim)} · ${esc(k.weapon)}</div>`,
+        )
+        .join("")}</article>`,
+              )
+              .join("")
+          : note("Совпадений в других матчах нет. Для старых источников нужен повторный импорт.")) +
+        go("knowledge");
+      box.scrollIntoView({ block: "nearest" });
+    } catch (err) {
+      box.textContent = err.message;
+    }
+  }
   function tactics() {
     const p = analysis.personal_stats || {},
       u = p.situations || {},
       rounds = analysis.rounds;
-    return grid(
-      ...["T", "CT"].map((side) => {
-        const r = rounds.filter((x) => x.player_side === side && x.won != null),
-          w = count(r, (x) => x.won);
-        const retakes =
-          side === "CT"
-            ? r.filter((x) =>
-                analysis.bomb_events?.some((b) => b.round === x.round && b.event_type === "planted"),
-              )
-            : [];
-        return box(
-          side + " · победы",
-          row(ring(w, r.length, side === "T" ? "orange" : "blue"), metrics({ Побед: w, Раундов: r.length })) +
-            (retakes.length
-              ? note(
-                  "После установки бомбы выиграно " + count(retakes, (x) => x.won) + " из " + retakes.length,
+    return (
+      grid(
+        ...["T", "CT"].map((side) => {
+          const r = rounds.filter((x) => x.player_side === side && x.won != null),
+            w = count(r, (x) => x.won);
+          const retakes =
+            side === "CT"
+              ? r.filter((x) =>
+                  analysis.bomb_events?.some((b) => b.round === x.round && b.event_type === "planted"),
                 )
-              : ""),
-        );
-      }),
-      box(
-        "Контакты",
-        metrics({ Размены: u.trade_kills, Клатчи: u.clutch_rounds, "Победы 1vX": u.clutch_wins }) +
-          go("episodes"),
-      ),
+              : [];
+          return box(
+            side + " · победы",
+            row(
+              ring(w, r.length, side === "T" ? "orange" : "blue"),
+              metrics({ Побед: w, Раундов: r.length }),
+            ) +
+              (r.length ? strip(r, true) : "") +
+              (retakes.length
+                ? note(
+                    "После установки бомбы выиграно " +
+                      count(retakes, (x) => x.won) +
+                      " из " +
+                      retakes.length,
+                  )
+                : ""),
+          );
+        }),
+        box(
+          "Контакты",
+          metrics({ Размены: u.trade_kills, Клатчи: u.clutch_rounds, "Победы 1vX": u.clutch_wins }) +
+            go("episodes"),
+        ),
+      ) +
+      postplantView() +
+      decisions()
     );
   }
+  const roleNames = {
+    awper: "AWPer",
+    rifler: "Rifler",
+    entry: "Entry",
+    support: "Support",
+    lurker: "Lurker",
+    igl: "IGL",
+    anchor: "Anchor",
+    rotator: "Rotator",
+  };
+  const roleKey = () => "vod-roles-" + episodeKey();
+  function savedRoles() {
+    try {
+      const data = JSON.parse(localStorage.getItem(roleKey()) || "{}");
+      return Object.fromEntries(
+        Object.entries(data).filter(([k, v]) => /^(CT|T|R\d+)$/.test(k) && Object.hasOwn(roleNames, v)),
+      );
+    } catch {
+      return {};
+    }
+  }
+  function roundRoles() {
+    const choices = savedRoles(),
+      result = {};
+    for (const rd of analysis.rounds) {
+      const value = choices["R" + rd.round] || choices[rd.player_side];
+      if (value) result[rd.round] = value;
+    }
+    return result;
+  }
+  function roleControls() {
+    const choices = savedRoles();
+    const control = (scope, label, inherited) =>
+      `<label>${esc(label)} <select data-assignment="${esc(scope)}"><option value="">По умолчанию · ${esc(roleNames[inherited] || inherited || "—")}</option>${Object.entries(
+        roleNames,
+      )
+        .map(([v, name]) => `<option value="${v}" ${choices[scope] === v ? "selected" : ""}>${name}</option>`)
+        .join("")}</select></label>`;
+    return box(
+      "Роли для AI-разбора",
+      row(...["CT", "T"].map((side) => control(side, side, analysis.role_used))) +
+        `<details id="round-roles" class="trend-proof"><summary>Роли по раундам · ${analysis.rounds.filter((rd) => choices["R" + rd.round]).length} вручную</summary><div class="role-grid">${analysis.rounds.map((rd) => control("R" + rd.round, "R" + rd.round + " · " + (rd.player_side || "—"), choices[rd.player_side] || analysis.role_used)).join("")}</div></details>` +
+        note(
+          "Роль раунда имеет приоритет над ролью стороны и матча. Выбор сохраняется на этом устройстве. Статистика DEM не меняется.",
+        ),
+    );
+  }
+  document.addEventListener("change", (e) => {
+    const scope = e.target.dataset.assignment;
+    if (!scope) return;
+    const choices = savedRoles(),
+      expanded = q("#round-roles").open;
+    if (e.target.value) choices[scope] = e.target.value;
+    else delete choices[scope];
+    try {
+      localStorage.setItem(roleKey(), JSON.stringify(choices));
+    } catch {
+      alert("Не удалось сохранить выбор роли");
+      route("coach");
+      return;
+    }
+    q("#coachState").textContent = "Роли обновлены";
+    q("#coachOutput").textContent = "Запусти новый разбор с выбранными ролями.";
+    route("coach");
+    q("#round-roles").open = expanded;
+    renderCoachEpisodes();
+    renderDeathReviews();
+  });
   function coach() {
     const p = analysis.personal_stats || {},
       findings = analysis.findings || [];
-    return grid(
-      box(
-        "Результат игрока",
-        metrics({ "K/D": p.kd, ADR: p.adr, "Первые дуэли": p.opening?.wins }) + go("profile"),
-      ),
-      box("Сильные стороны", note(q("#hudStrength").textContent) + go("episodes", "К доказательствам")),
-      box(
-        "Фокус тренировки",
-        note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
-      ),
+    const scored = analysis.rounds.filter((r) => typeof r.won === "boolean");
+    return (
+      `<div class="brief map-label ${coverClass(analysis.map_name)}">${ring(
+        count(scored, (r) => r.won),
+        scored.length,
+      )}<div><small>Доля выигранных раундов · ${esc(analysis.map_name)}</small><strong>${esc(analysis.player_name)}</strong>${go("episodes", "Ключевые эпизоды ↗")}</div></div>` +
+      grid(
+        box(
+          "Результат игрока",
+          metrics({ "K/D": p.kd, ADR: p.adr, "Первые дуэли": p.opening?.wins }) + go("profile"),
+        ),
+        box("Сильные стороны", note(q("#hudStrength").textContent) + go("episodes", "К доказательствам")),
+        box(
+          "Фокус тренировки",
+          note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
+        ),
+      ) +
+      roleControls()
     );
   }
   function preview(item) {
@@ -397,8 +912,17 @@
     const samples = (snapshotsByRound.get(Number(item.round)) || []).filter(
       (s) => s.steamid === selected && s.tick >= w.start && s.tick <= w.end,
     );
-    const line = samples.length && mapData ? radar([samples], true) : "";
-    return `<div class="ti-preview">${line}<span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
+    const frame = new Map();
+    for (const p of snapshotsByRound.get(Number(item.round)) || []) {
+      if (
+        p.tick <= item.tick &&
+        item.tick - p.tick <= analysis.tick_rate &&
+        (!frame.has(p.steamid) || frame.get(p.steamid).tick < p.tick)
+      )
+        frame.set(p.steamid, p);
+    }
+    const line = frame.size && mapData ? radar([samples, ...[...frame.values()].map((p) => [p])], true) : "";
+    return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.players?.[selected]?.name || analysis.player_name)}</strong><span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
   }
   function catalog(host) {
     let toolbar = q("#ti-categories");
@@ -408,7 +932,19 @@
       toolbar.className = "ti-row ti-actions";
       host.before(toolbar);
     }
-    const options = ["Все", "Эйс", "Мультикилл", "Клатч", "Первая дуэль", "Ошибка", "Смерть", "Тактика"];
+    const options = [
+      "Все",
+      "Эйс",
+      "Мультикилл",
+      "Клатч",
+      "Первая дуэль",
+      "Ошибка",
+      "Смерть",
+      "Тактика",
+      "Гранаты",
+      "AWP",
+      "Бомба",
+    ];
     toolbar.innerHTML = options
       .map((v, i) => `<button data-cat="${i}" class="${i ? "" : "active"}">${v}</button>`)
       .join("");
@@ -433,31 +969,95 @@
                   ? 6
                   : 7;
     }
+    const picker = document.createElement("select");
+    picker.setAttribute("aria-label", "Эпизоды раунда");
+    picker.add(new Option("Все раунды", ""));
+    const rounds = new Map(cards.map(c => [c,c.querySelector("[data-key-moment-tick]")?.dataset.round]));
+    for (const n of new Set(rounds.values())) if (n) picker.add(new Option("Раунд " + n, n));
+    const total = document.createElement("output");
+    toolbar.append(picker, total);
+    let category = "0";
+    function filter() {
+      for (const x of toolbar.querySelectorAll("[data-cat]")) {
+        const active = x.dataset.cat === category;
+        x.classList.toggle("active", active);
+        x.setAttribute("aria-pressed", String(active));
+      }
+      for (const c of cards)
+        c.hidden = (picker.value !== "" && rounds.get(c) !== picker.value) ||
+          (category !== "0" && ![c.dataset.category, ...c.dataset.tags.split(",")].includes(category));
+      const visible = cards.filter(c => !c.hidden).length;
+      total.textContent = visible + " / " + cards.length;
+      q("#ti-no-events")?.remove();
+      if (!visible && cards.length)
+        host.insertAdjacentHTML("beforeend", '<p id="ti-no-events">Нет эпизодов по выбранным фильтрам.</p>');
+    }
+    picker.onchange = filter;
     toolbar.onclick = (e) => {
       const b = e.target.closest("[data-cat]");
       if (!b) return;
-      for (const x of toolbar.children) x.classList.toggle("active", x === b);
-      for (const c of cards)
-        c.hidden =
-          b.dataset.cat !== "0" &&
-          ![c.dataset.category, ...c.dataset.tags.split(",")].includes(b.dataset.cat);
-      q("#ti-no-events")?.remove();
-      if (!cards.some((c) => !c.hidden))
-        host.insertAdjacentHTML("beforeend", '<p id="ti-no-events">Нет эпизодов этой категории.</p>');
+      category = b.dataset.cat;
+      filter();
     };
+    filter();
   }
   function versus(a, b) {
-    const first = new Map();
-    for (const k of analysis.kills || [])
-      if (k.is_duel !== false && !first.has(k.round)) first.set(k.round, k);
+    const first = new Map(),
+      rounds = new Map(analysis.rounds.map((r) => [r.round, r]));
+    const kills = (analysis.kills || [])
+      .filter((k) => {
+        const r = rounds.get(k.round);
+        return (
+          r &&
+          k.is_duel !== false &&
+          (!k.phase || k.phase === "round") &&
+          k.tick >= r.start_tick &&
+          k.tick <= r.end_tick &&
+          k.attacker_side !== k.victim_side
+        );
+      })
+      .sort((a, b) => a.tick - b.tick);
+    for (const k of kills) if (!first.has(k.round)) first.set(k.round, k);
     return grid(
       ...[a, b].map((x, i) => {
         const fights = [...first.values()].filter((k) => [k.attacker, k.victim].includes(x.id));
         const wins = count(fights, (k) => k.attacker === x.id);
+        const splits = Object.fromEntries(
+          ["T", "CT"].map((side) => [
+            side + " · K / D",
+            count(kills, (k) => k.attacker === x.id && k.attacker_side === side) +
+              " / " +
+              count(kills, (k) => k.victim === x.id && k.victim_side === side),
+          ]),
+        );
+        const roles = [
+          ...new Set(
+            archive
+              .filter((r) => r.match_id === analysis.match_id && r.steamid === x.id && r.role_used)
+              .map((r) => r.role_used),
+          ),
+        ];
+        if (x.id === selected && analysis.role_used && !roles.includes(analysis.role_used))
+          roles.push(analysis.role_used);
+        const clips = fights
+          .map(
+            (k) =>
+              `<div class="ti-row"><b>R${k.round} · ${k.attacker === x.id ? "Фраг" : "Смерть"}</b>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-focus="${esc(x.id)}" data-report-id="${esc(analysis.match_id)}" data-round="${k.round}" data-tick="${k.tick}">${mode}</button>`).join("")}<output></output></div>`,
+          )
+          .join("");
         return box(
           x.name,
-          metrics({ "K/D": x.kd, ADR: x.adr, "KAST %": x.kast, Рейтинг: x.rating }) +
-            note("Первые дуэли · " + wins + " из " + fights.length) +
+          row(
+            badge(x.id, x.name, false, i ? "blue" : "orange"),
+            spider(x, i ? a : b, i ? "blue" : "orange"),
+          ) +
+            note("Каждая ось · доля от лучшего значения пары") +
+            metrics({ "K/D": x.kd, ADR: x.adr, "KAST %": x.kast, Рейтинг: x.rating }) +
+            note("Роль в отчёте · " + (roles.join(", ") || "не определена")) +
+            metrics(splits) +
+            (clips
+              ? `<details class="trend-proof"><summary>Первые дуэли · ${wins} из ${fights.length}</summary>${clips}</details>`
+              : note("Нет первых дуэлей")) +
             bars(
               arsenal(x.id)
                 .filter((r) => r.k)
@@ -469,35 +1069,245 @@
       }),
     );
   }
+  function economy() {
+    const rounds = analysis.rounds || [];
+    const buys = {full:"Полная закупка",force:"Форс",eco:"Эко",half:"Частичная закупка",pistol:"Пистолетный"};
+    const reasons = {bomb_detonated:"Взрыв бомбы",bomb_defused:"Обезвреживание",ct_win:"Победа CT",t_win:"Победа T",target_saved:"Время вышло",draw:"Ничья",ct_surrender:"CT сдались",t_surrender:"T сдались",unknown:"—"};
+    const types = [...new Set(rounds.map((r) => r.own_buy).filter(Boolean))];
+    const cards = types.map((type) => {
+      const sample = rounds.filter((r) => r.own_buy === type && r.won != null);
+      const wins = count(sample, (r) => r.won);
+      return box(buys[type] ?? type, row(ring(wins, sample.length), note("Побед " + wins + " из " + sample.length)));
+    });
+    const data = rounds
+      .map(
+        (r) => `<tr data-econ="${esc(r.player_side)}">
+     <td><button data-jump="${Number(r.round)}">R${Number(r.round)}</button></td>
+     ${[r.player_side, buys[r.own_buy] ?? r.own_buy, r.own_equipment, buys[r.enemy_buy] ?? r.enemy_buy, r.enemy_equipment, r.score?.join(" : "), reasons[r.win_reason] ?? r.win_reason].map((v) => "<td>" + esc(fmt(v)) + "</td>").join("")}</tr>`,
+      )
+      .join("");
+    return (
+      grid(...cards) +
+      box(
+        "Экономика раундов",
+        note("Стоимость экипировки из DEM. Прочерк означает, что показатель не записан.") +
+          '<select id="buySide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>' +
+          '<div class="table-wrap"><table><thead><tr><th>Раунд</th><th>Сторона</th><th>Закупка</th><th>$</th><th>Соперник</th><th>$</th><th>Счёт</th><th>Причина</th></tr></thead><tbody>' +
+          data +
+          "</tbody></table></div>",
+      )
+    );
+  }
+  let series = null,
+    seriesError = "",
+    mapScope = "",
+    roleScope = "";
+  const signals = {
+    lead: "Первый фраг в проигранном раунде",
+    spacing: "Смерть без размена · союзник от 650 ед.",
+    reply: "Ответный фраг",
+    after_plant: "Игрок жив при установке · раунд проигран",
+  };
+  function development() {
+    if (seriesError)
+      return box("Динамика", note(seriesError) + "<button data-reload-series>Повторить</button>");
+    if (!series) return note("Читаю сохранённые отчёты…");
+    const rows = archive
+      .filter((r) => r.steamid === selected && Object.hasOwn(series.matches, r.match_id))
+      .map((r) => ({ ...r, ...series.matches[r.match_id] }));
+    const select = (field, label, value) =>
+      `<select data-scope="${field}" aria-label="${label}"><option value="">${label}</option>${[...new Set(rows.map((r) => r[field]).filter(Boolean))].map((x) => `<option value="${esc(x)}" ${value === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+    const sample = rows.filter(
+      (r) => (!mapScope || r.map_name === mapScope) && (!roleScope || r.role_used === roleScope),
+    );
+    const filters =
+      row(
+        select("map_name", "Все карты", mapScope),
+        select("role_used", "Все роли", roleScope),
+        go("history"),
+      ) +
+      note(
+        "По дате анализа · до " +
+          series.limit +
+          " последних отчётов игрока · пропущено повреждённых или неполных: " +
+          series.skipped,
+      );
+    if (!sample.length) return filters + note("В выборке нет матчей.");
+    function group(title, list) {
+      const mean = (key) => {
+        const values = list.map((r) => r[key]).filter(Number.isFinite);
+        return values.length
+          ? fmt(values.reduce((a, b) => a + b, 0) / values.length) + " · n=" + values.length
+          : "—";
+      };
+      const fraction = (fn) => {
+        let a = 0,
+          b = 0;
+        for (const r of list) {
+          const [x, y] = fn(r);
+          if (Number.isFinite(x) && Number.isFinite(y) && y > 0) {
+            a += x;
+            b += y;
+          }
+        }
+        return b ? Math.round((a * 100) / b) + "% · " + a + "/" + b : "—";
+      };
+      return box(
+        title + " · " + list.length,
+        metrics({
+          ADR: mean("adr"),
+          "K/D": mean("kd"),
+          "Первые дуэли": fraction((r) => [r.openings, r.attempts]),
+          Клатчи: fraction((r) => [r.clutch_wins, r.clutches]),
+          Выживаемость: fraction((r) => [r.survived, r.played]),
+          "Размены / матч": mean("trades"),
+          "Урон гранат / матч": mean("utility"),
+          "Победы CT": fraction((r) => r.outcomes.CT),
+          "Победы T": fraction((r) => r.outcomes.T),
+          "После установки CT": fraction((r) => r.postplant?.CT || []),
+          "После установки T": fraction((r) => r.postplant?.T || []),
+        }),
+      );
+    }
+    const cards = Object.entries(signals).map(([kind, title]) => {
+      const eligible = kind === "after_plant" ? sample.filter((r) => r.postplant) : sample;
+      const matches = eligible.filter((r) => r.evidence.some((e) => e.kind === kind));
+      return box(
+        title,
+        note("Матчей с событием · " + matches.length + " из " + eligible.length) +
+          matches
+            .map((r) => {
+              const items = r.evidence.filter((e) => e.kind === kind);
+              return (
+                `<details class="trend-proof" ${matches.length === 1 ? "open" : ""}><summary>${esc(r.map_name)} · ${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")} · ${items.length}</summary>` +
+                items
+                  .map(
+                    (e) =>
+                      `<div class="ti-row"><b>R${e.round} · ${esc(e.side)} ${e.value == null ? "" : esc(e.value) + (kind === "reply" ? " с" : " ед.")}</b>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-report-id="${esc(r.match_id)}" data-round="${e.round}" data-tick="${e.tick}">${mode}</button>`).join("")}<output></output></div>`,
+                  )
+                  .join("") +
+                "</details>"
+              );
+            })
+            .join(""),
+      );
+    });
+    return (
+      filters +
+      grid(group("Последние 5", sample.slice(0, 5)), group("Весь период", sample)) +
+      note(
+        "n — число матчей с доступной метрикой. Доли рассчитаны по всем известным попыткам. Одного матча недостаточно для вывода о закономерности.",
+      ) +
+      grid(...cards) +
+      note(
+        "Расстояние измерено в плоскости карты по снимку не старше секунды. Оно не подтверждает видимость или возможность безопасного размена.",
+      )
+    );
+  }
+  function loadSeries() {
+    const current = analysis;
+    series = null;
+    seriesError = "";
+    api("/api/development/" + encodeURIComponent(selected))
+      .then((data) => {
+        if (current !== analysis) return;
+        series = data;
+        if (active === "performance") route(active);
+      })
+      .catch((err) => {
+        if (current !== analysis) return;
+        seriesError = err.message;
+        if (active === "performance") route(active);
+      });
+  }
+  let pendingProof = 0;
+  async function replayProof(b) {
+    const seq = ++pendingProof,
+      current = analysis,
+      sid = selected,
+      origin = active;
+    const item = { round: Number(b.dataset.round), tick: Number(b.dataset.tick) };
+    const out = b.parentElement.querySelector("output");
+    b.disabled = true;
+    out.textContent = "Открываю…";
+    try {
+      const id = b.dataset.reportId;
+      const report =
+        id === current.match_id
+          ? current
+          : await api("/api/analyses/" + encodeURIComponent(id) + "/" + encodeURIComponent(sid));
+      if (seq !== pendingProof || analysis !== current || active !== origin || !b.isConnected) return;
+      if (
+        report.match_id !== id ||
+        report.steamid !== sid ||
+        !report.rounds.some(
+          (r) => r.round === item.round && r.start_tick <= item.tick && item.tick <= r.end_tick,
+        )
+      )
+        throw Error("Отчёт изменился. Обнови историю.");
+      if (report !== current) {
+        analysis = report;
+        renderAnalysis();
+      }
+      out.textContent = "";
+      const focus = b.dataset.focus || sid;
+      if (b.dataset.proof === "2D") await jump2D(item, focus);
+      else openRoundReplay(item.tick, item.round, focus);
+    } catch (err) {
+      out.textContent = err.message;
+      status(err.message, "error");
+    } finally {
+      b.disabled = false;
+    }
+  }
   function history(rows) {
     archive = rows;
     if (!rows.length) return note("Нет сохранённых анализов");
+    const complete = rows.filter((r) => r.rounds && r.wins + r.losses === r.rounds);
+    const wins = count(complete, (r) => r.wins > r.losses);
+    const losses = count(complete, (r) => r.wins < r.losses);
     return (
+      `<div class="archive-summary">${ring(wins, complete.length)}${metrics({ Отчётов: rows.length, Победы: wins, Поражения: losses, Ничьи: complete.length - wins - losses })}</div>` +
+      note("Доля побед среди полных отчётов всех игроков до фильтрации.") +
       row(
+        '<select id="sortReports" aria-label="Сортировка"><option value="analyzed_at">Сначала новые</option><option value="adr">ADR ↓</option><option value="kd">K/D ↓</option></select>',
         '<input id="ti-search" placeholder="Карта или игрок" type="search" aria-label="Поиск матчей">',
         '<select id="ti-result" aria-label="Результат"><option value="">Все результаты</option><option>Победа</option><option>Поражение</option><option>Ничья</option></select>',
       ) +
-      `<div class="table-wrap"><table><thead><tr>${["Карта", "Игрок", "Счёт", "Результат", "Дата анализа", "ADR", "Рейтинг", "Отчёт", ""].map((k) => "<th>" + k + "</th>").join("")}</tr></thead><tbody>${rows
-        .map((r) => {
+      `<div class="table-wrap"><table><thead><tr>${["Карта", "Игрок", "Счёт", "Результат", "Дата анализа", "Роль", "K/D", "Первые дуэли", "ADR", "Рейтинг", "Отчёт", ""].map((k) => "<th>" + k + "</th>").join("")}</tr></thead><tbody>${rows
+        .map((r, i) => {
           const known = r.rounds && r.wins + r.losses === r.rounds,
             verdict = known ? result(r.wins, r.losses) : "—";
-          return `<tr data-verdict="${verdict}"><td>${esc(r.map_name)}</td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === 2 ? "Готов" : "Устарел"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button></td></tr>`;
+          return `<tr data-report="${i}" data-verdict="${verdict}"><td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name)}</span></td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === 2 ? "Готов" : "Устарел"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_path ? "<button data-repeat>Импорт заново</button>" : ""} <button data-delete-report>Удалить</button></td></tr>`;
         })
         .join("")}</tbody></table></div>`
     );
   }
-  function library(rows) {
+  async function library(rows) {
+    const notes = await api("/api/pro-knowledge/notes").catch(() => null);
+    const editor = (id) =>
+      !notes
+        ? note("Личные заметки недоступны")
+        : `<details><summary>Личная заметка</summary><select>
+      ${Object.entries({ hypothesis: "Гипотеза", observation: "Наблюдение", principle: "Принцип" })
+        .map(([v, n]) => `<option value="${v}" ${notes[id]?.category === v ? "selected" : ""}>${n}</option>`)
+        .join("")}</select>
+      <textarea maxlength="2000">${esc(notes[id]?.note || "")}</textarea>
+      <button data-annotate="${esc(id)}">Сохранить</button><output></output></details>`;
     q("#ti-knowledge").innerHTML = box(
-      "Каталог ситуаций",
+      "Каталог ситуаций · " + rows.length,
       row(
         '<input id="ti-query" type="search" placeholder="Карта, ситуация, команда" aria-label="Поиск ситуаций">',
         `<select id="ti-kind" aria-label="Тип ситуации"><option value="">Все категории</option>${[...new Set(rows.map((r) => r.kind).filter(Boolean))].map((k) => `<option>${esc(k)}</option>`).join("")}</select>`,
         "<button data-library>Добавить и проверить источники</button>",
       ) +
+        (!rows.length
+          ? `<div class="library-empty"><strong>Соберите библиотеку тактик</strong><p>Добавьте демки через источники. Для каждого эпизода можно сохранить наблюдение, гипотезу или принцип.</p><button data-library>Открыть источники ↗</button></div>`
+          : "") +
         grid(
           ...rows.map(
             (r) =>
-              `<div class="evidence" data-topic="${esc(r.kind)}"><small>${esc(r.map)} · R${esc(r.round)}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p></div>`,
+              `<div class="evidence" data-topic="${esc(r.kind)}"><div class="map-label ${coverClass(r.map)}">${esc(r.map)} · R${esc(r.round)}</div><small>${r.origin === "player_analysis" ? "Личный анализ" : r.origin === "library_import" ? "Импорт библиотеки" : "Источник не классифицирован"}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p>${editor(r.episode_id)}</div>`,
           ),
         ),
     );
@@ -508,26 +1318,66 @@
       .map((x) => x.querySelector("b")?.textContent)
       .filter(Boolean);
     if (!tasks.length || !selected) return "";
+    for (const side of ["CT", "T"]) {
+      const lost = (analysis.postplants || []).filter((v) => v.alive && v.side === side && v.won === false);
+      if (lost.length >= 2)
+        tasks.push(
+          (side === "CT" ? "Сравни подходы к ретейку" : "Сравни позиции защиты бомбы") +
+            " · " +
+            lost
+              .slice(0, 3)
+              .map((v) => "R" + v.round)
+              .join(", "),
+        );
+    }
     const today = new Date(),
       monday = new Date(today);
     monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
     const id = key + "-" + monday.toDateString();
-    let done = [];
-    try {
-      done = JSON.parse(localStorage.getItem(id) || "[]");
-    } catch {}
-    if (!Array.isArray(done)) done = [];
+    function completed(storageKey) {
+      try {
+        const entries = JSON.parse(localStorage.getItem(storageKey) || "[]");
+        if (Array.isArray(entries))
+          return [...new Set(entries.filter((x) => typeof x === "string" && /^[0-6]-/.test(x)))];
+      } catch {}
+      return [];
+    }
+    const done = completed(id);
+    const weeks = [];
+    for (let i = 5; i >= 0; i--) {
+      const start = new Date(monday);
+      start.setDate(start.getDate() - 7 * i);
+      const completedTasks = completed(key + "-" + start.toDateString());
+      if (completedTasks.length) weeks.push([start.toLocaleDateString("ru"), completedTasks.length]);
+    }
     const list = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day, i) => {
       const title = tasks[i % tasks.length],
         value = i + "-" + title;
       return `<label><input type="checkbox" data-plan="${esc(id)}" value="${esc(value)}" ${done.includes(value) ? "checked" : ""}> ${day} · ${esc(title)}</label>`;
     });
-    return box(
-      "Неделя с " + monday.toLocaleDateString("ru"),
-      row(
-        ring(list.filter((x) => x.includes("checked")).length, 7),
-        `<div class="ti-week">${list.join("")}</div>`,
-      ) + note("Отмечай выполненные занятия. Отметки хранятся на этом устройстве."),
+    return grid(
+      box(
+        "Неделя с " + monday.toLocaleDateString("ru"),
+        row(
+          ring(list.filter((_, i) => done.includes(i + "-" + tasks[i % tasks.length])).length, 7),
+          `<div class="ti-week">${list.join("")}</div>`,
+        ) + note("Отметки сохраняются на этом устройстве для выбранного игрока."),
+      ),
+      box(
+        "Завершённые занятия",
+        (weeks.length > 1
+          ? chart(
+              weeks.map(([, v]) => v),
+              "blue",
+            )
+          : "") +
+          bars(weeks, "blue") +
+          note("Последние шесть недель с учётом всех планов игрока. Показаны недели с отметками.") +
+          (done.length
+            ? `<details><summary>Эта неделя · ${done.length}</summary><ul>${done.map((v) => "<li>" + esc(v.slice(2)) + "</li>").join("")}</ul></details>`
+            : "") +
+          go("performance", "Динамика игры"),
+      ),
     );
   }
   function slot(name) {
@@ -544,7 +1394,9 @@
   }
   const views = {
     review: overview,
+    performance: development,
     profile,
+    economy,
     weapons: weaponView,
     utility,
     tactical: tactics,
@@ -555,8 +1407,12 @@
   function route(name) {
     if (active !== name) q("#page-" + name).scrollTop = 0;
     active = name;
+    q("#close3d").hidden = name !== "3d";
+    const map = String(analysis?.map_name || "").replace(/^de_/, "");
+    const player = analysis?.players?.[selected]?.name || analysis?.player_name;
     q("#ti-context").innerHTML =
-      `<span class="ti-hot">VOD　/</span>　${esc(names[name] || name)}　<small>${esc(analysis?.map_name)}　${esc(analysis?.player_name)}</small>`;
+      `<strong>${esc(labels[name] || name)}</strong>` +
+      (map ? `<span class="ti-map-tag">${esc(map)}</span><span class="ti-focus-name">${esc(player || "")}</span>` : "");
     for (const b of all("#nav button"))
       b.setAttribute("aria-current", b.dataset.page === name ? "page" : "false");
     if (name === "knowledge")
@@ -565,7 +1421,7 @@
     const host = slot(name);
     host.innerHTML = analysis
       ? views[name]()
-      : ["profile", "weapons", "utility"].includes(name)
+      : ["profile", "weapons", "utility", "economy"].includes(name)
         ? box(names[name], note("Открой отчёт или импортируй DEM.") + go("history"))
         : "";
   }
@@ -573,6 +1429,8 @@
     if (!analysis) return;
     if (loaded !== analysis) {
       loaded = analysis;
+      mapScope = roleScope = "";
+      loadSeries();
       q("#matchBadge").textContent = analysis.map_name + " · " + analysis.rounds.length + " раундов";
       mapData = null;
       document.documentElement.style.removeProperty("--ti-radar");
@@ -583,16 +1441,21 @@
           mapData = data;
           document.documentElement.style.setProperty("--ti-radar", 'url("' + data.image + '")');
           if (["review", "utility"].includes(active)) route(active);
+          for (const node of all(".ti-preview[data-tick]")) {
+            node.outerHTML = preview({ round: Number(node.dataset.round), tick: Number(node.dataset.tick) });
+          }
         })
         .catch(() => {
           if (current === analysis) mapData = null;
         });
       api("/api/analyses")
         .then((rows) => {
+          if (current !== analysis) return;
           archive = rows;
-          if (active === "profile") route(active);
+          if (["profile", "performance"].includes(active)) route(active);
         })
         .catch(() => {
+          if (current !== analysis) return;
           archive = [];
         });
     }
@@ -601,6 +1464,55 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.plant) return comparePlant(b);
+    if (b.dataset.proof) return replayProof(b);
+    if (b.hasAttribute("data-reload-series")) {
+      loadSeries();
+      route(active);
+      return;
+    }
+    if (b.matches("[data-repeat],[data-delete-report]")) {
+      const open = b.closest("tr").querySelector("[data-match]");
+      const report = archive.find(
+        (r) => r.match_id === open.dataset.match && r.steamid === open.dataset.player,
+      );
+      if (!report) return;
+      if (b.hasAttribute("data-repeat")) {
+        q("#ti-open").click();
+        q("#demoPath").value = report.source_path;
+        q("#scanBtn").click();
+        return;
+      }
+      if (
+        confirm(
+          "Удалить анализ " + report.map_name + " · " + report.player_name + "? Исходный файл останется.",
+        )
+      ) {
+        api(
+          "/api/analyses/" + encodeURIComponent(report.match_id) + "/" + encodeURIComponent(report.steamid),
+          { method: "DELETE" },
+        )
+          .then(() => loadHistory())
+          .catch((e) => alert(e.message));
+      }
+    }
+    if (b.dataset.annotate) {
+      const host = b.closest("details"),
+        out = host.querySelector("output");
+      api("/api/pro-knowledge/notes", {
+        method: "POST",
+        body: {
+          id: b.dataset.annotate,
+          category: host.querySelector("select").value,
+          note: host.querySelector("textarea").value,
+        },
+      })
+        .then(() => (out.textContent = "Сохранено локально"))
+        .catch((e) => (out.textContent = e.message));
+    }
+    if (b.dataset.decision) jump2D(analysis.decisions[b.dataset.decision]);
+    if (b.dataset.film)
+      openRoundReplay(analysis.decisions[b.dataset.film].tick, analysis.decisions[b.dataset.film].round);
     if (b.dataset.go) page(b.dataset.go);
     if (b.dataset.jump) {
       showRound(Number(b.dataset.jump));
@@ -609,6 +1521,23 @@
     if (b.hasAttribute("data-library")) q("#ck-launch")?.click();
   });
   document.addEventListener("input", (e) => {
+    if (e.target.id === "sortReports") {
+      const field = e.target.value,
+        rows = all("[data-report]");
+      const value = (r) => archive[r.dataset.report]?.[field] ?? -Infinity;
+      rows.sort((a, b) => value(b) - value(a));
+      for (const row of rows) row.parentElement.append(row);
+    }
+    if (e.target.dataset.scope) {
+      if (e.target.dataset.scope === "map_name") mapScope = e.target.value;
+      else roleScope = e.target.value;
+      route(active);
+    }
+    if (e.target.id === "buySide")
+      for (const a of all("[data-econ]")) a.hidden = !!e.target.value && a.dataset.econ !== e.target.value;
+    if (e.target.id === "decisionSide")
+      for (const a of all(".decision-list article"))
+        a.hidden = !!e.target.value && a.dataset.side !== e.target.value;
     if (["ti-search", "ti-result"].includes(e.target.id)) {
       for (const r of all("[data-verdict]"))
         r.hidden =
@@ -622,9 +1551,13 @@
           (!!q("#ti-kind").value && r.dataset.topic !== q("#ti-kind").value);
     }
     if (e.target.dataset.plan) {
-      const done = all("#ti-" + active + " [data-plan]:checked").map((x) => x.value);
       try {
-        localStorage.setItem(e.target.dataset.plan, JSON.stringify(done));
+        const values = JSON.parse(localStorage.getItem(e.target.dataset.plan) || "[]");
+        if (!Array.isArray(values)) throw new Error("Invalid weekly plan");
+        const done = new Set(values);
+        if (e.target.checked) done.add(e.target.value);
+        else done.delete(e.target.value);
+        localStorage.setItem(e.target.dataset.plan, JSON.stringify([...done]));
         route(active);
       } catch {
         e.target.checked = !e.target.checked;
@@ -632,6 +1565,6 @@
       }
     }
   });
-  window.tactical = { route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { roundRoles, route, refresh, history, library, versus, preview, catalog };
   route("review");
 })();

@@ -50,3 +50,9 @@ export function lerpAngleDegrees(a: number, b: number, alpha: number): number {
   const delta = ((b - a + 540) % 360) - 180;
   return a + delta * alpha;
 }
+
+/** HUD values must not outlive their actor or disclose a future sample. */
+export function hudFrameAt(frames: PlayerFrame[], tick: number, start: number, end: number): PlayerFrame | null {
+  const sample = frameAt(frames, tick)?.[0];
+  return sample && sample.tick >= start && sample.tick <= end && sample.tick <= tick ? sample : null;
+}

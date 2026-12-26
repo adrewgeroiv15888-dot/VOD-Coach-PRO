@@ -1,0 +1,222 @@
+[
+  {
+    "kind": ".vpk",
+    "size": 405482447,
+    "sha256": "6e54d22ff86709d71843b52febbfe6fcd48633a20b6a2b25c6ffbdf0b796d712",
+    "name": "de_ancient.vpk"
+  },
+  {
+    "kind": ".vpk",
+    "size": 269890099,
+    "sha256": "bca91cee11592c65c2869c599769232f29335458376ed90431a013b58c938e07",
+    "name": "de_anubis.vpk"
+  },
+  {
+    "kind": ".vpk",
+    "size": 325374268,
+    "sha256": "8075d38cb0fb778a8d30f8d4592c294e42d05736a1c1bf7ef4e6e84cffa8b2af",
+    "name": "de_cache.vpk"
+  },
+  {
+    "kind": ".vpk",
+    "size": 262476433,
+    "sha256": "51d6bb432b6553bfae6c38219a527c5de2464a2b107080f2b8be7d8427ebb885",
+    "name": "de_dust2.vpk"
+  },
+  {
+    "kind": ".vpk",
+    "size": 437773916,
+    "sha256": "5081bfe3c896ca0384c0504763a73418b68e8390052d31e5a8e8d44f104c45da",
+    "name": "de_inferno.vpk"
+  },
+  {
+    "kind": ".vpk",
+    "size": 175816668,
+    "sha256": "873eb98e02dfc48856678b15093e7171f8d59003d8c223ba3d71528da84bd704",
+    "name": "de_mirage.vpk"
+  },
+  {
+    "kind": ".vpk",
+    "size": 246935525,
+    "sha256": "ab56860b13c86ead3f0f17f1488e4cec44ac0208dbfdda9f1fecb5d5e769d4a7",
+    "name": "de_nuke.vpk"
+  },
+  {
+    "kind": ".vpk",
+    "size": 190930147,
+    "sha256": "77b0afd6d2f3332255cc5bceb9377e6ce8413ae0955106242ee2927e734cdac4",
+    "name": "de_vertigo.vpk"
+  },
+  {
+    "kind": ".dem",
+    "size": 369058392,
+    "sha256": "4b5eb23e5ad53f571e6c75df04d04034d79cedc94dff60b140635812d193f834"
+  },
+  {
+    "kind": ".dem",
+    "size": 365876552,
+    "sha256": "374dccfe614bbdabd0bd7ff222e2041666e9242d7e4bf3a534c47b81660f317d"
+  },
+  {
+    "kind": ".dem",
+    "size": 381257923,
+    "sha256": "999b56b2b94c2f910fe23b60ed9deae0ad8355d28cf1aa6ccfe1002f0330718c"
+  },
+  {
+    "kind": ".dem",
+    "size": 291498095,
+    "sha256": "d6b68c37183e7f76bba317ed802a47c83f24d97d5f3b4c16853573a5bbc748ac"
+  },
+  {
+    "kind": ".dem",
+    "size": 283602006,
+    "sha256": "da2fff3f691c2717c65c50eaefd6601ad7e5f5c8220506b27195301e896c14ee"
+  },
+  {
+    "kind": ".dem",
+    "size": 388849226,
+    "sha256": "840bd9dbfbfd6061fd1339f989450b0d42f227fba05be7e9719b23007e6b2304"
+  },
+  {
+    "kind": ".dem",
+    "size": 542136664,
+    "sha256": "bf6eb90ddfdec8193e48b0b94bf3281c0db61c5b310ef9b8bdac2e042447a6f7"
+  },
+  {
+    "kind": ".dem",
+    "size": 303568914,
+    "sha256": "707f4a3b550e5123307d1f1f772539d48d4d290831e5e6c0352179e85ceaab77"
+  },
+  {
+    "kind": ".dem",
+    "size": 289139659,
+    "sha256": "ebc79c1698051e57c3c826f03b5e68e04d7f5dde0f3b942c47a58f66db83dfbb"
+  },
+  {
+    "kind": ".dem",
+    "size": 658127938,
+    "sha256": "91b3c8ad0c923e39477685dc4e6336846be9cf62705208dcefb0795099a701bc"
+  },
+  {
+    "kind": ".dem",
+    "size": 240386506,
+    "sha256": "6d7a902c8b64642832afb73d7d1294001fac18606c09f11ccd97249a208ca4ab"
+  },
+  {
+    "kind": ".dem",
+    "size": 270081636,
+    "sha256": "90a4084f95c2b3b2eacdca828ebad2d21d77e33d05f5df0b6c89615dc1d507f5"
+  },
+  {
+    "kind": ".dem",
+    "size": 481946011,
+    "sha256": "2dbd250215c79dc32bed7d79ffee86d3bef9c2f9d8677f114f0fd06de59a2d8c"
+  },
+  {
+    "kind": ".dem",
+    "size": 400229636,
+    "sha256": "ca8d3a656c00efa95a210d4a64eb74af26c5475cc843e9ae23cde93413c29b03"
+  },
+  {
+    "kind": ".dem",
+    "size": 408055652,
+    "sha256": "580522360922339009ff34985f79040b23ea3210b05fc0cec684281dd474cbe3"
+  },
+  {
+    "kind": ".dem",
+    "size": 319303485,
+    "sha256": "08f88923cd3fcb6e8eefcd3323f6de5dbd447830f6b48f4474869a3b5269e818"
+  },
+  {
+    "kind": ".dem",
+    "size": 532679040,
+    "sha256": "bd5e2bfd14bc6ae383baaf15c1f75c060940d77c3573e9dc1ff4e43fb7432e19"
+  },
+  {
+    "kind": ".dem",
+    "size": 407580065,
+    "sha256": "5dd17e55a09909f349708411121e64e22077993e3f2722b5ba65837015f8407c"
+  },
+  {
+    "kind": ".dem",
+    "size": 295119690,
+    "sha256": "2c24478360eef79a06910496fd29c4a7a64e19d9ccb081c8caa200c7bbc2c248"
+  },
+  {
+    "kind": ".dem",
+    "size": 313956473,
+    "sha256": "61325dc20c8197a5772b0e5fe72f902d830fb17377820ef9922b82a10617f541"
+  },
+  {
+    "kind": ".dem",
+    "size": 414541153,
+    "sha256": "0205dfb56e9aeead1357af3b25e3c45aa83e4367fa8ee4ce044327c359a335c0"
+  },
+  {
+    "kind": ".dem",
+    "size": 440644531,
+    "sha256": "51a48a32157e654be50b4f2c7f7802d8c486165c1ec7d8ae3b802552344fc656"
+  },
+  {
+    "kind": ".dem",
+    "size": 384041689,
+    "sha256": "434e0d8c261c49d05758a2f70e411362f7dd2bca5cbeb31c37b1d215adb4b2b0"
+  },
+  {
+    "kind": ".dem",
+    "size": 396429679,
+    "sha256": "880d6b6e587b7cdb69df8af27bb3f50caf4fc44938ffaafd9472dfe0983d4b18"
+  },
+  {
+    "kind": ".dem",
+    "size": 400399359,
+    "sha256": "883043f7308840d735c8d9ef327f1d04860485712994d7e4bfd575b7f1b5a768"
+  },
+  {
+    "kind": ".dem",
+    "size": 235594566,
+    "sha256": "243b4a363f7b68c9b26c5c8de13dfd9914d1a7bf663c9792599a0b1e396813f1"
+  },
+  {
+    "kind": ".dem",
+    "size": 334496539,
+    "sha256": "586cafe27894306b6b6d90341fabdf6377e4856448133943318d7e233986eb11"
+  },
+  {
+    "kind": ".dem",
+    "size": 339203099,
+    "sha256": "fe363db2139d260d880e208ac9a3fae33d591e53b47ad7086ada880a56f149a4"
+  },
+  {
+    "kind": ".gi",
+    "size": 26665,
+    "sha256": "bf30cd2cbf630764e65fabc2183742b7629128c39302842e03453cf9c8b0fb29",
+    "name": "gameinfo.gi"
+  },
+  {
+    "kind": ".vpk",
+    "size": 8190684,
+    "sha256": "6125854e00702721c3b1c41788d736127514a2949bf85b035ca13d530305584b",
+    "name": "pak01_dir.vpk"
+  },
+  {
+    "kind": ".dem.zst",
+    "size": 352981023,
+    "sha256": "891a2b5cd308ae0711b2ef39e53bda438ab144f856424b7e468a655b846bbcef"
+  },
+  {
+    "kind": ".dem.zst",
+    "size": 206601334,
+    "sha256": "788a0f5b155901c775c4be985ea1e784601b97f8034bcfe0df60a978ae917e7b"
+  },
+  {
+    "kind": ".dem.zst",
+    "size": 186811119,
+    "sha256": "1c23b22f6e8c482fb7d57341e0e487b60c5a5ccfaa42443ac8b0f85489596c3f"
+  },
+  {
+    "kind": ".dem.zst",
+    "size": 143680589,
+    "sha256": "834ad3c3fe831945e0e25c99b909ec430f5aa969e60028c366101f1a1bef55ad"
+  }
+]

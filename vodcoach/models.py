@@ -15,6 +15,12 @@ class Role(str, Enum):
     RIFLER = "rifler"
     AWPER = "awper"
     AUTO = "auto"
+    ENTRY = "entry"
+    SUPPORT = "support"
+    LURKER = "lurker"
+    IGL = "igl"
+    ANCHOR = "anchor"
+    ROTATOR = "rotator"
 
 
 @dataclass
@@ -67,6 +73,7 @@ class Round:
     end_tick: int
     winner_side: str | None  # "T" / "CT"
     official_end_tick: int | None = None
+    win_reason: str | None = None
 
 
 @dataclass

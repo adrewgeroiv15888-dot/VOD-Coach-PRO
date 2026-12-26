@@ -36,6 +36,30 @@ def voice_ids(root: Path) -> list[str] | None:
         return None
 
 
+def _map_has_color_texture(doc: dict) -> bool:
+    """Reject geometry-only exports, including scenes with unused images."""
+    def resolve(table, index):
+        if type(index) is not int or index < 0:
+            raise ValueError("Invalid glTF index")
+        return doc[table][index]
+
+    found = False
+    for mesh in doc["meshes"]:
+        for primitive in mesh["primitives"]:
+            if "material" not in primitive:
+                continue
+            material = resolve("materials", primitive["material"])
+            color = material.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+            if color is None:
+                continue
+            texture = resolve("textures", color["index"])
+            resolve("images", texture["source"])
+            uv = color.get("texCoord", 0)
+            if f"TEXCOORD_{uv}" in primitive.get("attributes", {}):
+                found = True
+    return found
+
+
 def scene_valid(scene: Path, marker: Path | None = None) -> bool:
     try:
         if marker and marker.read_text(encoding="utf-8") != scene.stem:
@@ -43,7 +67,7 @@ def scene_valid(scene: Path, marker: Path | None = None) -> bool:
         doc = json.loads(scene.read_bytes())
         if doc["asset"]["version"] != "2.0" or not doc["scenes"][doc.get("scene", 0)]["nodes"]:
             return False
-        if not any(mesh.get("primitives") for mesh in doc["meshes"]):
+        if not _map_has_color_texture(doc):
             return False
         for item in doc.get("buffers", []) + doc.get("images", []):
             uri = item.get("uri")
@@ -87,3 +111,14 @@ def normalize_export_paths(scene: Path) -> None:
         tmp = scene.with_suffix(".gltf.tmp")
         tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         tmp.replace(scene)
+
+
+def shared_vpk_identity(folder: Path) -> str:
+    """Map files reference materials in the shared CS2 installation archives."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    for path in sorted(folder.glob("pak01_*.vpk")):
+        stat = path.stat()
+        digest.update(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}\n".encode())
+    return digest.hexdigest()

@@ -87,3 +87,31 @@ export function getPlaybackStartRound(replayData: ReplayData | null | undefined,
     if (!replayData?.rounds) return null;
     return replayData.rounds.find(round => tick <= getRoundDisplayEndTick(replayData, round)) ?? null;
 }
+
+/** Only skip a short empty lead-in on default round entry. Explicit seeks
+ * and episode boundaries stay on their original demo ticks. */
+export function roundEntryTick(
+    round: { startTick: number; endTick: number },
+    tracks: Iterable<readonly { tick: number; team: number; isAlive: boolean }[]>,
+    tickRate: number
+): number {
+    const start = round.startTick;
+    const limit = Math.min(round.endTick, start + Math.ceil(tickRate / 4));
+    let ct = Infinity, t = Infinity;
+    for (const frames of tracks) {
+        let lo = 0, hi = frames.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (frames[mid].tick < start) lo = mid + 1;
+            else hi = mid;
+        }
+        for (let i = lo; i < frames.length && frames[i].tick <= limit; i++) {
+            const frame = frames[i];
+            if (!frame.isAlive) continue;
+            if (frame.team === 2) t = Math.min(t, frame.tick);
+            if (frame.team === 3) ct = Math.min(ct, frame.tick);
+            break;
+        }
+    }
+    return Number.isFinite(Math.max(ct, t)) ? Math.max(ct, t) : start;
+}

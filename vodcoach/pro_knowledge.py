@@ -53,7 +53,15 @@ def extract_episodes(match, source_file: str, team: str = "") -> list[dict]:
     """Build round, engagement and utility episodes from facts normalized by the DEM parser."""
     episodes: list[dict] = []
     tick_rate = float(match.tick_rate or 64.0)
+    from .analyzers.observations import postplants
+
     snapshots = match.map_snapshots or []
+    plants = {row["round"]: row for row in postplants({
+        "tick_rate": match.tick_rate, "map_snapshots": snapshots,
+        "rounds": [{"round": r.num, "start_tick": r.start_tick, "end_tick": r.end_tick} for r in match.rounds],
+        "bomb_events": getattr(match, "bomb_events", []),
+        "kills": [{"round": k.round, "tick": k.tick, "victim": k.victim} for k in match.kills],
+    }, team_context=True)}
     for rd in match.rounds:
         state = _round_state(match, rd.num)
         round_kills = [k for k in match.kills if k.round == rd.num and k.is_duel]
@@ -67,7 +75,7 @@ def extract_episodes(match, source_file: str, team: str = "") -> list[dict]:
             "start_tick": rd.start_tick, "end_tick": rd.end_tick,
             "duration_seconds": round(max(0, rd.end_tick-rd.start_tick)/tick_rate, 2),
             "side_winner": rd.winner_side, "player_count": len(match.players),
-            "alive": state, "kills": len(round_kills), "grenades": len(round_grenades),
+            "postplant": plants.get(rd.num), "alive": state, "kills": len(round_kills), "grenades": len(round_grenades),
             "item_events": len(round_items), "position_samples": len(round_snaps),
             "facts": {
                 "kill_events": [{
@@ -152,6 +160,8 @@ class ProKnowledge:
                 round_no INTEGER, kind TEXT, team TEXT, tick INTEGER,
                 payload TEXT NOT NULL,
                 FOREIGN KEY(match_id) REFERENCES demos(match_id) ON DELETE CASCADE)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS private_notes(
+                episode_id TEXT PRIMARY KEY, category TEXT NOT NULL, note TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind ON episodes(map_name, kind)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind_round_tick ON episodes(map_name, kind, round_no, tick)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_match ON episodes(match_id)")
@@ -215,6 +225,8 @@ class ProKnowledge:
                 try:
                     match = load_demo(path)
                     episodes = extract_episodes(match, str(path))
+                    for episode in episodes:
+                        episode["origin"] = "library_import"
                     with self._connect() as db:
                         exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
                         if exists:
@@ -275,6 +287,8 @@ class ProKnowledge:
             raise ValueError(f"Файл демки не найден или формат не поддерживается: {path}")
         match = match or load_demo(path)
         episodes = extract_episodes(match, str(path))
+        for episode in episodes:
+            episode["origin"] = "player_analysis"
         with self._connect() as db:
             exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
             if exists:
@@ -289,6 +303,19 @@ class ProKnowledge:
             ])
         return {"status": "learned", "match_id": match.match_id, "episodes": len(episodes),
                 "map": match.map_name, "rounds": len(match.rounds)}
+
+    def annotate(self, episode_id: str, category: str, note: str):
+        if category not in ("hypothesis", "observation", "principle") or len(note) > 2000:
+            raise ValueError("Неверная категория или длина заметки")
+        with self._connect() as db:
+            if not db.execute("SELECT 1 FROM episodes WHERE episode_id=?", (episode_id,)).fetchone():
+                raise ValueError("Нет такого эпизода")
+            db.execute("INSERT OR REPLACE INTO private_notes VALUES(?,?,?)", (episode_id, category, note.strip()))
+
+    def notes(self):
+        with self._connect() as db:
+            return {k: {"category": category, "note": note}
+                    for k, category, note in db.execute("SELECT * FROM private_notes")}
 
     def list_episodes(self, map_name: str = "", kind: str = "", limit: int = 100) -> list[dict]:
         limit = max(1, min(int(limit), 300))
@@ -305,6 +332,26 @@ class ProKnowledge:
     def find_similar(self, context: dict, limit: int = 5) -> dict:
         """Transparent weighted matching over known fields; unknown values are not treated as matches."""
         map_name = str(context.get("map") or "")
+        if "postplant" in context:
+            plant = context["postplant"]
+            matches = []
+            if (not map_name or not isinstance(plant, dict) or plant.get("site") not in ("A", "B")
+                    or any(type(plant.get(k)) is not int or not 0 <= plant[k] <= 5 for k in ("ct", "t"))):
+                return {"matches": [], "warning": "Нет точных данных о пленте или составе команд."}
+            with self._connect() as db:
+                rows = db.execute("""
+                    SELECT e.payload FROM episodes e JOIN demos d ON d.match_id=e.match_id
+                    WHERE e.map_name=? AND e.kind='round_context' AND e.match_id<>?
+                    ORDER BY d.parsed_at DESC, e.round_no DESC
+                """, (map_name, str(context.get("match_id") or "")))
+                for row in rows:
+                    ep = json.loads(row[0])
+                    source = ep.get("postplant") or {}
+                    if all(source.get(k) == plant[k] for k in ("site", "ct", "t")):
+                        matches.append({"episode": ep, "matched": ["карта", "плент", "живые CT и T"]})
+                        if len(matches) >= max(1, min(int(limit), 10)):
+                            break
+            return {"matches": matches, "method": "Точное совпадение карты, плента и числа живых при установке."}
         candidates = self.list_episodes(map_name=map_name, kind="round_context", limit=300) if map_name else []
         if not candidates:
             candidates = self.list_episodes(kind="round_context", limit=300)
@@ -321,10 +368,12 @@ class ProKnowledge:
                     score += weight; matched.append("та же карта")
                 elif key == "alive_diff":
                     alive = ep.get("alive") or {}
-                    diff = int(alive.get("ct_alive_estimate", 0))-int(alive.get("t_alive_estimate", 0))
+                    if any(alive.get(k) is None for k in ("ct_alive_estimate", "t_alive_estimate")):
+                        continue
+                    diff = int(alive["ct_alive_estimate"])-int(alive["t_alive_estimate"])
                     if abs(diff-int(target)) <= 1:
                         score += weight; matched.append("похожее соотношение живых")
-                elif key == "grenades" and abs(int(ep.get("grenades", 0))-int(target)) <= 2:
+                elif key == "grenades" and ep.get("grenades") is not None and abs(int(ep["grenades"])-int(target)) <= 2:
                     score += weight
                     matched.append("похожее число гранат")
             confidence = round(score / possible, 3) if possible else 0.0

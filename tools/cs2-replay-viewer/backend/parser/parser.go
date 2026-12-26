@@ -387,9 +387,10 @@ type roundStats struct {
 }
 
 type killRecord struct {
-	tick   int
-	killer uint64
-	victim uint64
+	victimTeam common.Team
+	tick       int
+	killer     uint64
+	victim     uint64
 }
 
 func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWindowTicks int, previousVictimIsTeammate bool) bool {
@@ -563,14 +564,8 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		}
 		r.roundStats[roundNum].kills[r.playerID(e.Killer)] = true
 
-		// A trade is a kill of the player who just killed one of our teammates.
-		tradeWindowTicks := secondsToTicks(5.25, p)
-		for _, prev := range r.recentKills {
-			if isTradeKill(prev, r.playerID(e.Victim), tick, tradeWindowTicks,
-				r.isTeamMate(prev.victim, r.playerID(e.Killer), p)) {
-				r.roundStats[roundNum].trades[r.playerID(e.Killer)] = true
-			}
-		}
+		r.roundStats[roundNum].creditTradedDeaths(r.recentKills, kill.KillerSteamID,
+			e.Killer.Team, r.playerID(e.Victim), tick, secondsToTicks(5.25, p))
 	}
 
 	if e.Victim != nil {
@@ -629,9 +624,10 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 	// Track recent kills for trade detection
 	if enemyKill {
 		r.recentKills = append(r.recentKills, killRecord{
-			tick:   tick,
-			killer: r.playerID(e.Killer),
-			victim: r.playerID(e.Victim),
+			tick:       tick,
+			killer:     r.playerID(e.Killer),
+			victim:     r.playerID(e.Victim),
+			victimTeam: e.Victim.Team,
 		})
 		// Keep only the last 8 seconds of kills for trade detection
 		cutoff := tick - secondsToTicks(8, p)
@@ -652,17 +648,15 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 	}
 }
 
-func (r *frameRecorder) isTeamMate(steamID1, steamID2 uint64, p demoinfocs.Parser) bool {
-	for _, player := range p.GameState().Participants().All() {
-		if player != nil && r.playerID(player) == steamID1 {
-			for _, other := range p.GameState().Participants().All() {
-				if other != nil && r.playerID(other) == steamID2 {
-					return player.Team == other.Team
-				}
-			}
+// The T in KAST belongs to the fallen teammate, not the responder.
+// Remember the team at death, even if the victim has since disconnected.
+func (s *roundStats) creditTradedDeaths(recent []killRecord, responder uint64,
+	team common.Team, victim uint64, tick, window int) {
+	for _, prev := range recent {
+		if prev.victim != responder && isTradeKill(prev, victim, tick, window, prev.victimTeam == team) {
+			s.trades[prev.victim] = true
 		}
 	}
-	return false
 }
 
 // Keep pre-round events for replay diagnostics, but never award match
@@ -830,6 +824,35 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	r.currentRound = nil
 }
 
+// A server restart can kill and respawn the entire roster during a long
+// freeze. Discard those events only when a real freeze-end confirms the
+// boundary. Demos missing that event retain their recorded combat.
+func (r *frameRecorder) discardFreezeCombat() {
+	start := r.currentRound.StartTick
+	changed := false
+	for len(r.kills) > 0 && r.kills[len(r.kills)-1].Tick >= start {
+		r.kills = r.kills[:len(r.kills)-1]
+		changed = true
+	}
+	for len(r.damageEvents) > 0 && r.damageEvents[len(r.damageEvents)-1].Tick >= start {
+		r.damageEvents = r.damageEvents[:len(r.damageEvents)-1]
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	clear(r.playerStats)
+	if r.currentRound.RoundNumber > 1 {
+		for id, stats := range r.priorStats {
+			copyStats := *stats
+			r.playerStats[id] = &copyStats
+		}
+	}
+	delete(r.roundStats, r.currentRound.RoundNumber)
+	r.recentKills = r.recentKills[:0]
+	clear(r.damageMap)
+}
+
 func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 	if r.currentRound == nil {
 		return
@@ -838,6 +861,11 @@ func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 	if r.isRecordingInitialRound() {
 		r.firstRoundNonKnifeSeen = false
 		r.firstRoundKnifeOnlySeen = false
+	}
+	if r.currentRound.FreezetimeEndTick == 0 {
+		r.discardFreezeCombat()
+		// Freeze-only substitutes never entered a live round.
+		clear(r.roundPlayers)
 	}
 	r.currentRound.FreezetimeEndTick = p.CurrentFrame()
 	r.captureBuys(p)
@@ -864,6 +892,7 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 		default:
 			continue
 		}
+		r.roundPlayers[r.playerID(player)] = true
 		buy := PlayerBuy{
 			SteamID: r.playerID(player), Name: player.Name, Team: team,
 			Money: player.Money(), EquipmentValue: player.EquipmentValueFreezeTimeEnd(),
@@ -921,6 +950,10 @@ func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p
 	}
 
 	nadeType := nadeTypeString(proj.WeaponInstance.Type)
+	// Projectiles already in flight at demo start can precede the model table.
+	if nadeType == "unknown" && proj.Entity != nil && proj.Entity.ServerClass() != nil {
+		nadeType = projectileClassType(proj.Entity.ServerClass().Name())
+	}
 	destroyTick := p.CurrentFrame()
 	detTick := destroyTick
 	fadeTick := getDestroyedProjectileFadeTick(nadeType, detTick, tickRateOrDefault(p))
@@ -1513,7 +1546,7 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 		if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
 			e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
 			stats.utilityDamage += e.HealthDamageTaken
-			stats.utilityDamageTaken += e.HealthDamageTaken
+			r.ensureStats(r.playerID(e.Player)).utilityDamageTaken += e.HealthDamageTaken
 		}
 	}
 }
@@ -2289,6 +2322,22 @@ func (info *PlayerInfo) applyStats(stats *playerStatTracker) {
 	info.FlashAssists = stats.flashAssists
 }
 
+// A bot seen only during freeze time has no scoreboard entry. Its frames
+// would otherwise create a phantom participant during 2D normalization.
+func (r *frameRecorder) dropFreezeOnlyBotFrames() {
+	if len(r.bots) == 0 {
+		return
+	}
+	kept := r.playerFrames[:0]
+	for i := range r.playerFrames {
+		id := r.playerFrames[i].SteamID
+		if id < 1<<62 || r.playerTotalRounds[id] > 0 {
+			kept = append(kept, r.playerFrames[i])
+		}
+	}
+	r.playerFrames = kept
+}
+
 func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	r.closeDroppedEquipment(r.maxTick)
 	replay := &ReplayData{}
@@ -2318,6 +2367,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	replay.DroppedEquipment = r.droppedEquipment
 	// Keep playback padding separate from combat credits.
 	replay.Rounds = clampRoundEndTicks(r.rounds)
+	r.dropFreezeOnlyBotFrames()
 	replay.PlayerFrames = r.playerFrames
 	seenPlayers := make(map[uint64]bool)
 
@@ -2364,11 +2414,27 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 			if replay.Players[i].TotalDamage > 0 {
 				replay.Players[i].ADR = float64(replay.Players[i].TotalDamage) / float64(totalRounds)
 			}
-			replay.Players[i].KAST = int(float64(contributions) / float64(totalRounds) * 100)
+			replay.Players[i].KAST = 100 * contributions / totalRounds
 		}
 	}
 
 	return replay
+}
+
+func projectileClassType(name string) string {
+	switch name {
+	case "CHEGrenadeProjectile":
+		return "hegrenade"
+	case "CSmokeGrenadeProjectile":
+		return "smoke"
+	case "CFlashbangProjectile":
+		return "flashbang"
+	case "CDecoyProjectile":
+		return "decoy"
+	default:
+		// Molotov and incendiary can share a class. Do not guess.
+		return "unknown"
+	}
 }
 
 func nadeTypeString(et common.EquipmentType) string {

@@ -37,7 +37,7 @@ log = logging.getLogger("vodcoach.store")
 
 
 TELEMETRY_FIELDS = (
-    "map_snapshots", "grenade_trajectories", "item_events", "player_stats", "error_timeline",
+    "timeline", "map_snapshots", "grenade_trajectories", "item_events", "player_stats", "error_timeline",
     "shot_events", "damage_events", "bomb_events", "blind_events",
     "chat_events", "raw_events", "event_counts", "kill_events",
 )
@@ -156,6 +156,9 @@ class Store:
                 pass
 
         compact = dict(result)
+        official = (result.get("player_stats") or {}).get(sid) or {}
+        if official.get("rating") is not None:
+            compact["history_rating"] = official["rating"]
         telemetry = {key: compact.pop(key) for key in TELEMETRY_FIELDS if key in compact}
         new_path = None
         if any(value for value in telemetry.values()):
@@ -213,7 +216,57 @@ class Store:
                 result.setdefault("warnings", []).append(f"Не удалось загрузить телеметрию результата: {exc}")
                 for key in TELEMETRY_FIELDS:
                     result.setdefault(key, {} if key in ("player_stats", "event_counts") else [])
+        if not isinstance(result.get("timeline"), dict) and result.get("rounds"):
+            from .timeline import timeline
+            result["timeline"] = timeline(result)
+        if "decisions" not in result or (result.get("kills") and result.get("rounds") and result.get("tick_rate")):
+            from .timeline import decisions
+            result["decisions"] = decisions(result)
+            situations = (result.get("personal_stats") or {}).get("situations")
+            if isinstance(situations, dict) and result.get("kills") and result.get("tick_rate") and result.get("rounds"):
+                situations["trade_kills"] = sum(d["kind"] == "trade" for d in result["decisions"])
+                responses = {(d["round"], d["tick"]) for d in result["decisions"] if d["kind"] == "trade"}
+                for rd in result["rounds"]:
+                    for k in rd.get("kills", []):
+                        if k.get("involves_player") and (rd["round"], k["tick"]) in responses:
+                            k["trade_kill"] = True
+        if "observations" not in result and result.get("rounds"):
+            from .analyzers.observations import observations
+
+            result["observations"] = observations(result)
+        if "postplants" not in result and result.get("rounds"):
+            from .analyzers.observations import postplants
+            result["postplants"] = postplants(result)
         return result
+
+    def demo_sources(self, match_id: str) -> list[str]:
+        with self._lock:
+            rows = self.db.execute("""
+                SELECT source_path FROM analyses
+                WHERE match_id=? AND source_path <> ''
+                ORDER BY analyzed_at DESC
+            """, (match_id,)).fetchall()
+        return [r["source_path"] for r in rows]
+
+    def development(self, steamid: str) -> dict:
+        from .development import project
+
+        with self._lock:
+            rows = self.db.execute("""
+                SELECT match_id, payload FROM analyses WHERE steamid=?
+                ORDER BY analyzed_at DESC, match_id LIMIT 100
+            """, (steamid,)).fetchall()
+        matches = {}
+        skipped = 0
+        for row in rows:
+            try:
+                report = json.loads(row["payload"])
+                if report["steamid"] != steamid or not report.get("rounds"):
+                    raise ValueError("Missing player rounds")
+                matches[row["match_id"]] = project(report)
+            except (TypeError, ValueError, KeyError, AttributeError):
+                skipped += 1
+        return {"matches": matches, "skipped": skipped, "limit": 100}
 
     def list_analyses(self) -> list[dict]:
         with self._lock:
@@ -221,16 +274,21 @@ class Store:
 
     def _list_analyses(self) -> list[dict]:
         rows = self.db.execute("""
-            SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,
+            SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,source_path,
                    json_extract(payload,'$.analysis_version') AS version,
                    json_extract(payload,'$.personal_stats.adr') AS adr,
-                   json_extract(payload,'$.personal_stats.rating') AS rating,
+                   json_extract(payload,'$.personal_stats.kd') AS kd,
+                   json_extract(payload,'$.personal_stats.opening.wins') AS openings,
+                   json_extract(payload,'$.personal_stats.opening.attempts') AS attempts,
+                   COALESCE(json_extract(payload,'$.personal_stats.rating'),json_extract(payload,'$.history_rating')) AS rating,
                    json_array_length(payload,'$.rounds') AS rounds,
                    (SELECT count(*) FROM json_each(payload,'$.rounds')
                     WHERE json_extract(value,'$.won')=1) AS wins,
                    (SELECT count(*) FROM json_each(payload,'$.rounds')
                     WHERE json_extract(value,'$.won')=0) AS losses
-            FROM analyses ORDER BY analyzed_at DESC""").fetchall()
+            FROM (SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,source_path,
+                  CASE WHEN json_valid(payload) THEN payload ELSE '{}' END payload FROM analyses)
+            ORDER BY analyzed_at DESC""").fetchall()
         return [dict(r) for r in rows]
 
     def get(self, match_id: str, steamid: str) -> dict | None:
