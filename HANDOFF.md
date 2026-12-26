@@ -107,3 +107,6 @@ feature/full-commercial-release, коммит через git log -1 -- tools/cs2
 
 ### После 692b63c — проверка семи карт и вода
 feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/src/lib/renderer/map-materials.ts. Кадры в shared, до исправления /tmp/run10/ancient-before.png. См. PROJECT_STATUS.md. В /tmp/run10/movement-nuke.out у Soldier последний кадр 4916, затем World 4917, HUD показывает устаревшие HP при тике 5900. Синхронизировать HUD с доступностью модели и проверить движение на активном игроке.
+
+### После 40ff7cb — синхронизация HUD
+Ветка feature/full-commercial-release, SHA через git log -1 -- tools/cs2-replay-viewer/src/lib/replay/index.ts. Прогон /tmp/run10/active-nuke.out и shared/active-{before,after}-play.png. Проверки в PROJECT_STATUS.md. Следующее действие — профилировать скорость реального воспроизведения 1/2/4/8× на GPU Windows, проверить пропуски клипов и неизвестные модели гранат Dust2. На SwiftShader подтверждены движение и пауза, не плавность. Облачные тесты использовали прямые ссылки на локальную карту и модели вместо вызовов подготовки.

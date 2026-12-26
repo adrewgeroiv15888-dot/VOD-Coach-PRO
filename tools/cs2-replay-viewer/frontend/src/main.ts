@@ -1,3 +1,4 @@
+import { hudFrameAt } from '$lib/replay';
 import { roundEntryTick } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
 import { ReplayScene } from '$lib/renderer/ReplayScene';
@@ -155,10 +156,13 @@ function updateBroadcastHud(force = false) {
   tickInput.max=String(clip?.end??round.endTick);
   tickInput.value=String(Math.floor(currentTick));
   $('round-time').textContent=(clip?'Эпизод · событие '+roundTime(clip.event-clip.start)+' · ':'')+roundTime(currentTick-Number(tickInput.min))+' / '+roundTime(Number(tickInput.max)-Number(tickInput.min));
+  const hudFrames = new Map(replay.players.map(player => [
+    player.steamId, hudFrameAt(framesByPlayer.get(player.steamId) ?? [], currentTick, round.startTick, round.endTick)
+  ]));
   for(const opt of Array.from(playerSelect.options)){
     if(!opt.value)continue;
-    const id=BigInt(opt.value),side=currentSide(id);
-    const label=(side===3?'CT':side===2?'T':'—')+' · '+playerNames.get(id)+' · '+opt.value.slice(-5);
+    const id=BigInt(opt.value),side=hudFrames.get(id)?.team;
+    const label=(side===3?'CT':side===2?'T':'Нет данных')+' · '+playerNames.get(id)+' · '+opt.value.slice(-5);
     if(opt.text!==label)opt.text=label;
   }
   const teamAIsCTAtRound=(n:number)=>orientation.get(n);
@@ -213,9 +217,8 @@ function updateBroadcastHud(force = false) {
       '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
   };
   const renderTeam = (team: number) => replay!.players
-    .map(p => ({ player: p, frame: latestFrameAt(framesByPlayer.get(p.steamId) || [], currentTick) }))
-    .filter(x => x.frame !== null && x.frame.team === team &&
-      x.frame.tick >= round.startTick && x.frame.tick <= round.endTick)
+    .map(p => ({ player: p, frame: hudFrames.get(p.steamId) ?? null }))
+    .filter(x => x.frame !== null && x.frame.team === team)
     .sort((a,b)=>a.player.steamId.toString().localeCompare(b.player.steamId.toString()))
     .map(({ player, frame }) => {
       const f = frame!;
