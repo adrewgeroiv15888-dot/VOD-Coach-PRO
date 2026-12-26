@@ -116,3 +116,6 @@ feature/full-commercial-release, коммит через git log -1 -- tools/cs2
 
 ### После fd08916 — часы Replay
 feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/src/lib/replay/clock.ts. Подробности в PROJECT_STATUS.md. Замеры /tmp/run10/speed-nuke.out и speed.py. Следующее действие — сверить /tmp/run10/full12 с VODCOACH_TEST_DEMO=/tmp/vodmatch.dem и GitHub Actions для нового HEAD, затем проверить производительность на GPU и звук ×8.
+
+### После 7283667 — сквозная проверка скоростей
+Ветка feature/full-commercial-release, коммит через git log -1 -- tools/uitest/replay_speed.py. Подробные результаты в PROJECT_STATUS.md. В /tmp/e2e12/log холодный запуск, warm.log и results — повторный. Запуск на работающем локальном сервере в отдельном профиле с установленным Python Playwright и Chromium — python tools/uitest/replay_speed.py --port PORT --demo PATH_TO_DEM --game CS2_ROOT. Для теста программного WebGL добавить --software. Не требует перехвата маршрутов. Дальше — проверить CI последнего SHA, настоящий GPU и голос на демо с доступными треками. Не объединять PR при неполной приёмке.
