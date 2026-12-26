@@ -100,5 +100,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, nargs="?", default=Path.cwd())
     parser.add_argument("--output", type=Path, default=Path("VOD_agents.zip"))
+    parser.add_argument("--portable", action="store_true")
     args = parser.parse_args()
+    if args.portable:
+        if not (args.folder / "pak01_dir.vpk").is_file() and not args.folder.is_file():
+            print("Перетащите pak01_dir.vpk из game\\csgo в окно и нажмите Enter.")
+            args.folder = Path(input().strip().strip('"'))
+        if args.folder.is_file():
+            args.folder = args.folder.parent
+        if not (args.folder / "pak01_dir.vpk").is_file():
+            parser.error("В указанной папке нет pak01_dir.vpk")
+        args.output = Path(__file__).resolve().parent / "VOD_agents.zip"
+        if args.output.exists():
+            parser.error("Сохраните предыдущий VOD_agents.zip под другим именем.")
+        print("Собираю ресурсы…")
     raise SystemExit(collect(args.folder, args.output))

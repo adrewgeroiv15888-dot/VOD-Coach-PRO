@@ -59,3 +59,9 @@ Windows CI для c7e0c7e прошёл, 261 passed и 8 skipped. Ссылка и
 
 - [x] Ветка feature/full-commercial-release. SHA изменений показывает git log -1 --format=%H -- tools/uitest/visual_smoke.py. Проверки и область охвата в конце PROJECT_STATUS.md. Повторить на локальном сервере с первой в истории реальной Mirage и телеметрией через python tools/uitest/visual_smoke.py PORT и отдельно с --scaling.
 - [ ] Следующая проверка UX на Windows при 125% и 150% — переходы в историю и настройки, доступность всех кнопок HUD. Интерфейс 3D и графика сцены проверяются отдельно. Текущий активный пул, Vertigo исключена из приёмки. Не удалять поддержку архивных записей.
+
+### Этап 5 · переносной сборщик Windows x64
+
+- [x] Устанавливать Python пользователю не требуется. Распаковать VOD-Collector-Win64.zip вне CS2, запустить START.cmd, перетащить game/csgo/pak01_dir.vpk в окно и нажать Enter. VOD_agents.zip появится рядом с START.cmd. Подготовка пакета через python tools/build_portable_collector.py python-3.13.12-embed-amd64.zip VOD-Collector-Win64.zip с официальным дистрибутивом python.org. SHA кода через git log -1 --format=%H -- tools/build_portable_collector.py.
+- [x] Ruff и проверка ZIP прошли. На Linux проверен ввод пути и идентичность 156 ресурсов и missing.txt с прежней сборкой на четырёх частях VPK.
+- [ ] Проверить START.cmd на Windows и состав архива из полной установки CS2.
