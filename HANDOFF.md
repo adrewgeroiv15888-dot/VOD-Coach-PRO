@@ -53,7 +53,7 @@ Windows CI для c7e0c7e прошёл, 261 passed и 8 skipped. Ссылка и
 
 - [x] Получены 003, 366, 502, 545 и совпадающий pak01_dir. Предыдущая отметка об отсутствии этих четырёх частей устарела. RAR5 SHA-256 64260d13b1974e0114e7b0e4d5dac276b78542f39fe00efa42474bf8202149e7, ссылка в приватном VOD_PRIVATE_HANDOFF.txt вне Git. Локально /tmp/vpknew. Сверены CRC 3242 записей индекса.
 - [x] tools/collect_agents.py проходит Ruff, на Linux из четырёх частей собрано 156 ресурсов SAS/Leet, ZIP прошёл unzip -t. Обход RERL выявил ещё 15 отсутствующих частей, код 1 для неполного набора ожидаем. Не запрашивать пакеты по одному.
-- [ ] Windows с Python 3.10+ и полной CS2 — поместить tools/collect_agents.py и tools/collect_agents.cmd в game/csgo и запустить CMD. Проверить Downloads/VOD_agents.zip и missing.txt. Затем экспортировать модели из извлечённого дерева через Source 2 Viewer и проверить GLB в ReplayScene. CMD и визуализация пока не проверены. Архивы не публиковать.
+- [x] Сборка ресурсов на Windows выполнена переносным сборщиком. См. результат ниже.
 
 ### Этап 10 · после ba4c5b5
 
@@ -64,4 +64,11 @@ Windows CI для c7e0c7e прошёл, 261 passed и 8 skipped. Ссылка и
 
 - [x] Устанавливать Python пользователю не требуется. Распаковать VOD-Collector-Win64.zip вне CS2, запустить START.cmd, перетащить game/csgo/pak01_dir.vpk в окно и нажать Enter. VOD_agents.zip появится рядом с START.cmd. Подготовка пакета через python tools/build_portable_collector.py python-3.13.12-embed-amd64.zip VOD-Collector-Win64.zip с официальным дистрибутивом python.org. SHA кода через git log -1 --format=%H -- tools/build_portable_collector.py.
 - [x] Ruff и проверка ZIP прошли. На Linux проверен ввод пути и идентичность 156 ресурсов и missing.txt с прежней сборкой на четырёх частях VPK.
-- [ ] Проверить START.cmd на Windows и состав архива из полной установки CS2.
+- [x] Запуск START.cmd подтверждён снимком пользователя и полученным архивом.
+
+### Этап 5 · SAS и Leet после 70efcf8
+
+- [x] Архив VOD_agents.zip доступен по четвёртой ссылке из приватных VOD_CODEX_LINKS.txt и VOD_PRIVATE_HANDOFF.txt. Код проверки найти через git log -1 --format=%H -- tools/uitest/agent_assets.py. Не публиковать архивы, экспорт и ссылки.
+- [x] В /tmp/agents5 архив agents.zip распакован в csgo, добавлен gameinfo.gi. Для воспроизведения на Linux Source 2 Viewer CLI 21.2 упаковал эту папку через --vpk_create в game/csgo/pak01_dir.vpk с --vpk_create_chunk_size 100. Карта в game/csgo/maps. Проверка на локальном сервере с CLI командой python tools/uitest/agent_assets.py PORT /tmp/agents5. В новой среде временные файлы восстановить из архивов.
+- [ ] Проверить на полной Windows-установке CS2, включая экспорт самой карты. На неполном наборе Mirage 342 разных отсутствующих VMAT. Не просить повторно VOD_agents.zip. Отдельно проверить соответствие поз, масштаб и оружие.
+- [ ] После теста соседней стены воспроизвести на реальной Mirage R13, nin9, startTick + 600. Кадры /tmp/agents5/final1.png и final13.png, сценарий final.py. В новой среде потребуется восстановить временные файлы.

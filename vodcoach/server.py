@@ -784,7 +784,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         asset_stat = asset.stat()
         extractor_stat = extractor.stat()
         identity = "|".join((
-            "pbr-agents-3", str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
+            "agent-clips-4" if asset.name == "pak01_dir.vpk" else "pbr-agents-3", str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
             str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
         ))
         return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
@@ -959,9 +959,9 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 exported = False
                 # CS2 builds use both characters/models and agents/models.
                 paths = [candidate.replace("agents/", "characters/") for candidate in candidates]
-                for model_path in paths + list(candidates):
+                for model_path in list(candidates) + paths:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
-                        for animation_filter in ("idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
+                        for animation_filter in ("idle_rifle,walk_n_rifle,run_n_rifle,idle_crouch_rifle", "idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
                             remaining = export_deadline - time.monotonic()
                             if remaining <= 0:
                                 last_error = "Экспорт модели превысил общий лимит 15 минут"
@@ -1031,13 +1031,23 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
     def serve_3d_agent_asset(cache_key: str, asset_name: str):
-        if not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key) or asset_name not in ("ct.glb", "t.glb"):
+        if not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key) or not (
+            asset_name in ("ct.glb", "t.glb") or re.fullmatch(r"[a-zA-Z0-9_.-]{1,240}\.png", asset_name)
+        ):
             raise HTTPException(400, "Некорректный путь к модели агента")
         root = (dirs["data"] / "3d_agents" / cache_key).resolve()
         target = (root / asset_name).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, "Модель агента не найдена")
-        return FileResponse(target, media_type="model/gltf-binary",
+        # Source 2 Viewer writes PNGs beside binary GLTF, even for GLB exports.
+        texture = asset_name.endswith(".png")
+        if texture:
+            if target != root / asset_name:
+                raise HTTPException(404, "Недопустимый путь к текстуре")
+            with target.open("rb") as stream:
+                if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+                    raise HTTPException(404, "Повреждённая текстура агента")
+        return FileResponse(target, media_type="image/png" if texture else "model/gltf-binary",
                             headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")

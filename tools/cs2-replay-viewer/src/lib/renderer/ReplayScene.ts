@@ -288,8 +288,8 @@ export class ReplayScene {
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.scene.background = new Color(0x090d12);
-    this.scene.add(new AmbientLight(0xffffff, 0.3));
-    this.scene.add(new HemisphereLight(0xdce9ff, 0x655747, 0.55));
+    this.scene.add(new AmbientLight(0xffffff, 0.85));
+    this.scene.add(new HemisphereLight(0xdce9ff, 0x998e84, 1.65));
     this.sunLight = new DirectionalLight(0xfff2dc, 1.25);
     this.sunLight.position.set(1000, 2200, 600);
     this.sunLight.castShadow = true;
@@ -674,8 +674,11 @@ export class ReplayScene {
           return null;
         }
         this.inspectMaterials(result.scene,side);
-        const clips=result.animations.filter(c=>/idle|stand|walk|run|duck|crouch|death|die/i.test(c.name));
+        const clips = result.animations.filter(c =>
+          !/viewmodel/i.test(c.name) && /idle|stand|walk|run|duck|crouch|death|die/i.test(c.name)
+        );
         this.assetReport.push(side+(clips.length?' · клипы: '+clips.length:' · статическая модель'));
+        result.animations = clips;
         return result;
       } catch (error) {
         if (!this.assetReport.includes(side + ' · ресурс недоступен: ' + this.resourceLabel(url))) {
@@ -777,7 +780,7 @@ export class ReplayScene {
     visual.agentSide = side;
     const mixer = new AnimationMixer(model);
     const clips = template.animations;
-    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name)) || null;
+    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name) && !/duck|crouch/i.test(clip.name)) || null;
     const walkClip = clips.find((clip) => /walk/i.test(clip.name)) || idleClip;
     const runClip = clips.find((clip) => /run/i.test(clip.name)) || walkClip || idleClip;
     visual.agentMixer = mixer;
@@ -842,6 +845,11 @@ export class ReplayScene {
       throw new Error('В сцене нет геометрии карты');
     }
     this.inspectMaterials(gltf.scene,'Карта');
+    // The viewer already owns the sun and shadow camera. VRF's second sun
+    // (2049 lux on Mirage) clips both agent and world materials at this exposure.
+    gltf.scene.traverse(node => {
+      if (node instanceof DirectionalLight) node.visible = false;
+    });
     gltf.scene.name = 'map';
     if (this.mapRoot) {
       this.mapRoot.removeFromParent();
@@ -849,6 +857,16 @@ export class ReplayScene {
     }
     this.analysisMaterials.forEach((material) => material.dispose());
     this.analysisMaterials.clear();
+    // With no material definitions glTF defaults to perfect metal, which
+    // renders black in shadow without an environment reflection probe.
+    if (!gltf.parser.json.materials?.length) {
+      gltf.scene.traverse(node => {
+        if (!(node instanceof Mesh)) return;
+        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
+          if (mat instanceof MeshStandardMaterial && !mat.map) mat.metalness = 0;
+        }
+      });
+    }
     this.mapRoot = gltf.scene;
     this.scene.add(gltf.scene);
     this.applyMapMaterialMode();
@@ -1590,9 +1608,32 @@ export class ReplayScene {
 
   private updateFollowCamera(visual: PlayerVisual): void {
     const behind = visual.direction.clone().multiplyScalar(-4.2);
-    const raised = new Vector3(0, 1.65, 0);
-    this.camera.position.copy(visual.eye).add(behind).add(raised);
-    this.camera.lookAt(visual.eye.clone().add(new Vector3(0, 0.2, 0)));
+    behind.y += 1.65;
+    const ray = this.raycaster;
+    const target = visual.eye.clone();
+    const length = behind.length();
+    const direction = behind.normalize();
+    let clearance = 0;
+    const up = new Vector3(0, 1, 0);
+    // Look over a shoulder when the player is backed against a wall.
+    for (const angle of [0, Math.PI / 3, -Math.PI / 3, Math.PI]) {
+      const offset = direction.clone().applyAxisAngle(up, angle);
+      ray.set(visual.eye, offset);
+      ray.near = 0.02;
+      ray.far = length;
+      this.raycastHits.length = 0;
+      ray.intersectObjects(this.raycastCandidatesFor(visual.eye, offset, length), false, this.raycastHits);
+      const hit = this.raycastHits[0];
+      const available = hit ? Math.max(0.05, hit.distance - 0.15) : length;
+      if (available > clearance) {
+        clearance = available;
+        this.camera.position.copy(visual.eye).addScaledVector(offset, clearance);
+      }
+      if (clearance >= 1.5) break;
+    }
+    ray.near = 0;
+    ray.far = Infinity;
+    this.camera.lookAt(target);
   }
 
   private updatePlayerCamera(a: PlayerFrame, b: PlayerFrame, alpha: number): void {
@@ -2093,7 +2134,7 @@ export class ReplayScene {
     return !name.includes('blocklight') && !name.includes('_agg_merge_') && !name.includes('overlay');
   }
 
-  private raycastCandidatesFor(origin: Vector3, direction: Vector3): Object3D[] {
+  private raycastCandidatesFor(origin: Vector3, direction: Vector3, limit = LOS_MAX_DISTANCE_METERS): Object3D[] {
     this.raycastCandidates.length = 0;
     this.raycastCandidateSet.clear();
     this.visitedRayCells.clear();
@@ -2104,7 +2145,8 @@ export class ReplayScene {
     };
     this.globalColliders.forEach(add);
     const step = COLLIDER_CELL_SIZE_METERS / 2;
-    for (let distance = 0; distance <= LOS_MAX_DISTANCE_METERS; distance += step) {
+    for (let i = 0; i <= Math.ceil(limit / step); i++) {
+      const distance = Math.min(i * step, limit);
       const x = Math.floor((origin.x + direction.x * distance) / COLLIDER_CELL_SIZE_METERS);
       const y = Math.floor((origin.y + direction.y * distance) / COLLIDER_CELL_SIZE_METERS);
       const z = Math.floor((origin.z + direction.z * distance) / COLLIDER_CELL_SIZE_METERS);
