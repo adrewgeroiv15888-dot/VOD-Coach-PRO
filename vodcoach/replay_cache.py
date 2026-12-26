@@ -87,3 +87,14 @@ def normalize_export_paths(scene: Path) -> None:
         tmp = scene.with_suffix(".gltf.tmp")
         tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
         tmp.replace(scene)
+
+
+def shared_vpk_identity(folder: Path) -> str:
+    """Map files reference materials in the shared CS2 installation archives."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    for path in sorted(folder.glob("pak01_*.vpk")):
+        stat = path.stat()
+        digest.update(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}\n".encode())
+    return digest.hexdigest()

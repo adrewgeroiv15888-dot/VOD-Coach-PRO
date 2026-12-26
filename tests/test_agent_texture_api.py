@@ -22,3 +22,18 @@ def test_agent_png_sidecars(tmp_path, monkeypatch):
         assert client.get(url + "invalid.png").status_code == 404
         assert client.get(url + "config.json").status_code == 400
         assert client.get(url + "ct_physics.glb").status_code == 400
+
+
+def test_repaired_shared_materials_invalidate_export(tmp_path):
+    from vodcoach.replay_cache import shared_vpk_identity
+
+    (tmp_path / "pak01_dir.vpk").write_bytes(b"index")
+    partial = shared_vpk_identity(tmp_path)
+    (tmp_path / "match.dem").touch()
+    assert shared_vpk_identity(tmp_path) == partial
+    archive = tmp_path / "pak01_386.vpk"
+    archive.write_bytes(b"materials")
+    restored = shared_vpk_identity(tmp_path)
+    assert restored != partial
+    archive.write_bytes(b"updated materials")
+    assert shared_vpk_identity(tmp_path) != restored

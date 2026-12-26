@@ -34,7 +34,13 @@ from .paths import ensure_dirs, is_portable
 from .perf import machine_info
 from .pro_knowledge import ProKnowledge
 from .recurring import recurring_patterns
-from .replay_cache import check_audio, normalize_export_paths, scene_valid, voice_ids
+from .replay_cache import (
+    check_audio,
+    normalize_export_paths,
+    scene_valid,
+    shared_vpk_identity,
+    voice_ids,
+)
 from .replay_crosscheck import diagnose_demo
 from .report import save_report
 from .settings import Settings
@@ -781,10 +787,13 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         extractor = _source2viewer_executable()
         if not extractor.is_file():
             raise HTTPException(503, "Не установлен Source 2 Viewer CLI")
+        shared_folder = asset.parent if asset.name == "pak01_dir.vpk" else asset.parent.parent
         asset_stat = asset.stat()
         extractor_stat = extractor.stat()
         identity = "|".join((
-            "agent-clips-4" if asset.name == "pak01_dir.vpk" else "pbr-agents-3", str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
+            "agent-clips-4" if asset.name == "pak01_dir.vpk" else "map-materials-4",
+            shared_vpk_identity(shared_folder),
+            str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
             str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
         ))
         return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]

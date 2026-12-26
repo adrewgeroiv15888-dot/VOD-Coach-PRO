@@ -74,6 +74,8 @@ jobs:
           }
           npm run typecheck
           if ($LASTEXITCODE -ne 0) { throw "TypeScript typecheck failed" }
+          node follow-camera.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Follow camera regression failed" }
           npm run build
           if ($LASTEXITCODE -ne 0) { throw "3D viewer production build failed" }
           Pop-Location

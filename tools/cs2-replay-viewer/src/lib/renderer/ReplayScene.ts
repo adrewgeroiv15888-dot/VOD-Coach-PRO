@@ -231,6 +231,7 @@ export class ReplayScene {
   private readonly raycastHits: ReturnType<Raycaster['intersectObjects']> = [];
   private readonly lookEuler = new Euler(0, 0, 0, 'YXZ');
   private readonly mapCenter = new Vector3();
+  private readonly cameraFragments: { mesh: Mesh; bounds: Box3 }[] = [];
   private readonly mapColliders: Object3D[] = [];
   private readonly colliderGrid = new Map<string, Object3D[]>();
   private readonly globalColliders: Object3D[] = [];
@@ -872,11 +873,16 @@ export class ReplayScene {
     this.applyMapMaterialMode();
 
     this.mapColliders.length = 0;
+    this.cameraFragments.length = 0;
+    gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((object) => {
       if (object instanceof Mesh) {
         object.castShadow = true;
         object.receiveShadow = true;
         if (this.isRaycastableMapMesh(object.name)) this.mapColliders.push(object);
+        else if (object.name.includes('_agg_merge_') && !/overlay|blocklight/i.test(object.name)) {
+          this.cameraFragments.push({mesh: object, bounds: new Box3().setFromObject(object)});
+        }
       }
     });
     await this.loadPhysicsColliders(url);
@@ -1615,6 +1621,7 @@ export class ReplayScene {
     const direction = behind.normalize();
     let clearance = 0;
     const up = new Vector3(0, 1, 0);
+    const nearby = this.cameraFragments.filter(({bounds}) => bounds.distanceToPoint(visual.eye) <= length);
     // Look over a shoulder when the player is backed against a wall.
     for (const angle of [0, Math.PI / 3, -Math.PI / 3, Math.PI]) {
       const offset = direction.clone().applyAxisAngle(up, angle);
@@ -1622,9 +1629,21 @@ export class ReplayScene {
       ray.near = 0.02;
       ray.far = length;
       this.raycastHits.length = 0;
-      ray.intersectObjects(this.raycastCandidatesFor(visual.eye, offset, length), false, this.raycastHits);
+      const candidates = this.raycastCandidatesFor(visual.eye, offset, length);
+      // VRF merges some solid walls into decorative clusters. Include nearby
+      // fragments for camera clearance without changing tactical sight lines.
+      for (const {mesh, bounds} of nearby) {
+        if (ray.ray.intersectsBox(bounds)) candidates.push(mesh);
+      }
+      ray.intersectObjects(candidates, false, this.raycastHits);
       const hit = this.raycastHits[0];
-      const available = hit ? Math.max(0.05, hit.distance - 0.15) : length;
+      let free = hit?.distance ?? length;
+      // A one-sided face can be visible only from the camera end.
+      ray.set(visual.eye.clone().addScaledVector(offset, length), offset.clone().negate());
+      this.raycastHits.length = 0;
+      ray.intersectObjects(candidates, false, this.raycastHits);
+      for (const reverse of this.raycastHits) free = Math.min(free, length - reverse.distance);
+      const available = free < length ? Math.max(0.05, free - 0.15) : length;
       if (available > clearance) {
         clearance = available;
         this.camera.position.copy(visual.eye).addScaledVector(offset, clearance);

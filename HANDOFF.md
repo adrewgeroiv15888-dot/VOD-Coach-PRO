@@ -71,4 +71,10 @@ Windows CI для c7e0c7e прошёл, 261 passed и 8 skipped. Ссылка и
 - [x] Архив VOD_agents.zip доступен по четвёртой ссылке из приватных VOD_CODEX_LINKS.txt и VOD_PRIVATE_HANDOFF.txt. Код проверки найти через git log -1 --format=%H -- tools/uitest/agent_assets.py. Не публиковать архивы, экспорт и ссылки.
 - [x] В /tmp/agents5 архив agents.zip распакован в csgo, добавлен gameinfo.gi. Для воспроизведения на Linux Source 2 Viewer CLI 21.2 упаковал эту папку через --vpk_create в game/csgo/pak01_dir.vpk с --vpk_create_chunk_size 100. Карта в game/csgo/maps. Проверка на локальном сервере с CLI командой python tools/uitest/agent_assets.py PORT /tmp/agents5. В новой среде временные файлы восстановить из архивов.
 - [ ] Проверить на полной Windows-установке CS2, включая экспорт самой карты. На неполном наборе Mirage 342 разных отсутствующих VMAT. Не просить повторно VOD_agents.zip. Отдельно проверить соответствие поз, масштаб и оружие.
-- [ ] После теста соседней стены воспроизвести на реальной Mirage R13, nin9, startTick + 600. Кадры /tmp/agents5/final1.png и final13.png, сценарий final.py. В новой среде потребуется восстановить временные файлы.
+- [x] Перекрытие камеры в R13 исправлено. Контрольные изображения в текущей среде находятся в /workspace/shared/Mirage-R13-before.png и Mirage-R13.png.
+
+### Этап 5 · камера Mirage после d7d3b42
+
+- [x] Chromium, реальный protobuf и экспорт Mirage. При подготовленных файлах в тесте адреса карты и моделей задавались через Playwright. nin9, раунды 1 и 13, +600 тиков. Обзор перекрывал n0_lr0_agg_merge_marble_01_0_fragment27. Камера проверяет близкие объединённые меши и односторонние грани с обеих сторон. Подтверждено скриншотом R13. 32 ответа по моделям и PNG без HTTP-ошибок.
+- [x] Ключ кеша зависит от имён, размеров и mtime общих pak01_*.vpk. После добавления пакетов устаревшая геометрия без материалов не используется. 52 теста pytest, Ruff, node follow-camera.test.mjs, TypeScript, Vite прошли. Тест камеры включён в Windows workflow. SHA через git log -1 --format=%H -- tools/cs2-replay-viewer/frontend/follow-camera.test.mjs.
+- [ ] Проверить материалы Mirage с полной библиотекой CS2. Пока 342 VMAT отсутствуют. Не считать сцену готовой по видимости игроков. Проверить плавность движения камеры у стен, удержание оружия и анимации на Windows.
