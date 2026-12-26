@@ -864,6 +864,8 @@ func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 	}
 	if r.currentRound.FreezetimeEndTick == 0 {
 		r.discardFreezeCombat()
+		// Freeze-only substitutes never entered a live round.
+		clear(r.roundPlayers)
 	}
 	r.currentRound.FreezetimeEndTick = p.CurrentFrame()
 	r.captureBuys(p)
@@ -890,6 +892,7 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 		default:
 			continue
 		}
+		r.roundPlayers[r.playerID(player)] = true
 		buy := PlayerBuy{
 			SteamID: r.playerID(player), Name: player.Name, Team: team,
 			Money: player.Money(), EquipmentValue: player.EquipmentValueFreezeTimeEnd(),
@@ -2319,6 +2322,22 @@ func (info *PlayerInfo) applyStats(stats *playerStatTracker) {
 	info.FlashAssists = stats.flashAssists
 }
 
+// A bot seen only during freeze time has no scoreboard entry. Its frames
+// would otherwise create a phantom participant during 2D normalization.
+func (r *frameRecorder) dropFreezeOnlyBotFrames() {
+	if len(r.bots) == 0 {
+		return
+	}
+	kept := r.playerFrames[:0]
+	for i := range r.playerFrames {
+		id := r.playerFrames[i].SteamID
+		if id < 1<<62 || r.playerTotalRounds[id] > 0 {
+			kept = append(kept, r.playerFrames[i])
+		}
+	}
+	r.playerFrames = kept
+}
+
 func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	r.closeDroppedEquipment(r.maxTick)
 	replay := &ReplayData{}
@@ -2348,6 +2367,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	replay.DroppedEquipment = r.droppedEquipment
 	// Keep playback padding separate from combat credits.
 	replay.Rounds = clampRoundEndTicks(r.rounds)
+	r.dropFreezeOnlyBotFrames()
 	replay.PlayerFrames = r.playerFrames
 	seenPlayers := make(map[uint64]bool)
 

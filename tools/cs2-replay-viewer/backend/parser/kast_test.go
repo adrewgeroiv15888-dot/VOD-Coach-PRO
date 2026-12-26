@@ -1,8 +1,11 @@
 package parser
 
 import (
-	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	"testing"
+
+	demoinfocs "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs"
+	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
+	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 )
 
 func TestKASTCreditsTradedVictimsOnly(t *testing.T) {
@@ -38,5 +41,41 @@ func TestFreezeRestartPreservesEarlierRounds(t *testing.T) {
 	r.playerStats[1].deaths++
 	if r.priorStats[1].deaths != 1 {
 		t.Fatal("live stats aliased rollback state")
+	}
+}
+
+func TestOnlyLiveBotsReachReplay(t *testing.T) {
+	r := frameRecorder{}
+	inactive := r.playerID(&common.Player{IsBot: true})
+	live := r.playerID(&common.Player{IsBot: true})
+	r.playerTotalRounds = map[uint64]int{live: 1}
+	r.playerFrames = []PlayerFrame{{SteamID: inactive}, {SteamID: live}, {SteamID: 42}}
+	r.dropFreezeOnlyBotFrames()
+	if len(r.playerFrames) != 2 || r.playerFrames[0].SteamID != live || r.playerFrames[1].SteamID != 42 {
+		t.Fatal("filter must keep live bots and human frames")
+	}
+}
+
+type damageClock struct{ demoinfocs.Parser }
+
+func (damageClock) CurrentFrame() int { return 100 }
+
+func TestUtilityDamageUsesVictimAndRemainingHealth(t *testing.T) {
+	r := frameRecorder{
+		currentRound: &RoundData{RoundNumber: 2},
+		playerStats:  map[uint64]*playerStatTracker{},
+		damageMap:    map[uint64]map[uint64]int{},
+	}
+	hit := events.PlayerHurt{
+		Attacker:     &common.Player{SteamID64: 1, Team: common.TeamTerrorists},
+		Player:       &common.Player{SteamID64: 2, Team: common.TeamCounterTerrorists},
+		Weapon:       &common.Equipment{Type: common.EqHE},
+		HealthDamage: 70, HealthDamageTaken: 12,
+	}
+	r.recordPlayerHurt(hit, damageClock{})
+	r.recordPlayerHurt(hit, damageClock{})
+	a, v := r.playerStats[1], r.playerStats[2]
+	if a.totalDamage != 12 || a.utilityDamage != 12 || a.utilityDamageTaken != 0 || v == nil || v.utilityDamageTaken != 12 {
+		t.Fatal("duplicate, overkill or utility recipient attribution error")
 	}
 }
