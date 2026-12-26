@@ -1,3 +1,4 @@
+import { roundEntryTick } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
 import { ReplayScene } from '$lib/renderer/ReplayScene';
 import { ReplayDataSchema, type PlayerFrame, type ReplayData } from '$lib/types/replay/replay_pb';
@@ -489,8 +490,8 @@ function setRound(roundNumber: number) {
   const round = replay?.rounds.find(r => r.roundNumber === roundNumber);
   if (!round) return;
   clip=null;activeRound = roundNumber;
-  stopSounds(); audioCursor = round.startTick;
-  setTick(round.startTick); syncVoice(true);
+  stopSounds(); audioCursor = roundEntryTick(round, framesByPlayer.values(), tickRate);
+  setTick(audioCursor); syncVoice(true);
 }
 
 async function loadReplay(demoPath: string, matchId = '') {
@@ -603,7 +604,7 @@ async function loadReplay(demoPath: string, matchId = '') {
         throw Error('Эпизод не соответствует игроку или раунду этой демки');
       clip={start,end,event:requestedTick};
       setTick(start);selectPlayer(id);
-    }else setTick(Number.isFinite(requestedTick)&&requestedTick>0?requestedTick:(firstRound?.startTick||0));
+    }else setTick(Number.isFinite(requestedTick)&&requestedTick>0?requestedTick:(firstRound ? roundEntryTick(firstRound, framesByPlayer.values(), tickRate) : 0));
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 

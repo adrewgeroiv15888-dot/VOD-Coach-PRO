@@ -101,3 +101,6 @@ Windows CI для c7e0c7e прошёл, 261 passed и 8 skipped. Ссылка и
 
 ### После 6225272 — программный WebGL
 Ветка feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/src/lib/renderer/map-bitmaps.ts. Проверки в PROJECT_STATUS.md. В /tmp/run10 исходный i, промежуточный inferno.out, окончательный final-inferno.out, отдельные .rss (сумма RSS дочерних Chromium в КиБ, возможен двойной учёт общих страниц), optimized.py, suite.sh и шесть PB. Следующее действие — сверить ticks и кадры, отличать таймаут от успеха. Маршруты подготовки подставляют только ссылки локальных экспортов, для Windows требуется отдельный прогон.
+
+### После b21b75b — вход в раунд
+feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/src/lib/replay/rounds.ts. Проверки в PROJECT_STATUS.md. Успешные логи /tmp/run10/round-nuke.out и final-inferno.out, снимки в /workspace/shared/*-optimized.png. Проверить оставшиеся четыре прогона, отдельно смотреть визуальную позицию камеры после паузы.
