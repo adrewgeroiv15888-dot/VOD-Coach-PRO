@@ -110,3 +110,6 @@ feature/full-commercial-release, коммит через git log -1 -- tools/cs2
 
 ### После 40ff7cb — синхронизация HUD
 Ветка feature/full-commercial-release, SHA через git log -1 -- tools/cs2-replay-viewer/src/lib/replay/index.ts. Прогон /tmp/run10/active-nuke.out и shared/active-{before,after}-play.png. Проверки в PROJECT_STATUS.md. Следующее действие — профилировать скорость реального воспроизведения 1/2/4/8× на GPU Windows, проверить пропуски клипов и неизвестные модели гранат Dust2. На SwiftShader подтверждены движение и пауза, не плавность. Облачные тесты использовали прямые ссылки на локальную карту и модели вместо вызовов подготовки.
+
+### После 4c070ac — обработка классов гранат
+feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/backend/parser/projectile_class_test.go. Результаты в PROJECT_STATUS.md, /tmp/run10/dust11.pb и /tmp/nades11log. Для старых временных проверок с ручным подключением кеша учитывать v8 и поддержку чтения v7. Следующий шаг — сверить частоту тиков при переключении скоростей и перемотке.

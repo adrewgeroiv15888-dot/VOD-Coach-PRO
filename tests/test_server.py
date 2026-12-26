@@ -1,8 +1,7 @@
 import time
 
 from fastapi.testclient import TestClient
-from conftest import kill, make
-from test_core import awp_match, weak_opening_match
+from test_core import weak_opening_match
 
 from vodcoach.server import create_app
 from vodcoach.store import Store
@@ -62,7 +61,8 @@ def test_errors_are_reported_not_swallowed(tmp_path):
 
 def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatch):
     from pathlib import Path
-    import vodcoach.server as server
+
+    from vodcoach import server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
     bundle = tmp_path / "bundle"
@@ -85,7 +85,7 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
             cache = Path(args[args.index("-o") + 1])
             scene = cache / "maps" / "de_mirage.gltf"
             scene.parent.mkdir(parents=True, exist_ok=True)
-            scene.write_text('{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}', encoding="utf-8")
+            scene.write_text('{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],"images":[{"uri":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}', encoding="utf-8")
             self.returncode = 0
 
         def communicate(self, timeout=None):
@@ -111,7 +111,7 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
             break
         time.sleep(0.02)
     assert status["status"] == "ready"
-    assert status["url"].endswith(f"/maps/de_mirage.gltf")
+    assert status["url"].endswith("/maps/de_mirage.gltf")
     assert len(calls) == 1
 
     cached = c.post("/api/3d-viewer/map", json={
@@ -152,7 +152,7 @@ def test_faceit_lookup_without_key_is_optional(tmp_path):
 
 
 def test_ollama_model_discovery_ignores_untrusted_request_url(tmp_path, monkeypatch):
-    import vodcoach.server as server
+    from vodcoach import server
 
     requested = {}
     monkeypatch.setattr(server.llm, "list_models", lambda url: requested.update(url=url) or {"available": True, "models": [], "error": None})
@@ -167,7 +167,8 @@ def test_ollama_model_discovery_ignores_untrusted_request_url(tmp_path, monkeypa
 def test_3d_diagnostics_creates_temp_folder_for_compressed_demo(tmp_path, monkeypatch):
     import gzip
     from pathlib import Path
-    import vodcoach.server as server
+
+    from vodcoach import server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
     demo = tmp_path / "compressed.dem.gz"
@@ -193,7 +194,8 @@ def test_3d_diagnostics_creates_temp_folder_for_compressed_demo(tmp_path, monkey
 def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tmp_path, monkeypatch):
     import hashlib
     from pathlib import Path
-    import vodcoach.server as server
+
+    from vodcoach import server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
     bundle = tmp_path / "bundle"
@@ -244,8 +246,12 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
 
     # First-time deep links carry both match_id and source path. If no cache
     # exists yet, the server must parse and verify the source instead of 404.
-    cache_file = tmp_path / "app-data" / "data" / "3d_replay" / f"replay-{expected_match_id}-v7.pb"
-    cache_file.unlink()
+    cache_file = tmp_path / "app-data" / "data" / "3d_replay" / f"replay-{expected_match_id}-v8.pb"
+    legacy = cache_file.with_name(f"replay-{expected_match_id}-v7.pb")
+    cache_file.rename(legacy)
+    offline = c.post("/api/3d-viewer/parse", json={"match_id": expected_match_id})
+    assert offline.content == parsed.content
+    assert c.get(f"/api/3d-viewer/replay/{expected_match_id}").content == parsed.content
     history.db.execute("INSERT INTO analyses(match_id,steamid,source_path,payload) VALUES(?,?,?,?)",
                        (expected_match_id, "one", str(demo), "{}"))
     from_history = c.post("/api/3d-viewer/parse", json={"match_id": expected_match_id})
@@ -275,9 +281,9 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
 
 
 def test_database_location_copies_sqlite_and_telemetry_and_requires_restart(tmp_path, monkeypatch):
-    from pathlib import Path
     import sqlite3
-    import vodcoach.server as server
+
+    from vodcoach import server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
     app = server.create_app(Store(tmp_path / "current.sqlite"), loader=lambda p: weak_opening_match())
@@ -315,7 +321,8 @@ def test_demo_ai_cache_identity_requires_verified_match_id():
 def test_3d_voice_cache_reopens_without_source_or_extractor(tmp_path, monkeypatch):
     import json
     from pathlib import Path
-    import vodcoach.server as server
+
+    from vodcoach import server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
     match_id = "0123456789abcdef"
@@ -343,8 +350,8 @@ def test_3d_voice_cache_reopens_without_source_or_extractor(tmp_path, monkeypatc
 
 def test_3d_voice_cache_reports_empty_completed_extraction_without_source(tmp_path, monkeypatch):
     import json
-    from pathlib import Path
-    import vodcoach.server as server
+
+    from vodcoach import server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
     match_id = "0123456789abcdef"
@@ -360,7 +367,7 @@ def test_3d_voice_cache_reports_empty_completed_extraction_without_source(tmp_pa
 
 
 def test_3d_voice_without_cache_requires_source_demo(tmp_path, monkeypatch):
-    import vodcoach.server as server
+    from vodcoach import server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "app-data"))
     app = server.create_app(Store(tmp_path / "store.sqlite"), loader=lambda p: weak_opening_match())

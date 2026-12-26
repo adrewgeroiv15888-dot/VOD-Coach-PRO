@@ -921,6 +921,10 @@ func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p
 	}
 
 	nadeType := nadeTypeString(proj.WeaponInstance.Type)
+	// Projectiles already in flight at demo start can precede the model table.
+	if nadeType == "unknown" && proj.Entity != nil && proj.Entity.ServerClass() != nil {
+		nadeType = projectileClassType(proj.Entity.ServerClass().Name())
+	}
 	destroyTick := p.CurrentFrame()
 	detTick := destroyTick
 	fadeTick := getDestroyedProjectileFadeTick(nadeType, detTick, tickRateOrDefault(p))
@@ -2369,6 +2373,22 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	}
 
 	return replay
+}
+
+func projectileClassType(name string) string {
+	switch name {
+	case "CHEGrenadeProjectile":
+		return "hegrenade"
+	case "CSmokeGrenadeProjectile":
+		return "smoke"
+	case "CFlashbangProjectile":
+		return "flashbang"
+	case "CDecoyProjectile":
+		return "decoy"
+	default:
+		// Molotov and incendiary can share a class. Do not guess.
+		return "unknown"
+	}
 }
 
 func nadeTypeString(et common.EquipmentType) string {
