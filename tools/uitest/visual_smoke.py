@@ -11,7 +11,7 @@ from shutil import which
 from playwright.sync_api import expect, sync_playwright
 
 
-def verify(port):
+def verify(port, scaling=False):
     origin = f"http://127.0.0.1:{port}"
     cover = Path(__file__).resolve().parents[2] / "vodcoach/web/mirage.webp"
     errors = []
@@ -34,11 +34,23 @@ def verify(port):
         page.wait_for_function(
             'analysis?.map_name==="de_mirage" && allSnapshots.length>0', timeout=120000
         )
-        for width, height in [(1366, 768), (1920, 1080)]:
+        sizes = [(1280, 720), (1366, 768), (1920, 1080), (2560, 1440)]
+        if scaling:
+            sizes = [(1536, 864), (1280, 720)]
+            cdp = page.context.new_cdp_session(page)
+        for width, height in sizes:
             page.set_viewport_size({"width": width, "height": height})
+            if scaling:
+                scale = 1920 / width
+                cdp.send("Emulation.setDeviceMetricsOverride", {
+                    "width": width, "height": height, "deviceScaleFactor": scale, "mobile": False
+                })
+                assert page.evaluate("devicePixelRatio") == scale
+            print(f"Testing {width}x{height}", flush=True)
             for name in [
                 "review",
                 "profile",
+                "demo", "economy", "performance", "settings",
                 "weapons",
                 "utility",
                 "tactical",
@@ -52,6 +64,7 @@ def verify(port):
                 "replay",
                 "3d",
             ]:
+                print(name, flush=True)
                 page.locator(f'#nav [data-page="{name}"]').click()
                 pane = page.locator("#page-" + name)
                 expect(pane).to_be_visible()
@@ -84,6 +97,10 @@ def verify(port):
                     assert known > 0
                     expect(pane.locator(".side-rounds button")).to_have_count(known)
                 if name == "replay":
+                    expect(pane.locator("#replayRounds [aria-current=step]")).to_have_count(1)
+                if name in ("replay", "3d"):
+                    assert pane.evaluate("s=>s.scrollHeight<=s.clientHeight+1"), (name,width,"vertical")
+                if name == "replay":
                     expect(pane.locator(".map-hud-roster-player .life").first).to_be_visible()
                 if name == "history":
                     expect(pane.locator(".archive-summary")).to_be_visible()
@@ -98,6 +115,12 @@ def verify(port):
                     assert page.evaluate('window.tactical.roundRoles()[1] || null') == inherited
                     page.select_option('[data-assignment="CT"]', value="")
                 if name == "episodes":
+                    picker = pane.locator("#ti-categories select")
+                    picker.select_option(index=1)
+                    chosen = picker.input_value()
+                    visible = pane.locator(".ti-moment:visible [data-key-moment-tick]")
+                    assert visible.count() and visible.evaluate_all("(a,n)=>a.every(b=>b.dataset.round===n)", chosen)
+                    picker.select_option(index=0)
                     expect(
                         pane.locator(".ti-preview svg circle").first
                     ).to_be_attached()
@@ -127,6 +150,16 @@ def verify(port):
                     name,
                     width,
                 )
+        page.click('#nav [data-page="settings"]')
+        page.select_option("#ti-lang", "en")
+        page.select_option("#ti-theme", "contrast")
+        page.select_option("#ti-speed", "2")
+        page.click("#ti-fold")
+        page.reload()
+        expect(page.locator("#ti-fold")).to_have_attribute("aria-expanded", "false")
+        expect(page.locator("#ti")).to_have_attribute("data-theme", "contrast")
+        expect(page.locator('#nav [data-page="review"]')).to_have_attribute("aria-label", "Match Overview")
+        assert page.evaluate("replay2dSpeed") == 2
         browser.close()
         assert not errors, errors
 
@@ -134,4 +167,6 @@ def verify(port):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", type=int)
-    verify(parser.parse_args().port)
+    parser.add_argument("--scaling", action="store_true", help="Emulate 125%% and 150%% at Full HD")
+    args = parser.parse_args()
+    verify(args.port, args.scaling)

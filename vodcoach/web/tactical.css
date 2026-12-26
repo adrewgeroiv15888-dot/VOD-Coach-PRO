@@ -132,6 +132,7 @@
   padding: 0;
 }
 #ti #nav {
+  flex: none;
   display: flex !important;
   flex-direction: column;
   gap: 3px;
@@ -288,7 +289,7 @@
   background: var(--lift);
 }
 #ti .ti-box + .ti-grid,
-#ti .ti-box + .ti-box {
+#ti :not(.ti-grid, .match-stats) > .ti-box + .ti-box {
   margin-top: var(--gap);
 }
 #ti .ti-grid {
@@ -436,7 +437,7 @@
 #ti .hidden {
   display: none !important;
 }
-@media (max-height: 820px) {
+@media (max-height: 980px) {
   #ti #nav {
     gap: 1px;
   }
@@ -555,14 +556,6 @@
 #ti .ti-gun {
   vertical-align: middle;
 }
-#ti :is(#page-3d, #page-replay) > .intro {
-  display: flex;
-  align-items: center;
-  margin-bottom: 8px;
-}
-#ti :is(#page-3d, #page-replay) > .intro :is(p, h1, .eyebrow) {
-  display: none;
-}
 #ti #page-3d,
 #ti #page-replay {
   padding: 10px 14px !important;
@@ -599,7 +592,7 @@
   grid-template-columns: minmax(155px, 18%) minmax(0, 1fr) minmax(155px, 18%) !important;
 }
 #ti #page-replay .map-floor-panel .map-viewport {
-  height: clamp(332px, calc(100dvh - 368px), 810px);
+  height: max(325px, calc(100dvh - 333px));
   background: #0d1117;
   border-radius: 8px;
 }
@@ -615,10 +608,18 @@
 #ti #replayRounds {
   display: flex;
   gap: 4px;
-  flex-wrap: wrap;
+  position: relative;
+  min-width: 0;
+  overflow-x: auto;
+  flex-wrap: nowrap;
 }
 #ti #replayRounds button {
-  padding: 5px 8px;
+  min-width: 28px;
+  flex: 1 0 28px;
+  padding: 4px;
+  font-size: 12px;
+  border-radius: 5px !important;
+  box-shadow: inset 0 -2px var(--round-color, var(--edge));
 }
 #ti #mapDataNote:empty {
   display: none;
@@ -823,7 +824,7 @@
 }
 #ti .match-stats {
   display: grid;
-  grid-template-columns: 1fr 1.15fr;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.15fr);
   gap: var(--gap);
   margin-bottom: var(--gap);
 }
@@ -1330,10 +1331,90 @@
 
 #ti #page-3d #viewerFrame {
   width: 100%;
-  height: calc(100dvh - 132px) !important;
+  height: calc(100dvh - 78px) !important;
   min-height: 320px;
   border: 1px solid var(--edge);
   border-radius: 10px;
 
   display: block;
 }
+
+#ti #ti-context {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#ti #ti-context strong { font-size: 16px; }
+#ti .ti-map-tag {
+  border-left: 1px solid var(--edge);
+  padding-left: 14px;
+  color: var(--gold);
+  font-size: 12px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+#ti .ti-focus-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+#ti button:focus-visible, #ti input:focus-visible, #ti select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+#ti #close3d[hidden], #ti :is(#page-3d,#page-replay) > .intro { display:none !important; }
+#ti #page-3d > .card:has(#viewerFrame:not(.hidden)) {
+  padding: 0 !important;
+  margin: 0;
+  border: none !important;
+}
+#ti #page-replay > .card:has(#replayRounds) {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:7px 10px !important;
+  margin:6px 0 0;
+}
+#ti #page-replay .map-card { margin: 0; }
+#ti #page-replay h2 { margin:0; font-size:13px; }
+#ti #replayRounds { flex:1; }
+#ti #replayRounds .win { --round-color:#56c897; }
+#ti #replayRounds .loss { --round-color:#eb737d; }
+#ti #replayRounds button[aria-current=step] {
+  background:var(--orange) !important;
+  color:var(--base) !important;
+  box-shadow:none;
+}
+@media (max-height:820px) {
+  #ti .match-cover { padding-block: 14px; }
+  #ti .match-cover > .ti-row { margin-top: 8px; }
+  #ti .ti-box { padding: 12px !important; }
+  #ti .ti-kpis { margin: 8px 0; }
+  #ti #page-review { --gap:10px; }
+}
+
+#ti #ti-categories { gap: 6px; }
+#ti #ti-categories select { width:auto; margin-left:auto; }
+#ti #ti-categories output { color:var(--dim); font-size:12px; }
+#ti #ti-categories button { font-size:13px; padding:7px 10px; }
+#ti .table-wrap thead th { background:var(--sub); }
+#ti #ti-economy .table-wrap { max-height: 53dvh; }
+#ti #ti-economy thead th { position:sticky; top:0; z-index:1; }
+#ti #ti-economy tr[data-econ] td:nth-child(2) { font-weight:700; }
+#ti #ti-economy tr[data-econ=CT] td:nth-child(2) { color:var(--blue); }
+#ti #ti-economy tr[data-econ=T] td:nth-child(2) { color:var(--gold); }
+
+#ti #ti-display { margin-bottom:var(--gap); }
+#ti #ti-display label { flex:1 1 190px; color:var(--dim); }
+#ti #ti-display select { display:block; width:100%; margin:6px 0 10px; }
+#ti[data-theme=contrast] {
+  --base:#030507;
+  --sub:#090d12;
+  --lift:#283541;
+  --edge:#586676;
+  --fg:#fff;
+  --dim:#d3dce6;
+  --blue:#8dcaff;
+  --gold:#ffbf80;
+}
+#ti[data-theme=contrast] .ti-box { background:var(--sub) !important; }

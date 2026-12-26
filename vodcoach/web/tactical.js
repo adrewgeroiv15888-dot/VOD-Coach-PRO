@@ -44,9 +44,6 @@
   };
   for (const b of all("#nav [data-page]")) {
     const key = b.dataset.page;
-    b.title = names[key];
-    b.setAttribute("aria-label", names[key]);
-    b.lastElementChild.textContent = names[key];
     b.firstElementChild.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[key]}"/></svg>`;
   }
   q(".aim-mark").textContent = "V";
@@ -55,12 +52,67 @@
     "afterbegin",
     '<button id="ti-fold" title="Свернуть меню" aria-label="Свернуть меню" aria-expanded="true">☰</button><div id="ti-context"></div><button id="ti-open">＋ Импорт DEM</button>',
   );
-  q("#ti-fold").onclick = () => {
+  const navEnglish = {
+    review: "Match Overview", demo: "Demo Report", profile: "Player Stats",
+    weapons: "Weapons", utility: "Utility", economy: "Economy", tactical: "Tactics",
+    replay: "2D Replay", "3d": "3D Replay", coach: "AI Coach", episodes: "Key Moments",
+    compare: "Comparison", performance: "Development", training: "Training",
+    goals: "Goals", history: "History", knowledge: "Knowledge", settings: "Settings",
+  };
+  const display = document.createElement("article");
+  display.className = "ti-box";
+  display.id = "ti-display";
+  display.innerHTML = `<h2>Рабочее пространство</h2>
+    <div class="ti-row">
+      <label>Язык навигации<select id="ti-lang"><option value="ru">Русский</option><option value="en">English</option></select></label>
+      <label>Тема<select id="ti-theme"><option value="graphite">Графит</option><option value="contrast">Высокий контраст</option></select></label>
+      <label>Начальная скорость 2D<select id="ti-speed">${all(".replay-speed").map(b=>`<option value="${b.dataset.speed}">×${b.dataset.speed}</option>`).join("")}</select></label>
+    </div><small role="status">Настройки действуют на этом устройстве.</small>`;
+  q("#page-settings .intro").after(display);
+  const preference = key => {
+    try { return localStorage.getItem("ti." + key); } catch { return null; }
+  };
+  function save(key, value) {
+    try { localStorage.setItem("ti." + key, value); }
+    catch { display.querySelector("small").textContent = "Хранилище недоступно. Изменения действуют до перезагрузки."; }
+  }
+  let labels = names;
+  function applyDisplay() {
+    document.getElementById("ti").dataset.theme = q("#ti-theme").value;
+    labels = q("#ti-lang").value === "en" ? navEnglish : names;
+    for (const b of all("#nav [data-page]")) {
+      const label = labels[b.dataset.page];
+      b.title = b.lastElementChild.textContent = label;
+      b.setAttribute("aria-label", label);
+    }
+    const header = q("#ti-context strong");
+    if (header) header.textContent = labels[active];
+  }
+  for (const key of ["lang","theme","speed"]) {
+    const field = q("#ti-" + key);
+    const value = preference(key) || (key === "speed" ? "1" : field.value);
+    if ([...field.options].some(o=>o.value===value)) field.value = value;
+    field.onchange = () => {
+      save(key, field.value);
+      applyDisplay();
+      if (key === "speed") q(`.replay-speed[data-speed="${field.value}"]`)?.click();
+    };
+  }
+  applyDisplay();
+  if (preference("speed")) q(`.replay-speed[data-speed="${q("#ti-speed").value}"]`)?.click();
+  function toggleSidebar() {
     const folded = q("#appLayout").classList.toggle("folded");
     q("#ti-fold").setAttribute("aria-expanded", String(!folded));
     q("#ti-fold").title = folded ? "Развернуть меню" : "Свернуть меню";
     q("#ti-fold").setAttribute("aria-label", q("#ti-fold").title);
+  }
+  q("#ti-fold").onclick = () => {
+    toggleSidebar();
+    save("folded", String(q("#appLayout").classList.contains("folded")));
   };
+  if (preference("folded") === "true") toggleSidebar();
+  q("#ti-open").before(q("#close3d"));
+  q("#close3d").hidden = true;
   q("#ti-open").onclick = () => {
     page("review");
     q("#demoPath").focus();
@@ -378,7 +430,7 @@
       metrics({
         "K/D": p.kd,
         ADR: p.adr,
-        KAST: stats[selected]?.kast,
+        "KAST %": stats[selected]?.kast,
         Рейтинг: stats[selected]?.rating,
         Вклад: p.impact_score,
       }) +
@@ -870,7 +922,7 @@
         frame.set(p.steamid, p);
     }
     const line = frame.size && mapData ? radar([samples, ...[...frame.values()].map((p) => [p])], true) : "";
-    return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.player_name)}</strong><span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
+    return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.players?.[selected]?.name || analysis.player_name)}</strong><span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
   }
   function catalog(host) {
     let toolbar = q("#ti-categories");
@@ -917,18 +969,37 @@
                   ? 6
                   : 7;
     }
+    const picker = document.createElement("select");
+    picker.setAttribute("aria-label", "Эпизоды раунда");
+    picker.add(new Option("Все раунды", ""));
+    const rounds = new Map(cards.map(c => [c,c.querySelector("[data-key-moment-tick]")?.dataset.round]));
+    for (const n of new Set(rounds.values())) if (n) picker.add(new Option("Раунд " + n, n));
+    const total = document.createElement("output");
+    toolbar.append(picker, total);
+    let category = "0";
+    function filter() {
+      for (const x of toolbar.querySelectorAll("[data-cat]")) {
+        const active = x.dataset.cat === category;
+        x.classList.toggle("active", active);
+        x.setAttribute("aria-pressed", String(active));
+      }
+      for (const c of cards)
+        c.hidden = (picker.value !== "" && rounds.get(c) !== picker.value) ||
+          (category !== "0" && ![c.dataset.category, ...c.dataset.tags.split(",")].includes(category));
+      const visible = cards.filter(c => !c.hidden).length;
+      total.textContent = visible + " / " + cards.length;
+      q("#ti-no-events")?.remove();
+      if (!visible && cards.length)
+        host.insertAdjacentHTML("beforeend", '<p id="ti-no-events">Нет эпизодов по выбранным фильтрам.</p>');
+    }
+    picker.onchange = filter;
     toolbar.onclick = (e) => {
       const b = e.target.closest("[data-cat]");
       if (!b) return;
-      for (const x of toolbar.children) x.classList.toggle("active", x === b);
-      for (const c of cards)
-        c.hidden =
-          b.dataset.cat !== "0" &&
-          ![c.dataset.category, ...c.dataset.tags.split(",")].includes(b.dataset.cat);
-      q("#ti-no-events")?.remove();
-      if (!cards.some((c) => !c.hidden))
-        host.insertAdjacentHTML("beforeend", '<p id="ti-no-events">Нет эпизодов этой категории.</p>');
+      category = b.dataset.cat;
+      filter();
     };
+    filter();
   }
   function versus(a, b) {
     const first = new Map(),
@@ -1000,17 +1071,19 @@
   }
   function economy() {
     const rounds = analysis.rounds || [];
+    const buys = {full:"Полная закупка",force:"Форс",eco:"Эко",half:"Частичная закупка",pistol:"Пистолетный"};
+    const reasons = {bomb_detonated:"Взрыв бомбы",bomb_defused:"Обезвреживание",ct_win:"Победа CT",t_win:"Победа T",target_saved:"Время вышло",draw:"Ничья",ct_surrender:"CT сдались",t_surrender:"T сдались",unknown:"—"};
     const types = [...new Set(rounds.map((r) => r.own_buy).filter(Boolean))];
     const cards = types.map((type) => {
       const sample = rounds.filter((r) => r.own_buy === type && r.won != null);
       const wins = count(sample, (r) => r.won);
-      return box(type, row(ring(wins, sample.length), note("Побед " + wins + " из " + sample.length)));
+      return box(buys[type] ?? type, row(ring(wins, sample.length), note("Побед " + wins + " из " + sample.length)));
     });
     const data = rounds
       .map(
         (r) => `<tr data-econ="${esc(r.player_side)}">
      <td><button data-jump="${Number(r.round)}">R${Number(r.round)}</button></td>
-     ${[r.player_side, r.own_buy, r.own_equipment, r.enemy_buy, r.enemy_equipment, r.score?.join(" : "), r.win_reason].map((v) => "<td>" + esc(fmt(v)) + "</td>").join("")}</tr>`,
+     ${[r.player_side, buys[r.own_buy] ?? r.own_buy, r.own_equipment, buys[r.enemy_buy] ?? r.enemy_buy, r.enemy_equipment, r.score?.join(" : "), reasons[r.win_reason] ?? r.win_reason].map((v) => "<td>" + esc(fmt(v)) + "</td>").join("")}</tr>`,
       )
       .join("");
     return (
@@ -1334,8 +1407,12 @@
   function route(name) {
     if (active !== name) q("#page-" + name).scrollTop = 0;
     active = name;
+    q("#close3d").hidden = name !== "3d";
+    const map = String(analysis?.map_name || "").replace(/^de_/, "");
+    const player = analysis?.players?.[selected]?.name || analysis?.player_name;
     q("#ti-context").innerHTML =
-      `<span class="ti-hot">VOD　/</span>　${esc(names[name] || name)}　<small>${esc(analysis?.map_name)}　${esc(analysis?.player_name)}</small>`;
+      `<strong>${esc(labels[name] || name)}</strong>` +
+      (map ? `<span class="ti-map-tag">${esc(map)}</span><span class="ti-focus-name">${esc(player || "")}</span>` : "");
     for (const b of all("#nav button"))
       b.setAttribute("aria-current", b.dataset.page === name ? "page" : "false");
     if (name === "knowledge")
