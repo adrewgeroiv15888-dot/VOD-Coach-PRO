@@ -98,3 +98,6 @@ Windows CI для c7e0c7e прошёл, 261 passed и 8 skipped. Ссылка и
 
 ### После d00ef67 — семь экспортов завершены
 Ветка feature/full-commercial-release, коммит отчёта через git log -1 -- HANDOFF.md. См. PROJECT_STATUS.md. В /tmp/vod9 есть map/maps/de_mirage.gltf, de_*/maps/de_*.gltf для остальных, test.py, api.py, stats.py и browserlog. Кадры в shared/Mirage-textured-R{1,13}.png. Следующее действие — проверить воспроизведение с движением на реальном матче для тяжёлой сцены Inferno и замерить память. Для нового окружения использовать приватные ссылки, не переносить игровые файлы в Git.
+
+### После 6225272 — программный WebGL
+Ветка feature/full-commercial-release, коммит через git log -1 -- tools/cs2-replay-viewer/src/lib/renderer/map-bitmaps.ts. Проверки в PROJECT_STATUS.md. В /tmp/run10 исходный i, промежуточный inferno.out, окончательный final-inferno.out, отдельные .rss (сумма RSS дочерних Chromium в КиБ, возможен двойной учёт общих страниц), optimized.py, suite.sh и шесть PB. Следующее действие — сверить ticks и кадры, отличать таймаут от успеха. Маршруты подготовки подставляют только ссылки локальных экспортов, для Windows требуется отдельный прогон.

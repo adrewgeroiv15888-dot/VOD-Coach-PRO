@@ -61,6 +61,7 @@ import { getWeaponIconPath } from '$lib/equipment-icons';
 import { frameAt, indexFrames, lerpAngleDegrees, type FrameIndex } from '$lib/replay';
 import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
 import { SOURCE_UNIT_METERS, sourceToThree, sourceViewDirection } from './coordinates';
+import { CompactMapBitmaps, softwareRenderer } from './map-bitmaps';
 import { skipLightingTextures } from './map-materials';
 
 export type CameraMode = 'free' | 'follow' | 'player';
@@ -280,8 +281,14 @@ export class ReplayScene {
   private onCameraMovement: (() => void) | null = null;
   private readonly firstPersonFlashOverlay: Mesh<PlaneGeometry, MeshBasicMaterial>;
 
+  private readonly software: boolean;
+  private frameDirty = true;
+  private readonly drawnCamera = new Matrix4();
+  private readonly drawnProjection = new Matrix4();
+
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+    this.software = softwareRenderer(this.renderer.getContext());
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
@@ -294,6 +301,9 @@ export class ReplayScene {
     this.sunLight = new DirectionalLight(0xfff2dc, 1.25);
     this.sunLight.position.set(1000, 2200, 600);
     this.sunLight.castShadow = true;
+    // On CPU rasterizers cache the static world shadow. Moving actors must
+    // stay out of this pass to avoid leaving a shadow at their spawn point.
+    this.sunLight.shadow.autoUpdate = !this.software;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.bias = -0.00015;
     this.sunLight.shadow.normalBias = 0.025;
@@ -485,7 +495,7 @@ export class ReplayScene {
       body.add(...bodyParts);
       for (const part of bodyParts) {
         part.userData.steamId = player.steamId;
-        part.castShadow = true;
+        part.castShadow = !this.software;
         part.receiveShadow = true;
       }
       body.visible = false;
@@ -756,7 +766,7 @@ export class ReplayScene {
     model.add(cloneSkinnedModel(template.scene));
     model.traverse((object) => {
       if (object instanceof Mesh) {
-        object.castShadow = true;
+        object.castShadow = !this.software;
         object.receiveShadow = true;
         object.geometry = object.geometry.clone();
         object.material = Array.isArray(object.material)
@@ -825,6 +835,12 @@ export class ReplayScene {
       failedResource = resourceUrl;
     };
     const loader = new GLTFLoader(manager);
+    if (typeof createImageBitmap === 'function' && this.software) {
+      const images = new CompactMapBitmaps(manager);
+      images.setOptions({ colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      manager.addHandler(/\.png$/i, images);
+      this.assetReport.push('Программный рендер · текстуры карты до 512 px');
+    }
     if (this.analysisMode) loader.register(skipLightingTextures);
     let gltf;
     try {
@@ -869,7 +885,6 @@ export class ReplayScene {
       });
     }
     this.mapRoot = gltf.scene;
-    this.scene.add(gltf.scene);
     this.applyMapMaterialMode();
 
     this.mapColliders.length = 0;
@@ -887,6 +902,9 @@ export class ReplayScene {
     });
     await this.loadPhysicsColliders(url);
     this.buildColliderIndex();
+    // Avoid rendering the full world behind the loading screen while physics loads.
+    this.frameDirty = true;
+    this.scene.add(gltf.scene);
 
     const bounds = new Box3().setFromObject(gltf.scene);
     const size = bounds.getSize(new Vector3()).length();
@@ -900,6 +918,7 @@ export class ReplayScene {
     this.sunLight.shadow.camera.bottom = -shadowExtent;
     this.sunLight.shadow.camera.far = Math.max(3000, size * 2.5);
     this.sunLight.shadow.camera.updateProjectionMatrix();
+    this.sunLight.shadow.needsUpdate = true;
     this.sunLight.target.updateMatrixWorld();
     this.camera.far = Math.max(10_000, size * 4);
     this.camera.updateProjectionMatrix();
@@ -924,12 +943,14 @@ export class ReplayScene {
   }
 
   setSelectedNade(index: number): void {
+    this.frameDirty = true;
     this.selectedNade = index;
     this.updateUtilities();
   }
 
   setAnalysisMode(enabled: boolean): void {
     if (this.analysisMode === enabled) return;
+    this.frameDirty = true;
     this.analysisMode = enabled;
     this.applyMapMaterialMode();
   }
@@ -941,6 +962,7 @@ export class ReplayScene {
   }
 
   setSightSettings(visible: boolean, lengthSourceUnits: number, width: number, opacity: number): void {
+    this.frameDirty = true;
     this.showSightLines = visible;
     this.sightLineLength = Math.max(0.1, lengthSourceUnits * SOURCE_UNIT_METERS);
     this.sightLineOpacity = Math.max(0, Math.min(1, opacity));
@@ -959,6 +981,7 @@ export class ReplayScene {
     showC4: boolean,
     showDefuseKit: boolean
   ): void {
+    this.frameDirty = true;
     this.showDroppedWeapons = showWeapons;
     this.showDroppedUtility = showUtility;
     this.showDroppedC4 = showC4;
@@ -982,6 +1005,7 @@ export class ReplayScene {
     transparency: number
   ): void {
     this.showNoiseCircles = visible;
+    this.frameDirty = true;
     this.noiseForSelectedPlayer = selectedPlayerOnly;
     this.showCtNoiseCircles = showCtCircles;
     this.showTNoiseCircles = showTCircles;
@@ -1028,6 +1052,7 @@ export class ReplayScene {
   }
 
   private updateScene(): void {
+    this.frameDirty = true;
     if (!this.replay) return;
     const tickRate = this.replay.header?.tickRate || 64;
     for (const [steamId, visual] of this.playerVisuals) {
@@ -1943,7 +1968,7 @@ export class ReplayScene {
     const path = getWeaponIconPath(equipmentName);
     let texture = this.equipmentTextures.get(path);
     if (!texture) {
-      texture = this.equipmentTextureLoader.load(path);
+      texture = this.equipmentTextureLoader.load(path, () => { this.frameDirty = true; });
       this.equipmentTextures.set(path, texture);
     }
     const icon = new Sprite(new SpriteMaterial({
@@ -2182,6 +2207,7 @@ export class ReplayScene {
   }
 
   private resize(): void {
+    this.frameDirty = true;
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
     this.renderer.setSize(width, height, false);
@@ -2339,6 +2365,20 @@ export class ReplayScene {
 
   private render = (now = performance.now()): void => {
     this.moveFreeCamera(Math.min(0.1, this.clock.getDelta()));
+    // A paused software-rendered frame can take seconds. Do not enqueue
+    // identical views while waiting for input or asynchronous model loads.
+    if (this.software) {
+      this.camera.updateMatrix();
+      if (!this.frameDirty && !this.showSightLines &&
+          this.drawnCamera.equals(this.camera.matrix) &&
+          this.drawnProjection.equals(this.camera.projectionMatrix)) {
+        this.animationFrame = requestAnimationFrame(this.render);
+        return;
+      }
+      this.drawnCamera.copy(this.camera.matrix);
+      this.drawnProjection.copy(this.camera.projectionMatrix);
+      this.frameDirty = false;
+    }
     this.updateSightLines(now);
     for (const visual of this.playerVisuals.values()) {
       if (visual.healthBar.visible) visual.healthBar.quaternion.copy(this.camera.quaternion);
@@ -2411,7 +2451,13 @@ export class ReplayScene {
     });
     this.disposeObject(root);
     originalMaterials.forEach((material) => material.dispose());
-    textures.forEach((texture) => texture.dispose());
+    const bitmaps = new Set<ImageBitmap>();
+    for (const texture of textures) {
+      const image = (texture as Texture).image;
+      if (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) bitmaps.add(image);
+      texture.dispose();
+    }
+    bitmaps.forEach(image => image.close());
     this.analysisMaterials.clear();
   }
 
