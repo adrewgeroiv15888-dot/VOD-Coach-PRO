@@ -824,7 +824,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
             normalize_export_paths(scene)
             if not scene_valid(scene):
-                raise RuntimeError("Повреждена геометрия карты или отсутствуют ресурсы")
+                raise RuntimeError("Экспорт карты повреждён или нет привязанных цветовых текстур. Проверьте pak01_dir.vpk и части pak01_*.vpk в game\\csgo.")
             marker.write_text(map_name, encoding="utf-8")
             with map_preparation_lock:
                 map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "ready"}

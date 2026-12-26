@@ -110,3 +110,7 @@
 - [x] Локальная сверка прямых внешних VMAT из map_materials и их VTEX после объединения с прежними ресурсами. Отсутствующих файлов в этой выборке 0. VMAT/VTEX по картам — Mirage 356/668, Nuke 287/785, Ancient 203/363, Anubis 281/725, Cache 237/653, Inferno 341/809, Dust2 287/737.
 - [x] Source2Viewer-CLI экспорт AK-47 в GLB — 2 меша, 3 материала, 9 изображений. Предупреждение о csgo_weapon.vfx.
 - [ ] 552 ссылки вне индексов (516 _bakeresourcecache, 28 materials, 7 maps, 1 models). Проверить влияние на рендер. Полноценная визуальная проверка этих ресурсов в Replay не проводилась.
+
+### Кеш карт Replay — VERIFIED для проверки базовой текстуры
+- [x] Старый glTF Mirage без materials проходил проверку геометрии. Теперь scene_valid проверяет путь primitive → material → baseColorTexture → texture → image и наличие UV. Старый экспорт отклонён, новый принят. Ошибка экспорта указывает на общие пакеты CS2.
+- [x] 19 passed (test_replay_visual_pipeline, test_agent_texture_api, test_replay_crosscheck), Ruff прошёл. Временный TestClient с реальным CLI и локальными ресурсами — POST map preparing → ready, GET glTF 619 изображений. Из 375 материалов 373 имеют базовую текстуру. Это проверка наличия связей, не полноты шейдеров.
