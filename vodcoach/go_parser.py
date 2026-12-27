@@ -266,6 +266,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "pitch": float(frame.get("Pitch") or 0), "health": _metric(frame.get("Health")),
             "armor": _metric(frame.get("Armor")), "active_weapon": frame.get("Weapon") or None,
             "has_bomb": bool(frame.get("HasBomb")), "has_defuser": bool(frame.get("HasDefuseKit")),
+            "spotted_by": [str(v) for v in frame["SpottedBy"]] if isinstance(frame.get("SpottedBy"), list) else None,
+            "flash_active": frame.get("FlashActive"),
             "money": _metric(frame.get("Money")), "inventory": ", ".join(frame.get("Utilities") or []),
             "is_alive": bool(frame.get("IsAlive")),
         })

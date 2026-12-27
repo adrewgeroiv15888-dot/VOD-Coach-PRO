@@ -164,6 +164,8 @@ type TrajectoryPoint struct {
 }
 
 type PlayerFrame struct {
+	SpottedBy         []uint64
+	FlashActive       bool
 	Tick              int
 	SteamID           uint64
 	X                 float32
@@ -1583,7 +1585,8 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	defuseKitDrops := make([]PlayerFrame, 0)
 	defuseKitPickups := make([]PlayerFrame, 0)
 
-	for _, player := range p.GameState().Participants().All() {
+	participants := p.GameState().Participants().All()
+	for _, player := range participants {
 		id := r.playerID(player)
 		if id == 0 || (player.Team != common.TeamTerrorists && player.Team != common.TeamCounterTerrorists) {
 			continue
@@ -1613,6 +1616,38 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			Team:         int(player.Team),
 			HasDefuseKit: player.HasDefuseKit(),
 			Money:        player.Money(),
+		}
+		// Network spotting is not a ray trace. Preserve nil when the mask is
+		// unavailable so a missing sample cannot end a contact.
+		if frame.IsAlive {
+			frame.FlashActive = player.IsBlinded()
+			if pawn := player.PlayerPawnEntity(); pawn != nil {
+				var masks [2]uint64
+				var known [2]bool
+				for i, key := range []string{"m_bSpottedByMask.0000", "m_bSpottedByMask.0001"} {
+					if v, ok := pawn.PropertyValue(key); ok {
+						masks[i], known[i] = v.Any.(uint64)
+					}
+				}
+				if known[0] {
+					frame.SpottedBy = []uint64{}
+					for _, observer := range participants {
+						if observer == nil || observer.Team == player.Team || !observer.IsAlive() {
+							continue
+						}
+						slot := observer.EntityID - 1
+						if slot < 0 || slot >= 64 || !known[slot/32] {
+							frame.SpottedBy = nil
+							break
+						}
+						if masks[slot/32]&(uint64(1)<<uint(slot%32)) != 0 {
+							if id := r.playerID(observer); id != 0 {
+								frame.SpottedBy = append(frame.SpottedBy, id)
+							}
+						}
+					}
+				}
+			}
 		}
 		if eyePos, ok := player.PositionEyes(); ok {
 			frame.EyeX = float32(eyePos.X)

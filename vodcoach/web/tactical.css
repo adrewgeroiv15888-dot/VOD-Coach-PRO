@@ -1418,3 +1418,7 @@
   --gold:#ffbf80;
 }
 #ti[data-theme=contrast] .ti-box { background:var(--sub) !important; }
+#ti #ti-evidence article {display:flex;flex-direction:column;gap:10px;overflow-wrap:anywhere}
+#ti #ti-evidence article[hidden] {display:none}
+#ti #ti-evidence p {margin:0;line-height:1.45}
+#ti #ti-evidence small {margin-top:auto;color:var(--muted)}

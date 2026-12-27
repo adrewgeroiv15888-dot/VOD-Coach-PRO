@@ -767,6 +767,40 @@
       box.textContent = err.message;
     }
   }
+  function tacticalEvidence() {
+    const episodes = analysis.tactical_episodes || [];
+    if (!episodes.length) return "";
+    const names = new Map(), totals = new Map();
+    for (const e of episodes) {
+      names.set(e.kind, e.kind === "flash" ? "Флешки" : e.title);
+      totals.set(e.kind, (totals.get(e.kind) || 0) + 1);
+    }
+    const name = id => analysis.players?.[id]?.name || String(id);
+    return box("Тактические эпизоды",
+      '<select id="ti-kind" aria-label="Тип эпизода"><option value="">Все эпизоды · ' +
+      episodes.length + '</option>' + Array.from(names, ([key, title]) =>
+        `<option value="${esc(key)}">${esc(title)} · ${totals.get(key)}</option>`).join("") + '</select>' +
+      note("Дистанции в единицах карты по прямой. Отметка соперника не подтверждает прямую видимость. Сведения о противнике показаны для разбора демки.") +
+      '<div class="decision-list" id="ti-evidence">' + episodes.map((e, i) => {
+        const f = e.evidence, c = e.context;
+        const facts = [
+          e.participants.map(name).join(" · "), c.weapon, c.own_buy && "Закупка " + c.own_buy,
+          c.money != null && "$" + c.money,
+          f.own_alive != null && f.own_alive + " против " + f.enemy_alive,
+          f.nearest && name(f.nearest) + " в " + f.distance + " ед.",
+          f.spotted != null && (f.spotted ? "Соперник отмечен" : "Нет отметки на снимке"),
+          c.flash_active && "Действовала флешка", f.through_smoke && "Через дым",
+          f.grenades?.join(", "), f.site && "Плент " + f.site,
+          f.offset_s != null && f.offset_s + " с от установки", f.gap_s && "Интервал " + f.gap_s + " с",
+        ].filter(Boolean);
+        return `<article data-kind="${esc(e.kind)}"><b>R${Number(e.round)} · ${esc(e.side)} · ${esc(e.title)}</b>
+          <p>Факты · ${esc(facts.join(" / "))}</p>
+          <p>Вывод · ${esc(e.conclusion)}</p>
+          <p>Вопрос для проверки · ${esc(e.hypothesis)}</p>
+          <small>Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · снимок ${Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small>
+          <div><button data-tactic="${i}">2D</button> <button data-tactic="${i}" data-spatial="true">3D</button></div></article>`;
+      }).join("") + '</div>');
+  }
   function tactics() {
     const p = analysis.personal_stats || {},
       u = p.situations || {},
@@ -805,6 +839,7 @@
             go("episodes"),
         ),
       ) +
+      tacticalEvidence() +
       postplantView() +
       decisions()
     );
@@ -1510,6 +1545,13 @@
         .then(() => (out.textContent = "Сохранено локально"))
         .catch((e) => (out.textContent = e.message));
     }
+    if (b.dataset.tactic !== undefined) {
+      const e = analysis.tactical_episodes[Number(b.dataset.tactic)];
+      if (!e || String(e.player) !== String(selected)) return;
+      if (b.dataset.spatial) openRoundReplay(e.tick, e.round, e.player, e);
+      else jump2D(e, e.player);
+      return;
+    }
     if (b.dataset.decision) jump2D(analysis.decisions[b.dataset.decision]);
     if (b.dataset.film)
       openRoundReplay(analysis.decisions[b.dataset.film].tick, analysis.decisions[b.dataset.film].round);
@@ -1535,8 +1577,11 @@
     }
     if (e.target.id === "buySide")
       for (const a of all("[data-econ]")) a.hidden = !!e.target.value && a.dataset.econ !== e.target.value;
+    if (e.target.id === "ti-kind")
+      for (const card of all("#ti-evidence article"))
+        card.hidden = !!e.target.value && card.dataset.kind !== e.target.value;
     if (e.target.id === "decisionSide")
-      for (const a of all(".decision-list article"))
+      for (const a of all(".decision-list article[data-side]"))
         a.hidden = !!e.target.value && a.dataset.side !== e.target.value;
     if (["ti-search", "ti-result"].includes(e.target.id)) {
       for (const r of all("[data-verdict]"))

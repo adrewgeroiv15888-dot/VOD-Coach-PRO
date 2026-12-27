@@ -237,6 +237,9 @@ class Store:
         if "postplants" not in result and result.get("rounds"):
             from .analyzers.observations import postplants
             result["postplants"] = postplants(result)
+        if "tactical_episodes" not in result and result.get("rounds"):
+            from .analyzers.tactics import tactical_episodes
+            result["tactical_episodes"] = tactical_episodes(result)
         return result
 
     def demo_sources(self, match_id: str) -> list[str]:

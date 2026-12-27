@@ -64,6 +64,8 @@ class AnalysisResult:
 
         result["observations"] = observations(result)
         result["postplants"] = postplants(result)
+        from .analyzers.tactics import tactical_episodes
+        result["tactical_episodes"] = tactical_episodes(result)
         result["timeline"] = timeline(result)
         result["decisions"] = decisions(result)
         return result

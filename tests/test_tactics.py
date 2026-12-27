@@ -1,0 +1,163 @@
+from vodcoach.analyzers.tactics import tactical_episodes
+
+
+def frame(sid, tick, x, y=0, seen=None, side="CT"):
+    return {
+        "round": 1,
+        "tick": tick,
+        "steamid": sid,
+        "side": side,
+        "x": x,
+        "y": y,
+        "z": 0,
+        "is_alive": True,
+        "spotted_by": seen,
+    }
+
+
+def match():
+    return {
+        "steamid": "p",
+        "tick_rate": 64,
+        "rounds": [
+            {
+                "round": 1,
+                "start_tick": 0,
+                "freeze_end_tick": 64,
+                "end_tick": 512,
+                "player_side": "CT",
+            }
+        ],
+        "map_snapshots": [],
+    }
+
+
+def test_spotting_gap_is_not_occlusion_or_missing_samples():
+    r = match()
+    for t in range(64, 105, 8):
+        r["map_snapshots"].extend(
+            [
+                frame("p", t, 50),
+                frame("a", t, 0, 50),
+                frame("e", t, 0, 0, ["p", "a"] if t in (64, 104) else [], "T"),
+            ]
+        )
+    r["map_snapshots"].reverse()
+    pair, again = tactical_episodes(r)
+    assert pair["kind"] == "crossfire" and pair["evidence"]["angle_deg"] == 90
+    assert again["kind"] == "recontact" and again["evidence"]["previous_tick"] == 64
+    for p in r["map_snapshots"]:
+        if p["tick"] == 80:
+            p["spotted_by"] = None
+    assert [x["kind"] for x in tactical_episodes(r)] == ["crossfire"]
+    r["map_snapshots"] = [p for p in r["map_snapshots"] if p["tick"] not in (80, 88)]
+    assert len(tactical_episodes(r)) == 1
+
+
+def test_support_uses_only_pre_death_frame_and_trade_in_same_round():
+    r = match()
+    r["map_snapshots"] = [
+        frame("p", 96, 0),
+        frame("a", 96, 300, 400),
+        frame("e", 96, 100, side="T"),
+        frame("a", 101, 0),
+    ]
+    r["kills"] = [
+        {
+            "round": 1,
+            "tick": 100,
+            "attacker": "e",
+            "victim": "p",
+            "attacker_side": "T",
+            "victim_side": "CT",
+        },
+        {
+            "round": 1,
+            "tick": 164,
+            "attacker": "a",
+            "victim": "e",
+            "attacker_side": "CT",
+            "victim_side": "T",
+        },
+    ]
+    (row,) = tactical_episodes(r)
+    assert row["evidence"]["distance"] == 500 and row["evidence"]["trade_s"] == 1
+    assert row["evidence"]["spotted"] is None
+    assert row["start"] == 64 and row["end"] == 420
+    r["kills"][1]["round"] = 2
+    assert "trade_s" not in tactical_episodes(r)[0]["evidence"]
+    r["kills"][0]["tick"] = 130
+    assert tactical_episodes(r) == []
+
+
+def test_rotation_requires_continuous_ct_samples_and_a_real_plant():
+    r = match()
+    r["bomb_events"] = [
+        {"event_type": "planted", "round": 1, "tick": 80, "x": 10, "y": 0, "z": 0}
+    ]
+    r["map_snapshots"] = [frame("p", t, 1610 - (t - 80) * 4) for t in range(80, 329, 8)]
+    (row,) = tactical_episodes(r)
+    assert row["kind"] == "rotation" and row["tick"] == 312
+    assert row["evidence"]["plant_tick"] == 80 and row["end"] == 512
+    r["map_snapshots"] = [p for p in r["map_snapshots"] if p["tick"] not in (160, 168)]
+    assert tactical_episodes(r) == []
+
+
+def test_flash_records_coincidence_not_an_assist():
+    r = match()
+    r["map_snapshots"] = [frame("p", 100, 0), frame("e", 100, 100, side="T")]
+    r["blind_events"] = [
+        {
+            "round": 1,
+            "tick": 100,
+            "fields": {"attacker_steamid": "p", "victim_steamid": "e", "duration": 1},
+        }
+    ]
+    r["kills"] = [
+        {
+            "round": 1,
+            "tick": 130,
+            "attacker": "a",
+            "victim": "e",
+            "attacker_side": "CT",
+            "victim_side": "T",
+        }
+    ]
+    (row,) = tactical_episodes(r)
+    assert row["kind"] == "flash" and row["evidence"]["kill_tick"] == 130
+    r["kills"][0]["tick"] = 165
+    assert tactical_episodes(r)[0]["evidence"]["kill_tick"] is None
+
+
+def test_no_advantage_with_incomplete_roster_or_same_tick_trade():
+    r = match()
+    r["map_snapshots"] = [
+        frame(s, 96, 10 * i, side="CT" if i < 5 else "T")
+        for i, s in enumerate("pabcdefghj")
+    ]
+    r["map_snapshots"][-1]["is_alive"] = False
+    r["kills"] = [
+        {
+            "round": 1,
+            "tick": 100,
+            "attacker": "e",
+            "victim": "a",
+            "attacker_side": "T",
+            "victim_side": "CT",
+        }
+    ]
+    assert tactical_episodes(r)[0]["kind"] == "parity"
+    r["kills"].append(
+        {
+            "round": 1,
+            "tick": 100,
+            "attacker": "b",
+            "victim": "e",
+            "attacker_side": "CT",
+            "victim_side": "T",
+        }
+    )
+    assert tactical_episodes(r) == []
+    r["kills"].pop()
+    r["map_snapshots"].pop()
+    assert tactical_episodes(r) == []

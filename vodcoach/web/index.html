@@ -777,13 +777,19 @@ function episodeWindow(item){
  const rd=analysis.rounds.find(r=>Number(r.round)===Number(item.round));
  const tick=Number(item.tick),rate=Number(analysis.tick_rate)||64;
  if(!rd||!Number.isFinite(tick)||tick<rd.start_tick||tick>rd.end_tick)throw Error("Эпизод вне границ раунда");
+ if(item.evidence && Number.isFinite(item.start) && Number.isFinite(item.end) && item.start<=tick && tick<=item.end)
+  return {tick,round:Number(rd.round),player:String(selected),start:Math.max(rd.start_tick,item.start),end:Math.min(rd.end_tick,item.end)};
  return {tick,round:Number(rd.round),player:String(selected),start:Math.max(rd.start_tick,tick-6*rate),end:Math.min(rd.end_tick,tick+5*rate)};
 }
 function openReplayAtTick(tick){return openRoundReplay(tick,null)}
-function openRoundReplay(tick,round,focus=selected){
+function openRoundReplay(tick,round,focus=selected,interval=null){
  const rd=analysis?.rounds.find(r=>(round==null||Number(r.round)===Number(round))&&r.start_tick<=Number(tick)&&r.end_tick>=Number(tick));
  if(!rd||!analysis.match_id)return;
  const query=new URLSearchParams({...episodeWindow({round:rd.round,tick}),match_id:analysis.match_id});
+ if(interval){
+  const bounds=episodeWindow(interval);
+  query.set("start",String(bounds.start));query.set("end",String(bounds.end));
+ }
  if(focus!=null)query.set("player",String(focus));
  const demo=replaySource();
  if(demo)query.set("demo",demo);
