@@ -7,7 +7,7 @@ type Rig = { weapon: string; root: Group; bones: (Object3D | undefined)[]; data:
 
 export class ViewModel {
   private scene = new Scene();
-  private camera = new PerspectiveCamera(60, 1, .01, 4);
+  private camera = new PerspectiveCamera(56, 1, .01, 4);
   private wanted = '';
   private generation = 0;
   private rig?: Rig;
@@ -19,9 +19,9 @@ export class ViewModel {
   request?: (weapon: string) => Promise<Manifest>;
 
   constructor(private invalidate: () => void, private disposeObject: (obj: Object3D) => void) {
-    const light = new DirectionalLight(0xfff6ec, 2);
+    const light = new DirectionalLight(0xffecd4, 2.45);
     light.position.set(-2, 4, 1);
-    this.scene.add(new AmbientLight(0xffffff, 1.5), light);
+    this.scene.add(new AmbientLight(0xdce9ff, 1.82), light);
     this.message.style.cssText = 'position:fixed;bottom:15%;left:50%;transform:translateX(-50%);background:#11151aee;color:#ffaa55;font:12px sans-serif;pointer-events:none;z-index:5';
     document.body.append(this.message);
   }
@@ -89,6 +89,7 @@ export class ViewModel {
       // Keep skinned meshes and joints under the same world transform.
       socket.add(gun);
       root.quaternion.set(-.5, .5, .5, .5);
+      root.position.set(.022, -.014, 0);
       const bones = data.names.map(name => arms.getObjectByName(name));
       this.rig = { weapon, root, data, bones };
       this.scene.add(root);
@@ -120,6 +121,8 @@ export class ViewModel {
       bone.position.fromArray(frame, index * 7).multiplyScalar(.0254);
       bone.quaternion.fromArray(frame, index * 7 + 3).normalize();
     });
+    // Retain a stable horizontal weapon footprint in a wide replay pane.
+    this.camera.fov = 2 * Math.atan(Math.tan(28 * Math.PI / 180) * Math.min(1, (16/9) / aspect)) * 180 / Math.PI;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     const clear = renderer.autoClear;

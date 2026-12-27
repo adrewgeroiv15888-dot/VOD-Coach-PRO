@@ -1,3 +1,5 @@
+import './pov.css';
+import { layout, paintPov } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
 import { ReplayClock } from '$lib/replay/clock';
 import { hudFrameAt, indexFrames } from '$lib/replay';
@@ -192,7 +194,7 @@ function updateBroadcastHud(force = false) {
   const iconFiles: Record<string, string> = {
     ak47: 'ak47.svg', awp: 'awp.svg', m4a1: 'm4a1.svg', m4a1s: 'm4a1_silencer.svg',
     m4a1_silencer: 'm4a1_silencer.svg', m4a4: 'm4a1.svg', deagle: 'deagle.svg',
-    glock: 'glock.svg', glock18: 'glock.svg', usp: 'usp_silencer.svg', usp_silencer: 'usp_silencer.svg',
+    glock: 'glock.svg', glock18: 'glock.svg', usp: 'usp_silencer.svg', usps: 'usp_silencer.svg', usp_silencer: 'usp_silencer.svg',
     p2000: 'p2000.svg', hkp2000: 'p2000.svg', p250: 'p250.svg', ssg08: 'ssg08.svg',
     famas: 'famas.svg', galilar: 'galilar.svg', aug: 'aug.svg', sg556: 'sg556.svg',
     mp9: 'mp9.svg', mac10: 'mac10.svg', ump45: 'ump45.svg', mp7: 'mp7.svg',
@@ -218,6 +220,8 @@ function updateBroadcastHud(force = false) {
       '" alt="' + escapeHtml(label) + '" title="' + escapeHtml(label) + '">' :
       '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
   };
+  paintPov(replay.header?.mapName ?? '', selectedPlayer ? hudFrames.get(selectedPlayer) : null,
+    hudFrames.values(), itemIcon, () => updateBroadcastHud(true));
   const renderTeam = (team: number) => replay!.players
     .map(p => ({ player: p, frame: hudFrames.get(p.steamId) ?? null }))
     .filter(x => x.frame !== null && x.frame.team === team)
@@ -476,6 +480,8 @@ function setCamera(mode: 'free' | 'follow' | 'player') {
   $('free').classList.toggle('active', mode === 'free');
   $('follow').classList.toggle('active', mode === 'follow');
   $('pov').classList.toggle('active', mode === 'player');
+  layout(mode === 'player');
+  updateBroadcastHud(true);
   canvas.focus();
 }
 
@@ -490,7 +496,7 @@ for(const panel of [$('hud-ct-list'),$('hud-t-list')]){
 function selectPlayer(id: bigint | null) {
   selectedPlayer = id; updateBroadcastHud(true);syncVoice(true);
   playerSelect.value = id === null ? '' : id.toString();
-  if (id !== null) setCamera('follow'); else setCamera('free');
+  if (id !== null) setCamera($('pov').classList.contains('active') ? 'player' : 'follow'); else setCamera('free');
 }
 
 function setRound(roundNumber: number) {

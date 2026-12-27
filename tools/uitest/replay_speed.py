@@ -85,6 +85,16 @@ def check(page, args):
                 raise AssertionError(f"Lost player or tick in {mode} at {tick}")
             if not page.locator(f"#{mode}").evaluate("button => button.classList.contains('active')"):
                 raise AssertionError(f"Could not switch camera to {mode}")
+            if mode == "pov":
+                for layout, teams in (("clean", False), ("cast", True), ("game", False)):
+                    page.select_option("#pov-layout", layout)
+                    if page.locator("#hud-ct-roster").is_visible() != teams:
+                        raise AssertionError(f"Incorrect team visibility for {layout}")
+                    if page.input_value("#player") != selection or int(page.input_value("#tick")) != tick:
+                        raise AssertionError(f"Lost selection or tick switching to {layout}")
+                page.wait_for_function("!document.body.innerText.includes('POV · загрузка')")
+            elif page.locator("#pov-layout").is_visible() or page.locator("#pov-game").is_visible():
+                raise AssertionError("POV overlay remained visible after leaving first person")
             page.screenshot(path=args.camera_frames / f"{index}-{mode}-{tick}.png")
     for speed in [1, 2, 4, 8]:
         result = page.evaluate(MEASURE, {"speed": speed, "start": start})

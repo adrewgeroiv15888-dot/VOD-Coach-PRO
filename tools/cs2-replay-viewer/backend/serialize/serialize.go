@@ -193,6 +193,8 @@ func convertFrame(f *parser.PlayerFrame) *pb.PlayerFrame {
 		HasBomb:        f.HasBomb,
 		IsReloading:    f.IsReloading,
 		ZoomLevel:      int32(f.ZoomLevel),
+		Magazine:       f.Magazine,
+		Reserve:        f.Reserve,
 		EyeX:           f.EyeX,
 		EyeY:           f.EyeY,
 		EyeZ:           f.EyeZ,

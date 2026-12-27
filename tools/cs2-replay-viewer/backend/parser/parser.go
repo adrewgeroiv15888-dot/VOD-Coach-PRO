@@ -164,34 +164,35 @@ type TrajectoryPoint struct {
 }
 
 type PlayerFrame struct {
-	Tick           int
-	SteamID        uint64
-	X              float32
-	Y              float32
-	Z              float32
-	Yaw            float32
-	Pitch          float32
-	Health         int
-	Armor          int
-	Weapon         string
-	IsAlive        bool
-	Utilities      []string
-	HasBomb        bool
-	IsReloading    bool
-	ZoomLevel      int
-	EyeX           float32
-	EyeY           float32
-	EyeZ           float32
-	HasEyePosition bool
-	IsDucking      bool
-	OnGround       bool
-	VelocityX      float32
-	VelocityY      float32
-	VelocityZ      float32
-	HasVelocity    bool
-	Team           int
-	HasDefuseKit   bool
-	Money          int
+	Tick              int
+	SteamID           uint64
+	X                 float32
+	Y                 float32
+	Z                 float32
+	Yaw               float32
+	Pitch             float32
+	Health            int
+	Armor             int
+	Weapon            string
+	IsAlive           bool
+	Utilities         []string
+	HasBomb           bool
+	IsReloading       bool
+	ZoomLevel         int
+	Magazine, Reserve *int32
+	EyeX              float32
+	EyeY              float32
+	EyeZ              float32
+	HasEyePosition    bool
+	IsDucking         bool
+	OnGround          bool
+	VelocityX         float32
+	VelocityY         float32
+	VelocityZ         float32
+	HasVelocity       bool
+	Team              int
+	HasDefuseKit      bool
+	Money             int
 }
 
 type FlashEvent struct {
@@ -1635,6 +1636,22 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 				if v, ok := wep.Entity.PropertyValue("m_bInReload"); ok {
 					if reloading, valid := v.Any.(bool); valid {
 						frame.IsReloading = reloading
+					}
+				}
+				if isShootingWeapon(wep) {
+					if v, ok := wep.Entity.PropertyValue("m_iClip1"); ok {
+						if count, valid := v.Any.(uint32); valid && count <= 1000 {
+							ammo := int32(count)
+							frame.Magazine = &ammo
+						}
+					}
+					for _, field := range []string{"m_pReserveAmmo.0000", "m_iPrimaryReserveAmmoCount"} {
+						if v, ok := wep.Entity.PropertyValue(field); ok {
+							if count, valid := v.Any.(int32); valid && count >= 0 {
+								frame.Reserve = &count
+								break
+							}
+						}
 					}
 				}
 				if player.IsScoped() {

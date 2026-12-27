@@ -120,6 +120,8 @@ message PlayerFrame {
   bool has_defuse_kit = 25;
   int32 money = 26;
   int32 zoom_level = 27;
+  optional int32 magazine = 28;
+  optional int32 reserve = 29;
 }
 
 message FlashEvent {

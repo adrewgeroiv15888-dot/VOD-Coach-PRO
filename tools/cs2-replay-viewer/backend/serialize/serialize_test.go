@@ -20,7 +20,7 @@ func TestReplayDataToProtoRoundTrip(t *testing.T) {
 		Noises:           []parser.NoiseEvent{{Tick: 320, EndTick: 325, SteamID: 76561198000000001, X: 1, Y: 2, Z: 3, Radius: 500, NoiseType: "shooting"}},
 		Bombs:            []parser.BombEvent{{Tick: 400, EventType: "plant", PlayerSteamID: 76561198000000001, Site: "A", HasKit: true, X: 10, Y: 20, Z: 30}},
 		DroppedEquipment: []parser.DroppedEquipment{{StartTick: 410, EndTick: 500, EquipmentName: "ak47", Category: "weapon", X: 5, Y: 6, Z: 7}},
-		PlayerFrames:     []parser.PlayerFrame{{Tick: 300, SteamID: 76561198000000001, X: 1, Y: 2, Z: 3, Yaw: 90, Pitch: -5, Health: 100, Armor: 100, Weapon: "ak47", IsAlive: true, Utilities: []string{"smoke", "flash"}, HasBomb: true, IsReloading: true, ZoomLevel: 1, EyeX: 1.1, EyeY: 2.1, EyeZ: 3.1, HasEyePosition: true, IsDucking: true, OnGround: true, VelocityX: 100, VelocityY: 20, VelocityZ: 0, Team: 2, HasDefuseKit: true, Money: 4200}},
+		PlayerFrames:     []parser.PlayerFrame{{Tick: 300, SteamID: 76561198000000001, X: 1, Y: 2, Z: 3, Yaw: 90, Pitch: -5, Health: 100, Armor: 100, Weapon: "ak47", IsAlive: true, Utilities: []string{"smoke", "flash"}, HasBomb: true, IsReloading: true, ZoomLevel: 1, Magazine: new(int32), Reserve: nil, EyeX: 1.1, EyeY: 2.1, EyeZ: 3.1, HasEyePosition: true, IsDucking: true, OnGround: true, VelocityX: 100, VelocityY: 20, VelocityZ: 0, Team: 2, HasDefuseKit: true, Money: 4200}},
 	}
 
 	encoded, err := ReplayDataToProto(input)
@@ -64,6 +64,9 @@ func TestReplayDataToProtoRoundTrip(t *testing.T) {
 	}
 	if len(got.GetFrames()) != 1 || !got.GetFrames()[0].GetIsReloading() || got.GetFrames()[0].GetZoomLevel() != 1 || got.GetFrames()[0].GetVelocityX() != 100 || !got.GetFrames()[0].GetHasEyePosition() {
 		t.Fatalf("player frame fields were not preserved: %+v", got.GetFrames())
+	}
+	if f := got.GetFrames()[0]; f.Magazine == nil || *f.Magazine != 0 || f.Reserve != nil {
+		t.Fatal("empty magazine must remain distinct from unknown reserve")
 	}
 }
 

@@ -1,0 +1,22 @@
+#pov-game {display:none;pointer-events:none;position:absolute;inset:0;color:#ffdd9b;font:700 clamp(16px,2.1vw,34px)/1 Arial,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 1px 5px #000}
+#pov-game[data-side=CT]{color:#bfe7ff}
+.stage[data-pov=game] #pov-game:not([hidden]){display:block;background:linear-gradient(transparent 78%,#070b123d)}
+.stage[data-pov=game] :is(.hud-roster,.hud-team-label,.hud-event,.hud-round),
+.stage[data-pov=clean] :is(.hud-roster,.hud-top,.hud-killfeed,#pov-aim){display:none!important}
+.stage[data-pov=game] .hud-top{width:auto!important;min-width:0!important;top:2%;gap:3px;padding:0!important;border:0;background:none;box-shadow:none}
+.stage[data-pov=game] :is(.hud-side,.hud-match-center){min-width:0!important;padding:4px 10px!important;border-radius:2px;background:#0a0c11af}
+.stage[data-pov=game] .hud-score{font-size:17px!important}
+#pov-radar:not([hidden]){width:clamp(78px,min(16vw,24vh),230px);height:auto;aspect-ratio:1;border-radius:50%;margin:1.6%;opacity:.88;border:1px solid #fff9;box-shadow:0 3px 15px #0004}
+#radar-error{position:absolute;top:6%;left:2%;font-size:11px;max-width:22%}
+.pov-strip{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);width:min(54%,670px);display:flex;align-items:center;gap:.45em}
+.pov-strip i{flex:1;height:1px;background:currentColor;opacity:.5}
+#pov-side{font-size:.62em;width:2em;line-height:2em;text-align:center;border-radius:50%;background:#0005;border:1px solid}
+#pov-hp{border-bottom:3px solid;padding-bottom:2px}
+#pov-armor,#pov-stock{font-size:.62em}
+#pov-armor{padding:4px;border:1px solid;border-radius:4px 4px 10px 10px}
+#pov-stock:not(:empty)::after{content:'';display:inline-block;width:.52em;height:.84em;border:1px solid;transform:skew(-9deg);margin-left:.4em;background:repeating-linear-gradient(currentColor 0 1px,transparent 1px 4px)}
+.pov-loadout{position:absolute;bottom:9%;right:2%;text-align:right;font-size:13px}
+#pov-kit{display:flex;flex-direction:column;align-items:flex-end;gap:4px;margin-bottom:6px}
+#pov-kit img.hud-icon{width:42px!important;height:min(3vh,24px)!important;opacity:.72;filter:drop-shadow(0 1px 3px #000)}
+#pov-kit img.hud-icon:first-child{width:85px!important;height:min(5vh,40px)!important;opacity:1}
+#pov-layout[hidden],#pov-radar[hidden]{display:none}

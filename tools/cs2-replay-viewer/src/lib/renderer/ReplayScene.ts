@@ -4,6 +4,7 @@ import { prepareWorldTransforms } from './static-world';
 import { clipKey, movementClip } from './locomotion';
 import {
   AmbientLight,
+  BackSide,
   AnimationMixer,
   Box3,
   BoxGeometry,
@@ -198,6 +199,10 @@ export class ReplayScene {
   readonly viewModel = new ViewModel(() => { this.frameDirty = true; }, root => this.disposeObject(root));
   private shots = new Map<bigint, number[]>();
   private readonly scene = new Scene();
+  // Map exports omit the Source 2 sky. A camera-centred dome keeps the
+  // horizon level under pitch changes without writing depth or casting shadows.
+  private readonly sky = new Mesh(new SphereGeometry(5000, 32, 32),
+    new MeshBasicMaterial({ side: BackSide, depthWrite: false, vertexColors: true, toneMapped: false }));
   private readonly camera = new PerspectiveCamera(73.74, 1, 0.01, 10_000);
   private readonly renderer: WebGLRenderer;
   private readonly sunLight: DirectionalLight;
@@ -302,10 +307,19 @@ export class ReplayScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.scene.background = new Color(0x090d12);
-    this.scene.add(new AmbientLight(0xffffff, 0.85));
-    this.scene.add(new HemisphereLight(0xdce9ff, 0x998e84, 1.65));
-    this.sunLight = new DirectionalLight(0xfff2dc, 1.25);
+    const normals = this.sky.geometry.getAttribute('normal');
+    const colors = new Float32Array(normals.count * 3);
+    const zenith = new Color(0x6da6db);
+    for (let i = 0; i < normals.count; i++) {
+      const height = Math.max(0, normals.getY(i));
+      new Color(0xfff6e8).lerp(zenith, Math.sqrt(height)).toArray(colors, i * 3);
+    }
+    this.sky.geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    this.sky.renderOrder = -1;
+    this.scene.add(this.sky);
+    this.scene.add(new AmbientLight(0xfff5e9, 0.65));
+    this.scene.add(new HemisphereLight(0xdce9ff, 0xb99f88, 1.7));
+    this.sunLight = new DirectionalLight(0xffefd8, 1.65);
     this.sunLight.position.set(1000, 2200, 600);
     this.sunLight.castShadow = true;
     // On CPU rasterizers cache the static world shadow. Moving actors must
@@ -366,6 +380,7 @@ export class ReplayScene {
 
   dispose(): void {
     this.viewModel.dispose();
+    this.disposeObject(this.sky);
     cancelAnimationFrame(this.animationFrame);
     this.resizeObserver.disconnect();
     window.removeEventListener('keydown', this.handleKeyDown);
@@ -1865,7 +1880,7 @@ export class ReplayScene {
         const flightEnd = Math.max(firstTick, nade.detonationTick);
         const selected = index === this.selectedNade;
         const active = this.tick >= firstTick && this.tick <= flightEnd;
-        trajectory.visible = selected || active;
+        trajectory.visible = (selected || active) && (this.cameraMode !== 'player' || this.showAnalysisOverlays);
         if (trajectory.visible) {
           const count = selected ? points.length : this.trajectoryPointCountAt(points, this.tick);
           trajectory.geometry.setDrawRange(0, Math.max(0, count));
@@ -2446,6 +2461,7 @@ export class ReplayScene {
       if (visual.healthBar.visible) visual.healthBar.quaternion.copy(this.camera.quaternion);
       if (visual.inventory.visible) visual.inventory.quaternion.copy(this.camera.quaternion);
     }
+    this.sky.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
     if (this.camera.zoom === 1 && !this.firstPersonFlashOverlay.visible) this.viewModel.draw(this.renderer, this.camera.aspect);
     this.animationFrame = requestAnimationFrame(this.render);
