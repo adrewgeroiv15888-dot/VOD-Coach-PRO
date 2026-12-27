@@ -401,6 +401,11 @@
         .join("")}</svg>`;
   }
   function timelineWarning(report) {
+    if (report.timeline?.unavailable === "telemetry_sidecar") {
+      const state = report.timeline.status === "partial" ? "Шкала событий неполная." : "Шкала событий недоступна.";
+      return '<div class="evidence" role="alert">' + state +
+        " Восстановите файл телеметрии (sidecar) из резервной копии и откройте матч снова или повторно импортируйте DEM.</div>";
+    }
     const d = report.timeline?.diagnostics;
     if (!d?.skipped) return "";
     const labels = {kills: "убийства", shot_events: "выстрелы", damage_events: "урон",
@@ -1561,6 +1566,12 @@
   function route(name) {
     if (active !== name) q("#page-" + name).scrollTop = 0;
     active = name;
+    if (name === "replay" || name === "3d") {
+      const page = q("#page-" + name);
+      page.querySelector("[data-timeline-alert]")?.remove();
+      if (analysis?.timeline?.unavailable === "telemetry_sidecar")
+        page.insertAdjacentHTML("afterbegin", '<div data-timeline-alert>' + timelineWarning(analysis) + '</div>');
+    }
     q("#close3d").hidden = name !== "3d";
     const map = String(analysis?.map_name || "").replace(/^de_/, "");
     const player = analysis?.players?.[selected]?.name || analysis?.player_name;

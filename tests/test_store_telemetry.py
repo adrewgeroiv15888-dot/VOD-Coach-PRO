@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from vodcoach.store import Store
 
 
@@ -96,3 +98,36 @@ def test_history_summarizes_known_rounds_without_loading_telemetry(tmp_path, mon
     assert summary["rating"] is None
     assert summary["version"] == 2
     assert "payload" not in summary
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("failure", ["missing", "corrupt"])
+def test_unreadable_sidecar_invalidates_inline_timeline(tmp_path, version, failure):
+    store = Store(tmp_path / "history.sqlite")
+    report = _result()
+    report.update(personal_stats={"adr": 81}, rounds=[{"round": 1, "start_tick": 0, "end_tick": 100}],
+                  shot_events=[{"round": 1, "tick": 20}], map_snapshots=[], grenade_trajectories=[],
+                  tactical_episodes=[], observations=[], postplants=[])
+    store.save(report)
+    payload = json.loads(store.db.execute("SELECT payload FROM analyses").fetchone()[0])
+    path = store.telemetry_dir / payload["_telemetry_file"]
+    original = path.read_bytes()
+    # Legacy inline index, with the referenced shot only in the sidecar.
+    payload["timeline"] = {"version": version, "diagnostics": {"indexed": 1, "skipped": 0},
+                           "events": [{"source": "shot_events", "index": 0, "tick": 20}]}
+    if version == 2:
+        payload["kills"] = [{"round": 1, "tick": 10}]
+    store.db.execute("UPDATE analyses SET payload=?", (json.dumps(payload),))
+    if failure == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(b"corrupt")
+    args = report["match_id"], report["steamid"]
+    result = store.get(*args)
+    index = result["timeline"]
+    assert index["status"] == ("partial" if version == 2 else "unavailable")
+    assert index["unavailable"] == "telemetry_sidecar" and result["warnings"]
+    assert [e["source"] for e in index["events"]] == (["kills"] if version == 2 else [])
+    assert result["personal_stats"]["adr"] == store.list_analyses()[0]["adr"] == 81
+    path.write_bytes(original)
+    assert store.get(*args)["shot_events"] == report["shot_events"]

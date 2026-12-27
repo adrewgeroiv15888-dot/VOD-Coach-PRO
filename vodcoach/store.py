@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import zlib
 from pathlib import Path
 
 
@@ -220,6 +221,8 @@ class Store:
             ).rowcount == 1
 
     def _hydrate(self, payload: str, *, telemetry_only: bool = False) -> dict:
+        from .timeline import TIMELINE_VERSION, timeline
+
         result = json.loads(payload)
         filename = result.pop("_telemetry_file", None)
         if filename:
@@ -230,14 +233,20 @@ class Store:
             try:
                 with gzip.open(path, "rt", encoding="utf-8") as stream:
                     telemetry = json.load(stream)
+                if not isinstance(telemetry, dict) or not telemetry.keys() & set(TELEMETRY_FIELDS):
+                    raise ValueError("invalid telemetry payload")
                 result.update(telemetry)
-            except (OSError, EOFError, json.JSONDecodeError) as exc:
+            except (OSError, EOFError, ValueError, zlib.error) as exc:
                 result.setdefault("warnings", []).append(f"Не удалось загрузить телеметрию результата: {exc}")
                 for key in TELEMETRY_FIELDS:
                     result.setdefault(key, {} if key in ("player_stats", "event_counts") else [])
+                # Even an inline v2 index can point into the lost sidecar.
+                index = timeline(result)
+                index["status"] = "partial" if index["events"] else "unavailable"
+                index["unavailable"] = "telemetry_sidecar"
+                result["timeline"] = index
         if telemetry_only:
             return result
-        from .timeline import TIMELINE_VERSION, timeline
 
         index = result.get("timeline")
         if not isinstance(index, dict):
