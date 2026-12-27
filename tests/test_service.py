@@ -167,6 +167,7 @@ def test_team_membership_and_revocation_after_expiry(tmp_path, monkeypatch):
         )
         db.commit()
         client.get("/history", headers=owner).raise_for_status()
+        (tmp_path / uid).mkdir(exist_ok=True)
         store = Store(tmp_path / uid / "history.db")
         store.save(
             {

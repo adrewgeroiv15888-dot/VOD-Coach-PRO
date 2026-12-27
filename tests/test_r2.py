@@ -170,3 +170,57 @@ def test_pending_and_rate(fake, tmp_path, monkeypatch):
         for _ in range(31):
             response = c.get("/demos", headers=a)
         assert response.status_code == 429
+
+
+def test_month_pages_restart(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("ZEQUANT_R2_MONTHLY_A", "2")
+    monkeypatch.setattr(object_storage, "utc_month", lambda: "2026-12")
+    calls = []
+
+    def pages(**kw):
+        calls.append(kw)
+        if "ContinuationToken" in kw:
+            raise TimeoutError
+        return dict(KeyCount=0, IsTruncated=True, NextContinuationToken="next")
+
+    monkeypatch.setattr(fake, "list_objects_v2", pages)
+    with TestClient(create_cloud(tmp_path)) as c:
+        a, b = identity(c, "first"), identity(c, "second")
+        assert c.get("/demos", headers=a).status_code == 503
+        assert c.get("/limits", headers=b).json()["r2"]["A"] == 0
+    with TestClient(create_cloud(tmp_path)) as c:
+        assert c.get("/demos", headers=b).status_code == 429
+        assert len(calls) == 2
+        monkeypatch.setattr(object_storage, "utc_month", lambda: "2027-01")
+        with ThreadPoolExecutor(2) as pool:
+            codes = list(
+                pool.map(lambda h: c.get("/demos", headers=h).status_code, [a, b])
+            )
+        assert sorted(codes) == [429, 503] and len(calls) == 4
+
+
+def test_operation_classes(fake, tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    for category, limit in [("A", 8), ("B", 1), ("OTHER", 1)]:
+        monkeypatch.setenv("ZEQUANT_R2_MONTHLY_" + category, str(limit))
+    spy = Mock(wraps=fake)
+    monkeypatch.setattr(object_storage, "client", lambda: spy)
+    with TestClient(create_cloud(tmp_path)) as c:
+        a, b = identity(c, "first"), identity(c, "second")
+
+        def upload(h):
+            return c.post("/demos", headers=h, content=DEM)
+
+        path = "/demos/" + upload(a).json()["demo"]
+        assert upload(b).is_success
+        assert c.get(path, headers=a).content == DEM
+        assert c.get(path, headers=b).status_code == 429
+        assert spy.get_object.call_count == 1
+        assert c.delete(path, headers=a).is_success
+        assert c.delete(path, headers=b).status_code == 429
+        assert spy.delete_object.call_count == 1
+        assert upload(a).status_code == 429
+        assert spy.put_object.call_count == 2
+        assert spy.list_objects_v2.call_count == 8 - 2
+        assert c.get("/limits", headers=a).json()["r2"]["A"] == 0

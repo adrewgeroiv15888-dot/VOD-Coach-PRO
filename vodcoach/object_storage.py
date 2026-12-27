@@ -7,6 +7,7 @@ import threading
 import time
 from collections import deque
 from contextlib import closing
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
@@ -33,7 +34,7 @@ class Budget:
                 or sum(e[2] for e in own) + size > 2 * GIB
                 or sum(e[2] for e in self.events) + size > 8 * GIB
             ):
-                raise HTTPException(429, "Storage rate limit")
+                raise HTTPException(429, "Превышен минутный лимит операций или трафика")
             self.events.append((now, uid, size, operation))
 
 
@@ -67,6 +68,17 @@ def client():
     )
 
 
+def utc_month():
+    return datetime.now(UTC).strftime("%Y-%m")
+
+
+def positive(name, default):
+    value = int(os.getenv("ZEQUANT_" + name, str(default)))
+    if not 0 < value <= 2**63 - 1:
+        raise ValueError(f"Invalid ZEQUANT_{name}")
+    return value
+
+
 class R2:
     bucket = "zequant-private"
 
@@ -77,16 +89,52 @@ class R2:
             total,
             budget,
         )
+        self.monthly = {
+            k: positive("R2_MONTHLY_" + k, n)
+            for k, n in {"A": 100_000, "B": 1_000_000, "OTHER": 10_000}.items()
+        }
         self.s3 = None
         self.lock = threading.RLock()
         with connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS r2_calls(
+                month TEXT, category TEXT, used INTEGER NOT NULL,
+                PRIMARY KEY(month,category))""")
             db.execute("""CREATE TABLE IF NOT EXISTS objects(
             owner TEXT, kind TEXT, id TEXT, bytes INTEGER, uploaded REAL, ready INTEGER,
             PRIMARY KEY(owner,kind,id))""")
 
+    def remaining(self, db):
+        month = utc_month()
+        used = dict(
+            db.execute("SELECT category,used FROM r2_calls WHERE month=?", (month,))
+        )
+        return {
+            "month": month,
+            **{k: max(0, n - used.get(k, 0)) for k, n in self.monthly.items()},
+        }
+
+    def reserve(self, db, uid, method):
+        self.budget.charge(uid)
+        category = {"list_objects_v2": "A", "put_object": "A", "get_object": "B"}.get(
+            method, "OTHER"
+        )
+        month = utc_month()
+        result = db.execute(
+            """INSERT INTO r2_calls VALUES(?,?,1)
+            ON CONFLICT(month,category) DO UPDATE SET used=used+1 WHERE used<?""",
+            (month, category, self.monthly[category]),
+        )
+        if not result.rowcount:
+            raise HTTPException(
+                429, f"Исчерпан общий лимит R2 {category} за {month} UTC"
+            )
+
     def call(self, uid, method, **kw):
-        if method != "put_object":  # PUT is charged before reserving space
-            self.budget.charge(uid)
+        with self.connect() as db:
+            self.reserve(db, uid, method)
+        return self._invoke(method, **kw)
+
+    def _invoke(self, method, **kw):
         try:
             if self.s3 is None:
                 self.s3 = client()
@@ -161,13 +209,13 @@ class R2:
                     or info["global_used"] + size > self.total
                 ):
                     raise HTTPException(429, "Storage quota exceeded")
-                self.budget.charge(uid)
+                # Commit the call and byte reservations together before PUT.
+                self.reserve(db, uid, "put_object")
                 db.execute(
                     "INSERT INTO objects VALUES(?,?,?,?,?,0)",
                     (uid, kind, key, size, time.time()),
                 )
-            self.call(
-                uid,
+            self._invoke(
                 "put_object",
                 Key=f"{uid}/{kind}/{key}",
                 Body=stream,

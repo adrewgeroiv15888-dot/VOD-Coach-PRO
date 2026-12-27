@@ -31,7 +31,7 @@ output{display:block;min-height:26px;margin:12px 0;overflow-wrap:anywhere}
 <main id="account" hidden>
 <article><h2>Профиль</h2><form id="profile">
 <input name="display_name" required maxlength="60" placeholder="Имя игрока" aria-label="Имя игрока"><select name="role" aria-label="Роль"></select>
-<button>Сохранить</button></form><output id="usage"></output></article>
+<button>Сохранить</button></form><output id="usage"></output><p id="limits" aria-live="polite"></p></article>
 <article><h2>Подписка · тестовый режим</h2><output id="policy"></output>
 <div class="row"><button id="refresh">Обновить</button><button data-tier="pro" disabled>Pro</button><button data-tier="team" disabled>Team</button><button data-tier="portal" disabled>Управление</button></div></article>
 <article class="span"><h2>Анализ на сервере</h2>
@@ -65,6 +65,7 @@ async function call(path,method="GET",body){
  if(body && !(body instanceof File)){headers["Content-Type"]="application/json";body=JSON.stringify(body)}
  const res=await fetch(path,{method,headers,body,signal:AbortSignal.timeout(300000)});
  const data=await res.json();
+ if(res.status===429&&path!=="/limits")void refreshLimits();
  if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Ошибка запроса "+res.status);
  return data;
 }
@@ -131,13 +132,25 @@ function downloadButton(path,id,ext){
   b.disabled=true;
   try{
    const res=await fetch(path+id,{headers:{Authorization:"Bearer "+token}});
+   if(res.status===429)throw Error((await res.json()).detail);
    if(!res.ok)throw Error("Ошибка скачивания "+res.status);
    const a=document.createElement("a");
    a.href=URL.createObjectURL(await res.blob());a.download=id+"."+ext;a.click();
    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-  }catch(e){el("notice").textContent=e.message}finally{b.disabled=false}
+  }catch(e){el("notice").textContent=e.message}finally{b.disabled=false;void refreshLimits()}
  };
  return b;
+}
+let planAnalyses;
+async function refreshLimits(){
+ try{
+  const x=await call("/limits"),r=x.r2;
+  const personal=Number.isFinite(planAnalyses)?" · анализов "+Math.max(0,planAnalyses-x.analyses_used):"";
+  el("limits").textContent="Свободно мест для заданий "+x.slots+
+   ". Осталось за последние 30 дней · у вас сканирований "+x.scans+personal+
+   " · на сервере сканирований "+x.global_scan+", анализов "+x.global_analyze+
+   (r?". Остаток R2 на "+r.month+" UTC · A (списки и запись) "+r.A+" · B (скачивание) "+r.B+" · прочие "+r.OTHER:"");
+ }catch{el("limits").textContent="Остатки лимитов недоступны"}
 }
 async function refreshFiles(){
  el("files").replaceChildren();
@@ -182,9 +195,10 @@ async function refreshFiles(){
   line.append(downloadButton("/snapshots/",r.id,"json"));el("files").append(line);
  }
 }
-async function refresh(){
- const [p,u,rows,team,reports]=await Promise.all([call("/subscription?refresh=true").catch(e=>{el("notice").textContent=e.message;return null}),call("/usage"),call("/history"),call("/team"),call("/team/reports").catch(e=>{el("notice").textContent=e.message;return []}),refreshFiles()]);
+async function refresh(reloadFiles=true){
+ const [p,u,rows,team,reports]=await Promise.all([call("/subscription?refresh=true").catch(e=>{el("notice").textContent=e.message;return null}),call("/usage"),call("/history"),call("/team"),call("/team/reports").catch(e=>{el("notice").textContent=e.message;return []}),reloadFiles?refreshFiles():null]);
  const policy=p||{features:[],plan:"—",status:"статус недоступен",analyses:"—",ai:"—"};
+ planAnalyses=policy.analyses;await refreshLimits();
  renderTeam(policy,team,reports,rows);
  el("policy").textContent=policy.plan.toUpperCase()+" · "+policy.status+(policy.cancel_at_period_end?" · до конца периода":"")+(policy.sandbox_available?"":" · Stripe не настроен");
  el("usage").textContent="За 30 дней · "+u.analyses+" / "+policy.analyses+" анализов · "+u.ai.requests+" / "+policy.ai+" AI-запросов · "+(u.storage_bytes/1048576).toFixed(1)+" МБ на диске · "+u.processing_seconds+" с обработки";
@@ -211,7 +225,7 @@ async function refresh(){
    save.onclick=async()=>{
     if(!confirm("Сохранить отчёт с телеметрией в R2?"))return;
     save.disabled=true;
-    try{await call("/snapshots/"+encodeURIComponent(r.match_id)+"/"+encodeURIComponent(r.steamid),"POST");await refreshFiles()}
+    try{await call("/snapshots/"+encodeURIComponent(r.match_id)+"/"+encodeURIComponent(r.steamid),"POST");await refreshFiles();await refreshLimits()}
     catch(e){el("notice").textContent=e.message}finally{save.disabled=false}
    };
    line.append(save);
@@ -232,7 +246,7 @@ action("profile",async()=>{await call("/profile","PUT",{...Object.fromEntries(ne
 action("refresh",refresh);
 action("leave",async()=>{await call("/sessions/current","DELETE");location.reload()});
 async function follow(result){
- job=result.job_id;el("retry").hidden=true;el("cancel").hidden=false;el("upload").hidden=el("analyze").hidden=true;
+ job=result.job_id;void refreshLimits();el("retry").hidden=true;el("cancel").hidden=false;el("upload").hidden=el("analyze").hidden=true;
  try{
   for(let i=0;i<1900;i++){
    const j=await call("/jobs/"+job);el("progress").textContent=j.error||j.stage||j.status;
@@ -240,19 +254,19 @@ async function follow(result){
     if(j.kind==="scan"){
       el("players").replaceChildren(...j.result.players.map(p=>new Option(p.name,p.steamid)));
       el("analyze").hidden=!j.result.players.length;
-    }else{el("progress").textContent="Отчёт сохранён";await refresh()}
+    }else{el("progress").textContent="Отчёт сохранён";await refresh(false)}
     return;
    }
    if(j.can_retry){el("retry").hidden=false;return}
    await new Promise(resolve=>setTimeout(resolve,1000));
   }
   throw Error("Истекло время ожидания задачи");
- }finally{el("cancel").hidden=true;el("upload").hidden=false}
+ }finally{void refreshLimits();el("cancel").hidden=true;el("upload").hidden=false}
 }
 action("upload",async()=>{
  el("progress").textContent="Передача DEM…";el("analyze").hidden=el("retry").hidden=true;
  try{demo=(await call("/demos","POST",el("upload").querySelector("input").files[0])).demo;
- await refreshFiles();await follow(await call("/jobs","POST",{demo}))}catch(e){el("progress").textContent="Загрузка прервана";throw e}
+ await refreshFiles();await follow(await call("/jobs","POST",{demo}))}catch(e){el("progress").textContent=e.message;throw e}
 });
 action("analyze",async()=>follow(await call("/jobs","POST",{demo,player:el("players").value,team:el("teamAnalysis").checked,role:el("profile").elements.role.value})));
 action("cancel",()=>call("/jobs/"+job,"DELETE"));

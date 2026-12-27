@@ -2,6 +2,10 @@
 
 Репозиторий adrewgeroiv15888-dot/VOD-Coach-PRO, ветка `feature/full-commercial-release`, [черновик PR #21](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/pull/21). Не менять main, не выполнять merge, не трогать work. Перед работой проверить `git status -sb`, `git fetch origin` и `git log -3 --oneline --decorate`. При расхождении сохранить местные изменения.
 
+### zequant · P0 бюджеты после fe2537a · PARTIAL
+
+Ветка feature/full-commercial-release, draft PR #21. SHA через `git log -1 --format=%H -- tests/test_cloud_limits.py`. [Переменные и ограничения](docs/R2.md). Общие бюджеты R2 A/B/OTHER по месяцу UTC в SQLite, лимиты scan и analyze за 30 дней, два общих слота, GET /limits без R2. Один процесс API. История без создания менеджера. Desktop не менялся. Локально 17 passed (test_service, test_r2, test_cloud_limits), Ruff и node --check. CI 52170789672 относится к базе. Реальный R2 и браузерный сценарий не проверены. Отдельно по команде владельца синтетический smoke-test, затем P1 telemetry sidecar и дым Mirage R20.
+
 ### zequant · P0 R2 после c8a7d25 · PARTIAL
 
 Ветка feature/full-commercial-release, draft PR #21. SHA блока через `git log -1 --format=%H -- vodcoach/object_storage.py`. [Серверные переменные, ограничения и отдельный smoke-test](docs/R2.md). Local по умолчанию. Выделенный закрытый bucket, один процесс, проверка инвентаря, резерв SQLite, квоты 2/8 GiB, выдача DEM и явных снимков с телеметрией. Сохранить индекс и серверный кеш. Desktop и идентификаторы профиля не менялись.

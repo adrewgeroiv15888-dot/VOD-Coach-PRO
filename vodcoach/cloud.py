@@ -1,6 +1,7 @@
 """Opt-in single-instance account and analysis service. Never mounted by desktop."""
 
 import asyncio
+import atexit
 import hashlib
 import hmac
 import json
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
@@ -24,8 +26,21 @@ from . import billing, llm
 from .ai_cache import AICache
 from .jobs import JobBusy, JobManager
 from .models import Role
-from .object_storage import GIB, R2, Budget
+from .object_storage import GIB, R2, Budget, positive
 from .store import Store
+
+
+class ServerJobs(JobManager):
+    def _run(self, job):
+        # Work directory creation precedes the normal worker exception handler.
+        try:
+            super()._run(job)
+        except Exception:
+            if job.status in ("running", "cancelling"):
+                self._finish(
+                    job, ("error", "Ошибка подготовки или завершения задания", ""), None
+                )
+            raise
 
 
 class Credentials(BaseModel):
@@ -65,7 +80,17 @@ def create_cloud(root=None):
     base = Path(root or os.environ.get("VOD_CLOUD_DATA", Path.home() / ".vod-cloud"))
     base.mkdir(exist_ok=True, parents=True, mode=0o700)
     workers = {}
-    caches = {}
+    concurrency = positive("JOB_SLOTS", 2)
+    scan_limit = positive("SCANS_30D", 30)
+    global_limits = {
+        "scan": positive("GLOBAL_SCANS_30D", 1000),
+        "analyze": positive("GLOBAL_ANALYSES_30D", 300),
+    }
+
+    @lru_cache(maxsize=16)
+    def coach_cache(uid):
+        return AICache(base / uid / "coach.db")
+
     lock = threading.RLock()
 
     @contextmanager
@@ -102,6 +127,7 @@ def create_cloud(root=None):
         yield
         for worker in workers.values():
             worker.shutdown()
+            atexit.unregister(worker.shutdown)
             worker.store.close()
 
     app = FastAPI(lifespan=lifespan)
@@ -138,8 +164,12 @@ def create_cloud(root=None):
             if uid not in workers:
                 home = base / uid
                 home.mkdir(exist_ok=True)
-                caches[uid] = AICache(home / "coach.db")
-                workers[uid] = JobManager(
+                for other, worker in list(workers.items()):
+                    if not worker.active_job():
+                        atexit.unregister(worker.shutdown)
+                        worker.store.close()
+                        del workers[other]
+                workers[uid] = ServerJobs(
                     Store(home / "history.db"),
                     {"home": home, "data": home},
                     on_finished=lambda state: completed(uid, state),
@@ -230,7 +260,7 @@ def create_cloud(root=None):
     def transfer(uid):
         budget.charge(uid)
         if not slots.acquire(False):
-            raise HTTPException(429, "Storage busy")
+            raise HTTPException(429, "Оба канала передачи заняты")
         try:
             yield
         finally:
@@ -282,7 +312,7 @@ def create_cloud(root=None):
             raise HTTPException(404, "Unknown object")
         budget.charge(uid)
         if not slots.acquire(False):
-            raise HTTPException(429, "Storage busy")
+            raise HTTPException(429, "Оба канала передачи заняты")
         stream = None
         try:
             if remote:
@@ -343,7 +373,9 @@ def create_cloud(root=None):
                 if stream.tell() + len(raw) > GIB:
                     raise HTTPException(413, "Maximum 1 GiB")
                 if stream.tell() + len(raw) > available:
-                    raise HTTPException(429, "Storage quota exceeded")
+                    raise HTTPException(
+                        429, "Недостаточно места в квоте аккаунта или сервера"
+                    )
                 digest.update(raw)
                 stream.write(raw)
             size = stream.tell()
@@ -380,7 +412,9 @@ def create_cloud(root=None):
                 sum(f["bytes"] for f in uploaded(uid)) + size > quota
                 or local_total() + size > total
             ):
-                raise HTTPException(429, "Storage quota exceeded")
+                raise HTTPException(
+                    429, "Недостаточно места в квоте аккаунта или сервера"
+                )
             tmp.replace(target)
 
     @app.post("/demos")
@@ -422,16 +456,44 @@ def create_cloud(root=None):
                 if not any(
                     f["id"] == key and f["bytes"] == size for f in info["files"]
                 ):
-                    raise HTTPException(429, "Storage quota exceeded")
+                    raise HTTPException(
+                        429, "Недостаточно места в квоте аккаунта или сервера"
+                    )
                 if remote:
                     remote.lookup(uid, "dem", key)
                 elif not target.exists():
-                    raise HTTPException(429, "Storage quota exceeded")
+                    raise HTTPException(
+                        429, "Недостаточно места в квоте аккаунта или сервера"
+                    )
             else:
                 await run_in_threadpool(commit_upload, uid, tmp, target, size)
             return {"demo": key, "bytes": size}
         finally:
             tmp.unlink(missing_ok=True)
+
+    def remaining_jobs(db, uid):
+        counts = db.execute(
+            """SELECT count(*) FILTER(WHERE owner=? AND player IS NULL),
+            count(*) FILTER(WHERE player IS NULL),count(player),
+            count(player) FILTER(WHERE owner=?) FROM
+            (SELECT owner,json_extract(payload,'$.player') player FROM tasks WHERE created>=?)""",
+            (uid, uid, time.time() - 30 * 86400),
+        ).fetchone()
+        return {
+            "scans": max(0, scan_limit - counts[0]),
+            "global_scan": max(0, global_limits["scan"] - counts[1]),
+            "global_analyze": max(0, global_limits["analyze"] - counts[2]),
+            "analyses_used": counts[3],
+            "slots": concurrency - sum(bool(w.active_job()) for w in workers.values()),
+        }
+
+    @app.get("/limits")
+    def remaining(uid: User):
+        with lock, connect() as db:
+            return {
+                **remaining_jobs(db, uid),
+                "r2": remote.remaining(db) if remote else None,
+            }
 
     def launch(uid, body, key):
         path = folder_for(uid) / (body.demo + ".dem")
@@ -451,17 +513,24 @@ def create_cloud(root=None):
             limits = billing.subscription(db, uid)
             if body.team and "team" not in limits["features"]:
                 raise HTTPException(403, "Team subscription required")
-            if body.player:
-                used = db.execute(
-                    """SELECT count(*) FROM tasks WHERE owner=? AND created>=?
-                    AND json_extract(payload,'$.player') IS NOT NULL""",
-                    (uid, time.time() - 30 * 86400),
-                ).fetchone()[0]
-                if used >= limits["analyses"]:
-                    raise HTTPException(429, "30-day analysis limit")
+            kind = "analyze" if body.player else "scan"
+            left = remaining_jobs(db, uid)
+            if body.player and left["analyses_used"] >= limits["analyses"]:
+                raise HTTPException(429, "Исчерпан лимит анализов аккаунта за 30 дней")
+            if not body.player and not left["scans"]:
+                raise HTTPException(
+                    429, "Исчерпан лимит сканирований аккаунта за 30 дней"
+                )
+            if not left["global_" + kind]:
+                action = "анализов" if body.player else "сканирований"
+                raise HTTPException(429, f"Исчерпан общий лимит {action} за 30 дней")
+            if not left["slots"]:
+                raise HTTPException(
+                    429, "Все места для заданий заняты. Повторите позже."
+                )
             try:
                 job = manager(uid).submit(
-                    "analyze" if body.player else "scan",
+                    kind,
                     {
                         "path": str(path),
                         "role": body.role.value,
@@ -471,6 +540,13 @@ def create_cloud(root=None):
                 )
             except JobBusy as exc:
                 raise HTTPException(409, "Worker busy") from exc
+            except (RuntimeError, OSError) as exc:
+                # Thread.start can fail after submit has published a running job.
+                worker = workers.pop(uid, None)
+                if worker:
+                    atexit.unregister(worker.shutdown)
+                    worker.store.close()
+                raise HTTPException(503, "Не удалось запустить задание") from exc
             db.execute(
                 "INSERT INTO tasks VALUES(?,?,?,?,?)",
                 (uid, key, payload, job.id, time.time()),
@@ -495,7 +571,8 @@ def create_cloud(root=None):
     @app.get("/jobs/{job}")
     def status(uid: User, job: str):
         owned(uid, job)
-        state = manager(uid).get(job)
+        with lock:
+            state = workers[uid].get(job) if uid in workers else None
         if state:
             return public_state(state)
         with connect() as db:
@@ -509,7 +586,8 @@ def create_cloud(root=None):
     @app.delete("/jobs/{job}")
     def cancel(uid: User, job: str):
         owned(uid, job)
-        return {"cancelled": manager(uid).cancel(job)}
+        with lock:
+            return {"cancelled": uid in workers and workers[uid].cancel(job)}
 
     @app.post("/jobs/{job}/retry")
     def retry(uid: User, job: str, key: Key):
@@ -517,19 +595,41 @@ def create_cloud(root=None):
             raise HTTPException(409, "Job not retryable")
         return launch(uid, owned(uid, job), key)
 
+    @contextmanager
+    def read_history(uid):
+        with lock:
+            if uid in workers:
+                yield workers[uid].store
+                return
+            path = base / uid / "history.db"
+            if not path.is_file():
+                yield None
+                return
+            store = Store(path)
+            try:
+                yield store
+            finally:
+                store.close()
+
     @app.get("/history")
     def history(uid: User):
-        return [
-            {k: v for k, v in row.items() if k != "source_path"}
-            for row in manager(uid).store.list_analyses()
-        ]
+        with read_history(uid) as store:
+            return (
+                [
+                    {k: v for k, v in row.items() if k != "source_path"}
+                    for row in store.list_analyses()
+                ]
+                if store
+                else []
+            )
 
     @app.get("/history/{match}/{player}")
     def read_report(uid: User, match: str, player: str):
         return JSONResponse(report(uid, match, player))
 
     def report(uid, match, player):
-        data = manager(uid).store.get(match, player)
+        with read_history(uid) as store:
+            data = store.get(match, player) if store else None
         if not data:
             raise HTTPException(404, "Missing report")
         return data
@@ -757,7 +857,7 @@ def create_cloud(root=None):
                         (a, b, billing.cost(a, b), row),
                     )
 
-        result, cached = caches[uid].get_or_compute("review", identity, compute)
+        result, cached = coach_cache(uid).get_or_compute("review", identity, compute)
         return {**result, "cache_hit": cached}
 
     return app
