@@ -806,3 +806,30 @@ if(window.parent!==window && matchId){
 if (matchId) void loadReplay(demoPath, matchId);
 else if (demoPath) void loadReplay(demoPath);
 else showError('Сначала открой матч в VOD Coach PRO, затем выбери «3D Replay».');
+
+const lines = $('lines') as HTMLDialogElement;
+$('probe').addEventListener('click', () => {
+  if (playing) $('play').click();
+  const list = $('line-list');
+  list.replaceChildren();
+  $('line-title').textContent = 'Проверка препятствий';
+  try {
+    if (selectedPlayer === null) throw new Error('Выберите игрока для проверки.');
+    const rows = scene.inspectLines(selectedPlayer);
+    $('line-title').textContent = (playerNames.get(selectedPlayer) || String(selectedPlayer)) +
+      ' · тик ' + Math.floor(currentTick);
+    if (!rows.length) list.textContent = 'На этом тике нет целей с координатами.';
+    for (const {target, result} of rows) {
+      const row = document.createElement('div');
+      const name = target === null ? 'C4' : (playerNames.get(target) || String(target));
+      row.textContent = name + ' · ' + (!result ? 'нет данных' :
+        result.length.toFixed(2) + ' м · ' + (result.obstacle === null ?
+          'пересечений нет' : 'поверхность через ' + result.obstacle.toFixed(2) + ' м'));
+      if (result?.obstacle != null) row.className = 'hit';
+      list.append(row);
+    }
+  } catch (error) {
+    list.textContent = error instanceof Error ? error.message : String(error);
+  }
+  lines.showModal();
+});

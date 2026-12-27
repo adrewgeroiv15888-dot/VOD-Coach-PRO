@@ -125,6 +125,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
       <button id="pov">POV</button>
       <select id="pov-layout" hidden aria-label="Интерфейс POV"><option value="game">Игровой HUD</option><option value="clean">Без HUD</option><option value="cast">Команды</option></select>
       <button id="render-mode" class="active" title="Переключить визуальный и аналитический режим">Режим CS2</button>
+      <button id="probe" title="Пауза и проверка прямых между игроками">Препятствия</button>
       <button id="crosscheck">Сверить парсеры</button>
       <label><input id="analysis-overlays" type="checkbox"> Метки анализа</label>
       <label><input id="sight" type="checkbox"> Линия взгляда</label>
@@ -158,5 +159,12 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
+<dialog id="lines">
+  <form method="dialog"><button style="float:right">Закрыть</button></form>
+  <h3 id="line-title"></h3>
+  <p>От глаз до глаз или центра метки C4 · расстояния в метрах</p>
+  <div id="line-list"></div>
+  <p>Только статическая геометрия экспорта. Дым, направление взгляда и состояние дверей не учтены. Проверка не доказывает видимость или доступность пути.</p>
+</dialog>
 </body>
 </html>

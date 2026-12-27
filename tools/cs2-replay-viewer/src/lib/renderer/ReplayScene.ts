@@ -1,3 +1,4 @@
+import { probeSegment } from './segment';
 import { actionAge, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
 import { prepareWorldTransforms } from './static-world';
@@ -971,6 +972,30 @@ export class ReplayScene {
     } else {
       this.updateScene();
     }
+  }
+
+  inspectLines(id: bigint) {
+    const observer = this.playerVisuals.get(id);
+    if (!observer?.alive) throw new Error('Нет живого игрока с координатами на этом тике.');
+    if (!this.mapRoot || !this.mapColliders.length) throw new Error('Геометрия карты недоступна.');
+    // Inspect only on demand. A sampled camera grid can skip a cell at a corner.
+    const targets = new Map<bigint | null, Vector3>();
+    for (const [other, visual] of this.playerVisuals) {
+      if (other !== id && visual.alive) targets.set(other, visual.eye);
+    }
+    const round = this.replay?.rounds.find(r => this.tick >= r.startTick && this.tick <= r.endTick);
+    const bomb = round && this.replay?.bombs.filter(b => b.tick >= round.startTick &&
+      b.tick <= this.tick && ['planted','defused','exploded'].includes(b.eventType)).at(-1);
+    if (bomb?.eventType === 'planted' && [bomb.x,bomb.y,bomb.z].some(v => v !== 0)) {
+      const point = new Vector3();
+      sourceToThree(bomb.x, bomb.y, bomb.z, point);
+      point.y += BOMB_MARKER_RADIUS;
+      targets.set(null, point);
+    }
+    const surfaces = [...this.mapColliders, ...this.cameraFragments.map(f => f.mesh)];
+    return Array.from(targets, ([target, point]) => ({
+      target, result: probeSegment(observer.eye, point, surfaces)
+    }));
   }
 
   setTick(tick: number): void {
