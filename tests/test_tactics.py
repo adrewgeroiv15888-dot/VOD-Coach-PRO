@@ -280,3 +280,80 @@ def test_saved_report_with_missing_flash_is_recomputed(tmp_path):
     restored = store._hydrate(json.dumps(r))
     assert restored["tactical_episodes_version"] == 2
     assert restored["tactical_episodes"][0]["evidence"]["victim"] == "e"
+
+
+def test_trade_probe_before_death_and_smoke_boundaries(monkeypatch):
+    from vodcoach.analyzers import trade_line as module
+
+    r = match()
+    r["map_name"] = "de_nuke"
+    ally = dict(
+        frame("a", 96, 0),
+        eye=[0, 0, 64],
+        view_recorded=True,
+        yaw=0,
+        pitch=0,
+        flash_active=False,
+    )
+    r["map_snapshots"] = [
+        frame("p", 96, 1),
+        ally,
+        dict(frame("e", 96, 1000, side="T"), eye=[1000, 0, 64]),
+    ]
+    r["kills"] = [
+        {
+            "round": 1,
+            "tick": 100,
+            "attacker": "e",
+            "victim": "p",
+            "attacker_side": "T",
+            "victim_side": "CT",
+        }
+    ]
+
+    def check():
+        return next(
+            e["evidence"]["trade_line"]
+            for e in tactical_episodes(r)
+            if e["kind"] == "support"
+        )
+
+    def probe(name, rays):
+        assert name == "de_nuke"
+        assert rays == [[[0, 64 * 0.0254, 0], [0, 64 * 0.0254, 1000 * 0.0254]]]
+        return "export", [False]
+
+    monkeypatch.setattr(module, "probe", probe)
+    smoke = {
+        "round": 1,
+        "tick": 96,
+        "estimated_end": 110,
+        "radius": 200,
+        "center": [500, 0, 64],
+    }
+    r["smoke_effects"] = [
+        dict(smoke, round=2),
+        dict(smoke, tick=97),
+        dict(smoke, estimated_end=96),
+        dict(smoke, center=[1400, 0, 64]),
+    ]
+    assert check()["assessment"] == "candidate"
+    r["smoke_effects"].append(smoke)
+    assert (
+        check()["smoke_tick"] == 96 and check()["assessment"] == "possible_constraint"
+    )
+    r["smoke_effects"] = []
+    ally["yaw"] = 180
+    assert (
+        check()["angle_deg"] == 180 and check()["assessment"] == "possible_constraint"
+    )
+    ally["yaw"] = 0
+    monkeypatch.setattr(module, "probe", lambda *_: ("export", [True]))
+    assert (
+        check()["geometry"] == "intersection"
+        and check()["assessment"] == "possible_constraint"
+    )
+    monkeypatch.setattr(module, "probe", lambda *_: None)
+    assert check()["assessment"] == "unknown"
+    ally.pop("eye")
+    assert check()["angle_deg"] is None and check()["geometry"] == "unknown"

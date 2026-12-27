@@ -268,6 +268,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "has_bomb": bool(frame.get("HasBomb")), "has_defuser": bool(frame.get("HasDefuseKit")),
             "spotted_by": [str(v) for v in frame["SpottedBy"]] if isinstance(frame.get("SpottedBy"), list) else None,
             "flash_active": frame.get("FlashActive"),
+            "eye": [frame.get(k) for k in ("EyeX", "EyeY", "EyeZ")] if frame.get("HasEyePosition") else None,
+            "view_recorded": frame.get("Yaw") is not None and frame.get("Pitch") is not None,
             "money": _metric(frame.get("Money")), "inventory": ", ".join(frame.get("Utilities") or []),
             "is_alive": bool(frame.get("IsAlive")),
         })
@@ -402,6 +404,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             }
 
     trajectories = []
+    smoke_effects = []
     for raw in data.get("Nades") or []:
         sid = str(raw.get("ThrowerSteamID") or "")
         event_tick = int(raw.get("Tick") or 0)
@@ -409,6 +412,11 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         path = raw.get("Trajectory3D") or raw.get("Trajectory") or []
         # Go emits independent detonation/effect records for the 3D renderer.
         # Only the projectile or an explicit flight interval represents a throw.
+        if (raw.get("NadeType") == "smoke" and not path and event_tick == end_tick
+                and (raw.get("FadeTick") or 0) > event_tick and (raw.get("EffectRadius") or 0) > 0):
+            smoke_effects.append({"round": round_num_for_tick(event_tick), "tick": event_tick,
+                                  "estimated_end": raw["FadeTick"], "radius": raw["EffectRadius"],
+                                  "center": [raw.get(k) for k in ("EndX", "EndY", "EndZ")]})
         if not path and event_tick >= end_tick:
             continue
         start_tick = min(event_tick, int(path[0].get("Tick") or event_tick)) if path else event_tick
@@ -486,7 +494,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "radar_projection": False, "flash_events": bool(flash_events),
             "micro_movement": bool(micro_frames),
         }, raw_kill_count=len(raw_kills), map_snapshots=snapshots,
-        grenade_trajectories=trajectories, micro_frames=micro_frames, blind_events=flash_events, item_events=item_events,
+        smoke_effects=smoke_effects, grenade_trajectories=trajectories, micro_frames=micro_frames, blind_events=flash_events, item_events=item_events,
         bomb_events=[{
             "tick": int(raw.get("Tick") or 0),
             "round": round_num_for_tick(int(raw.get("Tick") or 0)),

@@ -783,6 +783,16 @@
       note("Дистанции в единицах карты по прямой. Отметка соперника не подтверждает прямую видимость. Сведения о противнике показаны для разбора демки.") +
       '<div class="decision-list" id="ti-evidence">' + episodes.map((e, i) => {
         const f = e.evidence, c = e.context;
+        const line = f.trade_line;
+        const trade = line && [
+          line.geometry === "intersection" ? "Луч пересекает поверхность" :
+            line.geometry === "no_hit_partial" ? "В проверенной части карты пересечений нет" : "Геометрия неизвестна",
+          line.angle_deg == null ? "Взгляд неизвестен" : "Отклонение взгляда " + line.angle_deg + "°",
+          line.smoke_tick == null ? "Влияние дыма неизвестно" : "Возможен дым с тика " + line.smoke_tick + " (модель радиуса " + line.estimated_radius + " ед.)",
+          line.flash === true && "Действовала флешка",
+        ].filter(Boolean);
+        const estimate = line?.assessment === "candidate" ? "Возможен быстрый размен" :
+          line?.assessment === "possible_constraint" ? "Возможны помехи размену" : "Возможность размена неизвестна";
         const facts = [
           e.participants.map(name).join(" · "), c.weapon, c.own_buy && "Закупка " + c.own_buy,
           c.money != null && "$" + c.money,
@@ -795,6 +805,8 @@
         ].filter(Boolean);
         return `<article data-kind="${esc(e.kind)}"><b>R${Number(e.round)} · ${esc(e.side)} · ${esc(e.title)}</b>
           <p>Факты · ${esc(facts.join(" / "))}</p>
+          ${line ? `<p>Ближайший союзник → убийца · ${esc(trade.join(" / "))}</p>
+          <p>Гипотеза · ${estimate}. Видимость и безопасность выхода не подтверждены.</p>` : ""}
           <p>Вывод · ${esc(e.conclusion)}</p>
           <p>Вопрос для проверки · ${esc(e.hypothesis)}</p>
           <small>Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small>

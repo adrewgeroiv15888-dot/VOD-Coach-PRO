@@ -23,6 +23,13 @@ type ParseResponse struct {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--probe-static" {
+		if err := probeFile(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	var path string
 	var outputPath string
 	var jsonOutputPath string
@@ -70,12 +77,23 @@ func main() {
 		// Keep the large replay payload compact: pretty-printing millions of
 		// snapshot fields creates avoidable CPU, disk and memory pressure.
 		file, err := os.OpenFile(jsonOutputPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
-		if err != nil { outputError(fmt.Sprintf("Failed to open replay JSON output: %v", err)); return }
+		if err != nil {
+			outputError(fmt.Sprintf("Failed to open replay JSON output: %v", err))
+			return
+		}
 		encodeErr := json.NewEncoder(file).Encode(replay)
 		closeErr := file.Close()
-		if encodeErr != nil { os.Remove(jsonOutputPath); outputError(fmt.Sprintf("Failed to encode replay JSON: %v", encodeErr)); return }
-		if closeErr != nil { os.Remove(jsonOutputPath); outputError(fmt.Sprintf("Failed to close replay JSON: %v", closeErr)); return }
-		json.NewEncoder(os.Stdout).Encode(ParseResponse{Success:true, Path:jsonOutputPath})
+		if encodeErr != nil {
+			os.Remove(jsonOutputPath)
+			outputError(fmt.Sprintf("Failed to encode replay JSON: %v", encodeErr))
+			return
+		}
+		if closeErr != nil {
+			os.Remove(jsonOutputPath)
+			outputError(fmt.Sprintf("Failed to close replay JSON: %v", closeErr))
+			return
+		}
+		json.NewEncoder(os.Stdout).Encode(ParseResponse{Success: true, Path: jsonOutputPath})
 		return
 	}
 

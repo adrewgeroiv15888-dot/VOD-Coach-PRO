@@ -6,6 +6,7 @@ from math import atan2, degrees, dist, isfinite
 
 from .context import TRADE_WINDOW_S
 from .observations import GRENADES
+from .trade_line import assess, trade_line
 
 
 def xyz(p):
@@ -37,6 +38,7 @@ def tactical_episodes(report):
             "T",
         ):
             result.extend(_round(report, rd, frames[n], sid, rate))
+    assess(report, result)
     return sorted(result, key=lambda e: (e["round"], e["tick"], e["kind"]))
 
 
@@ -219,6 +221,10 @@ def _round(report, rd, frames, sid, rate):
                 nearest=nearest, distance=round(dist(xyz(me), xyz(live[nearest])))
             )
         if sid == v:
+            if nearest and deaths.get(nearest, end + 1) > t:
+                facts["trade_line"] = trade_line(
+                    live[nearest], target, report.get("smoke_effects") or [], n, sample
+                )
             response = next(
                 (
                     o

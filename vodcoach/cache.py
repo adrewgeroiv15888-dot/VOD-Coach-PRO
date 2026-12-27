@@ -17,7 +17,7 @@ log = logging.getLogger("vodcoach.cache")
 
 
 def _parser_version() -> str:
-    return "demoinfocs-golang-v5-json-v12-spotting-flash"
+    return "demoinfocs-golang-v5-json-v13-smoke-eyes"
 
 
 def _key(path: str) -> str:
@@ -45,7 +45,7 @@ def _encode(m: Match) -> dict:
         "capabilities": m.capabilities, "raw_kill_count": m.raw_kill_count, "perf": m.perf,
         "map_snapshots": m.map_snapshots,
         "micro_frames": m.micro_frames,
-        "grenade_trajectories": m.grenade_trajectories,
+        "smoke_effects": m.smoke_effects, "grenade_trajectories": m.grenade_trajectories,
         "item_events": m.item_events,
         "player_stats": m.player_stats,
         "shot_events": m.shot_events,
@@ -62,7 +62,7 @@ def _decode(d: dict) -> Match:
     required = {"match_id", "map_name", "tick_rate", "rounds", "kills", "econ", "players",
                 "awp_rounds_hint", "awp_shots", "warnings", "source_path", "post_round_kills",
                 "unassigned_kills", "capabilities", "raw_kill_count", "perf", "map_snapshots", "micro_frames",
-                "grenade_trajectories", "item_events", "player_stats", "shot_events", "damage_events",
+                "smoke_effects", "grenade_trajectories", "item_events", "player_stats", "shot_events", "damage_events",
                 "bomb_events", "blind_events", "chat_events", "raw_events", "event_counts"}
     if not isinstance(d, dict) or set(d) != required:
         raise ValueError("invalid Match cache schema")
@@ -79,7 +79,7 @@ def _decode(d: dict) -> Match:
         unassigned_kills=[Kill(**x) for x in d["unassigned_kills"]],
         capabilities=d["capabilities"], raw_kill_count=int(d["raw_kill_count"]), perf=d["perf"],
         map_snapshots=d["map_snapshots"], micro_frames=d["micro_frames"],
-        grenade_trajectories=d["grenade_trajectories"], item_events=d["item_events"],
+        smoke_effects=d["smoke_effects"], grenade_trajectories=d["grenade_trajectories"], item_events=d["item_events"],
         player_stats=d["player_stats"], shot_events=d["shot_events"], damage_events=d["damage_events"],
         bomb_events=d["bomb_events"], blind_events=d["blind_events"], chat_events=d["chat_events"],
         raw_events=d["raw_events"], event_counts=d["event_counts"],

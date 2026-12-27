@@ -97,10 +97,15 @@ def test_go_parser_json_is_normalized_to_shared_match(tmp_path):
 def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
     demo = tmp_path / "demo.dem"
     demo.write_bytes(b"fixture")
-    match = _to_match(_sample(), demo, "match-id")
+    raw = _sample()
+    raw.setdefault("Nades", []).append({"NadeType": "smoke", "Tick": 145, "DetonationTick": 145,
+                                      "FadeTick": 1297, "EffectRadius": 200, "EndX": 1, "EndY": 2, "EndZ": 3})
+    match = _to_match(raw, demo, "match-id")
     cache.save(tmp_path / "cache", str(demo), match)
     loaded = cache.load(tmp_path / "cache", str(demo))
     assert loaded is not None
+    assert loaded.smoke_effects == [{"round": 1, "tick": 145, "estimated_end": 1297,
+                                     "radius": 200, "center": [1, 2, 3]}]
     assert loaded.player_stats == match.player_stats
     assert loaded.grenade_trajectories == match.grenade_trajectories
     assert loaded.damage_events == match.damage_events
