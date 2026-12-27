@@ -796,7 +796,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         asset_stat = asset.stat()
         extractor_stat = extractor.stat()
         identity = "|".join((
-            "agent-clips-4" if asset.name == "pak01_dir.vpk" else "map-materials-4",
+            "agent-clips-5" if asset.name == "pak01_dir.vpk" else "map-materials-4",
             shared_vpk_identity(shared_folder),
             str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
             str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
@@ -961,6 +961,11 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 "agents/models/tm_anarchist/tm_anarchist.vmdl_c",
             ),
         }
+        locomotion = ",".join(["idle_rifle", "idle_crouch_rifle"] + [
+            f"{gait}_{direction}_rifle"
+            for gait in ("walk", "run", "crouch")
+            for direction in ("n", "ne", "e", "se", "s", "sw", "w", "nw")
+        ])
         available = {}
         warnings = []
         for side, candidates in model_paths.items():
@@ -975,7 +980,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
                 paths = [candidate.replace("agents/", "characters/") for candidate in candidates]
                 for model_path in list(candidates) + paths:
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
-                        for animation_filter in ("idle_rifle,walk_n_rifle,run_n_rifle,idle_crouch_rifle", "idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
+                        for animation_filter in (locomotion, "idle_rifle,walk_n_rifle,run_n_rifle,idle_crouch_rifle", "idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
                             remaining = export_deadline - time.monotonic()
                             if remaining <= 0:
                                 last_error = "Экспорт модели превысил общий лимит 15 минут"

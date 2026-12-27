@@ -64,6 +64,28 @@ def check(page, args):
     if not selection:
         raise AssertionError("HUD did not select a player")
     start = args.tick if args.tick is not None else int(page.input_value("#tick"))
+    if args.camera_frames:
+        args.camera_frames.mkdir(parents=True, exist_ok=True)
+        end = int(page.locator("#tick").get_attribute("max"))
+        later = min(start + round(args.tick_rate), end)
+        if later <= start:
+            raise AssertionError("Camera test requires a tick before the end of round one")
+        for index, (mode, tick) in enumerate([
+            ("follow", start), ("pov", start), ("follow", later), ("follow", start),
+        ]):
+            page.evaluate("""async ([mode,tick]) => {
+                document.getElementById(mode).click();
+                const slider = document.querySelector('#tick');
+                slider.value = tick;
+                slider.dispatchEvent(new Event('input'));
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+            }""", [mode, tick])
+            if int(page.input_value("#tick")) != tick or page.input_value("#player") != selection:
+                raise AssertionError(f"Lost player or tick in {mode} at {tick}")
+            if not page.locator(f"#{mode}").evaluate("button => button.classList.contains('active')"):
+                raise AssertionError(f"Could not switch camera to {mode}")
+            page.screenshot(path=args.camera_frames / f"{index}-{mode}-{tick}.png")
     for speed in [1, 2, 4, 8]:
         result = page.evaluate(MEASURE, {"speed": speed, "start": start})
         per_ms = args.tick_rate * speed / 1000
@@ -86,6 +108,7 @@ if __name__ == "__main__":
     parser.add_argument("--game", type=Path)
     parser.add_argument("--tick", type=int, help="Tick inside round one")
     parser.add_argument("--tick-rate", type=float, default=64)
+    parser.add_argument("--camera-frames", type=Path, help="Verify POV and follow after seek, save screenshots here")
     parser.add_argument("--chromium")
     parser.add_argument("--software", action="store_true")
     options = parser.parse_args()

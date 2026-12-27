@@ -109,7 +109,8 @@ def test_map_hud_and_round_buy_ui_are_present():
     scene = (ROOT / "tools" / "cs2-replay-viewer" / "src" / "lib" / "renderer" / "ReplayScene.ts").read_text(encoding="utf-8")
     assert ".loading{background:#080d14!important" in viewer_html
     assert "statusRouteRecoveries" in viewer_main
-    assert "visual.body.visible = visual.agentModel !== null" in scene
+    assert "const ownView = this.selectedPlayer === steamId && this.cameraMode === 'player';" in scene
+    assert "visual.body.visible = !ownView && (visual.agentModel !== null || visual.lowPolyParts.some(part => part.visible));" in scene
     assert ".hud-score{font-size:18px!important}" in viewer_html
 
 

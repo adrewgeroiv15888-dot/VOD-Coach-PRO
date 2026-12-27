@@ -17,18 +17,9 @@ export function roundStart(round: RoundData): number {
   return round.freezetimeEndTick > round.startTick ? round.freezetimeEndTick : round.startTick;
 }
 
-export function frameAt(frames: PlayerFrame[], tick: number): [PlayerFrame, PlayerFrame, number] | null {
-  if (!frames.length) return null;
-  // Hold a nearby edge sample through short recording boundaries, but never
-  // leave a dead/stale actor frozen on the map for the rest of the match.
-  const maxHoldTicks = 3 * 64;
-  if (tick <= frames[0].tick) {
-    return frames[0].tick - tick <= maxHoldTicks ? [frames[0], frames[0], 0] : null;
-  }
-  if (tick >= frames[frames.length - 1].tick) {
-    const last = frames[frames.length - 1];
-    return tick - last.tick <= maxHoldTicks ? [last, last, 0] : null;
-  }
+export function frameAt(frames: PlayerFrame[], tick: number, tickRate = 64, start = -Infinity, end = Infinity): [PlayerFrame, PlayerFrame, number] | null {
+  if (!frames.length || tick < start || tick > end || tick < frames[0].tick) return null;
+  const rate = tickRate > 0 ? tickRate : 64;
   let low = 0;
   let high = frames.length - 1;
   while (low <= high) {
@@ -39,11 +30,15 @@ export function frameAt(frames: PlayerFrame[], tick: number): [PlayerFrame, Play
   const a = frames[Math.max(0, high)];
   const b = frames[Math.min(frames.length - 1, high + 1)];
   const span = b.tick - a.tick;
-  if (span > maxHoldTicks) {
-    const nearest = tick - a.tick <= b.tick - tick ? a : b;
-    return Math.abs(tick - nearest.tick) <= maxHoldTicks ? [nearest, nearest, 0] : null;
+  // Never borrow a future player or interpolate a respawn, spectator
+  // switch or missing segment. A short hold keeps the HUD and camera aligned.
+  if (a.tick < start || tick - a.tick > 3 * rate) return null;
+  if (span <= 0 || span > rate / 4 || b.tick > end ||
+      !a.isAlive || !b.isAlive || a.team !== b.team ||
+      Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > 32 + 1200 * span / rate) {
+    return [a, a, 0];
   }
-  return [a, b, span > 0 ? (tick - a.tick) / span : 0];
+  return [a, b, (tick - a.tick) / span];
 }
 
 export function lerpAngleDegrees(a: number, b: number, alpha: number): number {
@@ -52,7 +47,6 @@ export function lerpAngleDegrees(a: number, b: number, alpha: number): number {
 }
 
 /** HUD values must not outlive their actor or disclose a future sample. */
-export function hudFrameAt(frames: PlayerFrame[], tick: number, start: number, end: number): PlayerFrame | null {
-  const sample = frameAt(frames, tick)?.[0];
-  return sample && sample.tick >= start && sample.tick <= end && sample.tick <= tick ? sample : null;
+export function hudFrameAt(frames: PlayerFrame[], tick: number, start: number, end: number, tickRate = 64): PlayerFrame | null {
+  return frameAt(frames, tick, tickRate, start, end)?.[0] ?? null;
 }

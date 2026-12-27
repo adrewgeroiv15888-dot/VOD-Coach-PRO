@@ -158,7 +158,7 @@ function updateBroadcastHud(force = false) {
   tickInput.value=String(Math.floor(currentTick));
   $('round-time').textContent=(clip?'Эпизод · событие '+roundTime(clip.event-clip.start)+' · ':'')+roundTime(currentTick-Number(tickInput.min))+' / '+roundTime(Number(tickInput.max)-Number(tickInput.min));
   const hudFrames = new Map(replay.players.map(player => [
-    player.steamId, hudFrameAt(framesByPlayer.get(player.steamId) ?? [], currentTick, round.startTick, round.endTick)
+    player.steamId, hudFrameAt(framesByPlayer.get(player.steamId) ?? [], currentTick, round.startTick, round.endTick, tickRate)
   ]));
   for(const opt of Array.from(playerSelect.options)){
     if(!opt.value)continue;

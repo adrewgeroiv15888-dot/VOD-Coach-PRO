@@ -88,7 +88,9 @@ def test_clean_visual_mode_hides_tactical_labels_until_enabled():
     frontend = FRONTEND.read_text(encoding="utf-8")
     assert "private showAnalysisOverlays = false;" in source
     assert "setAnalysisOverlays(enabled: boolean)" in source
-    assert "alive && this.showAnalysisOverlays" in source
+    assert "const showLabels = !ownView && this.showAnalysisOverlays;" in source
+    for overlay in ("healthBar", "nameLabel", "weaponLabel", "inventory"):
+        assert f"visual.{overlay}.visible = alive && showLabels" in source
     assert 'id="analysis-overlays"' in html
     assert "scene.setAnalysisOverlays((e.target as HTMLInputElement).checked);" in frontend
 

@@ -1,3 +1,4 @@
+import { clipKey, movementClip } from './locomotion';
 import {
   AmbientLight,
   AnimationMixer,
@@ -142,6 +143,7 @@ interface PlayerVisual {
     idle: AnimationAction | null;
     walk: AnimationAction | null;
     run: AnimationAction | null;
+    clips?: Map<string, AnimationClip>;
     crouch?: AnimationAction; death?: AnimationAction;
     current: AnimationAction | null;
   };
@@ -791,13 +793,21 @@ export class ReplayScene {
     visual.agentSide = side;
     const mixer = new AnimationMixer(model);
     const clips = template.animations;
-    const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name) && !/duck|crouch/i.test(clip.name)) || null;
-    const walkClip = clips.find((clip) => /walk/i.test(clip.name)) || idleClip;
-    const runClip = clips.find((clip) => /run/i.test(clip.name)) || walkClip || idleClip;
+    const indexed = new Map<string, AnimationClip>();
+    for (const clip of clips) {
+      const key = clipKey(clip.name);
+      if (!indexed.has(key)) indexed.set(key, clip);
+    }
+    const idleClip = indexed.get('idle_rifle') ?? clips.find(c => /idle|stand/i.test(c.name) && !/duck|crouch/i.test(c.name));
+    const walkClip = indexed.get('walk_n_rifle') ?? clips.find(c => /walk/i.test(c.name)) ?? idleClip;
+    const runClip = indexed.get('run_n_rifle') ?? clips.find(c => /run/i.test(c.name)) ?? walkClip;
+    const crouch = indexed.get('idle_crouch_rifle') ?? clips.find(c => /duck|crouch/i.test(c.name));
+    const death = clips.find(c => /death|die_/i.test(c.name));
     visual.agentMixer = mixer;
     visual.agentActions = {
-      crouch: clips.filter(c=>/duck|crouch/i.test(c.name)).map(c=>mixer.clipAction(c))[0],
-      death: clips.filter(c=>/death|die_/i.test(c.name)).map(c=>mixer.clipAction(c))[0],
+      clips: indexed,
+      crouch: crouch ? mixer.clipAction(crouch) : undefined,
+      death: death ? mixer.clipAction(death) : undefined,
       idle: idleClip ? mixer.clipAction(idleClip) : null,
       walk: walkClip ? mixer.clipAction(walkClip) : null,
       run: runClip ? mixer.clipAction(runClip) : null,
@@ -805,10 +815,15 @@ export class ReplayScene {
     };
   }
 
-  private updateAgentAnimation(visual: PlayerVisual, movement: number, tickRate: number, ducking:boolean): void {
+  private updateAgentAnimation(visual: PlayerVisual, key: string, tickRate: number): void {
     const actions = visual.agentActions;
-    const target = ducking && actions.crouch ? actions.crouch : movement > 0.12
-      ? (movement > 0.68 ? actions.run || actions.walk : actions.walk || actions.run)
+    const clip = actions.clips?.get(key);
+    // Bind only directions actually played by this actor. Three caches each
+    // action by clip UUID, so changing direction never creates another mixer.
+    const target = clip && visual.agentMixer ? visual.agentMixer.clipAction(clip)
+      : key.includes('crouch') && actions.crouch ? actions.crouch
+      : key.startsWith('run_') ? actions.run || actions.walk
+      : key.startsWith('walk_') ? actions.walk || actions.run
       : actions.idle || actions.walk || actions.run;
     if (!target || !visual.agentMixer) {
       actions.current?.stop();
@@ -1056,36 +1071,46 @@ export class ReplayScene {
     this.frameDirty = true;
     if (!this.replay) return;
     const tickRate = this.replay.header?.tickRate || 64;
+    const round = this.replay.rounds.find(r => this.tick >= r.startTick && this.tick <= r.endTick);
     for (const [steamId, visual] of this.playerVisuals) {
-      const match = frameAt(this.frames.get(steamId) ?? [], this.tick);
+      const samples = this.frames.get(steamId) ?? [];
+      const match = frameAt(samples, this.tick, tickRate, round?.startTick, round?.endTick);
       if (!match) {
         this.hidePlayer(visual);
         continue;
       }
-      const [a, b, alpha] = match;
-      const alive = a.isAlive;
+      const alive = match[0].isAlive;
       const deathTick = alive ? -Infinity : this.latestTickAtOrBefore(this.deathTicks.get(steamId) ?? [], this.tick);
-      const recentlyDead = !alive && this.tick <= deathTick + 3 * tickRate;
+      const recentlyDead = !alive && deathTick >= (round?.startTick ?? 0) && this.tick <= deathTick + 3 * tickRate;
       if (!alive && !recentlyDead) {
         this.hidePlayer(visual);
         continue;
       }
 
+      // Dead frames can track a spectator target. Anchor the body to
+      // the last live sample, including when seeking directly past a kill.
+      const lastLive = alive ? null : frameAt(samples, deathTick - 1, tickRate, round?.startTick, round?.endTick)?.[0];
+      const a = lastLive?.isAlive ? lastLive : match[0];
+      const b = alive ? match[1] : a;
+      const alpha = alive ? match[2] : 0;
       const x = a.x + (b.x - a.x) * alpha;
       const y = a.y + (b.y - a.y) * alpha;
       const z = a.z + (b.z - a.z) * alpha;
+      const ownView = this.selectedPlayer === steamId && this.cameraMode === 'player';
+      if (ownView) this.updatePlayerCamera(a, b, alpha);
       const ducking = a.isDucking;
       sourceToThree(x, y, z, visual.body.position);
       const feet = visual.body.position.clone();
 
       visual.body.scale.y = ducking ? 0.72 : 1;
-      visual.body.visible = true;
 
       const player = this.replay.players.find((candidate) => candidate.steamId === steamId);
       const team = a.team || (player?.team ?? 2);
       this.attachAgentModel(visual, team);
       // Exported agents have a foot origin. Tactical rigs have a centre origin.
-      visual.body.visible = visual.agentModel !== null || visual.lowPolyParts.some(part=>part.visible);
+      // A third-person head surrounds the POV camera. Keep the rig bound
+      // and restore it automatically on camera or player changes.
+      visual.body.visible = !ownView && (visual.agentModel !== null || visual.lowPolyParts.some(part => part.visible));
       if(!visual.agentModel)visual.body.position.y+=33*SOURCE_UNIT_METERS*visual.body.scale.y;
       visual.body.rotation.z=0;
       if(!alive&&!visual.agentModel)visual.body.rotation.z=Math.PI/2;
@@ -1106,12 +1131,20 @@ export class ReplayScene {
         }else visual.body.rotation.z=Math.PI/2;
       }
       visual.alive = alive;
-      visual.healthBar.visible = alive && this.showAnalysisOverlays;
-      visual.nameLabel.visible = alive && this.showAnalysisOverlays;
-      visual.weaponLabel.visible = alive && this.showAnalysisOverlays && Boolean(a.weapon);
-      visual.inventory.visible = alive && this.showAnalysisOverlays;
-      visual.sightLine.visible = alive && this.showSightLines;
-      if (!alive) continue;
+      const showLabels = !ownView && this.showAnalysisOverlays;
+      visual.healthBar.visible = alive && showLabels;
+      visual.nameLabel.visible = alive && showLabels;
+      visual.weaponLabel.visible = alive && showLabels && Boolean(a.weapon);
+      visual.inventory.visible = alive && showLabels;
+      visual.sightLine.visible = alive && !ownView && this.showSightLines;
+      if (!alive) {
+        visual.body.rotation.y = a.yaw * Math.PI / 180;
+        if (!visual.agentActions.death) {
+          visual.agentActions.current?.stop();
+          visual.agentActions.current = null;
+        }
+        continue;
+      }
 
       const health = Math.max(0, Math.min(100, Math.round(a.health + (b.health - a.health) * alpha)));
       const healthRatio = health / 100;
@@ -1140,14 +1173,14 @@ export class ReplayScene {
         PLAYER_WEAPON_LABEL_HEIGHT,
         '500'
       );
-      visual.nameLabel.visible = this.showAnalysisOverlays;
-      visual.weaponLabel.visible = this.showAnalysisOverlays && Boolean(a.weapon);
+      visual.nameLabel.visible = showLabels;
+      visual.weaponLabel.visible = showLabels && Boolean(a.weapon);
       this.setPlayerInventory(visual, [
         ...(this.showPlayerUtilities ? a.utilities : []),
         ...(this.showPlayerC4 && a.hasBomb ? ['C4'] : []),
         ...(this.showPlayerDefuseKit && team === 3 && a.hasDefuseKit ? ['Defuse Kit'] : [])
       ].sort((left, right) => left.localeCompare(right)));
-      visual.inventory.visible = this.showAnalysisOverlays && visual.inventory.children.length > 0;
+      visual.inventory.visible = showLabels && visual.inventory.children.length > 0;
 
       const useEyes = a.hasEyePosition && b.hasEyePosition;
       const eyeX = useEyes ? a.eyeX + (b.eyeX - a.eyeX) * alpha : x;
@@ -1166,7 +1199,8 @@ export class ReplayScene {
       const travel = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
       const movement = Math.min(1, (travel / frameSeconds) / 210);
       if (visual.agentModel) {
-        this.updateAgentAnimation(visual, movement, tickRate, ducking);
+        const key = movementClip(b.x - a.x, b.y - a.y, frameSeconds, interpolatedYaw, ducking);
+        this.updateAgentAnimation(visual, key, tickRate);
       } else {
         const gait = Math.sin((this.tick / tickRate) * 9.5);
         const gaitAmount = movement * (ducking ? 0.28 : 0.48);
@@ -1179,10 +1213,7 @@ export class ReplayScene {
       this.updateSightLineGeometry(visual);
     }
 
-    if (this.selectedPlayer !== null && this.cameraMode === 'player') {
-      const match = frameAt(this.frames.get(this.selectedPlayer) ?? [], this.tick);
-      if (match) this.updatePlayerCamera(...match);
-    } else if (this.selectedPlayer !== null && this.cameraMode === 'follow') {
+    if (this.selectedPlayer !== null && this.cameraMode === 'follow') {
       const visual = this.playerVisuals.get(this.selectedPlayer);
       if (visual?.alive) this.updateFollowCamera(visual);
     }
@@ -2366,20 +2397,18 @@ export class ReplayScene {
 
   private render = (now = performance.now()): void => {
     this.moveFreeCamera(Math.min(0.1, this.clock.getDelta()));
-    // A paused software-rendered frame can take seconds. Do not enqueue
-    // identical views while waiting for input or asynchronous model loads.
-    if (this.software) {
-      this.camera.updateMatrix();
-      if (!this.frameDirty && !this.showSightLines &&
-          this.drawnCamera.equals(this.camera.matrix) &&
-          this.drawnProjection.equals(this.camera.projectionMatrix)) {
-        this.animationFrame = requestAnimationFrame(this.render);
-        return;
-      }
-      this.drawnCamera.copy(this.camera.matrix);
-      this.drawnProjection.copy(this.camera.projectionMatrix);
-      this.frameDirty = false;
+    // A paused view has no advancing simulation. Skip the world and shadow
+    // passes until a camera, asset, resize or scene update invalidates it.
+    this.camera.updateMatrix();
+    if (!this.frameDirty && !this.showSightLines &&
+        this.drawnCamera.equals(this.camera.matrix) &&
+        this.drawnProjection.equals(this.camera.projectionMatrix)) {
+      this.animationFrame = requestAnimationFrame(this.render);
+      return;
     }
+    this.drawnCamera.copy(this.camera.matrix);
+    this.drawnProjection.copy(this.camera.projectionMatrix);
+    this.frameDirty = false;
     this.updateSightLines(now);
     for (const visual of this.playerVisuals.values()) {
       if (visual.healthBar.visible) visual.healthBar.quaternion.copy(this.camera.quaternion);
