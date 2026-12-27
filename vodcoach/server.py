@@ -1410,6 +1410,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     @app.post("/api/analyses/{match_id}/{steamid}/tactics")
     def refresh_tactics(match_id: str, steamid: str, cache_key: str):
         from .analyzers.tactics import tactical_episodes
+        from .analyzers.trade_line import trade_lines
 
         snapshot = store.tactical_snapshot(match_id, steamid)
         if not snapshot:
@@ -1429,7 +1430,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 raise HTTPException(409, "Экспорт карты изменился или не готов. Обновите тактику ещё раз.")
         verify_export()
         episodes = tactical_episodes(report)
-        lines = [e["evidence"]["trade_line"] for e in episodes if "trade_line" in e["evidence"]]
+        lines = trade_lines(episodes)
         if any(line.get("export") not in (None, cache_key) for line in lines):
             raise HTTPException(409, "Изменился экспорт карты. Повторите обновление.")
         verify_export()

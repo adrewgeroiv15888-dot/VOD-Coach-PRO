@@ -61,6 +61,7 @@ def _round(report, rd, frames, sid, rate):
             key=lambda e: e["tick"],
         )
 
+    flashes = events("blind_events")
     kills = events("kills")
     deaths = {}
     for k in kills:
@@ -221,16 +222,32 @@ def _round(report, rd, frames, sid, rate):
                 nearest=nearest, distance=round(dist(xyz(me), xyz(live[nearest])))
             )
         if sid == v:
-            if nearest and deaths.get(nearest, end + 1) > t:
-                facts["trade_line"] = trade_line(
-                    live[nearest], target, report.get("smoke_effects") or [], n, sample
-                )
+            # Keep the original nearest-player field for saved reports and clients.
+            # Select allies before looking at who actually traded the kill.
+            for ally in allies:
+                if deaths.get(ally, end + 1) <= t:
+                    continue
+                line = trade_line(live[ally], target, report.get("smoke_effects"), n, sample)
+                line["ally"] = ally
+                for event in reversed(flashes):
+                    fields = event.get("fields") or {}
+                    duration = fields.get("duration")
+                    if (fields.get("victim_steamid") == ally
+                            and type(duration) in (int, float) and isfinite(duration)
+                            and 0 <= t - event["tick"] < rate * duration):
+                        line["blind_tick"] = event["tick"]
+                        break
+                if ally == nearest:
+                    facts["trade_line"] = line
+                else:
+                    facts.setdefault("other_trade_lines", []).append(line)
             response = next(
                 (
                     o
                     for o in duels[i + 1 :]
                     if o["victim"] == enemy
-                    and o.get("attacker") in allies
+                    and o.get("attacker_side") == side
+                    and o.get("attacker") not in (None, "", "0", sid, enemy)
                     and 0 < o["tick"] - t <= rate * TRADE_WINDOW_S
                 ),
                 None,
@@ -345,7 +362,7 @@ def _round(report, rd, frames, sid, rate):
             )
     else:
         plant = None
-    for flash in events("blind_events"):
+    for flash in flashes:
         fields = flash.get("fields") or {}
         target = fields.get("victim_steamid")
         duration = fields.get("duration")

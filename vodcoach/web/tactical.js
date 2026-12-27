@@ -821,20 +821,27 @@
       note("Дистанции в единицах карты по прямой. Отметка соперника не подтверждает прямую видимость. Сведения о противнике показаны для разбора демки.") +
       '<div class="decision-list" id="ti-evidence">' + episodes.map((e, i) => {
         const f = e.evidence, c = e.context;
-        const line = f.trade_line;
-        const trade = line && [
-          line.geometry === "intersection" ? "Луч пересекает поверхность" :
-            line.geometry === "no_hit_partial" ? "В проверенной части карты пересечений нет" : "Геометрия неизвестна",
-          line.angle_deg == null ? "Взгляд неизвестен" : "Отклонение взгляда " + line.angle_deg + "°",
-          line.smoke_tick == null ? "Влияние дыма неизвестно" : "Возможен дым с тика " + line.smoke_tick + " (модель радиуса " + line.estimated_radius + " ед.)",
-          line.flash === true && "Действовала флешка",
-        ].filter(Boolean);
-        const estimate = line?.assessment === "candidate" ? "Возможен быстрый размен" :
-          line?.assessment === "possible_constraint" ? "Возможны помехи размену" : "Возможность размена неизвестна";
+        const lines = tradeLines(f);
+        const trade = lines.map(line => {
+          const ally = line.ally || f.nearest;
+          const details = [
+            line.geometry === "intersection" ? "Луч пересекает поверхность" :
+              line.geometry === "no_hit_partial" ? "В проверенной части карты пересечений нет" : "Геометрия неизвестна",
+            line.angle_deg == null ? "Взгляд неизвестен" : "Отклонение взгляда " + line.angle_deg + "°",
+            line.smoke_tick != null ? "Возможен дым с тика " + line.smoke_tick + " (радиус модели " + line.estimated_radius + " ед.)" :
+              line.smoke_checked ? "Нет пересечений с записанными зонами дыма" : "Данные о дыме неполны",
+            line.flash === true ? "Флешка на снимке" : line.flash == null && "Состояние ослепления неизвестно",
+            line.blind_tick != null && "Интервал ослепления с тика " + line.blind_tick + " охватывает смерть",
+          ].filter(Boolean);
+          const estimate = line.assessment === "candidate" ? "Возможен быстрый размен" :
+            line.assessment === "possible_constraint" ? "Возможны помехи размену" : "Возможность размена неизвестна";
+          return `<p><b>${esc(name(ally))}</b> → убийца · ${esc(details.join(" / "))}<br>Гипотеза · ${estimate}.</p>`;
+        }).join("");
         const facts = [
           e.participants.map(name).join(" · "), c.weapon, c.own_buy && "Закупка " + c.own_buy,
           c.money != null && "$" + c.money,
           f.own_alive != null && f.own_alive + " против " + f.enemy_alive,
+          f.trader && "Разменял " + name(f.trader) + " · тик " + f.trade_tick,
           f.nearest && name(f.nearest) + " в " + f.distance + " ед.",
           f.spotted != null && (f.spotted ? "Соперник отмечен" : "Нет отметки на снимке"),
           c.flash_active && "Действовала флешка", f.through_smoke && "Через дым",
@@ -843,8 +850,8 @@
         ].filter(Boolean);
         return `<article data-kind="${esc(e.kind)}"><b>R${Number(e.round)} · ${esc(e.side)} · ${esc(e.title)}</b>
           <p>Факты · ${esc(facts.join(" / "))}</p>
-          ${line ? `<p>Ближайший союзник → убийца · ${esc(trade.join(" / "))}</p>
-          <p>Гипотеза · ${estimate}. Видимость и безопасность выхода не подтверждены.</p>` : ""}
+          ${trade ? `<details><summary>Линии размена · ${lines.length} · снимок ${Number(f.sample_tick)}</summary>
+          ${trade}<p>Видимость и безопасность выхода не подтверждены.</p></details>` : ""}
           <p>Вывод · ${esc(e.conclusion)}</p>
           <p>Вопрос для проверки · ${esc(e.hypothesis)}</p>
           <small>Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small>
@@ -860,10 +867,15 @@
     q("#ti-refresh-tactics").disabled = pendingTactics.has(report);
   }
 
+  function tradeLines(f) {
+    return [f?.trade_line, ...(f?.other_trade_lines || [])].filter(Boolean);
+  }
+
   function mapSummary(report, key) {
-    const lines = (report.tactical_episodes || []).map(e => e.evidence?.trade_line).filter(Boolean);
+    const lines = (report.tactical_episodes || []).flatMap(e => tradeLines(e.evidence));
     const saved = report.tactical_map_key || lines.find(l => l.export)?.export;
     if (saved && saved !== key) return "Карта готова. Отчёт использует прежний экспорт. Обновите анализ.";
+    if (lines.some(line => !line.ally)) return "В старом отчёте проверен только ближайший союзник. Обновите тактический анализ для проверки остальных.";
     if (!saved) return "Карта готова. Обновите анализ для проверки по актуальной геометрии.";
     const count = state => lines.filter(l => l.geometry === state).length;
     return "Карта готова · " + key + " · Пересечения " + count("intersection") +

@@ -11,7 +11,7 @@ def valid(v):
     return (
         isinstance(v, (tuple, list))
         and len(v) == 3
-        and all(isinstance(x, (int, float)) and math.isfinite(x) for x in v)
+        and all(type(x) in (int, float) and math.isfinite(x) for x in v)
     )
 
 
@@ -25,6 +25,7 @@ def trade_line(ally, target, effects, rnd, tick):
         "geometry": "unknown",
         "angle_deg": None,
         "smoke_tick": None,
+        "smoke_checked": isinstance(effects, list),
         "flash": ally.get("flash_active"),
         "assessment": "unknown",
     }
@@ -46,12 +47,22 @@ def trade_line(ally, target, effects, rnd, tick):
             ),
             1,
         )
-    for effect in effects:
-        if (
-            effect["round"] != rnd
-            or not effect["tick"] <= tick < effect["estimated_end"]
-            or not valid(effect["center"])
-        ):
+    for effect in effects if isinstance(effects, list) else ():
+        if not isinstance(effect, dict) or type(effect.get("round")) is not int:
+            line["smoke_checked"] = False
+            continue
+        if effect["round"] != rnd:
+            continue
+        start, end = effect.get("tick"), effect.get("estimated_end")
+        if type(start) is not int or type(end) is not int or start > end:
+            line["smoke_checked"] = False
+            continue
+        if not start <= tick < end:
+            continue
+        radius = effect.get("radius")
+        if (not valid(effect.get("center")) or type(radius) not in (int, float)
+                or not math.isfinite(radius) or radius <= 0):
+            line["smoke_checked"] = False
             continue
         rel = [x - y for x, y in zip(effect["center"], a)]
         fraction = min(1, max(0, dot(rel, d) / dot(d, d)))
@@ -92,10 +103,16 @@ def probe(name, rays):
     return None
 
 
+def trade_lines(episodes):
+    for episode in episodes:
+        facts = episode["evidence"]
+        if "trade_line" in facts:
+            yield facts["trade_line"]
+        yield from facts.get("other_trade_lines", [])
+
+
 def assess(report, episodes):
-    lines = [
-        e["evidence"]["trade_line"] for e in episodes if "trade_line" in e["evidence"]
-    ]
+    lines = list(trade_lines(episodes))
     ready = [line for line in lines if "segment" in line]
     if ready:
         result = probe(
@@ -113,6 +130,7 @@ def assess(report, episodes):
             line["geometry"] == "intersection"
             or line["smoke_tick"] is not None
             or line["flash"] is True
+            or "blind_tick" in line
             or (angle is not None and angle > 45)
         ):
             line["assessment"] = "possible_constraint"
@@ -121,5 +139,6 @@ def assess(report, episodes):
             and angle is not None
             and angle <= 15
             and line["flash"] is False
+            and line["smoke_checked"]
         ):
             line["assessment"] = "candidate"

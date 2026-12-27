@@ -357,3 +357,51 @@ def test_trade_probe_before_death_and_smoke_boundaries(monkeypatch):
     assert check()["assessment"] == "unknown"
     ally.pop("eye")
     assert check()["angle_deg"] is None and check()["geometry"] == "unknown"
+
+
+def test_trade_separates_nearest_from_responder_and_blind_interval(monkeypatch):
+    from vodcoach.analyzers import trade_line as module
+
+    r = match()
+    r["smoke_effects"] = []
+    r["map_snapshots"] = [
+        dict(frame(s, 96, x, side=side), eye=[x, 0, 64], view_recorded=True,
+             yaw=0, pitch=0, flash_active=False)
+        for s, x, side in (("p", 0, "CT"), ("a", 10, "CT"), ("b", 200, "CT"), ("e", 900, "T"))
+    ]
+    r["kills"] = [
+        dict(round=1, tick=100, attacker="e", victim="p", attacker_side="T", victim_side="CT"),
+        dict(round=1, tick=120, attacker="b", victim="e", attacker_side="CT", victim_side="T"),
+    ]
+    monkeypatch.setattr(module, "probe", lambda name, rays: ("scene", [ray[0][2] < 1 for ray in rays]))
+
+    def facts():
+        return next(e["evidence"] for e in tactical_episodes(r) if e["kind"] == "support")
+
+    f = facts()
+    assert f["nearest"] == f["trade_line"]["ally"] == "a"
+    assert f["trade_line"]["geometry"] == "intersection"
+    assert f["trader"] == f["other_trade_lines"][0]["ally"] == "b"
+    assert f["other_trade_lines"][0]["assessment"] == "candidate"
+    blind = dict(round=1, tick=99, fields=dict(victim_steamid="b", duration=1))
+    r["blind_events"] = [blind]
+    line = facts()["other_trade_lines"][0]
+    assert line["flash"] is False and line["blind_tick"] == 99
+    assert line["assessment"] == "possible_constraint"
+    r["blind_events"] = [dict(blind, tick=101), dict(blind, round=2),
+                         dict(blind, tick=96, fields=dict(victim_steamid="b", duration=4/64))]
+    assert facts()["other_trade_lines"][0]["assessment"] == "candidate"
+    r["map_snapshots"].pop(2)
+    assert facts()["trader"] == "b" and "other_trade_lines" not in facts()
+
+
+def test_trade_does_not_infer_clear_smoke_from_missing_or_invalid_data(monkeypatch):
+    from vodcoach.analyzers import trade_line as module
+
+    monkeypatch.setattr(module, "probe", lambda *_: ("scene", [False]))
+    ally = dict(eye=[0, 0, 64], view_recorded=True, yaw=0, pitch=0, flash_active=False)
+    for effects in (None, [dict(round=1, tick=70, estimated_end=130, center=[10, 0, 64])]):
+        line = module.trade_line(ally, {"eye": [100, 0, 64]}, effects, 1, 96)
+        module.assess({}, [{"evidence": {"trade_line": line}}])
+        assert line["geometry"] == "no_hit_partial"
+        assert not line["smoke_checked"] and line["assessment"] == "unknown"
