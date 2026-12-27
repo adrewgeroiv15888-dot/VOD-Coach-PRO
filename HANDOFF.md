@@ -2,7 +2,9 @@
 
 Репозиторий adrewgeroiv15888-dot/VOD-Coach-PRO, ветка `feature/full-commercial-release`, [черновик PR #21](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/pull/21). Не менять main, не выполнять merge, не трогать work. Перед работой проверить `git status -sb`, `git fetch origin` и `git log -3 --oneline --decorate`. При расхождении сохранить местные изменения.
 
-Этап 5 · последний код 99d1156, исправление кэша ae5edd8. Последний коммит передачи см. git log -1 --format=%H. Windows CI 52045195129 прошёл. Linux pytest с Mirage — 276 passed. Семь DEM прошли проверку камеры, выбора, паузы и четырёх скоростей в Chromium. Тики и хеши в docs/replay-3d-audit.csv, команда в конце PROJECT_STATUS.md.
+Этап 5 · новый блок POV ViewModel после 5b6f7fc. SHA блока через git log -1 --format=%H -- vodcoach/viewmodel.py. Реальная проверка и ограничения в конце PROJECT_STATUS.md. Следующее действие — выбрать в Mirage игрока со стрельбой и перезарядкой, проверить кадры до/после обратной перемотки, подключить вторичный скелет из m_secondaryAnimations. На Windows проверить извлечение из VPK без распакованных файлов. Реальные ассеты не коммитить.
+
+Предыдущая проверка семи карт · код 99d1156, исправление кэша ae5edd8. Последний коммит передачи см. git log -1 --format=%H. Windows CI 52045195129 прошёл. Linux pytest с Mirage — 276 passed. Семь DEM прошли проверку камеры, выбора, паузы и четырёх скоростей в Chromium. Тики и хеши в docs/replay-3d-audit.csv, команда в конце PROJECT_STATUS.md.
 
 Следующее действие — повторить tools/uitest/replay_speed.py на установленной сборке с Windows GPU без --software, начиная с Inferno на тике 2467. Замерить интервалы кадров, отдельно проверить приседание, смерть, смену раунда и сравнить материалы с игрой. SwiftShader подтвердил синхронизацию, но работает медленно. Ресурсы и скриншоты в Git не включены.
 

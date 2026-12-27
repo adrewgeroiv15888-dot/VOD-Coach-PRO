@@ -659,6 +659,10 @@ async function loadReplay(demoPath: string, matchId = '') {
     if((clip || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
     canvas.focus();
 
+    const povMap = replay.header.mapName;
+    scene.viewModel.request = weapon => postJson('/api/3d-viewer/viewmodel', {
+      map_name: povMap, game_path: mapGamePath, weapon
+    });
     // Player-agent models are exported from the user's own CS2 pak01 VPK.
     // Preserve original CS2 meshes even when this game build exposes no usable clips.
     try {

@@ -126,6 +126,10 @@ class Map3DReq(BaseModel):
     game_path: str = ""
 
 
+class ViewModelReq(Map3DReq):
+    weapon: str
+
+
 class FaceitResolveReq(BaseModel):
     steamids: list[str]
 
@@ -1050,6 +1054,29 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         return {"available": bool(available), "models": available, "warnings": warnings,
                 "source": "local_cs2_install"}
 
+    from .viewmodel import WEAPONS, prepare
+    VIEWMODEL_FILES = {model + ".glb" for _, model, _, _ in WEAPONS.values()}
+
+    @app.post("/api/3d-viewer/viewmodel")
+    def prepare_viewmodel(req: ViewModelReq):
+        name = req.map_name.strip().lower()
+        weapon = req.weapon.strip().lower()
+        if weapon == "m4a1":
+            weapon = "m4a1-s"
+        if weapon not in WEAPONS or not re.fullmatch(r"de_[a-z0-9_]{2,48}", name):
+            raise HTTPException(400, "Нет модели POV для этого оружия или карты")
+        pak = _resolve_cs2_root(req.game_path, name) / "game" / "csgo" / "pak01_dir.vpk"
+        if not pak.is_file():
+            raise HTTPException(404, "Не найден pak01_dir.vpk")
+        key = _export_cache_key(pak)
+        cache = dirs["data"] / "3d_agents" / key
+        try:
+            with source2viewer_lock:
+                result = prepare(weapon, pak, cache, _source2viewer_executable(), _run_external_process)
+        except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
+            raise HTTPException(422, f"Ошибка экспорта POV ({weapon}): {exc}") from exc
+        return {**result, "base": f"/api/3d-viewer/agents/{key}/"}
+
     @app.post("/api/3d-viewer/agents")
     def prepare_3d_agents(req: Map3DReq):
         if not agent_preparation_lock.acquire(blocking=False):
@@ -1062,7 +1089,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
     def serve_3d_agent_asset(cache_key: str, asset_name: str):
         if not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key) or not (
-            asset_name in ("ct.glb", "t.glb") or re.fullmatch(r"[a-zA-Z0-9_.-]{1,240}\.png", asset_name)
+            asset_name in ("ct.glb", "t.glb", "arms.glb") or asset_name in VIEWMODEL_FILES or re.fullmatch(r"[a-zA-Z0-9_.-]{1,240}\.png", asset_name)
         ):
             raise HTTPException(400, "Некорректный путь к модели агента")
         root = (dirs["data"] / "3d_agents" / cache_key).resolve()

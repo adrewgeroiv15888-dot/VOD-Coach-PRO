@@ -1,3 +1,5 @@
+import { actionAge } from './pov-time';
+import { ViewModel } from './viewmodel';
 import { prepareWorldTransforms } from './static-world';
 import { clipKey, movementClip } from './locomotion';
 import {
@@ -193,6 +195,8 @@ interface FlashVisibility {
 }
 
 export class ReplayScene {
+  readonly viewModel = new ViewModel(() => { this.frameDirty = true; }, root => this.disposeObject(root));
+  private shots = new Map<bigint, number[]>();
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(73.74, 1, 0.01, 10_000);
   private readonly renderer: WebGLRenderer;
@@ -361,6 +365,7 @@ export class ReplayScene {
   }
 
   dispose(): void {
+    this.viewModel.dispose();
     cancelAnimationFrame(this.animationFrame);
     this.resizeObserver.disconnect();
     window.removeEventListener('keydown', this.handleKeyDown);
@@ -413,6 +418,12 @@ export class ReplayScene {
     this.noiseVisuals.length = 0;
     this.flashEventsBySteamId.clear();
     this.noiseEvents = [...replay.noises].sort((left, right) => left.tick - right.tick);
+    this.shots.clear();
+    for (const noise of this.noiseEvents) {
+      if (noise.noiseType !== 'shooting') continue;
+      if (!this.shots.has(noise.steamId)) this.shots.set(noise.steamId, []);
+      this.shots.get(noise.steamId)!.push(noise.tick);
+    }
     this.maxNoiseLookbackTicks = this.noiseEvents.reduce((maximum, noise) => {
       const runningTail = this.normalizeNoiseType(noise.noiseType) === 'running'
         ? RUNNING_NOISE_HOLD_TICKS + RUNNING_NOISE_FADE_TICKS
@@ -1069,6 +1080,8 @@ export class ReplayScene {
   }
 
   private updateScene(): void {
+    let weapon = '';
+    let shotAge = Infinity, drawAge = Infinity, reloadAge = Infinity;
     this.frameDirty = true;
     if (!this.replay) return;
     const tickRate = this.replay.header?.tickRate || 64;
@@ -1098,7 +1111,18 @@ export class ReplayScene {
       const y = a.y + (b.y - a.y) * alpha;
       const z = a.z + (b.z - a.z) * alpha;
       const ownView = this.selectedPlayer === steamId && this.cameraMode === 'player';
-      if (ownView) this.updatePlayerCamera(a, b, alpha);
+      if (ownView) {
+        this.updatePlayerCamera(a, b, alpha);
+        if (alive) {
+          weapon = a.weapon;
+          const age = actionAge(samples, this.tick, tickRate, round?.startTick ?? 0);
+          if (a.isReloading) reloadAge = age;
+          else drawAge = age;
+          const last = this.latestTickAtOrBefore(this.shots.get(steamId) ?? [], this.tick);
+          if (last >= (round?.startTick ?? 0) && frameAt(samples, last)?.[0].weapon === weapon)
+            shotAge = (this.tick - last) / tickRate;
+        }
+      }
       const ducking = a.isDucking;
       sourceToThree(x, y, z, visual.body.position);
       const feet = visual.body.position.clone();
@@ -1214,6 +1238,7 @@ export class ReplayScene {
       this.updateSightLineGeometry(visual);
     }
 
+    this.viewModel.update(weapon, this.tick / tickRate, shotAge, drawAge, reloadAge);
     if (this.selectedPlayer !== null && this.cameraMode === 'follow') {
       const visual = this.playerVisuals.get(this.selectedPlayer);
       if (visual?.alive) this.updateFollowCamera(visual);
@@ -2415,6 +2440,7 @@ export class ReplayScene {
       if (visual.inventory.visible) visual.inventory.quaternion.copy(this.camera.quaternion);
     }
     this.renderer.render(this.scene, this.camera);
+    if (!this.firstPersonFlashOverlay.visible) this.viewModel.draw(this.renderer, this.camera.aspect);
     this.animationFrame = requestAnimationFrame(this.render);
   };
 

@@ -1,0 +1,140 @@
+import { AmbientLight, DirectionalLight, Group, LoadingManager, Mesh, Object3D, PerspectiveCamera, Scene, Texture, WebGLRenderer } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+type Clip = { duration: number; frames: number[][] };
+type Manifest = { base: string; model: string; names: string[]; clips: { idle: Clip; shoot1?: Clip; reload?: Clip; draw?: Clip } };
+type Rig = { weapon: string; root: Group; bones: (Object3D | undefined)[]; data: Manifest };
+
+export class ViewModel {
+  private scene = new Scene();
+  private camera = new PerspectiveCamera(60, 1, .01, 4);
+  private wanted = '';
+  private generation = 0;
+  private rig?: Rig;
+  private time = 0;
+  private shot = Infinity;
+  private drawAge = Infinity;
+  private reloadAge = Infinity;
+  private message = document.createElement('span');
+  request?: (weapon: string) => Promise<Manifest>;
+
+  constructor(private invalidate: () => void, private disposeObject: (obj: Object3D) => void) {
+    const light = new DirectionalLight(0xfff6ec, 2);
+    light.position.set(-2, 4, 1);
+    this.scene.add(new AmbientLight(0xffffff, 1.5), light);
+    this.message.style.cssText = 'position:fixed;bottom:15%;left:50%;transform:translateX(-50%);background:#11151aee;color:#ffaa55;font:12px sans-serif;pointer-events:none;z-index:5';
+    document.body.append(this.message);
+  }
+
+  private release(root: Object3D) {
+    const textures = new Set<Texture>();
+    root.traverse(node => {
+      if (!(node instanceof Mesh)) return;
+      for (const material of [node.material].flat())
+        for (const value of Object.values(material)) if (value instanceof Texture) textures.add(value);
+    });
+    textures.forEach(texture => { texture.dispose(); texture.image?.close?.(); });
+    this.disposeObject(root);
+  }
+
+  update(weapon: string, time: number, shot: number, drawAge = Infinity, reloadAge = Infinity) {
+    this.drawAge = drawAge;
+    this.reloadAge = reloadAge;
+    const crosshair = document.getElementById('pov-aim');
+    if (crosshair) crosshair.toggleAttribute('hidden', !weapon || /^(awp|ssg 08|scar-20|g3sg1)$/i.test(weapon));
+    this.time = time;
+    this.shot = shot;
+    if (weapon === this.wanted) return;
+    this.wanted = weapon;
+    const generation = ++this.generation;
+    this.message.textContent = '';
+    if (!weapon || !this.request || this.rig?.weapon === weapon) return;
+    if (this.rig) {
+      this.scene.remove(this.rig.root);
+      this.release(this.rig.root);
+      this.rig = undefined;
+    }
+    this.message.textContent = 'POV · загрузка ' + weapon;
+    this.load(weapon, generation).catch(error => {
+      if (generation === this.generation) this.message.textContent = 'POV · ' + weapon + ' · ' + String(error);
+    });
+  }
+
+  private async load(weapon: string, generation: number) {
+    const data = await this.request!(weapon);
+    if (generation !== this.generation) return;
+    const manager = new LoadingManager();
+    let missing = '';
+    manager.onError = url => { missing = url.split('/').pop() || 'текстура'; };
+    const loader = new GLTFLoader(manager);
+    const root = new Group();
+    try {
+      const arms = (await loader.loadAsync(data.base + 'arms.glb')).scene;
+      root.add(arms);
+      const gun = (await loader.loadAsync(data.base + data.model + '.glb')).scene;
+      root.add(gun);
+      if (generation !== this.generation) return;
+      const socket = arms.getObjectByName('wpn');
+      const origin = gun.getObjectByName('weapon');
+      if (!socket || !origin) throw Error('Несовместимый скелет оружия');
+      origin.position.setScalar(0);
+      origin.quaternion.identity();
+      const hd = gun.children.some(node => node.name.endsWith('body_hd'));
+      root.traverse(node => {
+        if (node instanceof Mesh) {
+          node.frustumCulled = false;
+          if (hd && node.name.endsWith('body_legacy')) node.visible = false;
+        }
+      });
+      // Keep skinned meshes and joints under the same world transform.
+      socket.add(gun);
+      root.quaternion.set(-.5, .5, .5, .5);
+      const bones = data.names.map(name => arms.getObjectByName(name));
+      this.rig = { weapon, root, data, bones };
+      this.scene.add(root);
+      this.message.textContent = missing ? 'POV · не загружено ' + missing : '';
+      this.invalidate();
+    } finally {
+      if (this.rig?.root !== root) this.release(root);
+    }
+  }
+
+  draw(renderer: WebGLRenderer, aspect: number) {
+    if (!this.wanted || !this.rig) return;
+    const { data, bones } = this.rig;
+    const { idle, reload, shoot1, draw } = data.clips;
+    let clip = idle, t = this.time % (idle.duration || 1);
+    if (reload && this.reloadAge < reload.duration) {
+      clip = reload;
+      t = this.reloadAge;
+    } else if (shoot1 && this.shot < shoot1.duration && this.shot <= this.drawAge) {
+      clip = shoot1;
+      t = this.shot;
+    } else if (draw && this.drawAge < draw.duration) {
+      clip = draw;
+      t = this.drawAge;
+    }
+    const frame = clip.frames[Math.round(t * (clip.frames.length - 1) / (clip.duration || 1))];
+    bones.forEach((bone, index) => {
+      if (!bone) return;
+      bone.position.fromArray(frame, index * 7).multiplyScalar(.0254);
+      bone.quaternion.fromArray(frame, index * 7 + 3).normalize();
+    });
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+    const clear = renderer.autoClear;
+    try {
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(this.scene, this.camera);
+    } finally {
+      renderer.autoClear = clear;
+    }
+  }
+
+  dispose() {
+    this.generation++;
+    this.message.remove();
+    this.release(this.scene);
+  }
+}
