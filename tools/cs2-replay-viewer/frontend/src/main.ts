@@ -550,6 +550,10 @@ async function loadReplay(demoPath: string, matchId = '') {
       throw new Error(detail);
     }
     const cacheHit = response.headers.get('X-VOD-Replay-Cache') === 'HIT';
+    const version = response.headers.get('X-VOD-Replay-Version');
+    const stale = response.headers.get('X-VOD-Replay-Stale') === 'true';
+    const cacheInfo = stale ? 'Устаревший кэш ' + version + ' · DEM недоступна, часть данных может отсутствовать' :
+      version ? (cacheHit ? 'Кэш ' : 'Новый разбор ') + version : '';
     const resolvedMatchId = response.headers.get('X-VOD-Match-ID') || matchId;
     if (resolvedMatchId) {
       const url = new URL(window.location.href);
@@ -694,7 +698,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       status.textContent = 'Модели агентов не загружены; доступны тактические фигуры. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
-    assetStatus = [status.textContent, ...scene.assetReport].filter(Boolean).join(" · ");
+    assetStatus = [cacheInfo, status.textContent, ...scene.assetReport].filter(Boolean).join(" · ");
     status.textContent = assetStatus;
     renderModeButton.disabled = false;
   } catch (error) {

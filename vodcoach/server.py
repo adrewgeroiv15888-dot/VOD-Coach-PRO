@@ -418,22 +418,23 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             raise HTTPException(400, "Некорректный match_id")
         return dirs["data"] / "3d_replay" / f"replay-{match_id}-v11.pb"
 
-    @app.get("/api/3d-viewer/replay/{match_id}")
-    def get_3d_replay(match_id: str):
-        """Open an already parsed replay by stable match ID, without the original .dem."""
-        cached = replay_cache_path(match_id)
-        if not cached.is_file() or cached.stat().st_size <= 0:
-            cached = cached.with_name(f"replay-{match_id}-v8.pb")
-        if not cached.is_file() or cached.stat().st_size <= 0:
-            # v7 uses the same wire format. Keep offline replays available.
-            cached = cached.with_name(f"replay-{match_id}-v7.pb")
-        if not cached.is_file() or cached.stat().st_size <= 0:
-            raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены")
+    def usable_replay(path: Path) -> bool:
+        return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+
+    def cached_replay(match_id: str, cached: Path):
+        current = replay_cache_path(match_id)
+        version = cached.stem.rsplit("-", 1)[1]
         return FileResponse(
             cached, media_type="application/octet-stream",
             headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",
+                     "X-VOD-Replay-Version": version,
+                     "X-VOD-Replay-Stale": "false" if cached == current else "true",
                      "X-VOD-Match-ID": match_id},
         )
+
+    @app.get("/api/3d-viewer/replay/{match_id}")
+    def get_3d_replay(match_id: str):
+        return parse_3d_demo(PathReq(match_id=match_id))
 
     @app.post("/api/3d-viewer/parse")
     def parse_3d_demo(req: PathReq):
@@ -445,19 +446,18 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         source = req.path
         if req.match_id:
             cached = replay_cache_path(req.match_id)
-            if cached.is_file() and cached.stat().st_size > 0:
-                return FileResponse(
-                    cached, media_type="application/octet-stream",
-                    headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "HIT",
-                             "X-VOD-Match-ID": req.match_id},
-                )
-            # A deep link may carry both the stable ID and original source path.
-            # If this is the first 3D open, parse the source and verify its identity below.
-            if not source:
+            if usable_replay(cached):
+                return cached_replay(req.match_id, cached)
+            if not source or not Path(source).expanduser().is_file():
                 source = next((path for path in store.demo_sources(req.match_id)
                                if Path(path).is_file()), "")
-            if not source or not Path(source).expanduser().is_file():
-                return get_3d_replay(req.match_id)
+            if not source:
+                # Wire-compatible offline exports only. Never promote them to v11.
+                for version in (10, 9, 8, 7):
+                    older = cached.with_name(f"replay-{req.match_id}-v{version}.pb")
+                    if usable_replay(older):
+                        return cached_replay(req.match_id, older)
+                raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены")
 
         if not source:
             raise HTTPException(400, "Укажи путь к демке или match_id")
@@ -497,14 +497,14 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             if req.match_id and req.match_id != match_id:
                 raise HTTPException(409, "Переданная демка не соответствует match_id выбранного анализа")
             cached = replay_cache_path(match_id)
-            if cached.is_file() and cached.stat().st_size > 0:
-                return get_3d_replay(match_id)
+            if usable_replay(cached):
+                return cached_replay(match_id, cached)
 
             if not reserved:
                 reserved = reserve_parser()
                 # A concurrent worker may have published this file while we hashed.
-                if cached.is_file() and cached.stat().st_size > 0:
-                    return get_3d_replay(match_id)
+                if usable_replay(cached):
+                    return cached_replay(match_id, cached)
             completed = _run_external_process(
                 [str(parser_exe), str(demo_to_parse), "--output", str(output)],
                 cwd=parser_exe.parent, timeout=900,
@@ -522,6 +522,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             return FileResponse(
                 cached, media_type="application/octet-stream",
                 headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS",
+                         "X-VOD-Replay-Version": "v11", "X-VOD-Replay-Stale": "false",
                          "X-VOD-Match-ID": match_id},
             )
         except subprocess.TimeoutExpired as e:

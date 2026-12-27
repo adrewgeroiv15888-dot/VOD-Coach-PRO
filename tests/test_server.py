@@ -275,6 +275,12 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     from_history = c.post("/api/3d-viewer/parse", json={"match_id": expected_match_id})
     assert from_history.status_code == 200 and from_history.headers["X-VOD-Replay-Cache"] == "MISS"
     cache_file.unlink()
+    refreshed = c.get(f"/api/3d-viewer/replay/{expected_match_id}")
+    assert refreshed.headers["X-VOD-Replay-Cache"] == "MISS"
+    assert refreshed.headers["X-VOD-Replay-Version"] == "v11"
+    assert refreshed.headers["X-VOD-Replay-Stale"] == "false"
+    assert legacy.read_bytes() == parsed.content
+    cache_file.unlink()
     first_deep_link = c.post("/api/3d-viewer/parse",
                              json={"match_id": expected_match_id, "path": str(demo)})
     assert first_deep_link.status_code == 200
@@ -493,3 +499,43 @@ def test_shutdown_stops_coach_workers_and_game_path_is_explicit(tmp_path, monkey
         invalid = client.post("/api/3d-viewer/map", json={"map_name": ""})
         assert "X-Map-Error" not in invalid.headers
     assert closed == [True]
+
+def test_offline_replay_versions(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
+    client = TestClient(create_app(Store(tmp_path / "store.sqlite")))
+    directory = tmp_path / "home" / "data" / "3d_replay"
+    directory.mkdir(parents=True, exist_ok=True)
+    mid = "1234567890abcdef"
+
+    def path(v):
+        return directory / f"replay-{mid}-v{v}.pb"
+
+    def verify(expected):
+        for response in (
+            client.get(f"/api/3d-viewer/replay/{mid}"),
+            client.post("/api/3d-viewer/parse", json={"match_id": mid}),
+            client.post("/api/3d-viewer/parse", json={"match_id": mid, "path": str(tmp_path / "gone.dem")}),
+        ):
+            if expected is None:
+                assert response.status_code == 404
+                continue
+            assert response.status_code == 200 and response.content == str(expected).encode()
+            assert response.headers["X-VOD-Replay-Version"] == f"v{expected}"
+            assert response.headers["X-VOD-Replay-Stale"] == str(expected < 11).lower()
+            assert response.headers["X-VOD-Replay-Cache"] == "HIT"
+            assert response.headers["X-VOD-Match-ID"] == mid
+
+    verify(None)
+    path(11).touch()
+    path(6).write_bytes(b"unsupported")
+    verify(None)
+    for version in range(7, 12):
+        path(version).write_bytes(str(version).encode())
+        verify(version)
+        path(version).unlink()
+    for version in range(7, 12):
+        path(version).write_bytes(str(version).encode())
+        verify(version)
+    path(11).write_bytes(b"")
+    verify(10)
+    assert all(path(v).read_bytes() == str(v).encode() for v in range(7, 11))

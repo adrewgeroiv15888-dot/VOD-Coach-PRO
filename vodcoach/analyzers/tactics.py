@@ -32,7 +32,10 @@ def tactical_episodes(report):
     result = []
     for rd in report.get("rounds") or []:
         n = rd.get("round")
-        if n in frames and rd.get("player_side") in ("CT", "T"):
+        if (n in frames or report.get("blind_events")) and rd.get("player_side") in (
+            "CT",
+            "T",
+        ):
             result.extend(_round(report, rd, frames[n], sid, rate))
     return sorted(result, key=lambda e: (e["round"], e["tick"], e["kind"]))
 
@@ -85,7 +88,13 @@ def _round(report, rd, frames, sid, rate):
         first=None,
         last=None,
     ):
-        me = frames[sample][sid]
+        me = frames.get(sample, {}).get(sid, {})
+        if kind == "flash" and (
+            me.get("is_alive") is not True
+            or me.get("side") != side
+            or deaths.get(sid, end + 1) <= tick
+        ):
+            me = {}
         episodes.append(
             {
                 "kind": kind,
@@ -339,18 +348,22 @@ def _round(report, rd, frames, sid, rate):
         if (
             fields.get("attacker_steamid") != sid
             or not target
-            or idx < 0
-            or tick - times[idx] > rate / 4
+            or target == "0"
+            or isinstance(duration, bool)
             or not isinstance(duration, (int, float))
             or not isfinite(duration)
             or duration <= 0
         ):
             continue
-        sample = times[idx]
-        live = living(sample, tick)
-        if target not in live or sid not in live or live[sid]["side"] != side:
-            continue
-        friend = live[target]["side"] == side
+        # player_blind identifies the thrower even after death. Snapshots only
+        # enrich this event and are never evidence of the thrower's position.
+        sample = times[idx] if idx >= 0 and tick - times[idx] <= rate / 4 else None
+        victim_side = frames.get(sample, {}).get(target, {}).get("side")
+        if target == sid:
+            victim_side = side
+        elif victim_side not in ("CT", "T"):
+            victim_side = None
+        friend = victim_side == side if victim_side else None
         hit = next(
             (
                 k
@@ -363,18 +376,28 @@ def _round(report, rd, frames, sid, rate):
         )
         emit(
             "flash",
-            "Флешка · своя команда" if friend else "Флешка · соперник",
+            {
+                True: "Флешка · своя команда",
+                False: "Флешка · соперник",
+                None: "Флешка · сторона цели неизвестна",
+            }[friend],
             tick,
             sample,
             [target] + ([hit["attacker"]] if hit else []),
             {
                 "victim": target,
-                "duration_s": round(duration, 2),
+                "thrower": sid,
+                "victim_side": victim_side,
+                "duration_s": duration,
                 "kill_tick": hit["tick"] if hit else None,
                 "friendly": friend,
             },
             f"Эффект на {round(duration, 2)} с."
-            + (" В этом интервале команда убила цель." if hit else ""),
+            + (
+                " В этом интервале команда убила цель. Вклад флешки в убийство не установлен."
+                if hit
+                else ""
+            ),
             "Совпал ли выход с действием флешки? Длительность не показывает степень ослепления.",
             last=round(tick + duration * rate),
         )

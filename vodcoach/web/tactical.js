@@ -797,7 +797,7 @@
           <p>Факты · ${esc(facts.join(" / "))}</p>
           <p>Вывод · ${esc(e.conclusion)}</p>
           <p>Вопрос для проверки · ${esc(e.hypothesis)}</p>
-          <small>Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · снимок ${Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small>
+          <small>Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small>
           <div><button data-tactic="${i}">2D</button> <button data-tactic="${i}" data-spatial="true">3D</button></div></article>`;
       }).join("") + '</div>');
   }

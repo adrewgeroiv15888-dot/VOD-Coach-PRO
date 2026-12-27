@@ -174,3 +174,109 @@ def test_vertical_separation_delays_proximity_and_preserves_height_sign():
     (row,) = tactical_episodes(r)
     assert row["kind"] == "rotation" and row["tick"] == 328
     assert row["evidence"]["vertical_delta"] == -300
+
+
+def blind(tick=100, target="e", duration=1.125):
+    return {
+        "round": 1,
+        "tick": tick,
+        "fields": {
+            "attacker_steamid": "p",
+            "victim_steamid": target,
+            "duration": duration,
+        },
+    }
+
+
+def test_flash_after_thrower_dies_keeps_event_without_dead_player_context():
+    r = match()
+    r["blind_events"] = [blind()]
+    r["kills"] = [{"round": 1, "tick": 98, "victim": "p"}]
+    for thrower in (
+        [],
+        [dict(frame("p", 96, 0), active_weapon="AWP", flash_active=True)],
+        [dict(frame("p", 96, 0), is_alive=False, money=300)],
+    ):
+        r["map_snapshots"] = [frame("e", 96, 200, side="T"), *thrower]
+        (row,) = tactical_episodes(r)
+        assert row["participants"] == ["p", "e"] and row["side"] == "CT"
+        assert row["evidence"] == {
+            "sample_tick": 96,
+            "thrower": "p",
+            "victim": "e",
+            "victim_side": "T",
+            "duration_s": 1.125,
+            "friendly": False,
+            "kill_tick": None,
+        }
+        assert all(
+            row["context"][k] is None for k in ("weapon", "flash_active", "money")
+        )
+
+
+def test_friendly_flash_and_unknown_telemetry():
+    r = match()
+    r["blind_events"] = [blind()]
+    r["map_snapshots"] = [frame("e", 100, 0)]
+    (row,) = tactical_episodes(r)
+    assert row["evidence"]["friendly"] is True
+    assert row["evidence"]["victim_side"] == "CT"
+    for frames in ([], [frame("e", 70, 0)], [frame("e", 101, 0)]):
+        r["map_snapshots"] = frames
+        (row,) = tactical_episodes(r)
+        assert row["evidence"]["friendly"] is None
+        assert row["evidence"]["sample_tick"] is None
+        assert "соперник" not in row["title"]
+
+
+def test_blind_event_boundaries_and_invalid_attribution():
+    r = match()
+    r["blind_events"] = [
+        blind(63),
+        blind(64),
+        blind(512),
+        blind(513),
+        dict(blind(), round=2),
+        dict(blind(), phase="post"),
+        blind(target=""),
+        blind(duration=None),
+        blind(duration=float("nan")),
+        blind(duration=0),
+    ]
+    other = blind()
+    other["fields"]["attacker_steamid"] = "other"
+    r["blind_events"].append(other)
+    r["kills"] = [
+        {
+            "round": 2,
+            "tick": 513,
+            "victim": "e",
+            "attacker": "a",
+            "attacker_side": "CT",
+            "victim_side": "T",
+        }
+    ]
+    first, last = tactical_episodes(r)
+    assert first["tick"] == first["start"] == 64
+    assert last["tick"] == last["end"] == 512
+    assert last["evidence"]["kill_tick"] is None
+
+
+def test_saved_report_with_missing_flash_is_recomputed(tmp_path):
+    import json
+
+    from vodcoach.store import Store
+
+    r = match()
+    r.update(
+        blind_events=[blind()],
+        tactical_episodes=[],
+        timeline={},
+        decisions=[],
+        observations=[],
+        postplants=[],
+    )
+    store = Store(tmp_path / "store.sqlite")
+    restored = store._hydrate(json.dumps(r))
+    assert restored["tactical_episodes_version"] == 2
+    assert restored["tactical_episodes"][0]["evidence"]["victim"] == "e"
