@@ -1,3 +1,4 @@
+import { isSmokeEffect, smokeActive } from '$lib/replay/smoke';
 import { probeSegment } from './segment';
 import { actionAge, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
@@ -1902,6 +1903,7 @@ export class ReplayScene {
   private updateUtilities(): void {
     if (!this.replay) return;
     const tickRate = this.replay.header?.tickRate || 64;
+    const roundStart = getRoundForTick(this.replay, this.tick)?.startTick ?? Infinity;
     this.utilityVisuals.forEach((visual, index) => {
       const { nade, points, trajectory, projectile, effect } = visual;
       if (trajectory && projectile && points.length > 0) {
@@ -1920,7 +1922,8 @@ export class ReplayScene {
 
       if (effect) {
         const endTick = this.utilityEffectEndTick(nade, tickRate);
-        const active = this.tick >= nade.detonationTick && this.tick <= endTick;
+        const active = nade.nadeType === 'smoke' ? smokeActive(nade, this.tick, roundStart)
+          : this.tick >= nade.detonationTick && this.tick <= endTick;
         effect.visible = active;
         if (active) {
           const lifetime = Math.max(1, endTick - nade.detonationTick);
@@ -1946,7 +1949,7 @@ export class ReplayScene {
     const recordedFadeTick = Math.max(nade.detonationTick, nade.fadeTick);
     switch (nade.nadeType) {
       case 'smoke':
-        return recordedFadeTick > nade.detonationTick ? recordedFadeTick : nade.detonationTick + 18 * tickRate;
+        return recordedFadeTick;
       case 'molotov':
       case 'incendiary':
         return recordedFadeTick > nade.detonationTick ? recordedFadeTick : nade.detonationTick + 7 * tickRate;
@@ -2029,6 +2032,7 @@ export class ReplayScene {
   private createUtilityEffect(nade: NadeEvent): Mesh<BufferGeometry, MeshBasicMaterial> | null {
     if (!(nade.nadeType in UTILITY_COLORS)) return null;
     const isSmoke = nade.nadeType === 'smoke';
+    if (isSmoke && !isSmokeEffect(nade)) return null;
     const isFire = nade.nadeType === 'molotov' || nade.nadeType === 'incendiary';
     const radiusSourceUnits = nade.nadeType === 'decoy'
       ? 5

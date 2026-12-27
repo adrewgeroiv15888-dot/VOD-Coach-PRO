@@ -176,6 +176,7 @@ type NadeEvent struct {
 	Trajectory3D   []TrajectoryPoint
 	DetonationTick int
 	FadeTick       int
+	SmokeEndSource string `json:",omitempty"`
 	EffectRadius   float32
 	ThrowerTeam    int
 }
@@ -318,6 +319,9 @@ func ParseFile(path string) (*ReplayData, error) {
 	p.RegisterEventHandler(func(e events.SmokeStart) {
 		recorder.recordSmokeStart(e, p)
 	})
+	p.RegisterEventHandler(func(e events.SmokeExpired) {
+		recorder.expireSmoke(e.GrenadeEntityID, p.CurrentFrame())
+	})
 	p.RegisterEventHandler(func(e events.InfernoStart) {
 		recorder.recordInfernoStart(e, p)
 	})
@@ -455,6 +459,8 @@ type frameRecorder struct {
 	serverName                string
 	maxTick                   int
 	infernoNadeIndices        map[int64]int
+	smokeIndices              map[int]int
+	smokeRoundStart           int
 	grenadeTrajectories       map[int64][]TrajectoryPoint
 	utilityThrowIDs           map[int64]struct{}
 	activeDroppedEquipment    map[int]activeDroppedEquipment
@@ -708,6 +714,7 @@ func (r *frameRecorder) rollbackIncompleteRound() {
 
 func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 	r.rollbackIncompleteRound()
+	r.resetSmoke(p.CurrentFrame())
 	if p.GameState().IsWarmupPeriod() {
 		r.currentRound = nil
 		return
@@ -1042,6 +1049,11 @@ func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p
 		EffectRadius:   nadeRadius(nadeType),
 	}
 
+	// Destruction ends tracking of a projectile, not a second detonation.
+	if nadeType == "smoke" {
+		nade.FadeTick = detTick
+		nade.EffectRadius = 0
+	}
 	if proj.Thrower != nil {
 		nade.ThrowerSteamID = r.playerID(proj.Thrower)
 		nade.ThrowerTeam = int(proj.Thrower.Team)
@@ -1066,6 +1078,7 @@ func (r *frameRecorder) recordSmokeStart(e events.SmokeStart, p demoinfocs.Parse
 		NadeType:       "smoke",
 		DetonationTick: tick,
 		FadeTick:       tick + secondsToTicks(18, p),
+		SmokeEndSource: "estimate",
 		EndX:           float32(e.Position.X),
 		EndY:           float32(e.Position.Y),
 		EndZ:           float32(e.Position.Z),
@@ -1075,7 +1088,39 @@ func (r *frameRecorder) recordSmokeStart(e events.SmokeStart, p demoinfocs.Parse
 		nade.ThrowerSteamID = r.playerID(e.Thrower)
 		nade.ThrowerTeam = int(e.Thrower.Team)
 	}
+	r.addSmoke(e.GrenadeEntityID, nade)
+}
+
+func (r *frameRecorder) addSmoke(id int, nade NadeEvent) {
+	if id > 0 {
+		if r.smokeIndices == nil {
+			r.smokeIndices = make(map[int]int)
+		}
+		r.smokeIndices[id] = len(r.nades)
+	}
 	r.nades = append(r.nades, nade)
+}
+
+func (r *frameRecorder) expireSmoke(id, tick int) {
+	index, ok := r.smokeIndices[id]
+	if !ok || tick <= r.nades[index].DetonationTick {
+		return
+	}
+	r.nades[index].FadeTick = tick
+	r.nades[index].SmokeEndSource = "expired"
+	delete(r.smokeIndices, id)
+}
+
+func (r *frameRecorder) resetSmoke(tick int) {
+	for i := r.smokeRoundStart; i < len(r.nades); i++ {
+		n := &r.nades[i]
+		if n.SmokeEndSource == "estimate" && n.FadeTick > tick {
+			n.FadeTick = max(n.DetonationTick, tick)
+			n.SmokeEndSource = "round_reset"
+		}
+	}
+	r.smokeRoundStart = len(r.nades)
+	clear(r.smokeIndices)
 }
 
 func (r *frameRecorder) recordInfernoStart(e events.InfernoStart, p demoinfocs.Parser) {

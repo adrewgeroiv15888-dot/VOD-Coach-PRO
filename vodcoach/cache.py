@@ -17,7 +17,7 @@ log = logging.getLogger("vodcoach.cache")
 
 
 def _parser_version() -> str:
-    return "demoinfocs-golang-v5-json-v14-scoreboard"
+    return "demoinfocs-golang-v5-json-v15-smoke-expiry"
 
 
 def _key(path: str) -> str:

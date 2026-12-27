@@ -430,6 +430,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 and (raw.get("FadeTick") or 0) > event_tick and (raw.get("EffectRadius") or 0) > 0):
             smoke_effects.append({"round": round_num_for_tick(event_tick), "tick": event_tick,
                                   "estimated_end": raw["FadeTick"], "radius": raw["EffectRadius"],
+                                  "end_source": raw.get("SmokeEndSource") or "estimate",
                                   "center": [raw.get(k) for k in ("EndX", "EndY", "EndZ")]})
         if not path and event_tick >= end_tick:
             continue

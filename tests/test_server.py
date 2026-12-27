@@ -260,7 +260,7 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
 
     # First-time deep links carry both match_id and source path. If no cache
     # exists yet, the server must parse and verify the source instead of 404.
-    cache_file = tmp_path / "app-data" / "data" / "3d_replay" / f"replay-{expected_match_id}-v11.pb"
+    cache_file = tmp_path / "app-data" / "data" / "3d_replay" / f"replay-{expected_match_id}-v12.pb"
     legacy = cache_file.with_name(f"replay-{expected_match_id}-v7.pb")
     cache_file.rename(legacy)
     v8 = cache_file.with_name(f"replay-{expected_match_id}-v8.pb")
@@ -277,7 +277,7 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     cache_file.unlink()
     refreshed = c.get(f"/api/3d-viewer/replay/{expected_match_id}")
     assert refreshed.headers["X-VOD-Replay-Cache"] == "MISS"
-    assert refreshed.headers["X-VOD-Replay-Version"] == "v11"
+    assert refreshed.headers["X-VOD-Replay-Version"] == "v12"
     assert refreshed.headers["X-VOD-Replay-Stale"] == "false"
     assert legacy.read_bytes() == parsed.content
     cache_file.unlink()
@@ -521,24 +521,24 @@ def test_offline_replay_versions(tmp_path, monkeypatch):
                 continue
             assert response.status_code == 200 and response.content == str(expected).encode()
             assert response.headers["X-VOD-Replay-Version"] == f"v{expected}"
-            assert response.headers["X-VOD-Replay-Stale"] == str(expected < 11).lower()
+            assert response.headers["X-VOD-Replay-Stale"] == str(expected < 12).lower()
             assert response.headers["X-VOD-Replay-Cache"] == "HIT"
             assert response.headers["X-VOD-Match-ID"] == mid
 
     verify(None)
-    path(11).touch()
+    path(12).touch()
     path(6).write_bytes(b"unsupported")
     verify(None)
-    for version in range(7, 12):
+    for version in range(7, 13):
         path(version).write_bytes(str(version).encode())
         verify(version)
         path(version).unlink()
-    for version in range(7, 12):
+    for version in range(7, 13):
         path(version).write_bytes(str(version).encode())
         verify(version)
-    path(11).write_bytes(b"")
-    verify(10)
-    assert all(path(v).read_bytes() == str(v).encode() for v in range(7, 11))
+    path(12).write_bytes(b"")
+    verify(11)
+    assert all(path(v).read_bytes() == str(v).encode() for v in range(7, 12))
 
 
 def test_statistics_revision_reimport(tmp_path):

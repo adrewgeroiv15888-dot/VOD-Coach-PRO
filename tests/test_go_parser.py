@@ -104,7 +104,7 @@ def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
     cache.save(tmp_path / "cache", str(demo), match)
     loaded = cache.load(tmp_path / "cache", str(demo))
     assert loaded is not None
-    assert loaded.smoke_effects == [{"round": 1, "tick": 145, "estimated_end": 1297,
+    assert loaded.smoke_effects == [{"round": 1, "tick": 145, "estimated_end": 1297, "end_source": "estimate",
                                      "radius": 200, "center": [1, 2, 3]}]
     assert loaded.player_stats == match.player_stats
     assert loaded.grenade_trajectories == match.grenade_trajectories
@@ -323,3 +323,19 @@ def test_scoreboard_uses_scoring_tick_and_keeps_combat_counts(tmp_path):
         raw["Players"][0] = {**row, "Board": {**row["Board"], **invalid}}
         fallback = _to_match(raw, tmp_path / "offline.dem", "mid").display_stats(sid)
         assert "scoreboard_tick" not in fallback and fallback["kills"] == 1
+
+
+def test_smoke_effect_expiry_is_independent_of_kill_and_projectile(tmp_path):
+    raw = _sample()
+    raw["Kills"][0]["ThroughSmoke"] = True
+    demo = tmp_path / "synthetic.dem"
+    demo.write_bytes(b"fixture")
+    before = _to_match(raw, demo, "match-id")
+    assert before.kills[0].thrusmoke and not before.smoke_effects
+    raw["Nades"].append({"NadeType": "smoke", "Tick": 145, "DetonationTick": 145,
+                         "FadeTick": 176, "SmokeEndSource": "expired", "EffectRadius": 200,
+                         "EndX": 5, "EndY": 6, "EndZ": 7})
+    after = _to_match(raw, demo, "match-id")
+    assert after.grenade_trajectories == before.grenade_trajectories
+    assert after.smoke_effects == [{"round": 1, "tick": 145, "estimated_end": 176,
+                                    "end_source": "expired", "center": [5, 6, 7], "radius": 200}]
