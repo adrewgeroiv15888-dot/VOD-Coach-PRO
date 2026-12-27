@@ -1,7 +1,8 @@
-"""Lossless index into existing arrays. No second copy of positions or event payloads."""
+"""Compact index into existing arrays. No second copy of positions or event payloads."""
 
 import math
 
+TIMELINE_VERSION = 2
 SOURCES = {
     "kills": "kill",
     "shot_events": "shot",
@@ -18,19 +19,34 @@ def timeline(report):
         rate = None
     rounds = {r["round"]: r for r in report.get("rounds", []) if "round" in r}
     events = []
+    counts = {}
+    skipped = 0
     for source, kind in SOURCES.items():
+        reasons = {}
+        counts[source] = stats = {"indexed": 0, "skipped": 0, "reasons": reasons}
         for index, row in enumerate(report.get(source) or []):
             fields = row.get("fields") or {}
             tick = row.get("tick", row.get("start_tick", row.get("throw_tick")))
             if tick is None and row.get("points"):
                 tick = row["points"][0].get("tick")
-            rd = rounds.get(row.get("round"))
-            if (
-                not rd
-                or not isinstance(tick, int)
-                or not rd.get("start_tick", 0) <= tick <= rd.get("end_tick", -1)
-            ):
+            number = row.get("round")
+            rd = rounds.get(number) if type(number) is int else None
+            reason = None
+            if rd is None:
+                reason = "unknown_round" if number is not None else "missing_round"
+            elif type(tick) is not int:
+                reason = "invalid_tick" if tick is not None else "missing_tick"
+            elif (type(rd.get("start_tick")) is not int or type(rd.get("end_tick")) is not int
+                  or rd["start_tick"] > rd["end_tick"]):
+                reason = "invalid_bounds"
+            elif not rd["start_tick"] <= tick <= rd["end_tick"]:
+                reason = "outside_round"
+            if reason:
+                reasons[reason] = reasons.get(reason, 0) + 1
+                stats["skipped"] += 1
+                skipped += 1
                 continue
+            stats["indexed"] += 1
             player = (
                 row.get("attacker")
                 or row.get("thrower_steamid")
@@ -51,7 +67,8 @@ def timeline(report):
             )
     events.sort(key=lambda e: (e["round_id"], e["tick"]))
     return {
-        "version": 1,
+        "version": TIMELINE_VERSION,
+        "diagnostics": {"indexed": len(events), "skipped": skipped, "sources": counts},
         "match_id": report.get("match_id"),
         "tick_rate": rate,
         "unavailable": None if rate else "unknown tick rate",
@@ -82,6 +99,7 @@ def decisions(report):
                 and k.get("attacker_side") in ("T", "CT")
                 and k.get("victim_side") in ("T", "CT")
                 and k["attacker_side"] != k["victim_side"]
+                and type(k.get("tick")) is int
                 and rd["start_tick"] <= k["tick"] <= rd["end_tick"]
             ),
             key=lambda k: k["tick"],

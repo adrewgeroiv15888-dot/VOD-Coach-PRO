@@ -272,3 +272,48 @@ def test_invalid_round_assignments(tmp_path):
         for roles in ({"2": "entry"}, {"1": "unknown"}, {"1": "auto"}, []):
             analysis = {"rounds": [{"round": 1}], "round_roles": roles}
             assert client.post("/api/explain-demo", json={"analysis": analysis}).status_code == 422
+
+
+def test_timeline_bounds_keep_original_indices():
+    from vodcoach.timeline import timeline
+
+    result = timeline({
+        "rounds": [{"round": 1, "start_tick": 10, "end_tick": 20}],
+        "shot_events": [{"round": 1, "tick": t} for t in (9, 20, 21, 10)],
+    })
+    assert [(e["index"], e["tick"]) for e in result["events"]] == [(3, 10), (1, 20)]
+    assert result["diagnostics"]["sources"]["shot_events"] == {
+        "indexed": 2, "skipped": 2, "reasons": {"outside_round": 2}
+    }
+
+
+def test_timeline_missing_round_and_tick():
+    from vodcoach.timeline import timeline
+
+    result = timeline({
+        "rounds": [{"round": 1, "start_tick": 0, "end_tick": 20}],
+        "kills": [{"tick": 1}, {"round": 9, "tick": 1}],
+        "damage_events": [{"round": 1}, {"round": 1, "tick": False}],
+        "grenade_trajectories": [{"round": 1, "points": [{"tick": 0}]}],
+    })
+    d = result["diagnostics"]
+    assert (d["indexed"], d["skipped"]) == (1, 4)
+    assert d["sources"]["kills"]["reasons"] == {"missing_round": 1, "unknown_round": 1}
+    assert d["sources"]["damage_events"]["reasons"] == {"missing_tick": 1, "invalid_tick": 1}
+    assert result["events"][0]["tick"] == 0
+
+
+def test_timeline_v1_rebuilt_from_saved_sidecar(tmp_path):
+    store = Store(tmp_path / "history.sqlite")
+    store.save({
+        "match_id": "m", "steamid": "1", "player_name": "p", "map_name": "de_nuke",
+        "role_used": "rifler", "team_analysis": False, "findings": [], "tick_rate": 64,
+        "rounds": [{"round": 1, "start_tick": 10, "end_tick": 100}],
+        "timeline": {"version": 1, "events": []},
+        "shot_events": [{"round": 1}, {"round": 1, "tick": 74}],
+        "observations": [], "postplants": [], "tactical_episodes": [],
+    })
+    result = store.get("m", "1")["timeline"]
+    assert result["version"] == 2 and result["diagnostics"]["skipped"] == 1
+    assert result["events"][0]["index"] == 1 and result["events"][0]["timestamp"] == 1
+    assert store.get("m", "1")["timeline"] == result

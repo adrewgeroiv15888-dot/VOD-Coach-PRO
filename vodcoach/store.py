@@ -237,8 +237,15 @@ class Store:
                     result.setdefault(key, {} if key in ("player_stats", "event_counts") else [])
         if telemetry_only:
             return result
-        if not isinstance(result.get("timeline"), dict) and result.get("rounds"):
-            from .timeline import timeline
+        from .timeline import TIMELINE_VERSION, timeline
+
+        index = result.get("timeline")
+        if not isinstance(index, dict):
+            index = {}
+        version = index.get("version")
+        if (result.get("rounds") or index) and (
+            not isinstance(version, int) or version < TIMELINE_VERSION or not index.get("diagnostics")
+        ):
             result["timeline"] = timeline(result)
         if "decisions" not in result or (result.get("kills") and result.get("rounds") and result.get("tick_rate")):
             from .timeline import decisions

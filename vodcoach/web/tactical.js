@@ -400,6 +400,17 @@
         })
         .join("")}</svg>`;
   }
+  function timelineWarning(report) {
+    const d = report.timeline?.diagnostics;
+    if (!d?.skipped) return "";
+    const labels = {kills: "убийства", shot_events: "выстрелы", damage_events: "урон",
+      grenade_trajectories: "гранаты", bomb_events: "бомба", blind_events: "ослепления"};
+    const missing = Object.entries(d.sources).filter(([, v]) => v.skipped)
+      .map(([k, v]) => (labels[k] || k) + " — " + v.skipped).join(", ");
+    return note("Неполная шкала событий. В индексе " + d.indexed + ", пропущено " +
+      d.skipped + " (" + missing + "). Проверь данные раундов и тиков.");
+  }
+
   function statSource(a) {
     const rows = Object.values(a.player_stats || {});
     const reported = rows.filter(row => row.scoreboard_tick != null &&
@@ -446,7 +457,7 @@
       })
       .join("");
     return (
-      scoreboard(a, teams, w, l, known) + statSource(a) +
+      scoreboard(a, teams, w, l, known) + timelineWarning(a) + statSource(a) +
       '<div class="match-stats"><article class="ti-box">' +
       metrics({
         "K/D": p.kd,
@@ -911,6 +922,7 @@
       u = p.situations || {},
       rounds = analysis.rounds;
     return (
+      timelineWarning(analysis) +
       box("Карта и размены", '<div class="ti-row"><output id="ti-map-health" aria-live="polite"></output>' +
         '<button id="ti-refresh-tactics">Обновить тактический анализ</button></div>') +
       grid(
