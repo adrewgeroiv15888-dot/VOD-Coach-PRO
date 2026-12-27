@@ -31,10 +31,10 @@ def run_gui() -> int:
         if dirs["fallback"]:
             log.warning("Основная папка недоступна, используется запасная: %s", dirs["home"])
         from .server import create_app
-        settings = Settings(dirs["home"] / "settings.json")
         port = _free_port()
         # log_config=None: uvicorn's default console logging crashes in a windowed EXE (sys.stdout is None)
         app = create_app()
+        settings = Settings(dirs["home"] / "settings.json")
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None))
         server_thread = threading.Thread(target=server.run, daemon=True, name="uvicorn")
         server_thread.start()

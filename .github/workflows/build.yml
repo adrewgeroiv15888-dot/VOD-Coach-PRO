@@ -154,18 +154,48 @@ jobs:
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=$env:VERSION installer\vodcoach.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - uses: actions/checkout@v7
+        with:
+          ref: 17a7b2ca6fbf620c1c6a58f89bd1896d46037085
+          path: previous
+          persist-credentials: false
+      - name: Build previous Windows installation for profile upgrade
+        run: |
+          pip install playwright
+          if ($LASTEXITCODE -ne 0) { throw "Browser test setup failed" }
+          Copy-Item tools/source2viewer previous/tools/source2viewer -Recurse -Force
+          Copy-Item tools/cs2-replay-viewer/cs2-parser.exe previous/tools/cs2-replay-viewer/
+          Copy-Item vodcoach/web/3d-viewer/* previous/vodcoach/web/3d-viewer/ -Recurse -Force
+          Push-Location previous
+          pyinstaller vodcoach.spec --noconfirm
+          if ($LASTEXITCODE -ne 0) { throw "Previous EXE build failed" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 installer\vodcoach.iss
+          if ($LASTEXITCODE -ne 0) { throw "Previous installer build failed" }
+          Pop-Location
       - name: Silent install
+        env:
+          PREVIOUS_SETUP: previous/dist/VODCoachPRO_Setup.exe
         timeout-minutes: 4
         run: ./tools/check-installer.ps1 -Directory "Тест установки VOD" -Action install
       - name: Run installed EXE
         timeout-minutes: 4
         run: ./tools/check-installer.ps1 -Directory "Тест установки VOD" -Action selftest -Report inst_selftest.json
+      - name: Seed two matches with the previous Store and verify installed UI
+        timeout-minutes: 5
+        run: |
+          $env:VODCOACH_HOME = Join-Path $env:RUNNER_TEMP "installed-user-profile"
+          python tools/check_profile_upgrade.py seed previous
+          if ($LASTEXITCODE -ne 0) { throw "Could not create previous profile" }
+          ./tools/check-upgrade-gui.ps1 -Directory "Тест установки VOD"
       - name: Upgrade existing installation
         timeout-minutes: 4
         run: ./tools/check-installer.ps1 -Directory "Тест установки VOD" -Action upgrade
       - name: Run upgraded EXE
         timeout-minutes: 4
         run: ./tools/check-installer.ps1 -Directory "Тест установки VOD" -Action selftest -Report after_upgrade.json
+      - name: Verify upgraded history, offline replay, backup and restart
+        timeout-minutes: 8
+        run: ./tools/check-upgrade-gui.ps1 -Directory "Тест установки VOD" -Upgraded
       - name: Uninstall and verify user profile
         timeout-minutes: 4
         run: ./tools/check-installer.ps1 -Directory "Тест установки VOD" -Action uninstall

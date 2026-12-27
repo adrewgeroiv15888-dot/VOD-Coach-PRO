@@ -8,6 +8,7 @@ $dir = Join-Path $env:RUNNER_TEMP $Directory
 $env:VODCOACH_HOME = Join-Path $env:RUNNER_TEMP "installed-user-profile"
 $sentinel = Join-Path $env:VODCOACH_HOME "data\upgrade-check.txt"
 $setup = (Resolve-Path "dist\VODCoachPRO_Setup.exe").Path
+if ($Action -eq "install" -and $env:PREVIOUS_SETUP) { $setup = (Resolve-Path $env:PREVIOUS_SETUP).Path }
 $exe = Join-Path $dir "VODCoachPRO.exe"
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
 Remove-Item Env:PYTHONHOME, Env:PYTHONPATH, Env:VIRTUAL_ENV, Env:pythonLocation -ErrorAction SilentlyContinue

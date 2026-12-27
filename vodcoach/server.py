@@ -215,6 +215,16 @@ def _configured_ai_model(config: dict, task: str = "demo") -> str:
 
 def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
                max_job_seconds: float | None = None) -> FastAPI:
+    from contextlib import nullcontext
+
+    from .profile_upgrade import protect_profile
+
+    dirs = ensure_dirs()
+    with protect_profile(dirs) if store is None else nullcontext():
+        return _build_app(dirs, store, loader, loader_spec, max_job_seconds)
+
+
+def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     @asynccontextmanager
     async def lifespan(_app):
         try:
@@ -224,7 +234,6 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
 
     app = FastAPI(title="VOD Coach PRO", version=__version__, lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
-    dirs = ensure_dirs()
     settings = Settings(dirs["home"] / "settings.json")
     configured_db = str(settings.get().get("database_path") or "").strip()
     database_file = Path(configured_db).expanduser() if configured_db else dirs["data"] / "vodcoach.sqlite"
