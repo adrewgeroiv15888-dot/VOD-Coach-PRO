@@ -340,3 +340,30 @@ def test_smoke_effect_expiry_is_independent_of_kill_and_projectile(tmp_path):
     assert after.grenade_trajectories == before.grenade_trajectories
     assert after.smoke_effects == [{"round": 1, "tick": 145, "estimated_end": 176,
                                     "end_source": "expired", "center": [5, 6, 7], "radius": 200}]
+
+
+def test_recorded_smoke_survives_estimate_until_exclusive_expiry(tmp_path):
+    from vodcoach.analyzers.trade_line import trade_line
+
+    raw = _sample()
+    raw["Header"]["TotalTicks"] = raw["Rounds"][0]["EndTick"] = 2000
+    start, expiry = 145, 1557
+    raw["Nades"].append({"NadeType": "smoke", "Tick": start, "DetonationTick": start,
+                         "FadeTick": expiry, "SmokeEndSource": "expired", "EffectRadius": 200,
+                         "EndX": 300, "EndY": 167, "EndZ": 50})
+    demo = tmp_path / "synthetic.dem"
+    demo.write_bytes(b"fixture")
+    match = _to_match(raw, demo, "match-id")
+    assert not match.kills[0].thrusmoke
+    assert match.smoke_effects[0]["end_source"] == "expired"
+
+    def probe(tick, rnd=1):
+        line = trade_line({"eye": [0, 0, 50]}, {"eye": [600, 0, 50]},
+                          match.smoke_effects, rnd, tick)
+        assert line["assessment"] == "unknown"
+        return line["smoke_tick"]
+
+    late = start + 1289  # 20.14 s at 64 Hz, beyond the fallback estimate
+    assert [probe(t) for t in (start - 1, start, late, expiry - 1, expiry, late)] == [
+        None, start, start, start, None, start]
+    assert probe(late, rnd=2) is None
