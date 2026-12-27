@@ -186,6 +186,7 @@ interface NoiseVisual {
 }
 
 interface MuzzleFlashEvent {
+  shooter: bigint;
   startTick: number;
   endTick: number;
   position: Vector3;
@@ -1824,6 +1825,7 @@ export class ReplayScene {
       sourceToThree(eyeX, eyeY, eyeZ, position);
       position.addScaledVector(direction, 0.42);
       this.muzzleFlashEvents.push({
+        shooter: noise.steamId,
         startTick: noise.tick,
         endTick: Math.min(noise.endTick, noise.tick + 5),
         position
@@ -1882,6 +1884,8 @@ export class ReplayScene {
       const flash = this.muzzleFlashEvents[index];
       if (flash.startTick > this.tick) break;
       if (this.tick > flash.endTick) continue;
+      // The world-space marker sits on the aim axis, inside the shooter's scope.
+      if (this.cameraMode === 'player' && flash.shooter === this.selectedPlayer) continue;
       const progress = (this.tick - flash.startTick) / Math.max(1, flash.endTick - flash.startTick);
       const opacity = 0.95 * (1 - progress);
       const visualScale = (0.75 + (1 - progress) * 0.55) * Math.max(0, opacity);

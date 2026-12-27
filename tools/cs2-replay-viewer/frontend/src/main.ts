@@ -266,6 +266,7 @@ function updateBroadcastHud(force = false) {
     const weapon = (k.weapon || '').replace(/^weapon_/, '').replace(/_/g, ' ');
     return '<div class="hud-kill"><span>' + escapeHtml(killer) + '</span>' +
       itemIcon(k.weapon || '', weapon) + '<span>' + escapeHtml(victim) + '</span>' +
+      (k.throughSmoke ? '<b class="hs-mark" title="DEM отмечает выстрел через дым. Объём дыма в 3D приблизительный.">Дым</b>' : '') +
       (k.isHeadshot ? '<b class="hs-mark">HS</b>' : '') + '</div>';
   }).join(''));
 }

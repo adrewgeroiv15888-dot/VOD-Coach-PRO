@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { Box3, PlaneGeometry, BoxGeometry, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { Matrix4, Quaternion, Color, Box3, PlaneGeometry, BoxGeometry, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 
 const vite = await createServer({ server: { middlewareMode: true, hmr: false } });
 try {
@@ -11,6 +11,21 @@ try {
     cameraFragments: [], mapColliders: [], colliderGrid: new Map(), globalColliders: [],
     raycastCandidates: [], raycastCandidateSet: new Set(), visitedRayCells: new Set()
   });
+  const flashes = Object.assign(Object.create(ReplayScene.prototype), {
+    cameraMode: 'player', selectedPlayer: 1n, tick: 100,
+    muzzleFlashEvents: [1n, 2n].map(shooter => ({shooter, startTick: 100, endTick: 105, position: new Vector3()})),
+    activeMuzzleFlashIndices: [], muzzleFlashMatrix: new Matrix4(), hiddenMuzzleFlashMatrix: new Matrix4(),
+    muzzleFlashQuaternion: new Quaternion(), muzzleFlashScale: new Vector3(), muzzleFlashColor: new Color(),
+    muzzleFlashInstances: {instanceMatrix: {}, setMatrixAt() {}, setColorAt() {}}
+  });
+  for (const [mode, id, tick, expected] of [
+    ['player', 1n, 100, [1]], ['player', 2n, 100, [0]], ['follow', 1n, 100, [0,1]],
+    ['free', null, 100, [0,1]], ['player', 1n, 106, []], ['player', 1n, 100, [1]]
+  ]) {
+    Object.assign(flashes, {cameraMode: mode, selectedPlayer: id, tick});
+    flashes.updateMuzzleFlashes();
+    assert.deepEqual(flashes.activeMuzzleFlashIndices, expected);
+  }
   const eye = new Vector3(0, 1.6, 11.9);
   const player = { eye, direction: new Vector3(0, 0, -1) };
   scene.updateFollowCamera(player);

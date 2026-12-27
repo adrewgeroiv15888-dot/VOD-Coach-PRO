@@ -69,7 +69,7 @@ def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict |
         "steamid": steamid,
         "provider": provider,
         "model": model,
-        "prompt_revision": "full-match-review-v6",
+        "prompt_revision": "full-match-review-v7",
         "role": analysis.get("role_used"),
         "round_roles": analysis.get("round_roles") or {},
         "postplants": hashlib.sha256(json.dumps(analysis.get("postplants") or [], sort_keys=True).encode()).hexdigest(),
@@ -1462,6 +1462,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         try:
             cfg = settings.get()
             payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload["geometry_guidance"] = llm.GEOMETRY_GUIDANCE
             result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=_configured_ai_key(cfg), provider=payload["provider"]))
             result["cache_hit"] = cached
             return result
@@ -1473,6 +1474,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         try:
             cfg = settings.get()
             payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload["geometry_guidance"] = llm.GEOMETRY_GUIDANCE
             result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=_configured_ai_key(cfg), provider=payload["provider"]))
             result["cache_hit"] = cached
             result["context_sources"] = [ref["source_title"] for ref in payload["finding"]["coach_method_references"][:4]]

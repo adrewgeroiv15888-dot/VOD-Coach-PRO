@@ -295,6 +295,7 @@ def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypat
     }
     out = llm.explain_demo(analysis, model="m", api_key="test-key")
     prompts = "\\n".join(item["prompt"] for item in seen["payloads"])
+    assert all("не описывает траекторию пули" in item["system"] for item in seen["payloads"])
     assert out["text"] == "Полный разбор."
     assert out["coverage"]["rounds_reviewed"] == 1
     assert seen["api_key"] == "test-key" and seen["model"] == "m"
@@ -313,6 +314,7 @@ def test_llm_explain_moment_uses_positive_decision_system_prompt(monkeypatch):
                "metrics": {"kills": 3}, "alternatives": [],
                "evidence": [{"text": "Игрок сменил позицию между контактами", "round": 4}]}
     out = llm.explain_moment(finding, model="m", api_key="test-key")
+    assert "не доказывает видимость" in seen["payload"]["system"]
     assert out["text"] == "Хорошая серия."
     assert "положительный игровой эпизод" in seen["payload"]["system"]
     assert "редкие" in seen["payload"]["system"] and "оптимальность" in seen["payload"]["system"]
@@ -329,6 +331,7 @@ def test_llm_explain_against_mock_cloud_transport(monkeypatch):
     finding["position_context"] = {"nearest_teammate_distance": 120, "killer_distance": 640, "killer_position_sampled": True}
     out = llm.explain(finding, model="m", api_key="test-key")
     assert out["text"] == "Пересказ." and out["disclaimer"]
+    assert "не описывает траекторию пули" in seen["payload"]["system"]
     assert "ТОЛЬКО" in seen["payload"]["prompt"]
     assert "killer_distance_m" in seen["payload"]["prompt"] and "не доказывают" in seen["payload"]["system"]
 

@@ -15,6 +15,12 @@ from .analyzers.coaching import (
 )
 from .reasoning_policy import choose_effort
 
+GEOMETRY_GUIDANCE = (
+    " Луч между глазами игроков на снимке не описывает траекторию пули. "
+    "Пересечение со статической поверхностью не доказывает невозможность попадания, "
+    "а отсутствие пересечения не доказывает видимость. Не называй отсутствие размена ошибкой "
+    "по одному снимку. Без точной координаты попадания указывай только известную область тела."
+)
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
 
 usage_data = ContextVar("usage_data")
@@ -268,7 +274,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "de
         + " Используй ТОЛЬКО входные данные из этой карточки и не додумывай отсутствующие факты.\n\n"
         + json.dumps(facts, ensure_ascii=False)
     )
-    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+    payload = {"model": model.strip(), "system": system + GEOMETRY_GUIDANCE, "prompt": prompt,
                "stream": False, "reasoning_effort": choose_effort("death", facts), "max_output_tokens": 4096, "options": {"temperature": 0.2}}
     text = _cloud_text(payload, api_key, model, 180, provider, url)
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
@@ -303,7 +309,7 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
         "Пиши по-русски кратко, предметно, без общих фраз и без SteamID. Исторические примеры общей базы — только ориентир, не доказательство для этого момента."
     )
     prompt = "Разбери этот момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
-    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+    payload = {"model": model.strip(), "system": system + GEOMETRY_GUIDANCE, "prompt": prompt,
                "stream": False, "reasoning_effort": choose_effort("moment", facts), "max_output_tokens": 3072, "options": {"temperature": 0.15}}
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
     return {"text": answer, "model": model,
@@ -708,7 +714,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         + json.dumps(review_facts, ensure_ascii=False, separators=(",", ":"))
     )
     payload = {
-        "model": model.strip(), "system": system, "prompt": prompt,
+        "model": model.strip(), "system": system + GEOMETRY_GUIDANCE, "prompt": prompt,
         "stream": False, "reasoning_effort": "low",
         "max_output_tokens": 8192, "options": {"temperature": 0.15},
     }

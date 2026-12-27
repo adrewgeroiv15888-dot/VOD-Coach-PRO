@@ -2,6 +2,9 @@
 
 Репозиторий adrewgeroiv15888-dot/VOD-Coach-PRO, ветка `feature/full-commercial-release`, [черновик PR #21](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/pull/21). Не менять main, не выполнять merge, не трогать work. Перед работой проверить `git status -sb`, `git fetch origin` и `git log -3 --oneline --decorate`. При расхождении сохранить местные изменения.
 
+### zequant · проверка спорных дуэлей после a82091f
+
+[Пять дуэлей и метод](docs/TRADE_GEOMETRY_CHECK.md). На 5/5 кадрах POV подтверждено исправление маркера собственного выстрела. Контрольная ось fire_bullets не пересекала статическую геометрию в 5/5. Точная точка bullet_impact недоступна. Ограничения добавлены в тактику и инструкции AI, ключи кэша обновлены. Локально 54 теста, mock AI, камера, TypeScript, Vite. Windows CI переименования 52152788179 успешен. SHA исправления через git log -1 -- docs/TRADE_GEOMETRY_CHECK.md. Следующее действие — сверить дым Mirage R20 163855 и модель затухания с DEM. Личный профиль Windows и точная видимость остаются открытыми.
 ### zequant · переименование после 9b6b548
 
 Приложение, интерфейс, отчёты, 3D, zequant.exe, zequant_Setup.exe и portable ZIP. AppId, старые пути профиля, ключи настроек и идентификаторы хранилищ сохранены для обновлений. 10 тестов оболочки/API/jsdom прошли. Проверка обновления Windows в PR #21. SHA через git log -1 -- installer/vodcoach.iss.
