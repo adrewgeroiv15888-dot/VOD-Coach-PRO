@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { updateTeam } from '../cs2-replay-viewer/src/lib/replay/hud.ts';
+
+test('3D HUD preserves focus, icons and Steam IDs when a teammate dies or disconnects', t => {
+  const dom = new JSDOM('<div id="team"></div>');
+  t.after(() => dom.window.close());
+  const panel = dom.window.document.getElementById('team');
+  const a = {id:'76561198000000001', dead:false, selected:false, content:'100'};
+  const b = {id:'76561198000000002', dead:false, selected:true, content:'<img alt="AWP">'};
+  updateTeam(panel, [a,b]);
+  const button = panel.lastElementChild;
+  const icon = button.firstElementChild;
+  button.focus();
+  const observer = new dom.window.MutationObserver(() => {});
+  observer.observe(panel, {attributes:true, childList:true, subtree:true});
+  updateTeam(panel, [a,b]);
+  assert.equal(observer.takeRecords().length,0);
+  updateTeam(panel, [{...a,dead:true,content:'ELIM'},b]);
+  assert.equal(panel.firstElementChild.textContent,'ELIM');
+  updateTeam(panel, [b]);
+  updateTeam(panel, [a,b]);
+  assert.equal(panel.lastElementChild,button);
+  assert.equal(button.firstElementChild,icon);
+  assert.equal(button.dataset.steamid,b.id);
+  assert.equal(button.ownerDocument.activeElement,button);
+  updateTeam(panel, [{...a,selected:true},{...b,selected:false}]);
+  assert.equal(button.getAttribute('aria-pressed'),'false');
+  assert.equal(panel.firstElementChild.getAttribute('aria-pressed'),'true');
+  updateTeam(panel, []);
+  assert.equal(panel.querySelectorAll('[data-steamid]').length,0);
+  updateTeam(panel, [b]);
+  assert.equal(panel.children.length,1);
+  assert.equal(panel.firstElementChild.dataset.steamid,b.id);
+  observer.disconnect();
+});

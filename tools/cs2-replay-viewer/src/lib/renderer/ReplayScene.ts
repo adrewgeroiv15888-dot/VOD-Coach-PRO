@@ -1,3 +1,4 @@
+import { prepareWorldTransforms } from './static-world';
 import { clipKey, movementClip } from './locomotion';
 import {
   AmbientLight,
@@ -395,9 +396,9 @@ export class ReplayScene {
     this.renderer.dispose();
   }
 
-  setReplay(replay: ReplayData): void {
+  setReplay(replay: ReplayData, frames: FrameIndex = indexFrames(replay)): void {
     this.replay = replay;
-    this.frames = indexFrames(replay);
+    this.frames = frames;
     this.clearGroup(this.players);
     this.clearGroup(this.utilities);
     this.clearGroup(this.droppedEquipment);
@@ -905,7 +906,7 @@ export class ReplayScene {
 
     this.mapColliders.length = 0;
     this.cameraFragments.length = 0;
-    gltf.scene.updateMatrixWorld(true);
+    prepareWorldTransforms(gltf.scene, gltf.animations.length > 0);
     gltf.scene.traverse((object) => {
       if (object instanceof Mesh) {
         object.castShadow = true;
@@ -2171,8 +2172,7 @@ export class ReplayScene {
   private buildColliderIndex(): void {
     this.colliderGrid.clear();
     this.globalColliders.length = 0;
-    this.mapRoot?.updateMatrixWorld(true);
-    this.physicsRoot?.updateMatrixWorld(true);
+    // loadMap and loadPhysicsColliders have already resolved world matrices.
     const bounds = new Box3();
     for (const object of this.mapColliders) {
       if (!(object instanceof Mesh)) continue;

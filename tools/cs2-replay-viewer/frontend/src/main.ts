@@ -1,5 +1,6 @@
+import { updateMarkup, updateTeam } from '$lib/replay/hud';
 import { ReplayClock } from '$lib/replay/clock';
-import { hudFrameAt } from '$lib/replay';
+import { hudFrameAt, indexFrames } from '$lib/replay';
 import { roundEntryTick } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
 import { ReplayScene } from '$lib/renderer/ReplayScene';
@@ -87,7 +88,7 @@ function roundTime(ticks:number) {
 let sightVisible = false;
 let activeDemoPath = '';
 let lastHudUpdate = 0;
-const framesByPlayer = new Map<bigint, PlayerFrame[]>();
+let framesByPlayer = new Map<bigint, PlayerFrame[]>();
 const playerNames = new Map<bigint, string>();
 
 function escapeHtml(value: unknown): string {
@@ -235,7 +236,7 @@ function updateBroadcastHud(force = false) {
       const utilityIcons = utilityItems.slice(0, 5).map(x => itemIcon(x, x.replace(/^weapon_/, '').replace(/_/g, ' '))).join('') +
         (f.hasBomb ? itemIcon('c4', 'C4') : '') +
         (f.hasDefuseKit ? itemIcon('defuser', 'Defuse kit') : '');
-      return '<div role="button" tabindex="0" data-steamid="'+player.steamId+'" aria-pressed="'+(player.steamId===selectedPlayer)+'" class="hud-player ' + (dead ? 'dead' : '') + '">' +
+      const content =
         '<i class="life" style="--hp:'+ (dead ? 0 : Math.min(100, Math.max(0, f.health || 0))) +'%"></i>' +
         '<div class="hud-player-main"><span class="hud-player-name">' + escapeHtml(player.name) + '</span>' +
         '<span class="hud-vitals">' + (dead ? '<b class="dead-mark">ELIM</b>' :
@@ -244,24 +245,25 @@ function updateBroadcastHud(force = false) {
         '</span></div>' +
         '<div class="hud-player-gear">' + (weapon ? itemIcon(f.weapon || weapon, weapon) : '') +
         '<span class="hud-money">$' + Math.max(0, f.money).toLocaleString('en-US') + '</span>' +
-        '<span class="hud-utility-icons">' + utilityIcons + '</span></div></div>';
-    }).join('') || '<span class="muted">Нет данных игроков</span>';
+        '<span class="hud-utility-icons">' + utilityIcons + '</span></div>';
+      return {id: String(player.steamId), selected: player.steamId === selectedPlayer, dead, content};
+    });
 
-  $('hud-ct-list').innerHTML = renderTeam(3);
-  $('hud-t-list').innerHTML = renderTeam(2);
+  updateTeam($('hud-ct-list'), renderTeam(3));
+  updateTeam($('hud-t-list'), renderTeam(2));
 
   const killWindow = Math.floor(tickRate * 7);
   const feed = replay.kills
     .filter(k => k.tick <= currentTick && currentTick - k.tick <= killWindow)
     .slice(-5).reverse();
-  $('hud-killfeed').innerHTML = feed.map(k => {
+  updateMarkup($('hud-killfeed'), feed.map(k => {
     const killer = playerNames.get(k.killerSteamId) || 'Игрок';
     const victim = playerNames.get(k.victimSteamId) || 'Игрок';
     const weapon = (k.weapon || '').replace(/^weapon_/, '').replace(/_/g, ' ');
     return '<div class="hud-kill"><span>' + escapeHtml(killer) + '</span>' +
       itemIcon(k.weapon || '', weapon) + '<span>' + escapeHtml(victim) + '</span>' +
       (k.isHeadshot ? '<b class="hs-mark">HS</b>' : '') + '</div>';
-  }).join('');
+  }).join(''));
 }
 
 // Only decode samples explicitly selected on this device.
@@ -560,19 +562,13 @@ async function loadReplay(demoPath: string, matchId = '') {
     tickRate = replay.header.tickRate || 64;
     maxTick = Math.max(replay.header.totalTicks || 0, replay.rounds.at(-1)?.endTick || 0, 1);
     tickInput.max = String(maxTick);
-    framesByPlayer.clear();
+    framesByPlayer = indexFrames(replay);
     playerNames.clear();
     for (const player of replay.players) playerNames.set(player.steamId, player.name);
-    for (const frame of replay.frames) {
-      const list = framesByPlayer.get(frame.steamId);
-      if (list) list.push(frame);
-      else framesByPlayer.set(frame.steamId, [frame]);
-    }
-    for (const list of framesByPlayer.values()) list.sort((a, b) => a.tick - b.tick);
     const firstRound = [...replay.rounds].sort((a, b) => a.startTick - b.startTick)[0];
     indexSides(replay);
     indexAudioCues(replay);
-    scene.setReplay(replay);
+    scene.setReplay(replay, framesByPlayer);
     scene.setAnalysisMode(false);
     analysisView = false;
     renderModeButton.classList.add('active');

@@ -1,6 +1,8 @@
 # Продолжение разработки
 
 Репозиторий adrewgeroiv15888-dot/VOD-Coach-PRO, ветка `feature/full-commercial-release`, [черновик PR #21](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/pull/21). Не менять main, не выполнять merge, не трогать work. Перед работой проверить `git status -sb`, `git fetch origin` и `git log -3 --oneline --decorate`. При расхождении сохранить местные изменения.
+После ae5edd8 — этап 5, статические трансформации, общий индекс кадров, HUD и тест jsdom. Следующая проверка — завершить просмотр всех карт, затем Windows GPU. Запускать tools/uitest/replay_speed.py с --camera-frames, --tick через две секунды после заморозки. Последний SHA документа — git log -1 --format=%H.
+
 Этап 5 · после 3415e52 исправлено открытие кэшированной DEM при занятом парсере, см. PROJECT_STATUS.md. Следующий блок — визуальная проверка оставшихся карт. SHA документа даёт git log -1 --format=%H.
 
 Этап 5 · последняя доработка от 04d1c0e — направленные анимации, границы кадров и POV. См. последний раздел PROJECT_STATUS.md. Последний сохранённый SHA даёт git log -1 --format=%H. Для продолжения проверить Actions по этому SHA, затем движение на Windows GPU и остальных картах с tools/uitest/replay_speed.py --camera-frames. Для Nuke указать --tick 5930, --demo и --port. В репозитории нет исходных игровых ресурсов.

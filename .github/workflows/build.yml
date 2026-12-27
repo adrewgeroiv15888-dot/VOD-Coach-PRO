@@ -89,6 +89,8 @@ jobs:
         run: |
           npm audit --audit-level=high
           if ($LASTEXITCODE -ne 0) { throw "UI test dependency audit found high or critical vulnerabilities" }
+      - name: Check 3D HUD updates
+        run: node --test tools/uitest/replay-hud.test.mjs
       - name: Tests (must pass before building)
         run: python -m pytest -q
       - name: Read version
