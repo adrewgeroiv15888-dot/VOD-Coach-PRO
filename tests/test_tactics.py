@@ -161,3 +161,16 @@ def test_no_advantage_with_incomplete_roster_or_same_tick_trade():
     r["kills"].pop()
     r["map_snapshots"].pop()
     assert tactical_episodes(r) == []
+
+
+def test_vertical_separation_delays_proximity_and_preserves_height_sign():
+    r = match()
+    r["bomb_events"] = [
+        {"event_type": "planted", "round": 1, "tick": 80, "x": 10, "y": 0, "z": 300}
+    ]
+    r["map_snapshots"] = [
+        dict(frame("p", t, 1610 - (t - 80) * 4), z=0) for t in range(80, 337, 8)
+    ]
+    (row,) = tactical_episodes(r)
+    assert row["kind"] == "rotation" and row["tick"] == 328
+    assert row["evidence"]["vertical_delta"] == -300

@@ -308,6 +308,7 @@ def _round(report, rd, frames, sid, rate):
             nearby = [s for s, p in group.items() if dist(xyz(p), xyz(plant)) <= 700]
             team = sum(group[s]["side"] == side for s in nearby)
             gap = round(dist(xyz(group[sid]), xyz(plant)))
+            dz = round(group[sid]["z"] - plant["z"])
             emit(
                 "site",
                 "Распределение у точки установки",
@@ -318,12 +319,13 @@ def _round(report, rd, frames, sid, rate):
                     "plant_tick": pt,
                     "site": plant.get("site"),
                     "distance": gap,
+                    "vertical_delta": dz,
                     "near_allies": team,
                     "near_enemies": len(nearby) - team,
                     "radius": 700,
                     "offset_s": round((sample - pt) / rate, 2),
                 },
-                f"В радиусе 700 ед. от бомбы — своих {team}, соперников {len(nearby) - team}. До точки {gap} ед.",
+                f"В радиусе 700 ед. от бомбы — своих {team}, соперников {len(nearby) - team}. До точки {gap} ед. Разница высот игрока и бомбы {dz:+d} ед.",
                 "Какие подходы оставались открыты? Позиции известны при просмотре демки, контроль и видимость не подтверждены.",
             )
     else:
@@ -446,6 +448,7 @@ def _round(report, rd, frames, sid, rate):
         if t - plant["tick"] <= rate / 4 and approach is None and distance >= 1400:
             approach = (t, distance)
         if approach and distance <= 700:
+            dz = round(me["z"] - plant["z"])
             since = round((t - plant["tick"]) / rate, 2)
             emit(
                 "rotation",
@@ -459,11 +462,12 @@ def _round(report, rd, frames, sid, rate):
                     "from_tick": approach[0],
                     "initial_distance": round(approach[1]),
                     "distance": round(distance),
+                    "vertical_delta": dz,
                     "elapsed_s": since,
                     "kit": me.get("has_defuser"),
                 },
-                f"Через {since} с после установки игрок оказался в пределах 700 ед. от бомбы.",
-                "Успевали ли союзники к совместному ретейку? Дистанция по прямой не учитывает маршрут.",
+                f"Через {since} с после установки игрок оказался в пределах 700 ед. от бомбы. Разница высот игрока и бомбы {dz:+d} ед.",
+                "Успевали ли союзники к совместному ретейку? Дистанция по прямой не учитывает перекрытия и маршрут.",
                 first=plant["tick"],
             )
             plant = None
