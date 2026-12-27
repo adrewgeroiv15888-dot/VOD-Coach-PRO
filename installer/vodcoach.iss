@@ -3,21 +3,22 @@
 #endif
 [Setup]
 AppId={{B1F6A5C2-6D0E-4F57-9C57-5A1E7D0C4A11}
-AppName=VOD Coach PRO
+AppName=zequant
 AppVersion={#AppVersion}
-AppPublisher=VOD Coach PRO
-DefaultDirName={autopf}\VOD Coach PRO
-DefaultGroupName=VOD Coach PRO
+AppPublisher=zequant
+DefaultDirName={autopf}\zequant
+DefaultGroupName=zequant
+UsePreviousGroup=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=VODCoachPRO_Setup
+OutputBaseFilename=zequant_Setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\assets\icon.ico
-UninstallDisplayIcon={app}\VODCoachPRO.exe
+UninstallDisplayIcon={app}\zequant.exe
 WizardStyle=modern
 
 [Languages]
@@ -28,11 +29,23 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\dist\VODCoachPRO.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\zequant.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\VOD Coach PRO"; Filename: "{app}\VODCoachPRO.exe"
-Name: "{autodesktop}\VOD Coach PRO"; Filename: "{app}\VODCoachPRO.exe"; Tasks: desktopicon
+Name: "{group}\zequant"; Filename: "{app}\zequant.exe"
+Name: "{autodesktop}\zequant"; Filename: "{app}\zequant.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\VODCoachPRO.exe"; Description: "{cm:LaunchProgram,VOD Coach PRO}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\zequant.exe"; Description: "{cm:LaunchProgram,zequant}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and FileExists(ExpandConstant('{app}\zequant.exe'))
+    and FileExists(ExpandConstant('{app}\VODCoachPRO.exe')) then
+  begin
+    DeleteFile(ExpandConstant('{app}\VODCoachPRO.exe'));
+    DeleteFile(ExpandConstant('{autoprograms}\VOD Coach PRO\VOD Coach PRO.lnk'));
+    DeleteFile(ExpandConstant('{autodesktop}\VOD Coach PRO.lnk'));
+  end;
+end;

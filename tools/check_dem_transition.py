@@ -1,4 +1,4 @@
-"""Local end-to-end check against a running VOD Coach PRO instance. No upload."""
+"""Local end-to-end check against a running zequant instance. No upload."""
 
 import argparse
 import os

@@ -1,4 +1,4 @@
-# PyInstaller spec -> dist/VODCoachPRO.exe (single file, windowed, Python runtime + deps embedded).
+# PyInstaller spec -> dist/zequant.exe (single file, windowed, Python runtime + deps embedded).
 # Build on Windows: pyinstaller vodcoach.spec --noconfirm
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 import sys
@@ -29,5 +29,5 @@ for notice in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
         datas.append((str(file_path), "tools/source2viewer"))
 a = Analysis(["run_app.py"], datas=datas, binaries=binaries, hiddenimports=hidden, excludes=["tkinter", "matplotlib"])
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, a.binaries, a.datas, name="VODCoachPRO", console=not win, upx=True,
+exe = EXE(pyz, a.scripts, a.binaries, a.datas, name="zequant", console=not win, upx=True,
           icon="assets/icon.ico" if win else None)

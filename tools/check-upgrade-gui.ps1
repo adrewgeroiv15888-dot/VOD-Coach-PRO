@@ -1,7 +1,8 @@
 param([Parameter(Mandatory)][string]$Directory, [switch]$Upgraded)
 $ErrorActionPreference = 'Stop'
 $env:VODCOACH_HOME = Join-Path $env:RUNNER_TEMP 'installed-user-profile'
-$exe = Join-Path (Join-Path $env:RUNNER_TEMP $Directory) 'VODCoachPRO.exe'
+$binary = if ($Upgraded) { 'zequant.exe' } else { 'VODCoachPRO.exe' }
+$exe = Join-Path (Join-Path $env:RUNNER_TEMP $Directory) $binary
 $log = Join-Path $env:VODCOACH_HOME 'logs\vodcoach.log'
 $backups = Join-Path $env:VODCOACH_HOME 'backups'
 $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()

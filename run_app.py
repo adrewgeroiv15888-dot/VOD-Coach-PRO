@@ -1,6 +1,6 @@
 """Entry point of the packaged app.
-  VODCoachPRO.exe                              -> GUI (normal use)
-  VOD Coach PRO.exe --selftest out.json [--expect-frozen]   -> verifies the bundle (used by CI)"""
+  zequant.exe                              -> GUI (normal use)
+  zequant.exe --selftest out.json [--expect-frozen]   -> verifies the bundle (used by CI)"""
 import json
 import logging
 import multiprocessing
@@ -49,7 +49,7 @@ def selftest(out: str, expect_frozen: bool) -> int:
         for _ in range(100):
             if srv.started: break
             time.sleep(0.1)
-        r["ui_served"] = "VOD" in urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read().decode()
+        r["ui_served"] = "<title>zequant" in urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read().decode()
         r["api_settings"] = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/settings", timeout=5).read())["role"] == "awper"
         srv.should_exit = True
         server_thread.join(timeout=10)

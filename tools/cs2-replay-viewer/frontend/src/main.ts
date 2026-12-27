@@ -809,7 +809,7 @@ if(window.parent!==window && matchId){
 }
 if (matchId) void loadReplay(demoPath, matchId);
 else if (demoPath) void loadReplay(demoPath);
-else showError('Сначала открой матч в VOD Coach PRO, затем выбери «3D Replay».');
+else showError('Сначала открой матч в zequant, затем выбери «3D Replay».');
 
 const lines = $('lines') as HTMLDialogElement;
 $('probe').addEventListener('click', () => {

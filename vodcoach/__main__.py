@@ -27,7 +27,7 @@ def run_gui() -> int:
     log_path = setup_logging(dirs["logs"])
     log = logging.getLogger("vodcoach")
     try:
-        log.info("Запуск VOD Coach PRO %s; home=%s; frozen=%s", __version__, dirs["home"], getattr(sys, "frozen", False))
+        log.info("Запуск zequant %s; home=%s; frozen=%s", __version__, dirs["home"], getattr(sys, "frozen", False))
         if dirs["fallback"]:
             log.warning("Основная папка недоступна, используется запасная: %s", dirs["home"])
         from .server import create_app
@@ -56,7 +56,7 @@ def run_gui() -> int:
                     return r[0] if r else None
 
             s = settings.get()
-            webview.create_window("VOD Coach PRO", url, width=s["window_width"], height=s["window_height"],
+            webview.create_window("zequant", url, width=s["window_width"], height=s["window_height"],
                                   js_api=Api(), background_color="#0f1115")
             webview.start(private_mode=False, storage_path=str(dirs["home"] / "webview"))
             log.info("Окно закрыто пользователем")

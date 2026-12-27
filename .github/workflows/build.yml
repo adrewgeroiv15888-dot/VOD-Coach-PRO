@@ -1,5 +1,5 @@
 
-name: VODCoachPRO Windows build
+name: zequant Windows build
 on:
   push: {branches: [main, master], tags: ["v*"]}
   pull_request:
@@ -102,18 +102,18 @@ jobs:
         run: pyinstaller vodcoach.spec --noconfirm
       - name: Verify the file is a Windows PE executable
         run: |
-          $f = "dist\VODCoachPRO.exe"
+          $f = "dist\zequant.exe"
           $b = [System.IO.File]::ReadAllBytes($f)[0..1]
           if ($b[0] -ne 77 -or $b[1] -ne 90) { throw "Not a Windows PE file (no MZ header)" }
           "{0:N1} MB" -f ((Get-Item $f).Length / 1MB)
       - name: Self-test EXE with Python removed from PATH
         run: |
           $clean = Join-Path $env:RUNNER_TEMP "clean"; New-Item -ItemType Directory $clean -Force | Out-Null
-          Copy-Item "dist\VODCoachPRO.exe" $clean
+          Copy-Item "dist\zequant.exe" $clean
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           Remove-Item Env:PYTHONHOME, Env:PYTHONPATH, Env:VIRTUAL_ENV, Env:pythonLocation -ErrorAction SilentlyContinue
           if (Get-Command python -ErrorAction SilentlyContinue) { throw "python is still on PATH - test is invalid" }
-          $p = Start-Process -FilePath "$clean\VODCoachPRO.exe" -ArgumentList "--selftest","$clean\selftest.json","--expect-frozen" -Wait -PassThru
+          $p = Start-Process -FilePath "$clean\zequant.exe" -ArgumentList "--selftest","$clean\selftest.json","--expect-frozen" -Wait -PassThru
           Get-Content "$clean\selftest.json"
           if ($p.ExitCode -ne 0) { throw "EXE self-test failed" }
       - name: GUI launch smoke test (no Python on PATH)
@@ -121,7 +121,7 @@ jobs:
           $home_ = Join-Path $env:RUNNER_TEMP "gui_home"; $env:VODCOACH_HOME = $home_
           $env:VODCOACH_REQUIRE_WEBVIEW = "1"
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $proc = Start-Process -FilePath "dist\VODCoachPRO.exe" -PassThru
+          $proc = Start-Process -FilePath "dist\zequant.exe" -PassThru
           $log = Join-Path $home_ "logs\vodcoach.log"; $url = $null
           for ($i = 0; $i -lt 90 -and -not $url; $i++) {
             Start-Sleep -Seconds 1
@@ -144,11 +144,11 @@ jobs:
           } finally { taskkill /PID $proc.Id /T /F | Out-Null }
       - name: Package ZIP (portable)
         run: |
-          $stage = "stage\VODCoachPRO"; New-Item -ItemType Directory $stage -Force | Out-Null
-          Copy-Item "dist\VODCoachPRO.exe" $stage
+          $stage = "stage\zequant"; New-Item -ItemType Directory $stage -Force | Out-Null
+          Copy-Item "dist\zequant.exe" $stage
           Copy-Item "installer\README_RU.txt" $stage
           New-Item "$stage\portable.txt" -ItemType File | Out-Null
-          Compress-Archive -Path "stage\VODCoachPRO" -DestinationPath "dist\VODCoachPRO-windows-x64.zip"
+          Compress-Archive -Path "stage\zequant" -DestinationPath "dist\zequant-windows-x64.zip"
       - name: Build installer (Inno Setup)
         run: |
           choco install innosetup -y --no-progress
@@ -205,19 +205,19 @@ jobs:
           Get-Content dist\SHA256SUMS.txt
       - name: Verify that every deliverable exists before upload
         run: |
-          foreach ($n in "VODCoachPRO.exe","VODCoachPRO_Setup.exe","VODCoachPRO-windows-x64.zip","SHA256SUMS.txt") {
+          foreach ($n in "zequant.exe","zequant_Setup.exe","zequant-windows-x64.zip","SHA256SUMS.txt") {
             $f = Join-Path "dist" $n
             if (-not (Test-Path $f)) { throw "MISSING deliverable: $f" }
             "{0,-32} {1,12:N0} bytes" -f $n, (Get-Item $f).Length
           }
-          if ((Get-Item "dist\VODCoachPRO.exe").Length -lt 10MB) { throw "EXE suspiciously small" }
+          if ((Get-Item "dist\zequant.exe").Length -lt 10MB) { throw "EXE suspiciously small" }
       - uses: actions/upload-artifact@v7
         with:
-          name: VODCoachPRO-windows
+          name: zequant-windows
           path: |
-            dist/VODCoachPRO.exe
-            dist/VODCoachPRO-windows-x64.zip
-            dist/VODCoachPRO_Setup.exe
+            dist/zequant.exe
+            dist/zequant-windows-x64.zip
+            dist/zequant_Setup.exe
             dist/SHA256SUMS.txt
   verify-artifact:
     needs: windows
@@ -226,11 +226,11 @@ jobs:
     defaults: {run: {shell: pwsh}}
     steps:
       - uses: actions/download-artifact@v8
-        with: {name: VODCoachPRO-windows, path: dl}
+        with: {name: zequant-windows, path: dl}
       - name: Check downloaded artifact contents and checksums
         run: |
           Get-ChildItem dl -Recurse -File | ForEach-Object { "{0,-32} {1,12:N0} bytes" -f $_.Name, $_.Length }
-          foreach ($n in "VODCoachPRO.exe","VODCoachPRO_Setup.exe","VODCoachPRO-windows-x64.zip","SHA256SUMS.txt") {
+          foreach ($n in "zequant.exe","zequant_Setup.exe","zequant-windows-x64.zip","SHA256SUMS.txt") {
             if (-not (Test-Path "dl\$n")) { throw "MISSING in artifact: $n" }
           }
           foreach ($line in Get-Content dl\SHA256SUMS.txt) {
@@ -238,10 +238,10 @@ jobs:
             $actual = (Get-FileHash "dl\$name" -Algorithm SHA256).Hash.ToLower()
             if ($actual -ne $h) { throw "checksum mismatch: $name" }
           }
-          $b = [System.IO.File]::ReadAllBytes("dl\VODCoachPRO.exe")[0..1]
-          if ($b[0] -ne 77 -or $b[1] -ne 90) { throw "VODCoachPRO.exe is not a Windows PE file" }
-          Expand-Archive dl\VODCoachPRO-windows-x64.zip -DestinationPath zipcheck
-          foreach ($n in "VODCoachPRO.exe","portable.txt") { if (-not (Test-Path "zipcheck\VODCoachPRO\$n")) { throw "ZIP lacks $n" } }
+          $b = [System.IO.File]::ReadAllBytes("dl\zequant.exe")[0..1]
+          if ($b[0] -ne 77 -or $b[1] -ne 90) { throw "zequant.exe is not a Windows PE file" }
+          Expand-Archive dl\zequant-windows-x64.zip -DestinationPath zipcheck
+          foreach ($n in "zequant.exe","portable.txt") { if (-not (Test-Path "zipcheck\zequant\$n")) { throw "ZIP lacks $n" } }
           "ARTIFACT OK"
   publish-release:
     needs: [windows, verify-artifact]
@@ -251,12 +251,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
-        with: {name: VODCoachPRO-windows, path: dist}
+        with: {name: zequant-windows, path: dist}
       - name: Publish verified Windows deliverables
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/VODCoachPRO.exe
-            dist/VODCoachPRO-windows-x64.zip
-            dist/VODCoachPRO_Setup.exe
+            dist/zequant.exe
+            dist/zequant-windows-x64.zip
+            dist/zequant_Setup.exe
             dist/SHA256SUMS.txt

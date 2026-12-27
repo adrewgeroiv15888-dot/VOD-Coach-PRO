@@ -236,7 +236,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         finally:
             shutdown_resources()
 
-    app = FastAPI(title="VOD Coach PRO", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="zequant", version=__version__, lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     settings = Settings(dirs["home"] / "settings.json")
     configured_db = str(settings.get().get("database_path") or "").strip()
@@ -1125,7 +1125,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             profile = None
             for game in ("cs2", "csgo"):
                 url = "https://open.faceit.com/data/v4/players?" + urlencode({"game": game, "game_player_id": sid})
-                request = Request(url, headers={"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": "VODCoachPRO"})
+                request = Request(url, headers={"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": "zequant"})
                 try:
                     with urlopen(request, timeout=7) as response:
                         payload = json.loads(response.read().decode("utf-8"))
@@ -1172,7 +1172,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             copied = store.backup_to(target)
             settings.update({"database_path": str(copied)})
             return {"ok": True, "path": str(copied), "restart_required": True,
-                    "message": "База и файлы телеметрии скопированы. Перезапусти VOD Coach PRO, чтобы переключиться на новое расположение."}
+                    "message": "База и файлы телеметрии скопированы. Перезапусти zequant, чтобы переключиться на новое расположение."}
         except HTTPException:
             raise
         except FileExistsError as exc:

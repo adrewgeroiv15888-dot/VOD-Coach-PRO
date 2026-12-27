@@ -43,7 +43,7 @@ def _dpapi(data: bytes, *, protect: bool) -> bytes:
                            ctypes.POINTER(DATA_BLOB), ctypes.c_void_p, ctypes.c_void_p,
                            ctypes.c_uint32, ctypes.POINTER(DATA_BLOB)]
             fn.restype = ctypes.c_int
-            ok = fn(ctypes.byref(source), "VOD Coach PRO API key", ctypes.byref(entropy),
+            ok = fn(ctypes.byref(source), "zequant API key", ctypes.byref(entropy),
                     None, None, flags, ctypes.byref(result))
         else:
             fn = crypt32.CryptUnprotectData
