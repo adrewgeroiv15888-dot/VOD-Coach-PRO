@@ -63,6 +63,10 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector("#analyzeSelected").click();
   await waitFor(()=>!d.querySelector("#analysisOverview").classList.contains("hidden")&&!d.querySelector("#page-demo").classList.contains("hidden"),35000,"analysis completion");
   check("analysis opens the dedicated Demo Review workspace",!d.querySelector("#page-demo").classList.contains("hidden")&&!!d.querySelector("#matchKpis .kpi")&&!!d.querySelector("#matchSummary"));
+  check("current report has no legacy alert",!d.querySelector("#legacyReport"));
+  const oldHistory=w.tactical.history([{version:2,source_available:false,analyzed_at:1}]);
+  check("old offline report stays openable",oldHistory.includes("Устаревшая статистика")&&oldHistory.includes("data-match")&&!oldHistory.includes("data-repeat"));
+  check("old available demo can be imported again",w.tactical.history([{version:2,source_available:true,analyzed_at:1}]).includes("data-repeat"));
   check("match centre shows a final-score panel",!!d.querySelector("#matchSummary .match-final-score"));
   check("match overview shows two five-player team tables",d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10&&d.querySelectorAll("#matchSummary .match-team-tables table").length===2);
   check("player table remains in match overview without a separate Players tab",!d.querySelector('[data-sub="player"]')&&d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10);

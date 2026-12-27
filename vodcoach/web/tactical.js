@@ -412,7 +412,9 @@
       (high >= 16 && (high - 16) % 3 === 0 && high - low >= 2 && high - low <= 4);
     const complete = reported.length === 10 && rows.length === 10 &&
       a.rounds.every((r,i) => r.round === i+1 && typeof r.won === "boolean");
-    return note((complete ? "K/D/A и ADR · табло CS2 на последнем round_end." :
+    const legacy = a.analysis_version !== REPORT_VERSION
+      ? note("Устаревшая статистика. Если есть исходная DEM, открой историю, выбери «Импорт заново» и того же игрока.") : "";
+    return legacy + note((complete ? "K/D/A и ADR · табло CS2 на последнем round_end." :
       "Неполная статистика · полные данные табло и раундов у " + reported.length +
       " из " + rows.length + " игроков. Значения без табло рассчитаны по событиям и не подтверждены.") +
       (standardFinish ? "" : " Завершение MR12 не подтверждено. Показаны записанные раунды.") +
@@ -490,7 +492,7 @@
       o = p.opening || {},
       kills = mine(),
       u = p.situations || {};
-    const maps = archive.filter((r) => r.steamid === selected && r.adr != null).slice(0, 8);
+    const maps = archive.filter((r) => r.version === REPORT_VERSION && r.steamid === selected && r.adr != null).slice(0, 8);
     return (
       grid(
         box(
@@ -1253,7 +1255,7 @@
       return box("Динамика", note(seriesError) + "<button data-reload-series>Повторить</button>");
     if (!series) return note("Читаю сохранённые отчёты…");
     const rows = archive
-      .filter((r) => r.steamid === selected && Object.hasOwn(series.matches, r.match_id))
+      .filter((r) => r.version === REPORT_VERSION && r.steamid === selected && Object.hasOwn(series.matches, r.match_id))
       .map((r) => ({ ...r, ...series.matches[r.match_id] }));
     const select = (field, label, value) =>
       `<select data-scope="${field}" aria-label="${label}"><option value="">${label}</option>${[...new Set(rows.map((r) => r[field]).filter(Boolean))].map((x) => `<option value="${esc(x)}" ${value === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
@@ -1270,7 +1272,7 @@
         "По дате анализа · до " +
           series.limit +
           " последних отчётов игрока · пропущено повреждённых или неполных: " +
-          series.skipped,
+          series.skipped + ". Устаревшие отчёты исключены. Для обновления повтори импорт DEM.",
       );
     if (!sample.length) return filters + note("В выборке нет матчей.");
     function group(title, list) {
@@ -1418,7 +1420,7 @@
         .map((r, i) => {
           const known = r.rounds && r.wins + r.losses === r.rounds,
             verdict = known ? result(r.wins, r.losses) : "—";
-          return `<tr data-report="${i}" data-verdict="${verdict}"><td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name)}</span></td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === 2 ? "Готов" : "Устарел"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_path ? "<button data-repeat>Импорт заново</button>" : ""} <button data-delete-report>Удалить</button></td></tr>`;
+          return `<tr data-report="${i}" data-verdict="${verdict}"><td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name)}</span></td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === REPORT_VERSION ? "Готов" : "Устаревшая статистика" + (r.source_available ? "" : " · DEM недоступна")}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_available ? "<button data-repeat>Импорт заново</button>" : ""} <button data-delete-report>Удалить</button></td></tr>`;
         })
         .join("")}</tbody></table></div>`
     );
@@ -1570,6 +1572,8 @@
     if (!analysis) return;
     if (loaded !== analysis) {
       loaded = analysis;
+      q("#coachOutput").textContent = "Для текущего отчёта запусти AI-разбор.";
+      q("#coachState").textContent = "";
       mapScope = roleScope = "";
       loadSeries();
       q("#matchBadge").textContent = analysis.map_name + " · " + analysis.rounds.length + " раундов";

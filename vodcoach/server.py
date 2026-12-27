@@ -77,6 +77,10 @@ def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict |
         "question": str(analysis.get("question", ""))[:400],
         "evidence": hashlib.sha256(json.dumps(analysis.get("decisions", [])[:24], sort_keys=True).encode()).hexdigest(),
         "analysis_version": analysis.get("analysis_version"),
+        "statistics": hashlib.sha256(json.dumps(
+            {key: analysis.get(key) for key in ("personal_stats", "player_stats", "rounds")},
+            sort_keys=True, separators=(",", ":"),
+        ).encode()).hexdigest(),
         "library_digest": hashlib.sha256(json.dumps(analysis.get("coach_method_references", []),
                                                     sort_keys=True).encode()).hexdigest(),
     }
@@ -1388,7 +1392,13 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
 
     @app.get("/api/analyses")
     def analyses():
-        return store.list_analyses()
+        rows = store.list_analyses()
+        for row in rows:
+            try:
+                row["source_available"] = bool(row["source_path"] and Path(row["source_path"]).is_file())
+            except (OSError, ValueError):
+                row["source_available"] = False
+        return rows
 
     @app.get("/api/analyses/{match_id}/{steamid}")
     def get_analysis(match_id: str, steamid: str):

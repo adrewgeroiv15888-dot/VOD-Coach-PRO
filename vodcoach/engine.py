@@ -12,6 +12,8 @@ from .analyzers.team import analyze_team
 from .evidence_timeline import build_evidence_timeline
 from .models import Finding, Match, Role
 
+ANALYSIS_VERSION = 3  # CS2 round-end scoreboard and fractional KAST (parser cache v14).
+
 
 @dataclass
 class AnalysisResult:
@@ -49,7 +51,7 @@ class AnalysisResult:
 
     def to_dict(self) -> dict:
         from .timeline import decisions, timeline
-        result = {"analysis_version": 2, "match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
+        result = {"analysis_version": ANALYSIS_VERSION, "match_id": self.match_id, "map_name": self.map_name, "tick_rate": self.tick_rate, "steamid": self.steamid,
                 "player_name": self.player_name, "role_requested": self.role_requested, "role_used": self.role_used,
                 "team_analysis": self.team_analysis, "findings": [f.to_dict() for f in self.findings],
                 "rounds": self.rounds, "warnings": self.warnings,

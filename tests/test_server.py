@@ -539,3 +539,63 @@ def test_offline_replay_versions(tmp_path, monkeypatch):
     path(11).write_bytes(b"")
     verify(10)
     assert all(path(v).read_bytes() == str(v).encode() for v in range(7, 11))
+
+
+def test_statistics_revision_reimport(tmp_path):
+    from vodcoach.engine import ANALYSIS_VERSION, analyze
+
+    store = Store(tmp_path / "history.sqlite")
+    match = weak_opening_match()
+    old = analyze(match, "1").to_dict()
+    mid = old["match_id"]
+    demo = tmp_path / "match.dem"
+    old.update(analysis_version=2, personal_stats={"adr": 999, "kd": 99})
+    store.save(old, str(demo))
+    store.save(analyze(match, "2").to_dict())
+    with store.db:
+        store.db.execute("CREATE TABLE private_notes(match_id TEXT, note TEXT)")
+        store.db.execute("INSERT INTO private_notes VALUES(?, 'keep')", (mid,))
+    c = TestClient(create_app(store, loader=lambda p: match))
+
+    def history():
+        rows = c.get("/api/analyses").json()
+        assert len(rows) == 2
+        return next(r for r in rows if r["steamid"] == "1")
+
+    url = f"/api/analyses/{mid}/1"
+    assert history()["version"] == 2 and not history()["source_available"]
+    assert c.get(url).json()["personal_stats"]["adr"] == 999
+    demo.write_bytes(b"fixture")
+    assert history()["source_available"]
+    req = {"path": str(demo), "steamid": "1", "role": "rifler", "team": False}
+    assert wait(c, c.post("/api/analyze", json=req).json()["job_id"])["status"] == "done"
+    row = history()
+    report = c.get(url).json()
+    assert row["version"] == report["analysis_version"] == ANALYSIS_VERSION == 3
+    assert row["adr"] == report["personal_stats"]["adr"] != 999
+    assert row["kd"] == report["personal_stats"]["kd"] != 99
+    assert store.db.execute("SELECT note FROM private_notes WHERE match_id=?", (mid,)).fetchone()[0] == "keep"
+
+
+def test_ai_cache_tracks_revision_and_statistics(tmp_path):
+    from unittest.mock import Mock
+
+    from vodcoach.ai_cache import AICache
+    from vodcoach.server import _demo_ai_cache_identity
+
+    cache = AICache(tmp_path / "ai.sqlite")
+    compute = Mock(return_value={"text": "test"})
+    data = {"match_id": "m", "steamid": "1", "analysis_version": 2, "personal_stats": {"adr": 80}}
+
+    def cached():
+        key = _demo_ai_cache_identity(data, "mock", "mock")
+        return cache.get_or_compute("demo", key, compute)[1]
+
+    assert not cached() and cached()
+    data["analysis_version"] = 3
+    assert not cached()
+    data["personal_stats"]["adr"] = 81
+    assert not cached()
+    data["player_stats"] = {"1": {"kast": 75.5}}
+    assert not cached() and cached()
+    assert compute.call_count == 4
