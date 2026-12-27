@@ -2,6 +2,12 @@
 
 Репозиторий adrewgeroiv15888-dot/VOD-Coach-PRO, ветка `feature/full-commercial-release`, [черновик PR #21](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/pull/21). Не менять main, не выполнять merge, не трогать work. Перед работой проверить `git status -sb`, `git fetch origin` и `git log -3 --oneline --decorate`. При расхождении сохранить местные изменения.
 
+### zequant · P1 Replay, тактика и AI Coach · контрольная точка 2 · PARTIAL
+
+Ветка feature/full-commercial-release, draft PR #21. После 44774cacade4849a22a164c5fa6d41ed80f15e35, SHA через `git log -1 --format=%H -- docs/TRADE_GEOMETRY_CHECK.md`. [Результаты и точное продолжение на двух DEM](docs/TRADE_GEOMETRY_CHECK.md). Интервал flash по EndTick, передача скорости в эпизод, флаг через дым отдельно от видимости в Тактике и контексте AI Coach. Доказательства фрага ограничены выбранным игроком и тиком.
+
+Локально 54 целевых pytest, Ruff, Go parser/serialize, TypeScript, сборка Vite, 31 Node-тест и follow-camera прошли. Chromium на фикстуре R41, 2D → 3D → POV → 2D, возвращены игрок 1, тик 196, скорость 2× и нижний этаж. Проверены границы flash и smoke, предупреждение Тактики, карточка AI Coach с подменённым ответом. Платных вызовов не было. Реальные DEM и экспортированные карты недоступны. После получения файлов продолжить этот же блок с сопоставления событий R20, затем R41 и офлайн-проверки. Windows CI искать по SHA второго коммита.
+
 ### zequant · P1 Replay после 4145f6f · контрольная точка 1 · PARTIAL
 
 Ветка feature/full-commercial-release, draft PR #21. SHA через `git log -1 --format=%H -- tools/cs2-replay-viewer/backend/parser/smoke_test.go`. Go использует SmokeStart и SmokeExpired по положительному entityid в шкале CurrentFrame, при отсутствии пары остаётся оценка 18 с с отсечением на старте следующего раунда. Уничтожение projectile не создаёт второе облако. 2D и 3D используют интервал [детонация, конец), геометрия оценочная. Кеш анализа v15 и PB v12. Старые PB v7–11 доступны офлайн, для новых данных нужен повторный импорт и пересборка из DEM.

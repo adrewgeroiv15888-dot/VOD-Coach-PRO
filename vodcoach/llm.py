@@ -16,6 +16,10 @@ from .analyzers.coaching import (
 from .reasoning_policy import choose_effort
 
 GEOMETRY_GUIDANCE = (
+    " through_smoke или thrusmoke=true — отметка DEM о фраге через дым. "
+    "Форма, плотность и видимость в дыму неизвестны. Отсутствие облака в модели не опровергает событие. "
+    "При неполной реконструкции не утверждай видимость или ошибку. Для факта укажи источник, "
+    "раунд, тик Replay и участника по имени или роли. Не путай тик снимка с тиком фрага."
     " Луч между глазами игроков на снимке не описывает траекторию пули. "
     "Пересечение со статической поверхностью не доказывает невозможность попадания, "
     "а отсутствие пересечения не доказывает видимость. Не называй отсутствие размена ошибкой "
@@ -531,6 +535,15 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "economy": {"own_buy": rd.get("own_buy"), "own_equipment": rd.get("own_equipment"),
                         "enemy_buy": rd.get("enemy_buy"), "enemy_equipment": rd.get("enemy_equipment")},
             "kill_timeline": kills,
+            "smoke_kills": [
+                {"source": "kills", "round": rn, "tick": k["tick"], "through_smoke": True,
+                 "player": "attacker" if str(k.get("attacker")) == sid else "victim",
+                 "visibility": "unknown"}
+                for k in analysis.get("kills") or []
+                if k.get("round") == rn and k.get("thrusmoke") is True
+                and type(k.get("tick")) is int and rd.get("start_tick", k["tick"]) <= k["tick"] <= rd.get("end_tick", k["tick"])
+                and sid and sid in (str(k.get("attacker")), str(k.get("victim")))
+            ],
             "utility_timeline": nades,
             "item_events": items_by_round.get(rn, [])[:48],
             "shot_timeline": shots_by_round.get(rn, [])[:64],
@@ -662,7 +675,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             for nade in bounded_rows(round_data.get("utility_timeline"), 6)
         ]
         for key, limit in (
-            ("item_events", 8), ("shot_timeline", 8), ("damage_timeline", 8),
+            ("smoke_kills", 10), ("item_events", 8), ("shot_timeline", 8), ("damage_timeline", 8),
             ("bomb_timeline", 4), ("blind_timeline", 4), ("chat_timeline", 3),
             ("additional_event_timeline", 6), ("analysis_evidence", 4),
             ("replay_linked_moments", 5), ("post_round_kills", 4),

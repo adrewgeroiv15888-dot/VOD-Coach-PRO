@@ -154,7 +154,7 @@ def test_all_event_families_use_indexed_round_lookup():
     data["ShotEvents"].append({"Tick": 350, "PlayerSteamID": 76561198000000001, "Weapon": "ak47"})
     data["Nades"].append({"Tick": 340, "ThrowerSteamID": 76561198000000001, "NadeType": "smoke", "DetonationTick": 360})
     data["Flashes"] = [{"Tick": 355, "PlayerSteamID": 76561198000000002,
-                        "AttackerSteamID": 76561198000000001, "DurationSeconds": 1.2}]
+                        "AttackerSteamID": 76561198000000001, "DurationSeconds": 1.2, "EndTick": 432}]
     data["DamageEvents"].append({"Tick": 360, "AttackerSteamID": 76561198000000001,
                                  "VictimSteamID": 76561198000000002, "Weapon": "hegrenade",
                                  "DamageHealth": 25, "DamageArmor": 0})
@@ -165,6 +165,7 @@ def test_all_event_families_use_indexed_round_lookup():
     assert match.shot_events[-1]["round"] == 2
     assert match.grenade_trajectories[-1]["round"] == 2
     assert match.blind_events[-1]["round"] == 2
+    assert match.blind_events[-1]["end_tick"] == 432
     assert match.damage_events[-1]["round"] == 2
 
 

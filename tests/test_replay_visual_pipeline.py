@@ -123,7 +123,7 @@ def test_3d_navigation_and_key_moment_links_open_cached_match_without_source_dem
     assert 'data-page="3d"' in html
     assert 'function openReplayAtTick(tick)' in html
     assert 'page("3d","episode")' in html
-    assert 'new URLSearchParams({...episodeWindow({round:rd.round,tick}),match_id:analysis.match_id})' in html
+    assert 'new URLSearchParams({...episodeWindow({round:rd.round,tick}),match_id:analysis.match_id,speed:replay2dSpeed})' in html
     assert 'if(demo)query.set("demo",demo)' in html
     assert 'src="/3d-viewer/?"+query' in html
     assert '"/3d-viewer/?demo="+encodeURIComponent(demo)' in html

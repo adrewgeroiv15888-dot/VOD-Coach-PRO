@@ -69,7 +69,7 @@ def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict |
         "steamid": steamid,
         "provider": provider,
         "model": model,
-        "prompt_revision": "full-match-review-v7",
+        "prompt_revision": "full-match-review-v8",
         "role": analysis.get("role_used"),
         "round_roles": analysis.get("round_roles") or {},
         "postplants": hashlib.sha256(json.dumps(analysis.get("postplants") or [], sort_keys=True).encode()).hexdigest(),
@@ -78,7 +78,7 @@ def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict |
         "evidence": hashlib.sha256(json.dumps(analysis.get("decisions", [])[:24], sort_keys=True).encode()).hexdigest(),
         "analysis_version": analysis.get("analysis_version"),
         "statistics": hashlib.sha256(json.dumps(
-            {key: analysis.get(key) for key in ("personal_stats", "player_stats", "rounds")},
+            {key: analysis.get(key) for key in ("personal_stats", "player_stats", "rounds", "kills")},
             sort_keys=True, separators=(",", ":"),
         ).encode()).hexdigest(),
         "library_digest": hashlib.sha256(json.dumps(analysis.get("coach_method_references", []),

@@ -210,7 +210,9 @@ def _round(report, rd, frames, sid, rate):
             "enemy": enemy,
             "killer": a,
             "victim": v,
+            "source": "kills",
             "through_smoke": k.get("thrusmoke"),
+            "visibility": "unknown",
             "penetrated": k.get("penetrated"),
             "spotted": None
             if target.get("spotted_by") is None
@@ -231,12 +233,15 @@ def _round(report, rd, frames, sid, rate):
                 line["ally"] = ally
                 for event in reversed(flashes):
                     fields = event.get("fields") or {}
+                    if fields.get("victim_steamid") != ally or event["tick"] > t:
+                        continue
                     duration = fields.get("duration")
-                    if (fields.get("victim_steamid") == ally
-                            and type(duration) in (int, float) and isfinite(duration)
-                            and 0 <= t - event["tick"] < rate * duration):
+                    flash_end = event.get("end_tick")
+                    if flash_end is None and type(duration) in (int, float) and isfinite(duration):
+                        flash_end = event["tick"] + round(rate * duration)
+                    if type(flash_end) is int and t < flash_end:
                         line["blind_tick"] = event["tick"]
-                        break
+                    break
                 if ally == nearest:
                     facts["trade_line"] = line
                 else:

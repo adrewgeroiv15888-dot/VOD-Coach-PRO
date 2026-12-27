@@ -266,7 +266,7 @@ function updateBroadcastHud(force = false) {
     const weapon = (k.weapon || '').replace(/^weapon_/, '').replace(/_/g, ' ');
     return '<div class="hud-kill"><span>' + escapeHtml(killer) + '</span>' +
       itemIcon(k.weapon || '', weapon) + '<span>' + escapeHtml(victim) + '</span>' +
-      (k.throughSmoke ? '<b class="hs-mark" title="DEM отмечает выстрел через дым. Объём дыма в 3D приблизительный.">Дым</b>' : '') +
+      (k.throughSmoke ? '<b class="hs-mark" title="DEM отмечает выстрел через дым. Форма дыма приблизительная. Видимость неизвестна, даже если облака на экране нет.">Дым</b>' : '') +
       (k.isHeadshot ? '<b class="hs-mark">HS</b>' : '') + '</div>';
   }).join(''));
 }
@@ -600,14 +600,14 @@ async function loadReplay(demoPath: string, matchId = '') {
     $('map-name').textContent = replay.header.mapName.toUpperCase();
     const params=new URLSearchParams(location.search);
     const requestedTick=Number(params.get('tick'));
+    const rate=Number(params.get('speed'));
+    if([0.5,1,1.5,2,4,8].includes(rate)){speed=rate;($('speed') as HTMLSelectElement).value=String(rate)}
     if(params.has('focus')){
       const rd=replay.rounds.find(r=>r.roundNumber===Number(params.get('round')));
       const id=BigInt(params.get('focus')!);
       if(!rd||!framesByPlayer.has(id)||!Number.isFinite(requestedTick))throw Error('Не найден раунд или игрок для перехода из 2D');
       setTick(Math.max(rd.startTick,Math.min(rd.endTick,requestedTick)));
       selectPlayer(id);
-      const rate=Number(params.get('speed'));
-      if([0.5,1,1.5,2,4,8].includes(rate)){speed=rate;($('speed') as HTMLSelectElement).value=String(rate)}
     }else if(params.has('player')){
       const id=BigInt(params.get('player')!);
       const rd=replay.rounds.find(r=>r.roundNumber===Number(params.get('round')));

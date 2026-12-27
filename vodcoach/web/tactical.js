@@ -829,7 +829,7 @@
               line.geometry === "no_hit_partial" ? "В проверенной части карты пересечений нет" : "Геометрия неизвестна",
             line.angle_deg == null ? "Взгляд неизвестен" : "Отклонение взгляда " + line.angle_deg + "°",
             line.smoke_tick != null ? "Возможен дым с тика " + line.smoke_tick + " (радиус модели " + line.estimated_radius + " ед.)" :
-              line.smoke_checked ? "Нет пересечений с записанными зонами дыма" : "Данные о дыме неполны",
+              line.smoke_checked ? "Луч не пересекает оценочные зоны дыма. Видимость неизвестна" : "Данные о дыме неполны",
             line.flash === true ? "Флешка на снимке" : line.flash == null && "Состояние ослепления неизвестно",
             line.blind_tick != null && "Интервал ослепления с тика " + line.blind_tick + " охватывает смерть",
           ].filter(Boolean);
@@ -844,11 +844,11 @@
           f.trader && "Разменял " + name(f.trader) + " · тик " + f.trade_tick,
           f.nearest && name(f.nearest) + " в " + f.distance + " ед.",
           f.spotted != null && (f.spotted ? "Соперник отмечен" : "Нет отметки на снимке"),
-          c.flash_active && "Действовала флешка", f.through_smoke && "Через дым",
+          c.flash_active && "Действовала флешка", f.through_smoke && "Через дым по DEM (kills). Видимость неизвестна",
           f.grenades?.join(", "), f.site && "Плент " + f.site,
           f.offset_s != null && f.offset_s + " с от установки", f.gap_s && "Интервал " + f.gap_s + " с",
         ].filter(Boolean);
-        return `<article data-kind="${esc(e.kind)}"><b>R${Number(e.round)} · ${esc(e.side)} · ${esc(e.title)}</b>
+        return `<article data-kind="${esc(e.kind)}"><b>R${Number(e.round)} · тик ${Number(e.tick)} · ${esc(e.side)} · ${esc(e.title)}</b>
           <p>Факты · ${esc(facts.join(" / "))}</p>
           ${trade ? `<details><summary>Линии размена · ${lines.length} · снимок ${Number(f.sample_tick)}</summary>
           ${trade}<p>Проверен отрезок между глазами на снимке до фрага. Траектория пули, видимость и безопасность выхода не подтверждены.</p></details>` : ""}

@@ -1348,6 +1348,7 @@ export class ReplayScene {
     }
     const flash = events[low - 1];
     if (!flash || flash.endTick <= flash.tick || this.tick >= flash.endTick) return null;
+    if (flash.tick < (getRoundForTick(this.replay, this.tick)?.startTick ?? Infinity)) return null;
     const remainingRatio = Math.max(0, Math.min(1, (flash.endTick - this.tick) / (flash.endTick - flash.tick)));
     const durationIntensity = flash.durationSeconds / MAX_FULL_FLASH_DURATION_SECONDS;
     const recordedIntensity = flash.maxAlpha > 0 ? flash.maxAlpha / MAX_FLASH_ALPHA : durationIntensity;

@@ -450,6 +450,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     flash_events = []
     for raw in data.get("Flashes") or []:
         flash_events.append({"event": "player_blind", "tick": int(raw.get("Tick") or 0),
+            "end_tick": raw.get("EndTick"),
             "round": round_num_for_tick(int(raw.get("Tick") or 0)),
             "fields": {"victim_steamid": str(raw.get("PlayerSteamID") or ""),
                        "attacker_steamid": str(raw.get("AttackerSteamID") or ""),

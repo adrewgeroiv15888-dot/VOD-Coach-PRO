@@ -293,9 +293,16 @@ def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypat
                 "position_context": {"nearest_teammate_distance": 100, "x": 10, "y": 20, "health": 87},
                 "improvement": {"facts": ["Ближайший союзник находился примерно в 2,5 м"], "action": "Проверь тайминг."}}]},
     }
+    analysis["kills"] = [
+        {"round": 1, "tick": 100, "attacker": analysis["steamid"], "victim": "3", "thrusmoke": True},
+        {"round": 1, "tick": 101, "attacker": "2", "victim": "3", "thrusmoke": True},
+    ]
     out = llm.explain_demo(analysis, model="m", api_key="test-key")
     prompts = "\\n".join(item["prompt"] for item in seen["payloads"])
     assert all("не описывает траекторию пули" in item["system"] for item in seen["payloads"])
+    assert '"through_smoke":true' in prompts and '"visibility":"unknown"' in prompts
+    assert '"source":"kills"' in prompts and '"tick":101' not in prompts
+    assert all("не опровергает событие" in item["system"] for item in seen["payloads"])
     assert out["text"] == "Полный разбор."
     assert out["coverage"]["rounds_reviewed"] == 1
     assert seen["api_key"] == "test-key" and seen["model"] == "m"

@@ -388,6 +388,10 @@ def test_trade_separates_nearest_from_responder_and_blind_interval(monkeypatch):
     line = facts()["other_trade_lines"][0]
     assert line["flash"] is False and line["blind_tick"] == 99
     assert line["assessment"] == "possible_constraint"
+    r["blind_events"] = [dict(blind, end_tick=100)]
+    assert "blind_tick" not in facts()["other_trade_lines"][0]
+    r["blind_events"] = [dict(blind, end_tick=101)]
+    assert facts()["other_trade_lines"][0]["blind_tick"] == 99
     r["blind_events"] = [dict(blind, tick=101), dict(blind, round=2),
                          dict(blind, tick=96, fields=dict(victim_steamid="b", duration=4/64))]
     assert facts()["other_trade_lines"][0]["assessment"] == "candidate"
@@ -405,3 +409,18 @@ def test_trade_does_not_infer_clear_smoke_from_missing_or_invalid_data(monkeypat
         module.assess({}, [{"evidence": {"trade_line": line}}])
         assert line["geometry"] == "no_hit_partial"
         assert not line["smoke_checked"] and line["assessment"] == "unknown"
+
+
+def test_through_smoke_is_a_kill_fact_not_visibility():
+    r = match()
+    r["map_snapshots"] = [frame("p", 96, 0), frame("e", 96, 100, side="T")]
+    r["kills"] = [dict(round=1, tick=100, attacker="e", victim="p",
+                       attacker_side="T", victim_side="CT", thrusmoke=True)]
+    for effects in (None, [], [{"round": 1, "tick": 80, "estimated_end": 120,
+                               "radius": 200, "center": [1000, 0, 0]}]):
+        r["smoke_effects"] = effects
+        episode = next(e for e in tactical_episodes(r) if e["kind"] == "support")
+        facts = episode["evidence"]
+        assert (episode["round"], episode["tick"], episode["player"]) == (1, 100, "p")
+        assert facts["source"] == "kills" and facts["sample_tick"] == 96
+        assert facts["through_smoke"] and facts["visibility"] == "unknown"

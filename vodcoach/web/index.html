@@ -787,7 +787,7 @@ function openReplayAtTick(tick){return openRoundReplay(tick,null)}
 function openRoundReplay(tick,round,focus=selected,interval=null){
  const rd=analysis?.rounds.find(r=>(round==null||Number(r.round)===Number(round))&&r.start_tick<=Number(tick)&&r.end_tick>=Number(tick));
  if(!rd||!analysis.match_id)return;
- const query=new URLSearchParams({...episodeWindow({round:rd.round,tick}),match_id:analysis.match_id});
+ const query=new URLSearchParams({...episodeWindow({round:rd.round,tick}),match_id:analysis.match_id,speed:replay2dSpeed});
  if(interval){
   const bounds=episodeWindow(interval);
   query.set("start",String(bounds.start));query.set("end",String(bounds.end));
@@ -835,16 +835,22 @@ async function reviewMoment(item,button){
   const round_kills=analysis.kills.filter(k=>Number(k.round)===Number(item.round)&&(!k.phase||k.phase==="round")&&k.tick>=rd.start_tick&&k.tick<=windowTicks.end);
   const finding={title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
    time_in_round:start==null?null:(item.tick-start)/rate,position_samples,round_kills,
-   metrics:{episode:windowTicks,postplant,observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
+   metrics:{episode:windowTicks,postplant,
+    smoke_model:{geometry:"approximate",visibility:"unknown",source:"smoke_effects",
+     active:activeSmoke(analysis,Number(item.round),Number(item.tick)).map(s=>({tick:s.tick,end:s.estimated_end,end_source:s.end_source||"estimate"}))},
+    flash_event:flashAt(analysis,Number(item.round),Number(item.tick),sid),
+    flash_samples:position_samples.filter(p=>p.flash_active===true).map(p=>p.tick),
+    telemetry_status:analysis.timeline?.status||"unknown",observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
     before_contact:before.filter(s=>s.tick===before.at(-1)?.tick),buy:analysis.item_events?.find(e=>e.round==item.round&&String(e.fields?.steamid)===sid)?.fields},
    grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
-   evidence:round_kills.filter(k=>k.tick==item.tick),alternatives:[]};
+   evidence:round_kills.filter(k=>k.tick===Number(item.tick)&&[String(k.attacker),String(k.victim)].includes(sid))
+    .map(k=>({...k,source:"kills",player:sid})),alternatives:[]};
   if(!position_samples.length&&!finding.evidence.length&&!shots.length&&!hits.length)throw Error("Недостаточно данных для разбора этого эпизода");
   const result=await api("/api/explain-moment",{method:"POST",body:{finding}});
   if(reviewKey()!==key)return;
   if(!result.text?.trim())throw Error("Провайдер вернул пустой ответ");
   if(!episodeResults.has(key))episodeResults.set(key,new Map());
-  episodeResults.get(key).set(item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>Подтверждённые факты · '+esc(round_kills.filter(k=>k.tick==item.tick).map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
+  episodeResults.get(key).set(item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>Подтверждённые факты · R'+Number(item.round)+' · тик '+Number(item.tick)+' · '+esc(finding.evidence.map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon+(k.thrusmoke?" · через дым по DEM, видимость неизвестна":"")).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
   renderCoachEpisodes();button.textContent="Разобрать снова";out.innerHTML='<button class="secondary">Открыть разбор у тренера</button>';
   out.insertAdjacentHTML("beforeend",'<p style="white-space:pre-wrap">'+esc(result.text)+'</p>');out.firstChild.onclick=()=>{page("coach");$("#coachEpisodes").scrollIntoView()};
  }catch(e){button.textContent="Повторить";out.textContent=e.message}finally{button.disabled=false}
@@ -1070,6 +1076,16 @@ function replaySideScore(round,tick,frame){
  if(!orientation)return unknown;
  return orientation>0?{ct:score.A,t:score.B}:{ct:score.B,t:score.A};
 }
+function flashAt(report,round,tick,player){
+ let latest=null;
+ for(const e of report.blind_events||[]){
+  if(e.round===round&&e.fields?.victim_steamid===String(player)&&Number.isInteger(e.tick)&&
+     e.tick<=tick&&(!latest||e.tick>=latest.tick))latest=e;
+ }
+ if(!latest)return null;
+ const end=latest.end_tick??(latest.tick+Math.round(latest.fields.duration*report.tick_rate));
+ return Number.isInteger(end)&&tick<end?{source:"blind_events",tick:latest.tick,end_tick:end}:null;
+}
 function activeSmoke(report,round,tick){
  return (Array.isArray(report.smoke_effects)?report.smoke_effects:[]).filter(s=>
   s?.round===round&&Number.isInteger(s.tick)&&Number.isInteger(s.estimated_end)&&
@@ -1095,7 +1111,7 @@ function drawGlobalHud(fullFrame,snap,freezeTick){
  const living=fullFrame.filter(snapshotAlive),focus=fullFrame.find(x=>String(x.steamid)===String(replaySelected??selected)),aliveT=living.filter(x=>normSideForTrend(x.side)==="t").length,aliveCT=living.filter(x=>normSideForTrend(x.side)==="ct").length;
  const score=replaySideScore(roundNum,snap,fullFrame),elapsed=Math.max(0,(snap-freezeTick)/(Number(analysis.tick_rate)||64)),remaining=Math.max(0,115-Math.floor(elapsed)),bombEvents=(analysis.bomb_events||[]).filter(e=>Number(e.round)===Number(roundNum)&&Number(e.tick)<=snap).sort((a,b)=>Number(a.tick)-Number(b.tick)),lastPlant=[...bombEvents].reverse().find(e=>String(e.event_type||"").toLowerCase()==="planted"),bombEnd=lastPlant?bombEvents.find(e=>Number(e.tick)>Number(lastPlant.tick)&&["defused","exploded"].includes(String(e.event_type||"").toLowerCase())):null,bombSeconds=Math.max(1,Number(analysis.bomb_time_seconds)||40),bombRemaining=lastPlant&&!bombEnd?Math.max(0,bombSeconds-Math.floor((snap-Number(lastPlant.tick))/(Number(analysis.tick_rate)||64))):null,bombStatus=bombEnd?String(bombEnd.event_type).toLowerCase():null,clock=bombRemaining!=null?String(Math.floor(bombRemaining/60)).padStart(2,"0")+":"+String(bombRemaining%60).padStart(2,"0"):bombStatus==="defused"?"DEFUSED":bombStatus==="exploded"?"BOOM":String(Math.floor(remaining/60)).padStart(2,"0")+":"+String(remaining%60).padStart(2,"0"),roster=side=>fullFrame.filter(p=>normSideForTrend(p.side)===side).sort((a,b)=>String(a.steamid).localeCompare(String(b.steamid))).map(p=>{
  const equipment=[...new Set([p.active_weapon,p.inventory].filter(Boolean))].join(" · ")||"—";
- return `<button class="map-hud-roster-player ${snapshotAlive(p)?"":"dead"}" data-sid="${esc(p.steamid)}" aria-pressed="${p===focus}" title="${esc(p.name+" · "+equipment)}"><i class="life" style="--hp:${snapshotAlive(p)?Math.min(100,Math.max(0,Number(p.health)||0)):0}%"></i><b>${esc(p.name||p.steamid)}</b><small>${snapshotAlive(p)?esc(p.health??"—")+" HP":p.missing?"Нет кадра":"Погиб"} · ${esc(p.armor??"—")} ARM</small><small>${esc(equipment)}</small></button>`
+ return `<button class="map-hud-roster-player ${snapshotAlive(p)?"":"dead"}" data-sid="${esc(p.steamid)}" aria-pressed="${p===focus}" title="${esc(p.name+" · "+equipment)}"><i class="life" style="--hp:${snapshotAlive(p)?Math.min(100,Math.max(0,Number(p.health)||0)):0}%"></i><b>${esc(p.name||p.steamid)}</b><small>${snapshotAlive(p)?esc(p.health??"—")+" HP":p.missing?"Нет кадра":"Погиб"} · ${esc(p.armor??"—")} ARM</small><small>${flashAt(analysis,roundNum,snap,p.steamid)?"Флешка по DEM · ":p.flash_active===true&&p.tick===snap?"Флешка на снимке · ":""}${esc(equipment)}</small></button>`
  }).join("");
  $("#mapHud").onpointerdown=$("#mapHud").onclick=e=>{if(e.type==="click"&&e.detail>0)return;const btn=e.target.closest("[data-sid]");if(btn&&replaySelected!==btn.dataset.sid){replaySelected=btn.dataset.sid;drawMap()}};
  $("#mapHud").innerHTML='<div class="map-hud-top"><span class="map-hud-round">ROUND '+esc(roundNum??"—")+'</span><b class="map-hud-clock">'+(bombRemaining!=null?"C4 · ":bombStatus==="defused"?"C4 · ":bombStatus==="exploded"?"C4 · ":snap<freezeTick?"BUY · ":"")+clock+'</b></div><div class="map-hud-score"><b class="team-ct">CT '+score.ct+'</b><span>—</span><b class="team-t">T '+score.t+'</b></div><div class="map-hud-alive"><b class="team-t">T '+aliveT+'</b> ALIVE · <b class="team-ct">CT '+aliveCT+'</b> ALIVE</div><div class="map-hud-rosters"><section><b class="team-ct">CT SIDE</b>'+roster("ct")+'</section><section><b class="team-t">T SIDE</b>'+roster("t")+'</section></div><div class="map-hud-player"><b>'+esc(focus?.name||"Выбери игрока")+'</b><span>'+(focus?!snapshotAlive(focus)?"Погиб":esc(focus.health??"—")+" HP · "+esc(focus.armor??"—")+" ARM · "+esc(focus.active_weapon||"оружие неизвестно"):"")+'</span></div>';
