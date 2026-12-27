@@ -400,6 +400,25 @@
         })
         .join("")}</svg>`;
   }
+  function statSource(a) {
+    const rows = Object.values(a.player_stats || {});
+    const reported = rows.filter(row => row.scoreboard_tick != null &&
+      ["kills", "deaths", "assists", "adr", "kast_rounds"].every(k => Number.isFinite(row[k])) &&
+      row.rounds_played === a.rounds.length);
+    const wins = a.rounds.filter(r => r.won === true).length;
+    const losses = a.rounds.length - wins;
+    const high = Math.max(wins, losses), low = Math.min(wins, losses);
+    const standardFinish = (high === 13 && low <= 11) ||
+      (high >= 16 && (high - 16) % 3 === 0 && high - low >= 2 && high - low <= 4);
+    const complete = reported.length === 10 && rows.length === 10 &&
+      a.rounds.every((r,i) => r.round === i+1 && typeof r.won === "boolean");
+    return note((complete ? "K/D/A и ADR · табло CS2 на последнем round_end." :
+      "Неполная статистика · полные данные табло и раундов у " + reported.length +
+      " из " + rows.length + " игроков. Значения без табло рассчитаны по событиям и не подтверждены.") +
+      (standardFinish ? "" : " Завершение MR12 не подтверждено. Показаны записанные раунды.") +
+      " KAST рассчитан по событиям · окно размена 5,25 с. Внешняя сверка не выполнялась.");
+  }
+
   function overview() {
     const a = analysis,
       r = a.rounds || [],
@@ -425,7 +444,7 @@
       })
       .join("");
     return (
-      scoreboard(a, teams, w, l, known) +
+      scoreboard(a, teams, w, l, known) + statSource(a) +
       '<div class="match-stats"><article class="ti-box">' +
       metrics({
         "K/D": p.kd,
@@ -476,6 +495,7 @@
       grid(
         box(
           "Профиль игрока",
+          statSource(a) +
           `<div class="identity">${badge(selected, a.player_name)}<div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
             metrics({
               "K/D": p.kd,

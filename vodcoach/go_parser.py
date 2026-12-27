@@ -403,6 +403,20 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 "flash_assists": _metric(stats.get("FlashAssists")),
             }
 
+            board = raw.get("Board") or {}
+            totals = {k: _metric(board.get(k)) for k in ("Kills", "Deaths", "Assists", "Damage", "Tick")}
+            if (rounds and participation and all(v is not None for v in totals.values())
+                    and rounds[-1].start_tick <= totals["Tick"] <= rounds[-1].end_tick):
+                player_stats[sid]["scoreboard"] = {
+                    "kills": totals["Kills"], "deaths": totals["Deaths"], "assists": totals["Assists"],
+                    "total_damage": totals["Damage"], "adr": totals["Damage"] / participation,
+                    "scoreboard_tick": totals["Tick"],
+                }
+            contributions = _metric(raw.get("KASTRounds"))
+            if participation and contributions is not None and contributions <= participation:
+                player_stats[sid]["kast"] = round(100 * contributions / participation, 1)
+                player_stats[sid]["kast_rounds"] = contributions
+
     trajectories = []
     smoke_effects = []
     for raw in data.get("Nades") or []:

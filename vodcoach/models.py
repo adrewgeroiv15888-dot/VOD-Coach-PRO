@@ -141,6 +141,11 @@ class Match:
     raw_events: list = field(default_factory=list)  # additional high-value raw game events
     event_counts: dict = field(default_factory=dict)  # event names/counts present in the demo
 
+    def display_stats(self, sid: str) -> dict:
+        row = self.player_stats.get(sid, {})
+        board = row.get("scoreboard")
+        return {**row, **board} if board else row
+
     def round_by_num(self, n: int) -> Round | None:
         for r in self.rounds:
             if r.num == n:

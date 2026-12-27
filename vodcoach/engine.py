@@ -100,7 +100,7 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
                           warnings=warnings, unknown_side_rounds=info.unknown_rounds,
                           personal_stats=personal_stats,
                           micro_analysis=micro_analysis, error_timeline=error_timeline,
-                          map_snapshots=match.map_snapshots, smoke_effects=match.smoke_effects, grenade_trajectories=match.grenade_trajectories, item_events=match.item_events, player_stats=match.player_stats,
+                          map_snapshots=match.map_snapshots, smoke_effects=match.smoke_effects, grenade_trajectories=match.grenade_trajectories, item_events=match.item_events, player_stats={pid: match.display_stats(pid) for pid in match.player_stats},
                           capabilities=match.capabilities,
                           kills=[{"tick": k.tick, "round": k.round, "attacker": k.attacker, "victim": k.victim,
                                   "attacker_side": k.attacker_side, "victim_side": k.victim_side,

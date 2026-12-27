@@ -1,5 +1,5 @@
-from vodcoach.go_parser import _to_match
 from vodcoach import cache
+from vodcoach.go_parser import _to_match
 
 
 def _sample():
@@ -119,6 +119,7 @@ def test_cache_roundtrip_keeps_go_parser_telemetry(tmp_path):
 
 def test_round_lookup_handles_boundaries_and_gaps():
     from pathlib import Path
+
     from vodcoach.go_parser import _to_match
 
     data = _sample()
@@ -303,3 +304,22 @@ def test_capped_damage_stable_roster_and_partial_buy():
     hit = match.damage_events[0]["fields"]
     assert hit["dmg_health"] == 5 and hit["dmg_health_raw"] == 120
     assert hit["attacker_side"] == "CT" and hit["victim_side"] == "T"
+
+
+def test_scoreboard_uses_scoring_tick_and_keeps_combat_counts(tmp_path):
+    from vodcoach.engine import analyze
+    raw = _sample()
+    row = raw["Players"][0]
+    sid = str(row["SteamID"])
+    row.update(Board={"Tick": 182, "Kills": 2, "Deaths": 1, "Assists": 3, "Damage": 198}, KASTRounds=1)
+    match = _to_match(raw, tmp_path / "offline.dem", "mid")
+    assert match.player_stats[sid]["kills"] == 1
+    result = analyze(match, sid).to_dict()
+    assert result["player_stats"][sid]["scoreboard_tick"] == 182
+    assert result["player_stats"][sid]["kast_rounds"] == 1
+    stats = result["personal_stats"]
+    assert [stats[k] for k in ("kills", "deaths", "assists", "adr", "kd")] == [2, 1, 3, 198, 2]
+    for invalid in ({"Tick": 201}, {"Tick": 99}, {"Assists": None}, {"Damage": -1}):
+        raw["Players"][0] = {**row, "Board": {**row["Board"], **invalid}}
+        fallback = _to_match(raw, tmp_path / "offline.dem", "mid").display_stats(sid)
+        assert "scoreboard_tick" not in fallback and fallback["kills"] == 1

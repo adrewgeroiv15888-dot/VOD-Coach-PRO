@@ -41,7 +41,31 @@ type DemoHeader struct {
 	BombTimeSeconds float32
 }
 
+type scoreboardRow struct {
+	Kills, Deaths, Assists, Damage, Tick int
+}
+
+func readBoard(p *common.Player, tick int) *scoreboardRow {
+	if p.Entity == nil || p.SteamID64 == 0 {
+		return nil
+	}
+	var values [4]int
+	for i, key := range []string{"Kills", "Deaths", "Assists", "Damage"} {
+		v, ok := p.Entity.PropertyValue("m_pActionTrackingServices.m_i" + key)
+		if !ok || v.Any == nil {
+			return nil
+		}
+		values[i] = v.Int()
+		if values[i] < 0 {
+			return nil
+		}
+	}
+	return &scoreboardRow{values[0], values[1], values[2], values[3], tick}
+}
+
 type PlayerInfo struct {
+	Board                   *scoreboardRow
+	KASTRounds              int
 	StatsAvailable          bool
 	SteamID                 uint64
 	Name                    string
@@ -405,6 +429,7 @@ func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWi
 }
 
 type frameRecorder struct {
+	board        map[uint64]*scoreboardRow
 	bots         map[*common.Player]uint64
 	participants map[uint64]PlayerInfo
 	priorStats   map[uint64]*playerStatTracker
@@ -770,6 +795,16 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 		r.currentRound = nil
 		r.resetPreMatchStats()
 		return
+	}
+	// Snapshot the controller scoreboard at the scoring event. Later world
+	// deaths during disconnect must not change the final totals.
+	r.board = make(map[uint64]*scoreboardRow)
+	for _, player := range p.GameState().Participants().All() {
+		if player != nil {
+			if row := readBoard(player, tick); row != nil {
+				r.board[player.SteamID64] = row
+			}
+		}
 	}
 	r.currentRound.EndTick = tick + secondsToTicks(7, p)
 	r.rememberCurrentlyDroppedEquipment(p)
@@ -2476,6 +2511,8 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 		totalRounds := r.playerTotalRounds[steamID]
 		contributions := r.playerRoundContributions[steamID]
 		replay.Players[i].RoundsPlayed = totalRounds
+		replay.Players[i].Board = r.board[steamID]
+		replay.Players[i].KASTRounds = contributions
 		// ADR is damage per round actually played by this player, not per map round.
 		// This matters for substitutions, reconnects and partial participation.
 		if totalRounds > 0 {

@@ -330,7 +330,7 @@ def _team_contribution(match, sid: str) -> dict:
             if fd and (fd.kill.attacker == pid or fd.kill.victim == pid):
                 opening_attempts += 1
                 opening_wins += int(fd.kill.attacker == pid)
-        official = match.player_stats.get(pid, {})
+        official = match.display_stats(pid)
         kills = int(official.get("kills") if official.get("kills") is not None else len(pk))
         deaths = int(official.get("deaths") if official.get("deaths") is not None else len(pd))
         assists = int(official.get("assists") if official.get("assists") is not None else assists)
@@ -400,11 +400,13 @@ def _team_contribution(match, sid: str) -> dict:
 
 def build_personal_stats(match, sid: str) -> dict:
     """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
-    official_stats = match.player_stats.get(sid, {})
+    official_stats = match.display_stats(sid)
     sides = player_side_by_round(match, sid)
     kills = [k for k in match.kills if k.is_duel and k.attacker == sid]
     deaths = [k for k in match.kills if k.is_duel and k.victim == sid]
-    all_deaths = sum(k.victim == sid for k in match.kills)
+    board = official_stats.get("scoreboard") or {}
+    score_kills = board.get("kills", len(kills))
+    all_deaths = board.get("deaths", sum(k.victim == sid for k in match.kills))
     hs = sum(bool(k.headshot) for k in kills)
 
     by_weapon = defaultdict(lambda: {"kills": 0, "headshots": 0})
@@ -509,7 +511,7 @@ def build_personal_stats(match, sid: str) -> dict:
         if my_kills >= 2:
             multikill_rounds += 1
 
-    official_stats = match.player_stats.get(sid, {})
+    official_stats = match.display_stats(sid)
     utility_rows = [
         g for g in match.grenade_trajectories
         if match.capabilities.get("grenades")
@@ -606,7 +608,7 @@ def build_personal_stats(match, sid: str) -> dict:
         if math.isfinite(value) and value > 0:
             damage_total += value
             damage_rows += 1
-    if adr == 0 and damage_total > 0:
+    if not board and adr == 0 and damage_total > 0:
         adr = None
         adr_from_parser = False
     if adr is None and damage_rows and played_rounds > 0:
@@ -639,8 +641,8 @@ def build_personal_stats(match, sid: str) -> dict:
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),
         "death_reviews": death_reviews,
-        "kills": len(kills), "deaths": all_deaths, "assists": official_stats.get("assists"),
-        "kd": round(len(kills) / all_deaths, 2) if all_deaths else None,
+        "kills": score_kills, "deaths": all_deaths, "assists": official_stats.get("assists"),
+        "kd": round(score_kills / all_deaths, 2) if all_deaths else None,
         "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
         "rounds_total": total_rounds,
         "rounds_played": played_rounds,
