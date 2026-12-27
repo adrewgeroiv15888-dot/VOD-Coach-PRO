@@ -209,12 +209,23 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     demo.write_bytes(demo_bytes)
     expected_match_id = hashlib.sha1(demo_bytes).hexdigest()[:16]
 
+    other = tmp_path / "other.dem"
+    other.write_bytes(b"second demo")
+    concurrent = []
+
     class FakePopen:
         def __init__(self, args, **kwargs):
             self.args = args
             self.returncode = 0
 
         def communicate(self, timeout=None):
+            if str(other) in self.args:
+                assert not concurrent, "A second parser started while one was active"
+                # The worker holds the parser lock for another file. Cache reads
+                # by source path must still succeed without releasing that lock.
+                for path in (demo, other, other):
+                    response = c.post("/api/3d-viewer/parse", json={"path": str(path)})
+                    concurrent.append((response.status_code, response.headers.get("X-VOD-Replay-Cache")))
             output = Path(self.args[self.args.index("--output") + 1])
             output.write_bytes(b"protobuf replay bytes")
             return "", ""
@@ -243,6 +254,9 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
     assert parsed.content == b"protobuf replay bytes"
     assert parsed.headers["X-VOD-Match-ID"] == expected_match_id
     assert parsed.headers["X-VOD-Replay-Cache"] == "MISS"
+
+    assert c.post("/api/3d-viewer/parse", json={"path": str(other)}).status_code == 200
+    assert concurrent == [(200, "HIT"), (409, None), (409, None)]
 
     # First-time deep links carry both match_id and source path. If no cache
     # exists yet, the server must parse and verify the source instead of 404.
