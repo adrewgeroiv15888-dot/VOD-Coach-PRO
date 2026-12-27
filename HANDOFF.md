@@ -2,6 +2,12 @@
 
 Репозиторий adrewgeroiv15888-dot/VOD-Coach-PRO, ветка `feature/full-commercial-release`, [черновик PR #21](https://github.com/adrewgeroiv15888-dot/VOD-Coach-PRO/pull/21). Не менять main, не выполнять merge, не трогать work. Перед работой проверить `git status -sb`, `git fetch origin` и `git log -3 --oneline --decorate`. При расхождении сохранить местные изменения.
 
+### zequant · P1 целостность телеметрии после 952085e
+
+Ветка feature/full-commercial-release, draft PR #21. SHA через `git log -1 --format=%H -- tests/test_store_telemetry.py`. Новые сохранения содержат в SQLite _telemetry_manifest с SHA-256 по полям sidecar. При открытии Store проверяет ключи, типы и ссылки timeline v2. Для legacy без манифеста отсутствие необязательных полей само по себе не доказывает потерю. Повреждённые поля исключаются целиком. Индекс partial/unavailable строится в памяти, компактные данные остаются, файл не перезаписывается. Восстановить соответствующий sidecar из копии и открыть матч снова либо повторно импортировать DEM. Существующее предупреждение в Обзоре, Тактике и Replay сохранено.
+
+24 целевых теста и Ruff прошли, включая восстановление офлайн и 409 без записи снимка в fake S3. Не проверялись реальный R2, ручной просмотр повреждённого матча в браузере и производительность на больших DEM. Предыдущий CI 52172817405 относится к базе. Дальше отдельно по команде владельца дым Mirage R20.
+
 ### zequant · P0 бюджеты после fe2537a · PARTIAL
 
 Ветка feature/full-commercial-release, draft PR #21. SHA через `git log -1 --format=%H -- tests/test_cloud_limits.py`. [Переменные и ограничения](docs/R2.md). Общие бюджеты R2 A/B/OTHER по месяцу UTC в SQLite, лимиты scan и analyze за 30 дней, два общих слота, GET /limits без R2. Один процесс API. История без создания менеджера. Desktop не менялся. Локально 17 passed (test_service, test_r2, test_cloud_limits), Ruff и node --check. CI 52170789672 относится к базе. Реальный R2 и браузерный сценарий не проверены. Отдельно по команде владельца синтетический smoke-test, затем P1 telemetry sidecar и дым Mirage R20.

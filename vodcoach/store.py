@@ -44,6 +44,97 @@ TELEMETRY_FIELDS = (
 )
 
 
+def _field_digest(value, output=None):
+    """Hash exactly the UTF-8 JSON written, batching large row arrays."""
+    digest = hashlib.sha256()
+
+    def emit(chunk):
+        digest.update(chunk)
+        if output is not None:
+            output.write(chunk)
+
+    def encode(data):
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+    if isinstance(value, list):
+        emit(b"[")
+        for start in range(0, len(value), 512):
+            if start:
+                emit(b",")
+            emit(encode(value[start:start + 512])[1:-1])
+        emit(b"]")
+    else:
+        emit(encode(value))
+    return digest.hexdigest()
+
+
+def _write_fields(stream, telemetry):
+    manifest = {}
+    stream.write(b"{")
+    for key, value in telemetry.items():
+        if manifest:
+            stream.write(b",")
+        stream.write(json.dumps(key).encode() + b":")
+        manifest[key] = _field_digest(value, stream)
+    stream.write(b"}")
+    return manifest
+
+
+def _valid_field(key, value):
+    if key == "timeline":
+        return (isinstance(value, dict) and type(value.get("version", 1)) is int
+                and isinstance(value.get("events", []), list))
+    if key == "player_stats":
+        return isinstance(value, dict) and all(isinstance(v, dict) for v in value.values())
+    if key == "event_counts":
+        return isinstance(value, dict) and all(type(v) is int and v >= 0 for v in value.values())
+    if not isinstance(value, list):
+        return False
+    for row in value:
+        if not isinstance(row, dict):
+            return False
+        if any(row.get(k) is not None and type(row[k]) is not int
+               for k in ("round", "tick", "start_tick", "throw_tick")):
+            return False
+        if row.get("fields") is not None and not isinstance(row["fields"], dict):
+            return False
+        points = row.get("points")
+        if points is not None and (not isinstance(points, list) or any(not isinstance(p, dict) for p in points)):
+            return False
+    return True
+
+
+def _matches_index(index, rebuilt):
+    # Reuse the canonical bounds, tick fallbacks and source ordering, including grenades.
+    events = index.get("events")
+    if not isinstance(events, list) or len(events) != len(rebuilt["events"]):
+        return False
+    diagnostics = index.get("diagnostics", {})
+    if not isinstance(diagnostics, dict) or diagnostics.get("indexed", len(events)) != len(events):
+        return False
+    for event, expected in zip(events, rebuilt["events"]):
+        if not isinstance(event, dict) or event.get("source") != expected["source"]:
+            return False
+        for key in ("index", "round_id", "tick"):
+            if type(event.get(key)) is not int or event[key] != expected[key]:
+                return False
+    return True
+
+
+def _merge_telemetry(result, data, manifest):
+    if not isinstance(data, dict) or not data or not isinstance(manifest, dict):
+        raise ValueError("invalid telemetry payload")
+    damaged = bool(manifest and data.keys() != manifest.keys())
+    for key, value in data.items():
+        if (key not in TELEMETRY_FIELDS or key in result or not _valid_field(key, value)
+                or (manifest and manifest.get(key) != _field_digest(value))):
+            damaged = True
+            continue
+        result[key] = value
+    if damaged:
+        raise ValueError("неполные или повреждённые поля sidecar")
+
+
 class Store:
     def __init__(self, path: str | Path | None = None):
         self.path = str(path or default_db_path())
@@ -168,11 +259,7 @@ class Store:
             try:
                 # Stream JSON directly into gzip: do not create a second giant string in RAM.
                 with tmp.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6) as zipped:
-                    import io
-                    text_stream = io.TextIOWrapper(zipped, encoding="utf-8")
-                    json.dump(telemetry, text_stream, ensure_ascii=False, separators=(",", ":"))
-                    text_stream.flush()
-                    text_stream.detach()
+                    compact["_telemetry_manifest"] = _write_fields(zipped, telemetry)
                 os.replace(tmp, new_path)
             finally:
                 tmp.unlink(missing_ok=True)
@@ -224,6 +311,7 @@ class Store:
         from .timeline import TIMELINE_VERSION, timeline
 
         result = json.loads(payload)
+        manifest = result.pop("_telemetry_manifest", {})
         filename = result.pop("_telemetry_file", None)
         if filename:
             # Never allow a database value to escape the dedicated telemetry directory.
@@ -233,18 +321,21 @@ class Store:
             try:
                 with gzip.open(path, "rt", encoding="utf-8") as stream:
                     telemetry = json.load(stream)
-                if not isinstance(telemetry, dict) or not telemetry.keys() & set(TELEMETRY_FIELDS):
-                    raise ValueError("invalid telemetry payload")
-                result.update(telemetry)
-            except (OSError, EOFError, ValueError, zlib.error) as exc:
+                _merge_telemetry(result, telemetry, manifest)
+                index = result.get("timeline", {})
+                if not isinstance(index, dict) or (index.get("version") == TIMELINE_VERSION
+                        and not _matches_index(index, timeline(result))):
+                    raise ValueError("некорректные ссылки индекса событий")
+            except (OSError, EOFError, ValueError, zlib.error, RecursionError) as exc:
                 result.setdefault("warnings", []).append(f"Не удалось загрузить телеметрию результата: {exc}")
                 for key in TELEMETRY_FIELDS:
                     result.setdefault(key, {} if key in ("player_stats", "event_counts") else [])
-                # Even an inline v2 index can point into the lost sidecar.
                 index = timeline(result)
                 index["status"] = "partial" if index["events"] else "unavailable"
                 index["unavailable"] = "telemetry_sidecar"
                 result["timeline"] = index
+                # Never recompute compact summaries from incomplete evidence.
+                return result
         if telemetry_only:
             return result
 

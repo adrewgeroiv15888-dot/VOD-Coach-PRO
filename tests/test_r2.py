@@ -1,3 +1,4 @@
+import gzip
 import io
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
@@ -120,6 +121,13 @@ def test_snapshot(fake, tmp_path, monkeypatch):
             )
         )
         store.close()
+        path = next(store.telemetry_dir.glob("*.json.gz"))
+        original = path.read_bytes()
+        path.write_bytes(gzip.compress(b'{"chat_events":[]}'))
+        assert c.post("/snapshots/m/1", headers=a).status_code == 409
+        assert not fake.data
+        assert c.get("/history/m/1", headers=a).json()["timeline"]["status"] == "unavailable"
+        path.write_bytes(original)
         key = c.post("/snapshots/m/1", headers=a).json()["id"]
         assert c.get("/snapshots/" + key, headers=a).json()["shot_events"] == [
             {"tick": 1}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import json
 
 import pytest
@@ -131,3 +132,88 @@ def test_unreadable_sidecar_invalidates_inline_timeline(tmp_path, version, failu
     assert result["personal_stats"]["adr"] == store.list_analyses()[0]["adr"] == 81
     path.write_bytes(original)
     assert store.get(*args)["shot_events"] == report["shot_events"]
+
+
+def _indexed(store, legacy=False):
+    from vodcoach.timeline import timeline
+
+    report = _result()
+    report.update(rounds=[{"round": 1, "start_tick": 0, "end_tick": 100}], tick_rate=64,
+                  personal_stats={"adr": 81}, notes=["keep"], map_snapshots=[], grenade_trajectories=[],
+                  shot_events=[{"round": 1, "tick": 20}], damage_events=[{"round": 1, "tick": 30}],
+                  observations=[], postplants=[], tactical_episodes=[])
+    report["timeline"] = timeline(report)
+    store.save(report)
+    compact = json.loads(store.db.execute("SELECT payload FROM analyses").fetchone()[0])
+    path = store.telemetry_dir / compact["_telemetry_file"]
+    data = json.loads(gzip.decompress(path.read_bytes()))
+    assert set(compact["_telemetry_manifest"]) == set(data)
+    if legacy:
+        del compact["_telemetry_manifest"]
+        compact["timeline"] = data.pop("timeline")
+        store.db.execute("UPDATE analyses SET payload=?", (json.dumps(compact),))
+        store.db.commit()
+        data = {k: data[k] for k in ("shot_events", "damage_events")}
+    return (report["match_id"], report["steamid"]), path, data
+
+
+@pytest.mark.parametrize("change", ["missing", "wrong_type", "metadata", "nested", "checksum"])
+def test_partial_json_keeps_verified_fields_and_recovers(tmp_path, change):
+    store = Store(tmp_path / "offline.db")
+    args, path, data = _indexed(store, legacy=change in ("missing", "wrong_type", "metadata", "nested"))
+    original = gzip.compress(json.dumps(data).encode())
+    if change == "missing":
+        del data["shot_events"]
+    elif change == "wrong_type":
+        data["shot_events"] = {}
+    elif change == "metadata":
+        data.update(personal_stats={}, match_id="other", notes=[], warnings=[])
+    elif change == "nested":
+        data["shot_events"][0]["fields"] = ["bad"]
+    else:
+        data["shot_events"][0]["weapon"] = "changed"
+    damaged = gzip.compress(json.dumps(data).encode())
+    path.write_bytes(damaged)
+    loaded = store.get(*args)
+    assert loaded["timeline"]["status"] == "partial" and loaded["warnings"]
+    sources = [e["source"] for e in loaded["timeline"]["events"]]
+    assert sources == (["shot_events", "damage_events"] if change == "metadata" else ["damage_events"])
+    assert loaded["match_id"] == args[0] and loaded["notes"] == ["keep"]
+    assert loaded["personal_stats"]["adr"] == store.list_analyses()[0]["adr"] == 81
+    assert store.tactical_snapshot(*args)[1]["timeline"] == loaded["timeline"]
+    assert path.read_bytes() == damaged
+    path.write_bytes(original)
+    store.close()
+    store = Store(tmp_path / "offline.db")
+    restored = store.get(*args)
+    assert not restored["warnings"] and len(restored["timeline"]["events"]) == 2
+    assert "_telemetry_manifest" not in restored
+    store.close()
+
+
+@pytest.mark.parametrize(("key", "bad"), [
+    ("source", "notes"), ("index", -1), ("index", False), ("tick", 21), ("round_id", 2),
+])
+def test_legacy_index_references(tmp_path, key, bad):
+    store = Store(tmp_path / "offline.db")
+    args, path, data = _indexed(store, legacy=True)
+    path.write_bytes(gzip.compress(json.dumps(data).encode()))
+    compact = json.loads(store.db.execute("SELECT payload FROM analyses").fetchone()[0])
+    compact["timeline"]["events"][0][key] = bad
+    store.db.execute("UPDATE analyses SET payload=?", (json.dumps(compact),))
+    index = store.get(*args)["timeline"]
+    assert index["status"] == "partial"
+    assert index["events"][0][key] != bad or type(index["events"][0][key]) is not type(bad)
+    store.close()
+
+
+def test_manifest_detects_unindexed_loss(tmp_path):
+    store = Store(tmp_path / "offline.db")
+    args, path, data = _indexed(store)
+    del data["player_stats"]
+    path.write_bytes(gzip.compress(json.dumps(data).encode()))
+    report = store.get(*args)
+    assert report["timeline"]["status"] == "partial"
+    assert len(report["timeline"]["events"]) == 2
+    assert report["player_stats"] == {} and report["personal_stats"]["adr"] == 81
+    store.close()
