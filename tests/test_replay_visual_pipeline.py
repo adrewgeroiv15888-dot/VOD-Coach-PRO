@@ -76,10 +76,10 @@ def test_agent_export_filters_first_person_meshes_and_validates_glb():
 
 
 def test_source2_asset_cache_is_versioned_after_export_pipeline_change():
-    server = SERVER.read_text(encoding="utf-8")
-    assert 'return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]' in server
-    assert 'str(asset_stat.st_size), str(asset_stat.st_mtime_ns)' in server
-    assert 'str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns)' in server
+    cache = SERVER.with_name("replay_cache.py").read_text(encoding="utf-8")
+    assert 'return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]' in cache
+    assert 'str(asset_stat.st_size), str(asset_stat.st_mtime_ns)' in cache
+    assert 'str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns)' in cache
 
 
 def test_clean_visual_mode_hides_tactical_labels_until_enabled():
@@ -102,7 +102,8 @@ def test_agent_glb_accepts_static_geometry_when_animation_export_is_unavailable(
     assert "any(re.search(r\"walk|run|move\", name)" in server
     assert "glb_has_meshes(output)" in server
     assert '(animation_filter == "disabled" or glb_has_agent_animations(output))' in server
-    assert 'return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]' in server
+    cache = SERVER.with_name("replay_cache.py").read_text(encoding="utf-8")
+    assert 'return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]' in cache
 
 def test_3d_viewer_persists_and_reopens_replay_using_match_id():
     frontend = FRONTEND.read_text(encoding="utf-8")

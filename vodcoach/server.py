@@ -36,9 +36,12 @@ from .pro_knowledge import ProKnowledge
 from .recurring import recurring_patterns
 from .replay_cache import (
     check_audio,
+    export_cache_key,
+    installed_map_root,
     normalize_export_paths,
     scene_valid,
-    shared_vpk_identity,
+    source2viewer_executable,
+    steam_cs2_candidates,
     voice_ids,
 )
 from .replay_crosscheck import diagnose_demo
@@ -712,45 +715,13 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
             with external_process_lock:
                 external_processes.discard(process)
 
-    def _steam_cs2_candidates() -> list[Path]:
-        roots: list[Path] = []
-        if sys.platform == "win32":
-            for env_name in ("PROGRAMFILES(X86)", "PROGRAMFILES"):
-                value = os.environ.get(env_name)
-                if value:
-                    roots.append(Path(value) / "Steam")
-            local = os.environ.get("LOCALAPPDATA")
-            if local:
-                roots.append(Path(local) / "Steam")
-        roots.append(Path.home() / ".steam" / "steam")
-        roots.append(Path.home() / ".local" / "share" / "Steam")
-        libraries: list[Path] = []
-        for root in roots:
-            if root not in libraries:
-                libraries.append(root)
-            vdf = root / "steamapps" / "libraryfolders.vdf"
-            try:
-                raw = vdf.read_text(encoding="utf-8", errors="ignore")
-                for value in re.findall(r'"path"\s+"([^"]+)"', raw):
-                    candidate = Path(value.replace("\\\\", "\\"))
-                    if candidate not in libraries:
-                        libraries.append(candidate)
-            except OSError:
-                continue
-        return [lib / "steamapps" / "common" / "Counter-Strike Global Offensive" for lib in libraries]
-
     def _resolve_cs2_root(game_path: str, map_name: str) -> Path:
-        candidates = [Path(game_path).expanduser()] if game_path.strip() else []
         saved = settings.get().get("cs2_game_path", "")
-        if saved:
-            candidates.append(Path(saved))
-        candidates.extend(_steam_cs2_candidates())
-        for candidate in candidates:
-            root = candidate.resolve()
-            vpk = root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
-            if vpk.is_file() and (root / "game" / "csgo" / "gameinfo.gi").is_file():
+        root = installed_map_root(map_name, game_path, saved)
+        if root:
+            if str(root) != saved:
                 settings.update({"cs2_game_path": str(root)})
-                return root
+            return root
         raise HTTPException(404, "Не найдена установленная карта CS2. Укажи корневую папку игры, содержащую game/csgo/maps.", headers={"X-Map-Error": "game-path"})
 
     def _inspect_cs2_root(root: Path) -> dict:
@@ -774,7 +745,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
     @app.get("/api/cs2/installations")
     def cs2_installations():
         saved = settings.get().get("cs2_game_path", "")
-        candidates = ([Path(saved)] if saved else []) + _steam_cs2_candidates()
+        candidates = ([Path(saved)] if saved else []) + steam_cs2_candidates()
         found, seen = [], set()
         for candidate in candidates:
             try:
@@ -801,31 +772,19 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         settings.update({"cs2_game_path": info["root"]})
         return {"saved": True, **info}
 
-    def _source2viewer_executable() -> Path:
-        return Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
-
     def _export_cache_key(asset: Path) -> str:
-        extractor = _source2viewer_executable()
-        if not extractor.is_file():
-            raise HTTPException(503, "Не установлен Source 2 Viewer CLI")
-        shared_folder = asset.parent if asset.name == "pak01_dir.vpk" else asset.parent.parent
-        asset_stat = asset.stat()
-        extractor_stat = extractor.stat()
-        identity = "|".join((
-            "agent-clips-5" if asset.name == "pak01_dir.vpk" else "map-materials-4",
-            shared_vpk_identity(shared_folder),
-            str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
-            str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
-        ))
-        return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
+        try:
+            return export_cache_key(asset)
+        except OSError as exc:
+            raise HTTPException(503, "Не удалось проверить ресурсы CS2 или Source 2 Viewer CLI") from exc
 
     def _map_result(map_name: str, cache_key: str) -> dict:
-        return {"status": "ready", "map_name": map_name,
+        return {"status": "ready", "map_name": map_name, "cache_key": cache_key,
                 "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
 
     def _extract_3d_map(map_name: str, vpk: Path, cache: Path, scene: Path, marker: Path) -> None:
         try:
-            extractor = _source2viewer_executable()
+            extractor = source2viewer_executable()
             if not extractor.is_file():
                 raise RuntimeError("Не установлен Source 2 map extractor")
             cache.mkdir(parents=True, exist_ok=True)
@@ -924,7 +883,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         cache_key = _export_cache_key(pak)
         cache = dirs["data"] / "3d_agents" / cache_key
         cache.mkdir(parents=True, exist_ok=True)
-        extractor = _source2viewer_executable()
+        extractor = source2viewer_executable()
         if not extractor.is_file():
             raise HTTPException(503, "Не установлен Source 2 model extractor")
         def glb_has_meshes(asset: Path) -> bool:
@@ -1073,7 +1032,7 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         cache = dirs["data"] / "3d_agents" / key
         try:
             with source2viewer_lock:
-                result = prepare(weapon, pak, cache, _source2viewer_executable(), _run_external_process)
+                result = prepare(weapon, pak, cache, source2viewer_executable(), _run_external_process)
         except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
             raise HTTPException(422, f"Ошибка экспорта POV ({weapon}): {exc}") from exc
         return {**result, "base": f"/api/3d-viewer/agents/{key}/"}
@@ -1428,6 +1387,36 @@ def create_app(store: Store | None = None, loader=None, *, loader_spec: str | No
         if not r:
             raise HTTPException(404, "not found")
         return JSONResponse(r)
+
+    @app.post("/api/analyses/{match_id}/{steamid}/tactics")
+    def refresh_tactics(match_id: str, steamid: str, cache_key: str):
+        from .analyzers.tactics import tactical_episodes
+
+        snapshot = store.tactical_snapshot(match_id, steamid)
+        if not snapshot:
+            raise HTTPException(404, "Отчёт выбранного игрока не найден в истории.")
+        original, report = snapshot
+        if report.get("match_id") != match_id or report.get("steamid") != steamid:
+            raise HTTPException(409, "Идентификаторы отчёта не совпадают.")
+        frames = report.get("map_snapshots") or []
+        if not (report.get("rounds") and report.get("tick_rate") and "kills" in report
+                and isinstance(report.get("smoke_effects"), list)
+                and any(f.get("steamid") == steamid and f.get("eye") and f.get("view_recorded") for f in frames)):
+            raise HTTPException(422, "В отчёте недостаточно телеметрии. Повторно импортируйте исходную DEM.")
+        req = Map3DReq(map_name=report["map_name"])
+        def verify_export():
+            state = prepare_3d_map(req, status_only=True)
+            if state.get("status") != "ready" or state.get("cache_key") != cache_key:
+                raise HTTPException(409, "Экспорт карты изменился или не готов. Обновите тактику ещё раз.")
+        verify_export()
+        episodes = tactical_episodes(report)
+        lines = [e["evidence"]["trade_line"] for e in episodes if "trade_line" in e["evidence"]]
+        if any(line.get("export") not in (None, cache_key) for line in lines):
+            raise HTTPException(409, "Изменился экспорт карты. Повторите обновление.")
+        verify_export()
+        if not store.commit_tactics(match_id, steamid, original, episodes, cache_key):
+            raise HTTPException(409, "Отчёт изменился. Откройте его заново из истории.")
+        return {"tactical_episodes": episodes, "tactical_map_key": cache_key, "tactical_episodes_version": 2}
 
     @app.delete("/api/analyses/{match_id}/{steamid}")
     def del_analysis(match_id: str, steamid: str):

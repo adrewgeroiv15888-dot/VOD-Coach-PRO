@@ -200,7 +200,26 @@ class Store:
         if old_filename and old_filename != (new_path.name if new_path else None):
             self._remove_telemetry_file(old_filename)
 
-    def _hydrate(self, payload: str) -> dict:
+    def tactical_snapshot(self, match_id: str, steamid: str):
+        with self._lock:
+            row = self.db.execute("SELECT payload FROM analyses WHERE match_id=? AND steamid=?",
+                                  (match_id, steamid)).fetchone()
+        if row:
+            return row["payload"], self._hydrate(row["payload"], telemetry_only=True)
+        return None
+
+    def commit_tactics(self, match_id: str, steamid: str, original: str, episodes: list, key: str) -> bool:
+        # Keep the telemetry reference, notes, timestamps and other players unchanged.
+        payload = json.loads(original)
+        payload.update(tactical_episodes=episodes, tactical_episodes_version=2, tactical_map_key=key)
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        with self._lock, self.db:
+            return self.db.execute(
+                "UPDATE analyses SET payload=? WHERE match_id=? AND steamid=? AND payload=?",
+                (encoded, match_id, steamid, original),
+            ).rowcount == 1
+
+    def _hydrate(self, payload: str, *, telemetry_only: bool = False) -> dict:
         result = json.loads(payload)
         filename = result.pop("_telemetry_file", None)
         if filename:
@@ -216,6 +235,8 @@ class Store:
                 result.setdefault("warnings", []).append(f"Не удалось загрузить телеметрию результата: {exc}")
                 for key in TELEMETRY_FIELDS:
                     result.setdefault(key, {} if key in ("player_stats", "event_counts") else [])
+        if telemetry_only:
+            return result
         if not isinstance(result.get("timeline"), dict) and result.get("rounds"):
             from .timeline import timeline
             result["timeline"] = timeline(result)

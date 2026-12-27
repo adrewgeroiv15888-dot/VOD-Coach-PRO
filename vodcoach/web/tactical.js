@@ -813,11 +813,84 @@
           <div><button data-tactic="${i}">2D</button> <button data-tactic="${i}" data-spatial="true">3D</button></div></article>`;
       }).join("") + '</div>');
   }
+  const pendingTactics = new WeakMap();
+  function renderMapState(report, text) {
+    if (analysis !== report || active !== "tactical") return;
+    const label = q("#ti-map-health");
+    if (!label) return;
+    label.textContent = text;
+    q("#ti-refresh-tactics").disabled = pendingTactics.has(report);
+  }
+
+  function mapSummary(report, key) {
+    const lines = (report.tactical_episodes || []).map(e => e.evidence?.trade_line).filter(Boolean);
+    const saved = report.tactical_map_key || lines.find(l => l.export)?.export;
+    if (saved && saved !== key) return "Карта готова. Отчёт использует прежний экспорт. Обновите анализ.";
+    if (!saved) return "Карта готова. Обновите анализ для проверки по актуальной геометрии.";
+    const count = state => lines.filter(l => l.geometry === state).length;
+    return "Карта готова · " + key + " · Пересечения " + count("intersection") +
+      " · Без пересечений в проверенной части " + count("no_hit_partial") +
+      " · Геометрия неизвестна " + count("unknown") +
+      (lines.length ? "" : " · Нет подходящих линий размена");
+  }
+
+  async function tacticalMap(report, refresh = false) {
+    const pending = pendingTactics.get(report);
+    if (pending) return renderMapState(report, pending);
+    const button = q("#ti-refresh-tactics");
+    if (!button) return;
+    const say = text => {
+      if (refresh) pendingTactics.set(report, text);
+      if (refresh || (!pendingTactics.has(report) && button.isConnected)) renderMapState(report, text);
+    };
+    if (!Array.isArray(report.smoke_effects) ||
+        !report.map_snapshots?.some(f => f.steamid === report.steamid && f.eye && f.view_recorded)) {
+      button.disabled = true;
+      q("#ti-map-health").textContent = "Недостаточно сохранённой телеметрии. Повторно импортируйте DEM.";
+      return;
+    }
+    try {
+      say(refresh ? "Подготовка карты…" : "Проверка карты…");
+      const map = status => api("/api/3d-viewer/map" + (status ? "?status_only=true" : ""),
+        {method:"POST", body:{map_name:report.map_name}});
+      let state = await map(!refresh);
+      if (!refresh) {
+        say(state.status === "ready" ? mapSummary(report, state.cache_key) :
+          state.status === "preparing" ? "Карта готовится…" : "Актуальная карта не готова. Обновление подготовит её автоматически.");
+        return;
+      }
+      while (state.status === "preparing") {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        state = await map(true);
+      }
+      if (state.status !== "ready") throw new Error(state.error || "Не удалось подготовить карту.");
+      say("Пересчёт по сохранённой телеметрии…");
+      const path = [report.match_id, report.steamid].map(encodeURIComponent).join("/");
+      const update = await api("/api/analyses/" + path + "/tactics?cache_key=" + encodeURIComponent(state.cache_key),
+        {method:"POST"});
+      Object.assign(report, update);
+      if (analysis === report && active === "tactical") {
+        slot("tactical").innerHTML = tactics();
+        say("Обновлено · " + mapSummary(report, state.cache_key));
+      }
+    } catch (error) {
+      say(error.message || "Ошибка проверки карты.");
+    } finally {
+      if (refresh) {
+        pendingTactics.delete(report);
+        if (analysis === report && active === "tactical" && q("#ti-refresh-tactics"))
+          q("#ti-refresh-tactics").disabled = false;
+      }
+    }
+  }
+
   function tactics() {
     const p = analysis.personal_stats || {},
       u = p.situations || {},
       rounds = analysis.rounds;
     return (
+      box("Карта и размены", '<div class="ti-row"><output id="ti-map-health" aria-live="polite"></output>' +
+        '<button id="ti-refresh-tactics">Обновить тактический анализ</button></div>') +
       grid(
         ...["T", "CT"].map((side) => {
           const r = rounds.filter((x) => x.player_side === side && x.won != null),
@@ -1471,6 +1544,7 @@
       : ["profile", "weapons", "utility", "economy"].includes(name)
         ? box(names[name], note("Открой отчёт или импортируй DEM.") + go("history"))
         : "";
+    if (name === "tactical" && analysis) tacticalMap(analysis);
   }
   function refresh() {
     if (!analysis) return;
@@ -1511,6 +1585,7 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.id === "ti-refresh-tactics") return tacticalMap(analysis, true);
     if (b.dataset.plant) return comparePlant(b);
     if (b.dataset.proof) return replayProof(b);
     if (b.hasAttribute("data-reload-series")) {

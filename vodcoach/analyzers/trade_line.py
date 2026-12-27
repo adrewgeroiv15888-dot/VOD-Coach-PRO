@@ -2,10 +2,9 @@
 
 import json
 import math
-import re
 import subprocess
 
-from ..paths import ensure_dirs
+from ..replay_cache import current_scene
 
 
 def valid(v):
@@ -66,18 +65,10 @@ def trade_line(ally, target, effects, rnd, tick):
 def probe(name, rays):
     from ..go_parser import GoParserError, _parser_executable
 
-    if not re.fullmatch(r"de_[a-z0-9_]+", name):
-        return None
     try:
-        folder = ensure_dirs()["data"] / "3d_maps" / name
-        scenes = [
-            p
-            for p in folder.glob("v*/maps/" + name + ".gltf")
-            if (p.parents[1] / ".extraction-complete").is_file()
-        ]
-        if len(scenes) != 1:
+        scene = current_scene(name)
+        if scene is None:
             return None
-        scene = scenes[0]
         proc = subprocess.run(
             [str(_parser_executable()), "--probe-static", str(scene)],
             input=json.dumps(rays),

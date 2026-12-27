@@ -1,7 +1,10 @@
 """Validate committed replay artifacts before advertising them to clients."""
+import hashlib
 import json
 import logging
+import os
 import re
+import sys
 import wave
 from pathlib import Path
 from urllib.parse import unquote
@@ -115,10 +118,82 @@ def normalize_export_paths(scene: Path) -> None:
 
 def shared_vpk_identity(folder: Path) -> str:
     """Map files reference materials in the shared CS2 installation archives."""
-    import hashlib
 
     digest = hashlib.sha256()
     for path in sorted(folder.glob("pak01_*.vpk")):
         stat = path.stat()
         digest.update(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}\n".encode())
     return digest.hexdigest()
+
+
+def steam_cs2_candidates() -> list[Path]:
+    roots: list[Path] = []
+    if sys.platform == "win32":
+        for env_name in ("PROGRAMFILES(X86)", "PROGRAMFILES"):
+            value = os.environ.get(env_name)
+            if value:
+                roots.append(Path(value) / "Steam")
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            roots.append(Path(local) / "Steam")
+    roots.append(Path.home() / ".steam" / "steam")
+    roots.append(Path.home() / ".local" / "share" / "Steam")
+    libraries: list[Path] = []
+    for root in roots:
+        if root not in libraries:
+            libraries.append(root)
+        vdf = root / "steamapps" / "libraryfolders.vdf"
+        try:
+            raw = vdf.read_text(encoding="utf-8", errors="ignore")
+            for value in re.findall(r'"path"\s+"([^"]+)"', raw):
+                candidate = Path(value.replace("\\\\", "\\"))
+                if candidate not in libraries:
+                    libraries.append(candidate)
+        except OSError:
+            continue
+    return [lib / "steamapps" / "common" / "Counter-Strike Global Offensive" for lib in libraries]
+
+def source2viewer_executable() -> Path:
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+
+def export_cache_key(asset: Path) -> str:
+    extractor = source2viewer_executable()
+    if not extractor.is_file():
+        raise FileNotFoundError("Не установлен Source 2 Viewer CLI")
+    shared_folder = asset.parent if asset.name == "pak01_dir.vpk" else asset.parent.parent
+    asset_stat = asset.stat()
+    extractor_stat = extractor.stat()
+    identity = "|".join((
+        "agent-clips-5" if asset.name == "pak01_dir.vpk" else "map-materials-4",
+        shared_vpk_identity(shared_folder),
+        str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
+        str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
+    ))
+    return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
+
+
+def installed_map_root(name: str, game_path: str, saved: str) -> Path | None:
+    candidates = [Path(p).expanduser() for p in (game_path, saved) if p and p.strip()]
+    for root in candidates + steam_cs2_candidates():
+        folder = root.resolve() / "game" / "csgo"
+        if (folder / "maps" / f"{name}.vpk").is_file() and (folder / "gameinfo.gi").is_file():
+            return root.resolve()
+    return None
+
+
+def current_scene(name: str) -> Path | None:
+    """Resolve the same installed assets as the 3D preparation endpoint."""
+    from .paths import ensure_dirs
+    from .settings import Settings
+
+    if not re.fullmatch(r"de_[a-z0-9_]{2,48}", name):
+        return None
+    dirs = ensure_dirs()
+    saved = Settings(dirs["home"] / "settings.json").get().get("cs2_game_path")
+    root = installed_map_root(name, "", saved or "")
+    if not root:
+        return None
+    vpk = root / "game" / "csgo" / "maps" / f"{name}.vpk"
+    cache = dirs["data"] / "3d_maps" / name / export_cache_key(vpk)
+    scene = cache / "maps" / f"{name}.gltf"
+    return scene if scene_valid(scene, cache / ".extraction-complete") else None
