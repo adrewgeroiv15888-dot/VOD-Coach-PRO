@@ -178,6 +178,7 @@ type PlayerFrame struct {
 	Utilities      []string
 	HasBomb        bool
 	IsReloading    bool
+	ZoomLevel      int
 	EyeX           float32
 	EyeY           float32
 	EyeZ           float32
@@ -1630,6 +1631,21 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		}
 		if wep := player.ActiveWeapon(); wep != nil {
 			frame.Weapon = wep.String()
+			if wep.Entity != nil {
+				if v, ok := wep.Entity.PropertyValue("m_bInReload"); ok {
+					if reloading, valid := v.Any.(bool); valid {
+						frame.IsReloading = reloading
+					}
+				}
+				if player.IsScoped() {
+					frame.ZoomLevel = 1
+					if v, ok := wep.Entity.PropertyValue("m_zoomLevel"); ok {
+						if level, valid := v.Any.(int32); valid && level == 2 {
+							frame.ZoomLevel = 2
+						}
+					}
+				}
+			}
 		}
 		hasHelmet := player.HasHelmet()
 		for _, equipment := range player.Weapons() {

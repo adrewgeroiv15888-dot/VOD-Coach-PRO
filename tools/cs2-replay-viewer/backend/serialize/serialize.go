@@ -192,6 +192,7 @@ func convertFrame(f *parser.PlayerFrame) *pb.PlayerFrame {
 		Utilities:      append([]string(nil), f.Utilities...),
 		HasBomb:        f.HasBomb,
 		IsReloading:    f.IsReloading,
+		ZoomLevel:      int32(f.ZoomLevel),
 		EyeX:           f.EyeX,
 		EyeY:           f.EyeY,
 		EyeZ:           f.EyeZ,

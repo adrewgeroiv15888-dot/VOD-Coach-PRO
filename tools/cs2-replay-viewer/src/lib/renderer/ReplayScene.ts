@@ -1,4 +1,4 @@
-import { actionAge } from './pov-time';
+import { actionAge, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
 import { prepareWorldTransforms } from './static-world';
 import { clipKey, movementClip } from './locomotion';
@@ -1081,6 +1081,7 @@ export class ReplayScene {
 
   private updateScene(): void {
     let weapon = '';
+    let zoom = 1;
     let shotAge = Infinity, drawAge = Infinity, reloadAge = Infinity;
     this.frameDirty = true;
     if (!this.replay) return;
@@ -1115,6 +1116,7 @@ export class ReplayScene {
         this.updatePlayerCamera(a, b, alpha);
         if (alive) {
           weapon = a.weapon;
+          zoom = scopeZoom(weapon, a.zoomLevel);
           const age = actionAge(samples, this.tick, tickRate, round?.startTick ?? 0);
           if (a.isReloading) reloadAge = age;
           else drawAge = age;
@@ -1238,6 +1240,11 @@ export class ReplayScene {
       this.updateSightLineGeometry(visual);
     }
 
+    if (zoom !== this.camera.zoom) {
+      this.camera.zoom = zoom;
+      this.camera.updateProjectionMatrix();
+    }
+    document.getElementById("pov-scope")?.toggleAttribute("hidden", zoom === 1);
     this.viewModel.update(weapon, this.tick / tickRate, shotAge, drawAge, reloadAge);
     if (this.selectedPlayer !== null && this.cameraMode === 'follow') {
       const visual = this.playerVisuals.get(this.selectedPlayer);
@@ -2440,7 +2447,7 @@ export class ReplayScene {
       if (visual.inventory.visible) visual.inventory.quaternion.copy(this.camera.quaternion);
     }
     this.renderer.render(this.scene, this.camera);
-    if (!this.firstPersonFlashOverlay.visible) this.viewModel.draw(this.renderer, this.camera.aspect);
+    if (this.camera.zoom === 1 && !this.firstPersonFlashOverlay.visible) this.viewModel.draw(this.renderer, this.camera.aspect);
     this.animationFrame = requestAnimationFrame(this.render);
   };
 

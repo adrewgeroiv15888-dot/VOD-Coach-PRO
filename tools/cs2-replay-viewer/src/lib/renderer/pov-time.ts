@@ -18,3 +18,11 @@ export function actionAge(samples: PlayerFrame[], tick: number, rate: number, st
   }
   return Infinity;
 }
+
+// Source FOV values are horizontal at 4:3. Three's camera uses vertical FOV.
+// The standard replay camera corresponds to 90 degrees horizontal.
+export function scopeZoom(weapon: string, level: number) {
+  if (!level) return 1;
+  const fov = level === 1 ? 40 : weapon === 'AWP' ? 10 : 15;
+  return /^(AWP|SSG 08|SCAR-20|G3SG1)$/i.test(weapon) ? 1 / Math.tan(fov * Math.PI / 360) : 1;
+}

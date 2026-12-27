@@ -119,6 +119,7 @@ message PlayerFrame {
   int32 team = 24;
   bool has_defuse_kit = 25;
   int32 money = 26;
+  int32 zoom_level = 27;
 }
 
 message FlashEvent {
