@@ -36,7 +36,7 @@ output{display:block;min-height:26px;margin:12px 0;overflow-wrap:anywhere}
 <div class="row"><button id="refresh">Обновить</button><button data-tier="pro" disabled>Pro</button><button data-tier="team" disabled>Team</button><button data-tier="portal" disabled>Управление</button></div></article>
 <article class="span"><h2>Анализ на сервере</h2>
 <p>Весь файл будет передан этому серверу. Загружайте только разрешённые записи CS2 до 1 ГиБ.</p>
-<form id="upload"><input type="file" accept=".dem" required aria-label="Демка"><button>Загрузить и сканировать</button></form>
+<output id="storage"></output><form id="upload"><input type="file" accept=".dem" required aria-label="Демка"><button>Загрузить и сканировать</button></form>
 <details><summary id="uploadCount">Мои загрузки</summary><p>Удаляется исходный DEM на сервере. Отчёты и кеш анализа сохраняются. Файл на вашем компьютере не изменится.</p><div id="files"></div></details>
 <output id="progress"></output>
 <form id="analyze" hidden><label hidden id="teamMode"><input type="checkbox" id="teamAnalysis"> Командный анализ</label><select id="players" aria-label="Игрок"></select><button class="primary">Анализировать</button></form>
@@ -125,8 +125,34 @@ function renderTeam(policy,team,reports,rows){
   el("shared").append(card);
  }
 }
+function downloadButton(path,id,ext){
+ const b=make("button","Скачать "+ext);
+ b.onclick=async()=>{
+  b.disabled=true;
+  try{
+   const res=await fetch(path+id,{headers:{Authorization:"Bearer "+token}});
+   if(!res.ok)throw Error("Ошибка скачивания "+res.status);
+   const a=document.createElement("a");
+   a.href=URL.createObjectURL(await res.blob());a.download=id+"."+ext;a.click();
+   setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  }catch(e){el("notice").textContent=e.message}finally{b.disabled=false}
+ };
+ return b;
+}
 async function refreshFiles(){
- const {files,quota}=await call("/demos");
+ el("files").replaceChildren();
+ const status=el("storage");
+ status.dataset.backend="";
+ let info;
+ try{info=await call("/demos")}catch(e){
+  status.textContent="Хранилище недоступно · "+e.message;
+  el("uploadCount").textContent="Мои загрузки";
+  return;
+ }
+ const {files,quota,backend,used,global_used,global_quota,reports=[]}=info;
+ status.dataset.backend=backend;
+ const mib=n=>(n/1048576).toFixed(1);
+ status.textContent=(backend==="r2"?"R2":"Диск сервера")+" · занято "+mib(used)+" / "+mib(quota)+" МиБ · всего "+mib(global_used)+" / "+mib(global_quota)+" МиБ";
  const mb=bytes=>(bytes/1048576).toFixed(1);
  el("uploadCount").textContent="Мои загрузки · "+files.length+" · "+mb(files.reduce((sum,f)=>sum+f.bytes,0))+(quota?" / "+mb(quota):"")+" МБ";
  el("files").replaceChildren();
@@ -149,7 +175,11 @@ async function refreshFiles(){
    }catch(e){el("notice").textContent=e.message}
    finally{remove.disabled=false}
   };
-  line.append(scan,remove);el("files").append(line);
+  line.append(scan,downloadButton("/demos/",f.id,"dem"),remove);el("files").append(line);
+ }
+ for(const r of reports){
+  const line=make("div","Отчёт "+r.id.slice(0,12)+" · "+mb(r.bytes)+" МиБ ");
+  line.append(downloadButton("/snapshots/",r.id,"json"));el("files").append(line);
  }
 }
 async function refresh(){
@@ -175,6 +205,16 @@ async function refresh(){
      try{const a=await call("/coach/"+encodeURIComponent(r.match_id)+"/"+encodeURIComponent(r.steamid),"POST");el("review").textContent=a.text}
      catch(err){el("review").textContent=err.message}finally{b.disabled=false}};
     line.append(b);
+  }
+  if(el("storage").dataset.backend==="r2"){
+   const save=make("button","Сохранить в R2");
+   save.onclick=async()=>{
+    if(!confirm("Сохранить отчёт с телеметрией в R2?"))return;
+    save.disabled=true;
+    try{await call("/snapshots/"+encodeURIComponent(r.match_id)+"/"+encodeURIComponent(r.steamid),"POST");await refreshFiles()}
+    catch(e){el("notice").textContent=e.message}finally{save.disabled=false}
+   };
+   line.append(save);
   }
   el("matches").append(line);
  }

@@ -1,11 +1,13 @@
 """Opt-in single-instance account and analysis service. Never mounted by desktop."""
 
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -14,7 +16,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -22,6 +24,7 @@ from . import billing, llm
 from .ai_cache import AICache
 from .jobs import JobBusy, JobManager
 from .models import Role
+from .object_storage import GIB, R2, Budget
 from .store import Store
 
 
@@ -213,9 +216,31 @@ def create_cloud(root=None):
                 db.execute("SELECT profile FROM users WHERE id=?", (uid,)).fetchone()[0]
             )
 
-    quota = int(os.getenv("VOD_UPLOAD_QUOTA_BYTES", "0"))
-    if quota < 0:
-        raise ValueError("VOD_UPLOAD_QUOTA_BYTES must be non-negative")
+    mode = os.getenv("ZEQUANT_STORAGE", "local")
+    quota = int(os.getenv("VOD_UPLOAD_QUOTA_BYTES", str(2 * GIB)))
+    total = min(8 * GIB, int(os.getenv("ZEQUANT_GLOBAL_BYTES", str(8 * GIB))))
+    if mode not in ("local", "r2") or min(quota, total) <= 0:
+        raise ValueError("Invalid storage configuration")
+    quota = min(quota, total)
+    budget = Budget()
+    remote = R2(connect, quota, total, budget) if mode == "r2" else None
+    slots = threading.BoundedSemaphore(2)
+
+    @contextmanager
+    def transfer(uid):
+        budget.charge(uid)
+        if not slots.acquire(False):
+            raise HTTPException(429, "Storage busy")
+        try:
+            yield
+        finally:
+            slots.release()
+
+    def folder_for(uid):
+        return base / uid / ("r2-cache" if remote else "demos")
+
+    def local_total():
+        return sum(p.stat().st_size for p in base.glob("*/demos/*.dem"))
 
     def uploaded(uid):
         items = []
@@ -231,37 +256,149 @@ def create_cloud(root=None):
 
     @app.get("/demos")
     def uploads(uid: User):
-        return {"files": uploaded(uid), "quota": quota or None}
+        budget.charge(uid)
+        if remote:
+            info = remote.status(uid)
+        else:
+            with lock:
+                files = uploaded(uid)
+                info = {
+                    "files": files,
+                    "used": sum(f["bytes"] for f in files),
+                    "global_used": local_total(),
+                }
+        return dict(info, quota=quota, global_quota=total, backend=mode)
+
+    class Download(StreamingResponse):
+        async def __call__(self, scope, receive, send):
+            try:
+                await super().__call__(scope, receive, send)
+            finally:
+                self.stream.close()
+                slots.release()
+
+    def fetch_object(uid, kind, key):
+        if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+            raise HTTPException(404, "Unknown object")
+        budget.charge(uid)
+        if not slots.acquire(False):
+            raise HTTPException(429, "Storage busy")
+        stream = None
+        try:
+            if remote:
+                stream = tempfile.TemporaryFile(dir=base)  # noqa: SIM115 - ownership passes to Download
+                remote.download(uid, kind, key, stream)
+            else:
+                path = folder_for(uid) / (key + ".dem")
+                if kind != "dem" or not path.is_file():
+                    raise HTTPException(404, "Unknown object")
+                stream = path.open("rb")
+                budget.charge(uid, path.stat().st_size)
+                if hashlib.file_digest(stream, "sha256").hexdigest() != key:
+                    raise HTTPException(503, "Invalid DEM")
+            size = stream.seek(0, 2)
+            stream.seek(0)
+            ext = "json" if kind == "report" else "dem"
+            response = Download(
+                iter(lambda: stream.read(1024 * 1024), b""),
+                media_type="application/octet-stream",
+                headers={
+                    "Content-Length": str(size),
+                    "Content-Disposition": f'attachment; filename="{key}.{ext}"',
+                    "Cache-Control": "no-store",
+                },
+            )
+            response.stream = stream
+            return response
+        except BaseException:
+            slots.release()
+            if stream is not None:
+                stream.close()
+            raise
+
+    @app.get("/demos/{demo}")
+    def download_demo(uid: User, demo: str):
+        return fetch_object(uid, "dem", demo)
+
+    @app.get("/snapshots/{key}")
+    def download_report(uid: User, key: str):
+        return fetch_object(uid, "report", key)
+
+    @app.post("/snapshots/{match}/{player}")
+    def snapshot(uid: User, match: str, player: str):
+        if not remote:
+            raise HTTPException(404, "R2 disabled")
+        with transfer(uid), tempfile.TemporaryFile(dir=base) as stream:
+            info = remote.status(uid)
+            available = min(quota - info["used"], total - info["global_used"])
+            data = report(uid, match, player)
+            if any(
+                str(w).startswith("Не удалось загрузить телеметрию")
+                for w in data.get("warnings", [])
+            ):
+                raise HTTPException(409, "Telemetry unavailable")
+            digest = hashlib.sha256()
+            for chunk in json.JSONEncoder(ensure_ascii=False).iterencode(data):
+                raw = chunk.encode()
+                if stream.tell() + len(raw) > GIB:
+                    raise HTTPException(413, "Maximum 1 GiB")
+                if stream.tell() + len(raw) > available:
+                    raise HTTPException(429, "Storage quota exceeded")
+                digest.update(raw)
+                stream.write(raw)
+            size = stream.tell()
+            budget.charge(uid, size)
+            stream.seek(0)
+            remote.put(uid, "report", digest.hexdigest(), stream, size)
+            return {"id": digest.hexdigest(), "bytes": size}
 
     @app.delete("/demos/{demo}")
     def delete_upload(uid: User, demo: str):
         if len(demo) != 64 or any(ch not in "0123456789abcdef" for ch in demo):
             raise HTTPException(404, "Unknown demo")
-        target = base / uid / "demos" / (demo + ".dem")
+        budget.charge(uid)
+        target = folder_for(uid) / (demo + ".dem")
         with lock:
             active = workers[uid].active_job() if uid in workers else None
             if active and active["path"] == str(target):
                 raise HTTPException(409, "Этот файл сейчас обрабатывается")
-            if not target.is_file():
+            if remote:
+                remote.delete(uid, demo)
+            elif not target.is_file():
                 raise HTTPException(404, "Unknown demo")
-            target.unlink()
+            target.unlink(missing_ok=True)
         return {"deleted": True}
 
     def commit_upload(uid, tmp, target, size):
         with lock:
-            if target.exists():
+            if remote:
+                with tmp.open("rb") as stream:
+                    remote.put(uid, "dem", target.stem, stream, size)
+            elif target.exists():
                 return
-            if quota and sum(f["bytes"] for f in uploaded(uid)) + size > quota:
-                raise HTTPException(
-                    413, "Превышен лимит хранения DEM. Удалите ненужные загрузки."
-                )
+            elif (
+                sum(f["bytes"] for f in uploaded(uid)) + size > quota
+                or local_total() + size > total
+            ):
+                raise HTTPException(429, "Storage quota exceeded")
             tmp.replace(target)
 
     @app.post("/demos")
     async def upload(uid: User, request: Request):
-        folder = base / uid / "demos"
+        with transfer(uid):
+            try:
+                return await asyncio.wait_for(receive_demo(uid, request), timeout=300)
+            except TimeoutError:
+                raise HTTPException(408, "Upload timeout") from None
+
+    async def receive_demo(uid, request):
+        folder = folder_for(uid)
         folder.mkdir(parents=True, exist_ok=True)
         tmp = folder / secrets.token_hex(16)
+        info = await run_in_threadpool(uploads, uid)
+        available = min(quota - info["used"], total - info["global_used"])
+        header = bytearray()
+        charged = 0
         size, fingerprint = 0, hashlib.sha256()
         try:
             with tmp.open("xb") as out:
@@ -269,20 +406,35 @@ def create_cloud(root=None):
                     size += len(part)
                     if size > 2**30:
                         raise HTTPException(413, "Maximum 1 GiB")
+                    if size > charged:
+                        increment = ((size - charged + 1048575) // 1048576) * 1048576
+                        budget.traffic(uid, increment)
+                        charged += increment
+                    header.extend(part[: 8 - len(header)])
                     fingerprint.update(part)
-                    out.write(part)
-            with tmp.open("rb") as stream:
-                if stream.read(8) != b"PBDEMS2\0":
-                    raise HTTPException(422, "Expected uncompressed CS2 DEM")
+                    if size <= available:
+                        out.write(part)
+            if header != b"PBDEMS2\0":
+                raise HTTPException(422, "Expected uncompressed CS2 DEM")
             key = fingerprint.hexdigest()
             target = folder / (key + ".dem")
-            await run_in_threadpool(commit_upload, uid, tmp, target, size)
+            if size > available:
+                if not any(
+                    f["id"] == key and f["bytes"] == size for f in info["files"]
+                ):
+                    raise HTTPException(429, "Storage quota exceeded")
+                if remote:
+                    remote.lookup(uid, "dem", key)
+                elif not target.exists():
+                    raise HTTPException(429, "Storage quota exceeded")
+            else:
+                await run_in_threadpool(commit_upload, uid, tmp, target, size)
             return {"demo": key, "bytes": size}
         finally:
             tmp.unlink(missing_ok=True)
 
     def launch(uid, body, key):
-        path = base / uid / "demos" / (body.demo + ".dem")
+        path = folder_for(uid) / (body.demo + ".dem")
         payload = body.model_dump_json()
         with lock, connect() as db:
             prior = db.execute(
@@ -292,6 +444,8 @@ def create_cloud(root=None):
                 if prior[0] != payload:
                     raise HTTPException(409, "Different request for this key")
                 return {"job_id": prior[1]}
+            if remote:
+                remote.lookup(uid, "dem", body.demo)
             if not path.is_file():
                 raise HTTPException(404, "Upload demo first")
             limits = billing.subscription(db, uid)

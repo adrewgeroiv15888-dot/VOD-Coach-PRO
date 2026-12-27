@@ -216,7 +216,7 @@ def test_upload_quota_is_per_account_deduplicated_and_reclaimable(
 
         original = upload(b"a").json()["demo"]
         assert upload(b"a").json()["demo"] == original
-        assert upload(b"b").status_code == 413
+        assert upload(b"b").status_code == 429
         assert not client.get("/demos", headers=other).json()["files"]
         assert client.delete("/demos/" + original, headers=other).status_code == 404
         assert client.get("/demos", headers=owner).json()["files"][0]["id"] == original
