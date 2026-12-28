@@ -1606,8 +1606,9 @@
   function refresh() {
     if (!analysis) return;
     if (loaded !== analysis) {
+      const reopened = loaded && loaded.match_id === analysis.match_id;
       loaded = analysis;
-      q("#coachOutput").textContent = "Для текущего отчёта запусти AI-разбор.";
+      q("#coachOutput").textContent = reopened ? "Прежний обзор может быть устаревшим. Проверь разбор заново." : "Для текущего отчёта запусти AI-разбор.";
       q("#coachState").textContent = "";
       mapScope = roleScope = "";
       loadSeries();

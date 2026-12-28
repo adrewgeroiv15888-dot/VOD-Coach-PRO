@@ -31,7 +31,8 @@ def save(root, name, match="one", **extra):
                 team_analysis=False,
                 findings=[],
                 role_used="auto",
-                rounds=[{"round": 1}],
+                rounds=[{"round": 1, "start_tick": 0, "end_tick": 100}],
+                kills=[dict(round=1, tick=50, attacker="1", victim="2")],
                 players={},
                 **extra,
             )
@@ -203,4 +204,14 @@ def test_unconfirmed_spend_is_never_zero(tmp_path, coach, monkeypatch, usage):
         assert post(c, a, key="another-key").status_code == 409
         ai = c.get("/usage", headers=a).json()["ai"]
         assert ai["estimated_cost"] is None and ai["budget_tokens"] > 260000
+        assert len(calls) == 1
+
+
+def test_unanchored_or_partial_no_spend(tmp_path, coach):
+    (a, _), calls = coach
+    with TestClient(create_cloud(tmp_path)) as c:
+        save(tmp_path, "alpha", warnings=["Не удалось загрузить телеметрию результата"])
+        assert post(c, a).status_code == 409
+        save(tmp_path, "alpha", warnings=[])
+        assert post(c, a).is_success
         assert len(calls) == 1

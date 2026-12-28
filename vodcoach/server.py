@@ -24,8 +24,9 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from . import __version__, llm
+from . import __version__, coach_evidence, llm
 from .ai_cache import AICache
+from .ai_cache import review_identity as _demo_ai_cache_identity
 from .coach_library import CoachLibrary
 from .demo_files import DemoSizeLimitError, prepare_demo_file
 from .jobs import JobBusy, JobManager
@@ -52,38 +53,6 @@ from .shared_knowledge_api import register_routes as register_shared_knowledge_r
 from .store import Store
 from .sync import export_bundle, import_bundle
 from .training import build_plan
-
-
-def _demo_ai_cache_identity(analysis: dict, provider: str, model: str) -> dict | None:
-    """Return a cache key only when the parsed match has a verified unique identity.
-
-    Older/imported analysis payloads may not contain match_id. Caching those by
-    player+map can return another match's coaching report, so they must bypass cache.
-    """
-    match_id = str(analysis.get("match_id") or "").strip()
-    steamid = str(analysis.get("steamid") or "").strip()
-    if not match_id or not steamid:
-        return None
-    return {
-        "match_id": match_id,
-        "steamid": steamid,
-        "provider": provider,
-        "model": model,
-        "prompt_revision": "full-match-review-v8",
-        "role": analysis.get("role_used"),
-        "round_roles": analysis.get("round_roles") or {},
-        "postplants": hashlib.sha256(json.dumps(analysis.get("postplants") or [], sort_keys=True).encode()).hexdigest(),
-        "structured": analysis.get("structured_review"),
-        "question": str(analysis.get("question", ""))[:400],
-        "evidence": hashlib.sha256(json.dumps(analysis.get("decisions", [])[:24], sort_keys=True).encode()).hexdigest(),
-        "analysis_version": analysis.get("analysis_version"),
-        "statistics": hashlib.sha256(json.dumps(
-            {key: analysis.get(key) for key in ("personal_stats", "player_stats", "rounds", "kills")},
-            sort_keys=True, separators=(",", ":"),
-        ).encode()).hexdigest(),
-        "library_digest": hashlib.sha256(json.dumps(analysis.get("coach_method_references", []),
-                                                    sort_keys=True).encode()).hexdigest(),
-    }
 
 
 def web_dir() -> Path:
@@ -297,10 +266,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     app.state.shared_knowledge = shared_knowledge
     register_shared_knowledge_routes(app, shared_knowledge)
 
-    def attach_shared_examples(payload: dict) -> dict:
+    def attach_shared_examples(payload: dict, *, sync=True) -> dict:
         enriched = dict(payload)
         cfg = settings.get()
-        if cfg.get("shared_knowledge_auto_sync", False):
+        if sync and cfg.get("shared_knowledge_auto_sync", False):
             shared_knowledge.sync_if_due(cfg.get("shared_knowledge_url"))
         map_name = enriched.get("map_name") or enriched.get("map")
         context = {"map": map_name}
@@ -1477,48 +1446,86 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     def explain_moment(req: ExplainReq):
         try:
             cfg = settings.get()
-            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            f = req.finding
+            if f.get("match_id"):
+                sid = str(f.get("steamid", ""))
+                saved = store.get(str(f["match_id"]), sid)
+                if not saved or coach_evidence.partial(saved):
+                    raise HTTPException(409, "Нет полного отчёта игрока. Проверь исходный DEM.")
+                if not coach_evidence.matches_moment(saved, f):
+                    raise HTTPException(409, "Эпизод не подтверждён. Открой актуальный отчёт из истории.")
+            payload = {"finding": attach_shared_examples(f, sync=False), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             payload["geometry_guidance"] = llm.GEOMETRY_GUIDANCE
-            result, cached = ai_cache.get_or_compute("moment", payload, lambda: llm.explain_moment(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=_configured_ai_key(cfg), provider=payload["provider"]))
+            payload["prompt_revision"] = "moment-2"
+
+            def compute_moment():
+                return llm.explain_moment(payload["finding"], url=payload["ollama_url"],
+                                          model=payload["model"], api_key=_configured_ai_key(cfg),
+                                          provider=payload["provider"])
+
+            try:
+                result, cached = ai_cache.get_or_compute("moment", payload, compute_moment)
+            except (RuntimeError, OSError, ValueError, TypeError, TimeoutError):
+                if not f.get("match_id"):
+                    raise
+                return {"local": True, "cache_hit": False, "text": "AI недоступен или ответ не проверен. "
+                        "Сверь кадр и позиции с Replay. Видимость и намерения неизвестны."}
             result["cache_hit"] = cached
             result["context_sources"] = [ref["source_title"] for ref in payload["finding"]["coach_method_references"][:4]]
             return result
-        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
-            raise HTTPException(503, f"Разбор эпизода не выполнен: {e}")
+        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError):
+            raise HTTPException(503, "AI недоступен. Проверь события в Replay.") from None
 
     @app.post("/api/explain-demo")
     def explain_demo(req: DemoExplainReq):
         try:
+            source = req.analysis
+            structured = source.get("structured_review") is True
             cfg = settings.get()
             from .models import Role
-
-            assignments = req.analysis.get("round_roles", {})
-            valid_rounds = {str(r["round"]) for r in req.analysis.get("rounds", []) if isinstance(r, dict) and "round" in r}
+            if structured:
+                saved = store.get(str(source.get("match_id", "")), str(source.get("steamid", "")))
+                if not saved:
+                    raise HTTPException(404, "Открой сохранённый отчёт игрока.")
+                for field in ("match_id", "steamid", "analysis_version", "personal_stats", "kills"):
+                    if field in source and source[field] != saved.get(field):
+                        raise HTTPException(409, "Отчёт устарел. Открой его заново из истории.")
+                source = {**saved, "structured_review": True,
+                          "question": str(source.get("question", ""))[:400],
+                          "round_roles": source.get("round_roles", {})}
+            assignments = source.get("round_roles", {})
+            valid_rounds = {str(r["round"]) for r in source.get("rounds", []) if isinstance(r, dict) and "round" in r}
             valid_roles = {role.value for role in Role if role != Role.AUTO}
             if not isinstance(assignments, dict) or any(
                 n not in valid_rounds or not isinstance(role, str) or role not in valid_roles
                 for n, role in assignments.items()
             ):
                 raise HTTPException(422, "Проверь номера раундов и роли")
-            analysis_payload = attach_shared_examples(req.analysis)
+            if structured and (coach_evidence.partial(source) or not coach_evidence.events(source)):
+                return coach_evidence.fallback(source, "Недостаточно телеметрии. Проверь исходный DEM.")
+            analysis_payload = attach_shared_examples(source, sync=False)
             provider = cfg.get("ai_provider", "deepseek")
             model = _configured_ai_model(cfg)
-            ollama_url = cfg.get("ollama_url", "http://127.0.0.1:11434")
-            # Cache only when the source demo has a verified match identity.
-            # Player+map alone is not unique and can leak a previous match review.
-            cache_identity = _demo_ai_cache_identity(analysis_payload, provider, model)
-            compute = lambda: llm.explain_demo(
-                analysis_payload, url=ollama_url, model=model,
-                api_key=_configured_ai_key(cfg), provider=provider
-            )
-            if cache_identity is None:
+            url = cfg.get("ollama_url", "http://127.0.0.1:11434")
+            prepared = llm.prepare_demo(analysis_payload, model)
+            identity = _demo_ai_cache_identity(analysis_payload, provider, model, prepared,
+                                               url if provider == "ollama" else None)
+
+            def compute():
+                key = _configured_ai_key(cfg)
+                if provider != "ollama" and not key:
+                    raise RuntimeError("Нет ключа")
+                return llm.run_demo(prepared, url, model, key, provider)
+
+            if identity is None:
                 result, cached = compute(), False
             else:
-                result, cached = ai_cache.get_or_compute("demo", cache_identity, compute)
-            result["cache_hit"] = cached
-            return result
-        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError) as e:
-            raise HTTPException(503, f"Полный разбор демки не выполнен: {e}")
+                result, cached = ai_cache.get_or_compute("demo", identity, compute)
+            return {**result, "cache_hit": cached}
+        except (RuntimeError, OSError, ValueError, TypeError, TimeoutError):
+            if structured:
+                return coach_evidence.fallback(source, "AI недоступен или ответ не прошёл проверку.")
+            raise HTTPException(503, "Полный разбор демки не выполнен.")
 
     @app.post("/api/export")
     def export(req: PathReq):

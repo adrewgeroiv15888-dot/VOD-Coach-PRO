@@ -448,7 +448,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <div class="card"><h2>Раунды</h2><div class="rounds" id="replayRounds"></div></div></section>
 <section id="page-3d" class="hidden"><div class="intro"><div><div class="eyebrow">SPATIAL REVIEW</div><h1>3D Replay</h1><p>Просмотр демки внутри zequant.</p></div><button class="btn" id="close3d">← 2D Replay</button></div><div class="card"><div id="viewerEmpty" class="empty">Загрузи демку, чтобы открыть 3D Replay.</div><iframe id="viewerFrame" class="viewer hidden" title="CS2 3D Replay" src="about:blank"></iframe></div></section>
 <section id="page-coach" class="hidden"><div class="intro"><div><div class="eyebrow">EVIDENCE-BASED COACHING</div><h1>AI Coach</h1><p>Выводы привязаны к событиям демки. Исторические pro-примеры — контекст сравнения, не доказательство текущего эпизода.</p></div><span class="pill" id="coachState">Ожидает анализа</span></div>
-<div class="card"><div class="row"><div><h2>Полный разбор демки</h2><p class="muted small">AI получает полный сохранённый результат анализа, события и доступные метрики. Объём контекста зависит от данных парсера и лимита выбранной модели.</p></div><input id="coachQuery" maxlength="400" placeholder="Вопрос по матчу (необязательно)"><button class="btn primary" id="coachBtn">Разобрать всю демку</button></div><div id="coachOutput" class="ai-output"><div class="empty">После анализа нажми «Разобрать всю демку».</div></div></div><div class="card"><h2>Разборы с доказательствами</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
+<div class="card"><div class="row"><div><h2>Выбор эпизодов для тренировки</h2><p class="muted small">AI получает сводку матча и выбирает до трёх эпизодов из первых 128 фрагов и смертей игрока. Без ключа доступны локальные подсказки.</p></div><input id="coachQuery" maxlength="400" placeholder="На чём сосредоточиться?"><button class="btn primary" id="coachBtn">Подобрать эпизоды</button></div><div id="coachOutput" class="ai-output"><div class="empty">После анализа нажми «Подобрать эпизоды».</div></div></div><div class="card"><h2>Разборы с доказательствами</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
 </section>
 <section id="page-training" class="hidden"><div class="intro"><div><div class="eyebrow">PERSONAL TRAINING</div><h1>Тренировка</h1><p>Упражнения по подтверждённым слабым местам демки.</p></div></div><div class="grid"><div class="card span-8"><h2>План тренировки</h2><div id="trainingPlan" class="empty">Сначала проанализируй демку.</div></div><div class="card span-4"><h2>Приоритеты</h2><div id="trainingFocus" class="empty">Нет данных.</div></div></div></section>
 <section id="page-goals" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Цели на следующий матч</h1><p>Измеримые цели по результатам матча.</p></div></div><div class="card"><h2>Цели на следующий матч</h2><div id="goalContent" class="empty">После анализа появятся цели.</div></div></section>
@@ -800,22 +800,31 @@ function openRoundReplay(tick,round,focus=selected,interval=null){
 }
 const episodeResults=new Map();
 function episodeKey(){return JSON.stringify([analysis?.match_id,String(selected)])}
+const reviewVersions=new WeakMap();
+let nextReviewVersion=0;
 function reviewKey(){
+ if(analysis&&!reviewVersions.has(analysis))reviewVersions.set(analysis,++nextReviewVersion);
  const {kills,deaths,assists,kd,adr}=analysis?.personal_stats||{};
- return JSON.stringify([episodeKey(),analysis?.analysis_version,kills,deaths,assists,kd,adr,analysis?.player_stats?.[selected],analysis?.role_used,analysis?window.tactical?.roundRoles?.():{}]);
+ return JSON.stringify([reviewVersions.get(analysis),episodeKey(),analysis?.analysis_version,kills,deaths,assists,kd,adr,analysis?.player_stats?.[selected],analysis?.role_used,analysis?window.tactical?.roundRoles?.():{}]);
 }
 function renderCoachEpisodes(){
  const host=$("#coachEpisodes"),results=episodeResults.get(reviewKey());
  if(!host)return;
  host.innerHTML=results?.size?[...results.values()].join(""):'В «Ключевых моментах» выбери эпизод и нажми «Разобрать с AI». Здесь появятся ответы для выбранного игрока.';
- host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>openRoundReplay(b.dataset.coachEpisodeTick,b.dataset.round));
- host.querySelectorAll("[data-coach-flat]").forEach(b=>b.onclick=()=>jump2D({round:b.dataset.round,tick:b.dataset.coachFlat}));
+ host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>coach3D(b.dataset.round,b.dataset.coachEpisodeTick));
+ host.querySelectorAll("[data-coach-flat]").forEach(b=>b.onclick=()=>jump2D({round:b.dataset.round,tick:b.dataset.coachFlat},selected,true));
 }
-async function jump2D(item,focus=selected){
+function coach3D(round,tick){
+ const q=new URLSearchParams({match_id:analysis.match_id,round,focus:String(selected),tick,speed:replay2dSpeed,resume:"0"});
+ if(replaySource())q.set("demo",replaySource());
+ page("3d","episode");
+ $("#viewerFrame").src="/3d-viewer/?"+q;
+}
+async function jump2D(item,focus=selected,exact=false){
  const current=analysis;
  stopReplay2D();roundNum=Number(item.round);replaySelected=String(focus);page("replay","seek");await setupReplay();
  if(current!==analysis||roundNum!==Number(item.round)||$("#page-replay").classList.contains("hidden"))return;
- setReplayElapsed((episodeWindow(item).start-replayRoundStart)/replayTickRate);
+ setReplayElapsed(((exact?Number(item.tick):episodeWindow(item).start)-replayRoundStart)/replayTickRate);
 }
 async function reviewMoment(item,button){
  const key=reviewKey(),sid=String(selected),out=button.closest(".ti-moment").querySelector("output");
@@ -833,7 +842,7 @@ async function reviewMoment(item,button){
   const before=recent.filter(s=>s.tick<item.tick);
   const focus=before.filter(s=>String(s.steamid)===sid).at(-1),start=rd?.freeze_end_tick??rd?.start_tick;
   const round_kills=analysis.kills.filter(k=>Number(k.round)===Number(item.round)&&(!k.phase||k.phase==="round")&&k.tick>=rd.start_tick&&k.tick<=windowTicks.end);
-  const finding={title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
+  const finding={match_id:analysis.match_id,steamid:sid,analysis_version:analysis.analysis_version,title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
    time_in_round:start==null?null:(item.tick-start)/rate,position_samples,round_kills,
    metrics:{episode:windowTicks,postplant,
     smoke_model:{geometry:"approximate",visibility:"unknown",source:"smoke_effects",
@@ -850,9 +859,9 @@ async function reviewMoment(item,button){
   if(reviewKey()!==key)return;
   if(!result.text?.trim())throw Error("Провайдер вернул пустой ответ");
   if(!episodeResults.has(key))episodeResults.set(key,new Map());
-  episodeResults.get(key).set(item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>Подтверждённые факты · R'+Number(item.round)+' · тик '+Number(item.tick)+' · '+esc(finding.evidence.map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon+(k.thrusmoke?" · через дым по DEM, видимость неизвестна":"")).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
+  episodeResults.get(key).set(item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>'+(finding.evidence.length?'Подтверждённые факты DEM':'Контекст раунда')+' · R'+Number(item.round)+' · тик '+Number(item.tick)+' · '+esc(finding.evidence.map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon+(k.thrusmoke?" · через дым по DEM, видимость неизвестна":"")).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+esc(result.local?'Локально · ':result.cache_hit?'Упражнение AI из кэша · ':'Упражнение AI · ')+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
   renderCoachEpisodes();button.textContent="Разобрать снова";out.innerHTML='<button class="secondary">Открыть разбор у тренера</button>';
-  out.insertAdjacentHTML("beforeend",'<p style="white-space:pre-wrap">'+esc(result.text)+'</p>');out.firstChild.onclick=()=>{page("coach");$("#coachEpisodes").scrollIntoView()};
+  out.insertAdjacentHTML("beforeend",'<p style="white-space:pre-wrap">'+esc(result.local?'Локально · ':result.cache_hit?'Упражнение AI из кэша · ':'Упражнение AI · ')+esc(result.text)+'</p>');out.firstChild.onclick=()=>{page("coach");$("#coachEpisodes").scrollIntoView()};
  }catch(e){button.textContent="Повторить";out.textContent=e.message}finally{button.disabled=false}
 }
 function renderDeathReviews(){
@@ -1167,18 +1176,19 @@ function renderCoachAnswer(r){
  const summary=document.createElement("summary");summary.textContent="Данные анализа"+(r.cache_hit?" · из кэша":"");meta.append(summary);
  const p=document.createElement("p");const v=r.coverage||{};p.textContent="Урон: "+(v.damage_events??"—")+" · Бомба: "+(v.bomb_events??"—")+" · Ослепления: "+(v.blind_events??"—")+" · Чат: "+(v.chat_events??"—")+" · События: "+(v.raw_events??"—")+" · Предметы: "+(v.item_events??"—")+" · Позиции: "+(v.position_samples??"—")+" · Пакеты: "+(v.batches??"—");meta.append(p);host.append(meta);
 }
-$("#coachBtn").onclick=async()=>{if(!analysis)return $("#coachOutput").textContent="Сначала запусти анализ демки.";$("#coachBtn").disabled=true;$("#coachState").textContent="Анализирует…";$("#coachOutput").textContent="Отправляю один запрос на полный разбор. Повторные платные запросы автоматически не запускаются; при ошибке будет показана причина.";try{const current=analysis,identity=reviewKey();
- const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{...current,structured_review:true,round_roles:window.tactical.roundRoles(),question:$("#coachQuery").value.trim()}}});
+$("#coachBtn").onclick=async()=>{if(!analysis)return $("#coachOutput").textContent="Сначала запусти анализ демки.";$("#coachBtn").disabled=true;$("#coachState").textContent="Анализирует…";$("#coachOutput").textContent="Проверяю события игрока и кэш. Повторные платные запросы автоматически не запускаются; при ошибке будет показана причина.";try{const current=analysis,identity=reviewKey();
+ const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{match_id:current.match_id,steamid:String(selected),analysis_version:current.analysis_version,personal_stats:current.personal_stats,kills:current.kills,structured_review:true,round_roles:window.tactical.roundRoles(),question:$("#coachQuery").value.trim()}}});
  if(current!==analysis||identity!==reviewKey()){$("#coachState").textContent="Матч или роль изменились";$("#coachOutput").textContent="Запусти разбор текущего матча.";return}
  renderCoachAnswer(r);
- for(const id of r.references||[]){
-  const d=current.decisions?.[id];if(!d)continue;
-  const line=document.createElement("p");line.textContent="R"+d.round+" · "+d.title+" ";
-  for(const [text,fn] of [["2D",()=>jump2D(d)],["3D",()=>openReplayAtTick(d.tick)]]){
+ for(const d of r.episodes||[]){
+  const k=current.kills?.[d.index];
+  if(d.source!=="kills"||d.player!==String(selected)||!k||k.round!==d.round||k.tick!==d.tick||![k.attacker,k.victim].map(String).includes(d.player))continue;
+  const line=document.createElement("p");line.textContent="R"+d.round+" · кадр "+d.tick+" ";
+  for(const [text,fn] of [["2D",()=>jump2D(d,d.player,true)],["3D",()=>coach3D(d.round,d.tick)]]){
     const button=document.createElement("button");button.textContent=text;button.onclick=()=>{if(current===analysis)fn()};line.append(button)
   }
   $("#coachOutput").append(line);
- }$("#coachState").textContent="Готово"}catch(e){$("#coachOutput").textContent="AI-разбор не выполнен: "+e.message;$("#coachState").textContent="Ошибка"}finally{$("#coachBtn").disabled=false}}
+ }$("#coachState").textContent=r.local?"Локально · без ответа AI":r.cache_hit?"AI · кэш":"AI · выбор эпизодов"}catch(e){$("#coachOutput").textContent="AI-разбор не выполнен: "+e.message;$("#coachState").textContent="Ошибка"}finally{$("#coachBtn").disabled=false}}
 async function loadHistory(){try{const rows=await api("/api/analyses");$("#historyList").innerHTML=window.tactical?window.tactical.history(rows):rows.length?rows.map(r=>'<div class="evidence"><b>'+esc(r.map_name||r.match_id||"Матч")+'</b><p class="muted small">'+esc(r.player_name||r.steamid||"Игрок")+'</p><button class="btn smallbtn" data-match="'+esc(r.match_id)+'" data-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История пока пуста.</div>';$$("[data-match]").forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent="Открываем…";b.setAttribute("aria-busy","true");try{analysis=await api("/api/analyses/"+encodeURIComponent(b.dataset.match)+"/"+encodeURIComponent(b.dataset.player));selected=b.dataset.player;renderAnalysis();page("review");resolveFaceitNames(Object.keys(analysis.players||{})).then(()=>{applyFaceitNames();renderAnalysis()})}catch(e){b.textContent="Повторить · "+e.message}finally{b.disabled=false;b.removeAttribute("aria-busy");if(b.textContent==="Открываем…")b.textContent="Открыть"}})}catch(e){$("#historyList").textContent=e.message}}
 $("#refreshHistory").onclick=loadHistory;
 async function loadKnowledge(){try{const [shared,episodes]=await Promise.all([api("/api/shared-knowledge"),api("/api/pro-knowledge/episodes?limit=100")]);$("#sharedStatus").innerHTML='<div class="kpi"><label>Проверенных матчей в общей базе</label><strong>'+esc(shared.matches??0)+'</strong></div><p class="muted small">Состояние синхронизации: '+esc(shared.remote_sync?.status||"ожидает")+'</p><p class="muted small">Локальные демки не отправляются автоматически.</p>'+(Number(shared.matches||0)===0?'<p class="muted small">Публичный корпус пока пуст: неподтверждённые матчи не добавляются.</p>':'');const rows=Array.isArray(episodes)?episodes:episodes.episodes||[];window.tactical?.library(rows);$("#localKnowledge").innerHTML='<div class="kpi"><label>Локальные pro-эпизоды</label><strong>'+rows.length+'</strong></div>'+(rows.length?'<div class="local-episodes">'+rows.slice(0,12).map(ep=>'<div class="evidence"><b>'+esc(ep.map||"Карта неизвестна")+' · раунд '+esc(ep.round??"—")+'</b><p>'+esc(ep.kind||"Эпизод")+' · '+esc(ep.duration_seconds??"—")+' сек.</p></div>').join("")+'</div>':'<p class="muted small">Пока нет локальных pro-эпизодов. Импортируй проверенные демки в локальную базу.</p>')}catch(e){$("#sharedStatus").textContent=e.message;$("#localKnowledge").textContent=e.message}}

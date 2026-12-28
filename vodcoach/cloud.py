@@ -935,6 +935,10 @@ def create_cloud(root=None):
         data = report(uid, match, player)
         if data.get("match_id") != match or str(data.get("steamid")) != player:
             raise HTTPException(409, "Отчёт не соответствует игроку или матчу.")
+        from . import coach_evidence
+
+        if coach_evidence.partial(data) or not coach_evidence.events(data):
+            raise HTTPException(409, "Недостаточно проверенных событий игрока для AI.")
         data["structured_review"] = True
         return coach_budget.review(
             uid,

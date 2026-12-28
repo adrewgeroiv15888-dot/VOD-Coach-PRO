@@ -13,6 +13,7 @@ from .analyzers.coaching import (
     tactical_principles_for_context,
     tactical_scenarios_for_death,
 )
+from .coach_evidence import CHECKS, events, summary
 from .reasoning_policy import choose_effort
 
 GEOMETRY_GUIDANCE = (
@@ -315,7 +316,19 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     prompt = "Разбери этот момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system + GEOMETRY_GUIDANCE, "prompt": prompt,
                "stream": False, "reasoning_effort": choose_effort("moment", facts), "max_output_tokens": 3072, "options": {"temperature": 0.15}}
+    if finding.get("match_id"):
+        payload["system"] = (
+            "По проверяемому эпизоду Counter-Strike выбери одно упражнение для игрока. "
+            "Верни только код cover (отход), trade (размен), utility (гранаты) или angle (прицел). "
+            "Упражнение не означает, что игрок ошибся. " + GEOMETRY_GUIDANCE
+        )
+        payload["prompt"] = json.dumps(facts, ensure_ascii=False)
+        payload["max_output_tokens"] = 128
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
+    if finding.get("match_id"):
+        if answer.strip() not in CHECKS:
+            raise ValueError("Неизвестный код упражнения")
+        answer = CHECKS[answer.strip()] + " Видимость и намерения неизвестны."
     return {"text": answer, "model": model,
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
@@ -737,12 +750,15 @@ def prepare_demo(analysis: dict, model: str):
         "max_output_tokens": 8192, "options": {"temperature": 0.15},
     }
     structured = analysis.get("structured_review") is True
-    evidence = (analysis.get("decisions") or [])[:24]
+    evidence = events(analysis) if structured else []
     if structured:
+        payload["prompt"] = json.dumps(review_facts, ensure_ascii=False, separators=(",", ":"))
         payload["system"] += (
-            " Для этого запроса формат JSON имеет приоритет над прежним оформлением. "
-            "Верни только JSON объект. text — текст разбора со всеми разделами и ответом на вопрос. "
-            "priorities — список до трёх конкретных задач строками. references — список целых индексов "
+            " "
+            "Верни только JSON объект. text — строка выбора 'review'. Не пиши свободный текст. "
+            "По вопросу пользователя выбери до трёх разных эпизодов из evidence. Для каждого выбери упражнение. "
+            "priorities — коды упражнений в том же порядке: cover (отход), trade (размен), utility (гранаты), angle (прицел). "
+            "references — список целых индексов "
             "разобранных эпизодов из evidence с нуля, пустой при их отсутствии. Используй выбранную роль. "
             "Отделяй факты от гипотез. Не выдумывай видимость, намерения, связь или движение мыши."
         )
@@ -777,7 +793,6 @@ def prepare_demo(analysis: dict, model: str):
         "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
     }
 
-
     return payload, meta, evidence if structured else None
 
 
@@ -786,11 +801,13 @@ def run_demo(prepared, url, model, api_key, provider):
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
     references = []
     if evidence is not None:
-        answer, references = validated_review(answer, len(evidence))
+        _, checks, references = _review_parts(answer, len(evidence))
+        # Model text is not a trusted source of names, numbers, or links.
+        return {**meta, "model": model, **summary(evidence, references, checks)}
     return {**meta, "text": answer, "model": model, "references": references}
 
 
-def validated_review(answer, count):
+def _review_parts(answer, count):
     try:
         data = json.loads(answer.strip().removeprefix("```json").removesuffix("```"))
         text, tasks, refs = data["text"], data["priorities"], data["references"]
@@ -798,8 +815,13 @@ def validated_review(answer, count):
             raise ValueError
         if not all(isinstance(t, str) and t.strip() for t in tasks):
             raise ValueError
-        if not isinstance(refs, list) or not all(type(i) is int and 0 <= i < count for i in refs):
+        if not isinstance(refs, list) or len(refs) > 3 or not all(type(i) is int and 0 <= i < count for i in refs):
             raise ValueError
-        return text + ("\nПриоритеты\n- " + "\n- ".join(tasks) if tasks else ""), list(dict.fromkeys(refs))
+        return text, tasks, list(dict.fromkeys(refs))
     except (ValueError, KeyError, TypeError) as exc:
         raise ValueError("AI вернул неверный формат или ссылку на неизвестный эпизод. Повтори запрос.") from exc
+
+
+def validated_review(answer, count):
+    text, tasks, refs = _review_parts(answer, count)
+    return text + ("\nПриоритеты\n- " + "\n- ".join(tasks) if tasks else ""), refs
