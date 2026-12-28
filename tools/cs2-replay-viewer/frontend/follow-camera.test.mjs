@@ -5,6 +5,29 @@ import { Matrix4, Quaternion, Color, Box3, PlaneGeometry, BoxGeometry, Mesh, Per
 const vite = await createServer({ server: { middlewareMode: true, hmr: false } });
 try {
   const { ReplayScene } = await vite.ssrLoadModule('$lib/renderer/ReplayScene.ts');
+  const { ViewModel } = await vite.ssrLoadModule('$lib/renderer/viewmodel.ts');
+  // Exercise the real selection/cache transitions without loading private assets.
+  const detached = [], loads = [];
+  const rig = name => ({weapon:name, root:name, warning:'notice '+name});
+  const vm = Object.assign(Object.create(ViewModel.prototype), {
+    generation:0, wanted:'A', rig:rig('A'), previous:rig('B'), message:{},
+    scene:{add(){},remove(){}}, invalidate(){}, release(root){detached.push(root);},
+    async load(weapon){loads.push(weapon);}, fetchRig(){}
+  });
+  const doc = globalThis.document;
+  try {
+    globalThis.document = {getElementById:()=>null};
+    for (const weapon of ['B','A','','B']) vm.update(weapon, 1, Infinity);
+    assert.deepEqual(loads, []);
+    assert.equal(vm.message.textContent, 'notice B');
+    vm.update('C', 2, Infinity);
+    assert.deepEqual(detached, ['A']);
+    assert.equal(vm.rig, undefined);
+    vm.update('B', 1, Infinity);
+    assert.deepEqual(loads, ['C']);
+    assert.equal(vm.rig.weapon, 'B');
+    assert.equal(vm.previous, undefined);
+  } finally { globalThis.document = doc; }
   // Exercise camera geometry without constructing a WebGL context.
   const scene = Object.assign(Object.create(ReplayScene.prototype), {
     camera: new PerspectiveCamera(), raycaster: new Raycaster(), raycastHits: [],

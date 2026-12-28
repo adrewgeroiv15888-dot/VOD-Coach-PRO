@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 type Clip = { duration: number; frames: number[][] };
 type Manifest = { missing?: string[]; base: string; model: string; names: string[]; clips: { idle: Clip; shoot1?: Clip; reload?: Clip; draw?: Clip } };
-type Rig = { weapon: string; root: Group; bones: (Object3D | undefined)[]; data: Manifest };
+type Rig = { warning: string; weapon: string; root: Group; bones: (Object3D | undefined)[]; data: Manifest };
 
 export class ViewModel {
   private scene = new Scene();
@@ -11,6 +11,7 @@ export class ViewModel {
   private wanted = '';
   private generation = 0;
   private rig?: Rig;
+  private previous?: Rig;
   private nextPosition = new Vector3();
   private nextRotation = new Quaternion();
   private time = 0;
@@ -18,7 +19,16 @@ export class ViewModel {
   private drawAge = Infinity;
   private reloadAge = Infinity;
   private message = document.createElement('span');
-  request?: (weapon: string) => Promise<Manifest>;
+  private fetchRig?: (weapon: string) => Promise<Manifest>;
+  set request(loader: (weapon: string) => Promise<Manifest>) {
+    this.fetchRig = loader;
+    // The user can enter POV before the map has finished loading.
+    const pending = this.wanted;
+    if (pending && !this.rig) {
+      this.wanted = '';
+      this.update(pending, this.time, this.shot, this.drawAge, this.reloadAge);
+    }
+  }
 
   constructor(private invalidate: () => void, private disposeObject: (obj: Object3D) => void) {
     const light = new DirectionalLight(0xffecd4, 2.45);
@@ -50,11 +60,24 @@ export class ViewModel {
     this.wanted = weapon;
     const generation = ++this.generation;
     this.message.textContent = '';
-    if (!weapon || !this.request || this.rig?.weapon === weapon) return;
+    if (!weapon || !this.fetchRig) return;
+    if (this.rig?.weapon === weapon) {
+      this.message.textContent = this.rig.warning;
+      return;
+    }
+    // Keep at most one detached original rig for A → B → A and reverse seeks.
+    const reuse = this.previous?.weapon === weapon ? this.previous : undefined;
     if (this.rig) {
+      if (this.previous && !reuse) this.release(this.previous.root);
       this.scene.remove(this.rig.root);
-      this.release(this.rig.root);
-      this.rig = undefined;
+      this.previous = this.rig;
+    } else if (reuse) this.previous = undefined;
+    this.rig = reuse;
+    if (reuse) {
+      this.scene.add(reuse.root);
+      this.message.textContent = reuse.warning;
+      this.invalidate();
+      return;
     }
     this.message.textContent = 'POV · загрузка ' + weapon;
     this.load(weapon, generation).catch(error => {
@@ -63,7 +86,7 @@ export class ViewModel {
   }
 
   private async load(weapon: string, generation: number) {
-    const data = await this.request!(weapon);
+    const data = await this.fetchRig!(weapon);
     if (generation !== this.generation) return;
     const manager = new LoadingManager();
     let missing = '';
@@ -94,12 +117,13 @@ export class ViewModel {
       root.quaternion.set(-.5, .5, .5, .5);
       root.position.set(.022, -.014, 0);
       const bones = data.names.map(name => arms.getObjectByName(name));
-      this.rig = { weapon, root, data, bones };
-      this.scene.add(root);
       const warnings = [];
       if (missing) warnings.push('не загружено ' + missing);
       if (data.missing?.length) warnings.push('нет анимаций ' + data.missing.join(', '));
-      this.message.textContent = warnings.length ? 'POV · ' + warnings.join(' · ') : '';
+      const warning = warnings.length ? 'POV · ' + warnings.join(' · ') : '';
+      this.rig = { weapon, root, data, bones, warning };
+      this.scene.add(root);
+      this.message.textContent = warning;
       this.invalidate();
     } finally {
       if (this.rig?.root !== root) this.release(root);
@@ -153,6 +177,7 @@ export class ViewModel {
   dispose() {
     this.generation++;
     this.message.remove();
+    if (this.previous) this.release(this.previous.root);
     this.release(this.scene);
   }
 }
