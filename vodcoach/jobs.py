@@ -6,6 +6,7 @@ mode="thread" exists for tests / injected loaders only; it cannot interrupt a ru
 from __future__ import annotations
 
 import atexit
+import errno
 import importlib
 import inspect
 import json
@@ -25,6 +26,13 @@ from pathlib import Path
 import psutil
 
 from . import cache as match_cache
+from .demo_files import (
+    DemoSizeLimitError,
+    check_input,
+    check_json,
+    require_disk,
+    write_job_json,
+)
 from .engine import analyze
 from .models import Role
 from .perf import PeakMemory
@@ -47,6 +55,8 @@ def resolve(spec: str):
 
 
 def describe_error(e: BaseException) -> str:
+    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+        return "Недостаточно места на диске. Освободите место и повторите."
     if isinstance(e, MemoryError):
         return "Недостаточно памяти для обработки этой демки. Закройте другие программы и повторите."
     if isinstance(e, FileNotFoundError):
@@ -80,8 +90,10 @@ def run_job_payload(kind: str, spec: dict, loader, cache_dir, workdir, progress)
         match = _call_loader(loader, spec["path"], workdir, lambda s: progress(s, 2))
         if cache_dir is not None:
             try:
-                match_cache.save(cache_dir, spec["path"], match)
-            except (OSError, ValueError, TypeError) as e:  # cache is an optimisation, never a failure
+                match_cache.save(cache_dir, spec["path"], match, workdir=workdir)
+            except DemoSizeLimitError:
+                raise
+            except (ValueError, TypeError) as e:  # optional cache encoding
                 log.warning("Не удалось сохранить кэш: %s", e)
     if hit:   # the stored timings belong to the ORIGINAL parse, not to this run: keep them separate
         perf["parse_perf_from_cache"] = match.perf or {}
@@ -95,6 +107,7 @@ def run_job_payload(kind: str, spec: dict, loader, cache_dir, workdir, progress)
                   "warnings": match.warnings, "kills_raw": match.raw_kill_count,
                   "players": [{"steamid": k, "name": v["name"], "team": v["team"]} for k, v in match.players.items()]}
     else:
+        require_disk(workdir)
         progress("Анализ", 3)
         t = time.perf_counter()
         result = analyze(match, spec["steamid"], Role(spec.get("role", "auto")), bool(spec.get("team"))).to_dict()
@@ -104,9 +117,22 @@ def run_job_payload(kind: str, spec: dict, loader, cache_dir, workdir, progress)
     return result, perf
 
 
+def _stop_if_orphaned(parent):
+    parent.join()
+    # The dispatcher died. A spawned worker cannot commit a report on its own.
+    try:
+        from .go_parser import shutdown_parser_processes
+        shutdown_parser_processes()
+    finally:
+        os._exit(1)
+
+
 def worker_main(q, kind, spec, loader_spec, workdir, cache_dir):
     """Entry point of the worker process (module-level so it can be spawned on Windows)."""
     try:
+        parent = multiprocessing.parent_process()
+        if parent is not None:
+            threading.Thread(target=_stop_if_orphaned, args=(parent,), daemon=True).start()
         loader = resolve(loader_spec)
         result, perf = run_job_payload(kind, spec, loader, Path(cache_dir) if cache_dir else None, Path(workdir),
                                        lambda name, idx: q.put(("stage", name, idx)))
@@ -115,8 +141,7 @@ def worker_main(q, kind, spec, loader_spec, workdir, cache_dir):
             # multiprocessing.Queue. The worker writes a streamed JSON file;
             # only its small path and timings cross the process boundary.
             result_path = Path(workdir) / "analysis-result.json"
-            with result_path.open("w", encoding="utf-8") as stream:
-                json.dump(result, stream, ensure_ascii=False, separators=(",", ":"))
+            write_job_json(result_path, result)
             q.put(("done_file", str(result_path), perf))
         else:
             q.put(("done", result, perf))
@@ -127,6 +152,8 @@ def worker_main(q, kind, spec, loader_spec, workdir, cache_dir):
 class Job:
     def __init__(self, kind: str, spec: dict):
         self.id = spec.pop("_reserved_id", None) or uuid.uuid4().hex
+        if not re.fullmatch(r"[a-f0-9]{32}", self.id):
+            raise ValueError("Invalid job ID")
         self.kind, self.spec = kind, spec
         self.status = "running"          # running | cancelling | done | error | cancelled
         self.stage, self.stage_idx = "Запуск", 0
@@ -135,13 +162,14 @@ class Job:
         self.result = None
         self.perf: dict = {}
         self.cancel_requested = False
+        self.finishing = False
 
     def public(self) -> dict:
         elapsed = (self.t_end or time.monotonic()) - self.t0
         return {"job_id": self.id, "kind": self.kind, "status": self.status, "stage": self.stage,
                 "stage_index": self.stage_idx, "stage_total": STAGE_TOTAL, "elapsed_s": round(elapsed, 1),
                 "error": self.error, "result": self.result if self.status == "done" else None, "perf": self.perf,
-                "can_cancel": self.status == "running", "can_retry": self.status in ("error", "cancelled"),
+                "can_cancel": self.status == "running" and not self.finishing, "can_retry": self.status in ("error", "cancelled"),
                 "path": self.spec.get("path")}
 
 
@@ -167,8 +195,8 @@ class JobManager:
         """Remove work dirs left by a process that died (crash, kill, power loss). Dirs of live processes are kept."""
         n = 0
         for d in self.tmp_root.glob("job_*"):
-            m = re.match(r"job_(\d+)_", d.name)
-            if m and not psutil.pid_exists(int(m.group(1))):
+            m = re.fullmatch(r"job_(\d{1,9})_[0-9a-f]{8}", d.name)
+            if m and not d.is_symlink() and not psutil.pid_exists(int(m.group(1))):
                 shutil.rmtree(d, ignore_errors=True); n += 1
         if n:
             log.warning("Удалено %d осиротевших рабочих папок задач", n)
@@ -201,7 +229,7 @@ class JobManager:
                 self.jobs.pop(old, None)
         log.info("Задача %s (%s) запущена: %s [режим %s]", job.id[:8], kind, spec.get("path"), self.mode)
         try:
-            threading.Thread(target=self._run, args=(job,), daemon=True, name=f"job-{job.id[:8]}").start()
+            threading.Thread(target=self._execute, args=(job,), daemon=True, name=f"job-{job.id[:8]}").start()
         except (RuntimeError, OSError):
             with self._lock:
                 self.jobs.pop(job.id, None)
@@ -219,12 +247,13 @@ class JobManager:
         return j.public() if j and j.status in ("running", "cancelling") else None
 
     def cancel(self, job_id: str) -> bool:
-        j = self.jobs.get(job_id)
-        if not j or j.status != "running":
-            return False
-        j.cancel_requested = True
-        j.status = "cancelling"
-        j.stage = "Отмена…"
+        with self._lock:
+            j = self.jobs.get(job_id)
+            if not j or j.status != "running" or j.finishing:
+                return False
+            j.cancel_requested = True
+            j.status = "cancelling"
+            j.stage = "Отмена…"
         log.info("Задача %s: запрошена отмена", job_id[:8])
         return True
 
@@ -237,10 +266,31 @@ class JobManager:
         return self.submit(j.kind, j.spec)
 
     # ---- execution
+    def _execute(self, job: Job) -> None:
+        try:
+            self._run(job)
+        except Exception as exc:  # noqa: BLE001 - including setup and cleanup failures
+            self._finish(job, ("error", describe_error(exc), traceback.format_exc()), None)
+
     def _run(self, job: Job) -> None:
+        if job.cancel_requested:
+            self._finish(job, ("cancelled",), None)
+            return
+        source = Path(job.spec["path"]).expanduser()
+        # Injected desktop test loaders may supply an in-memory demo.
+        size = 0
+        if self.mode == "process" or source.exists():
+            if not source.is_file():
+                raise FileNotFoundError(str(source))
+            size = check_input(source)
+        require_disk(self.tmp_root, size)
+        require_disk(Path(self.dirs["data"]))
+
+        if job.kind == "analyze":
+            require_disk(self.store.telemetry_dir)
         workdir = self.tmp_root / f"job_{os.getpid()}_{job.id[:8]}"
-        workdir.mkdir(parents=True, exist_ok=True)
         sampler = PeakMemory(os.getpid() if self.mode == "thread" else None)
+        workdir.mkdir(mode=0o700)
         terminal = ("error", "Внутренняя ошибка менеджера задач", "")
         proc = q = None
         try:
@@ -254,17 +304,23 @@ class JobManager:
                                                str(self.cache_dir) if self.cache_dir else None))
                 proc.start()
                 sampler = PeakMemory(proc.pid).start()
-                terminal = self._supervise(job, proc, q)
+                terminal = self._supervise(job, proc, q, workdir)
                 if terminal[0] == "done_file":
                     proc.join(timeout=5)  # release the worker's result object before parent deserialization
-                    with Path(terminal[1]).open("r", encoding="utf-8") as stream:
+                    result_path = workdir / "analysis-result.json"
+                    check_json(result_path)
+                    with result_path.open("r", encoding="utf-8") as stream:
                         result = json.load(stream)
                     terminal = ("done", result, terminal[2])
         except BaseException as e:  # noqa: BLE001
             terminal = ("error", describe_error(e), traceback.format_exc())
         finally:
-            if proc is not None:
-                self._kill(proc)
+            if proc is not None and proc.pid is not None:
+                try:
+                    self._kill(proc)
+                except (OSError, psutil.Error):
+                    log.exception("Ошибка завершения дочернего процесса")
+                    terminal = ("error", "Проверьте, завершился ли процесс обработки, перед повтором.", "")
             if q is not None:
                 try:
                     q.close(); q.join_thread()
@@ -283,7 +339,7 @@ class JobManager:
             return ("error", describe_error(e), traceback.format_exc())
         return ("cancelled",) if job.cancel_requested else ("done", result, perf)
 
-    def _supervise(self, job: Job, proc, q):
+    def _supervise(self, job: Job, proc, q, workdir):
         deadline = job.t0 + self.max_seconds
 
         def handle(msg):
@@ -296,6 +352,10 @@ class JobManager:
         while True:
             if job.cancel_requested:
                 return ("cancelled",)
+            require_disk(workdir)
+            replay = workdir / "replay.json"
+            if replay.exists():
+                check_json(replay)
             if time.monotonic() > deadline:
                 return ("timeout",)
             try:
@@ -331,7 +391,6 @@ class JobManager:
                     pass
             else:
                 try:
-                    import psutil
                     parent = psutil.Process(proc.pid)
                     children = parent.children(recursive=True)
                     for child in children:
@@ -345,7 +404,7 @@ class JobManager:
                             child.kill()
                         except psutil.Error:
                             pass
-                except (ImportError, OSError):
+                except (ImportError, OSError, psutil.Error):
                     pass
             if proc.is_alive():
                 proc.terminate()
@@ -357,6 +416,13 @@ class JobManager:
             proc.join(1)
 
     def _finish(self, job: Job, terminal, peak) -> None:
+        # Cancellation and the irreversible save have one linearization point.
+        with self._lock:
+            if job.finishing:
+                return
+            job.finishing = True
+            if job.cancel_requested:
+                terminal = ("cancelled",)
         kind = terminal[0]
         worker_perf = terminal[2] if kind == "done" else {}
         job.perf = {**worker_perf, "total_s": round(time.monotonic() - job.t0, 2), "peak_rss_mb": peak}
@@ -368,6 +434,7 @@ class JobManager:
                     result["perf"] = job.perf
                     job.stage, job.stage_idx = "Сохранение результата", 4
                     save_started = time.monotonic()
+                    require_disk(self.store.telemetry_dir)
                     self.store.save(result, job.spec["path"])
                     job.perf["store_save_s"] = round(time.monotonic() - save_started, 3)
                     # The compressed telemetry sidecar is authoritative. Do not retain
@@ -381,8 +448,11 @@ class JobManager:
                                 log.info("Pro Knowledge auto-learning: %s", learned)
                             except Exception:
                                 log.exception("Pro Knowledge не смог обучиться на демке %s", path)
-                        threading.Thread(target=learn_in_background, daemon=True,
-                                         name=f"pro-knowledge-learn-{job.id[:8]}").start()
+                        try:
+                            threading.Thread(target=learn_in_background, daemon=True,
+                                             name=f"pro-knowledge-learn-{job.id[:8]}").start()
+                        except (RuntimeError, OSError):
+                            log.exception("Отчёт сохранён, но фоновое обучение не запущено")
                 if job.kind != "analyze":
                     job.result = result
                 status = "done"

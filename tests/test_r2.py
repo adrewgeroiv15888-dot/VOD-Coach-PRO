@@ -320,3 +320,21 @@ def test_job_reservation_restart_and_retry_without_sdk(fake, tmp_path, monkeypat
         )
         assert c.get("/limits", headers=a).json()["slots"] == 1
     assert calls() == initial
+
+
+def test_low_disk_blocks_transfer_and_job_before_sdk(fake, tmp_path, monkeypatch):
+    from vodcoach import demo_files
+
+    with TestClient(create_cloud(tmp_path)) as c:
+        a, b = identity(c, "first"), identity(c, "second")
+        demo = c.post("/demos", headers=a, content=DEM).json()["demo"]
+        before = c.get("/limits", headers=a).json()
+        with monkeypatch.context() as mp:
+            mp.setattr(demo_files, "DISK_RESERVE", 2**62)
+            assert c.get("/demos/" + demo, headers=a).status_code == 507
+            assert c.post("/demos", headers=b, content=DEM).status_code == 507
+            assert c.post("/jobs", headers=a, json={"demo": demo}).status_code == 507
+            assert c.get("/limits", headers=a).json() == before
+            assert not list(tmp_path.glob("*/history.db"))
+        assert c.get("/demos/" + demo, headers=a).content == DEM
+        assert c.get("/demos/" + demo, headers=b).status_code == 404

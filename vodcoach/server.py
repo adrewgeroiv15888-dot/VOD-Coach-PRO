@@ -1326,6 +1326,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             return {"job_id": manager.submit(kind, spec).id}
         except JobBusy as e:
             return JSONResponse(status_code=409, content={"detail": str(e), "active_job_id": e.active_id})
+        except (OSError, RuntimeError) as e:
+            raise HTTPException(503, "Не удалось запустить обработку. Проверьте ресурсы компьютера и повторите.") from e
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -1383,6 +1385,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             raise HTTPException(404, "job not found")
         except JobBusy as e:
             return JSONResponse(status_code=409, content={"detail": str(e), "active_job_id": e.active_id})
+        except (OSError, RuntimeError) as e:
+            raise HTTPException(503, "Не удалось запустить обработку. Проверьте ресурсы компьютера и повторите.") from e
         except ValueError as e:
             raise HTTPException(409, str(e))
 

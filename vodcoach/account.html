@@ -58,13 +58,20 @@ const el=id=>document.getElementById(id);
 let token="",demo="",job="",speed=1;
 for(const r of ["auto","awper","rifler","entry","support","lurker","igl","anchor","rotator"])
  el("profile").elements.role.add(new Option(r.toUpperCase(),r));
+let pendingJob=null;
 async function call(path,method="GET",body){
  const headers={};
  if(token)headers.Authorization="Bearer "+token;
  if(method==="POST")headers["Idempotency-Key"]=crypto.randomUUID();
  if(body && !(body instanceof File)){headers["Content-Type"]="application/json";body=JSON.stringify(body)}
+ const request=method==="POST"&&(path==="/jobs"||path.endsWith("/retry"))?JSON.stringify([path,body]):null;
+ if(request){
+   if(pendingJob?.request!==request)pendingJob={request,key:headers["Idempotency-Key"]};
+   headers["Idempotency-Key"]=pendingJob.key;
+ }
  const res=await fetch(path,{method,headers,body,signal:AbortSignal.timeout(300000)});
  const data=await res.json();
+ if(request&&res.status<500&&pendingJob?.request===request)pendingJob=null;
  if(res.status===429&&path!=="/limits")void refreshLimits();
  if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Ошибка запроса "+res.status);
  return data;
@@ -250,6 +257,7 @@ async function follow(result){
  try{
   for(let i=0;i<1900;i++){
    const j=await call("/jobs/"+job);el("progress").textContent=j.error||j.stage||j.status;
+   el("cancel").hidden=!j.can_cancel;
    if(j.status==="done"){
     if(j.kind==="scan"){
       el("players").replaceChildren(...j.result.players.map(p=>new Option(p.name,p.steamid)));
@@ -269,7 +277,7 @@ action("upload",async()=>{
  await refreshFiles();await follow(await call("/jobs","POST",{demo}))}catch(e){el("progress").textContent=e.message;throw e}
 });
 action("analyze",async()=>follow(await call("/jobs","POST",{demo,player:el("players").value,team:el("teamAnalysis").checked,role:el("profile").elements.role.value})));
-action("cancel",()=>call("/jobs/"+job,"DELETE"));
+action("cancel",async()=>{if(!(await call("/jobs/"+job,"DELETE")).cancelled)el("notice").textContent="Отмена недоступна. Дождитесь результата."});
 action("retry",()=>followAfterRetry());
 async function followAfterRetry(){await follow(await call("/jobs/"+job+"/retry","POST"))}
 </script></body></html>

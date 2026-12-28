@@ -5,10 +5,12 @@ import hashlib
 import json
 import logging
 import os
+import uuid
 from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__
+from .demo_files import check_json, write_job_json
 from .models import Econ, Kill, Match, Round
 
 CACHE_VERSION = 18
@@ -93,28 +95,28 @@ def load(cache_dir: Path, path: str) -> Match | None:
         return None
     if not f.exists():
         return None
+    check_json(f)
     try:
         with f.open("r", encoding="utf-8") as stream:
             data = json.load(stream)
         if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
         return _decode(data["match"])
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
         log.warning("Кэш %s повреждён или устарел (%s) — удаляю", f.name, e)
         f.unlink(missing_ok=True)
         return None
 
 
-def save(cache_dir: Path, path: str, match: Match) -> None:
+def save(cache_dir: Path, path: str, match: Match, *, workdir: Path | None = None) -> None:
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     f = cache_dir / f"{_key(path)}.json"
-    tmp = f.with_suffix(f".{os.getpid()}.tmp")
+    tmp = (workdir or cache_dir) / f"{f.stem}.{uuid.uuid4().hex}.tmp"
     data = {"header": {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()},
             "match": _encode(match)}
     try:
-        with tmp.open("w", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False, separators=(",", ":"))
+        write_job_json(tmp, data)
         os.replace(tmp, f)
     finally:
         tmp.unlink(missing_ok=True)

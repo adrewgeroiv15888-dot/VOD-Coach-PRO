@@ -303,3 +303,96 @@ def test_export_bundle_uses_store_snapshot_and_roundtrips(tmp_path, monkeypatch)
     target = Store(tmp_path / "target.sqlite")
     assert import_bundle(target, out) == 1
     assert target.get(result["match_id"], "1")["map_name"] == result["map_name"]
+
+
+def test_disk_and_size_fail_before_cache_or_loader_then_retry(tmp_path, monkeypatch):
+    from vodcoach import demo_files
+    from fake_loaders import _match
+
+    demo = tmp_path / "mine.dem"
+    demo.write_bytes(b"synthetic")
+    calls = []
+
+    def load(path):
+        calls.append(path)
+        return _match()
+
+    with TestClient(create_app(Store(tmp_path / "local.db"), loader=load)) as c:
+        manager = c.app.state.jobs
+        with monkeypatch.context() as mp:
+            mp.setattr(demo_files, "DISK_RESERVE", 2**62)
+            j = c.post("/api/jobs", json={"path": str(demo), "kind": "scan"}).json()[
+                "job_id"
+            ]
+            state = wait(manager, manager.jobs[j])
+            assert state["can_retry"] and "места" in state["error"] and not calls
+        with monkeypatch.context() as mp:
+            mp.setattr(demo_files, "MAX_DEMO_UNPACKED_BYTES", 3)
+            job = manager.retry(j)
+            assert "лимит" in wait(manager, job)["error"] and not calls
+        assert wait(manager, manager.retry(job.id))["status"] == "done"
+        assert calls == [str(demo)]
+        assert demo.read_bytes() == b"synthetic"
+
+
+def test_cancel_before_commit_and_reject_late_cancel(env, monkeypatch):
+    from vodcoach.jobs import Job
+    from test_store_telemetry import _result
+
+    demo, dirs, store = env
+    manager = mgr(env)
+
+    def make_job():
+        j = Job("analyze", {"path": str(demo), "steamid": "1"})
+        manager.jobs[j.id] = j
+        manager.active = j.id
+        return j
+
+    job = make_job()
+    assert manager.cancel(job.id)
+    manager._finish(job, ("done", _result(), {}), 0)
+    assert job.status == "cancelled" and not store.list_analyses()
+    job = make_job()
+    entered = threading.Event()
+    release = threading.Event()
+    original = store.save
+
+    def paused(*args):
+        entered.set()
+        assert release.wait(5)
+        original(*args)
+
+    monkeypatch.setattr(store, "save", paused)
+    thread = threading.Thread(
+        target=manager._finish, args=(job, ("done", _result(), {}), 0)
+    )
+    thread.start()
+    try:
+        assert entered.wait(5)
+        assert not manager.get(job.id)["can_cancel"] and not manager.cancel(job.id)
+    finally:
+        release.set()
+        thread.join(10)
+    assert job.status == "done" and len(store.list_analyses()) == 1
+
+
+def test_preparation_failure_and_worker_start_failure_release_slot(env, monkeypatch):
+    demo, dirs, _ = env
+    manager = mgr(env)
+    with monkeypatch.context() as mp:
+
+        def fail(*args, **kwargs):
+            raise OSError("no start")
+
+        mp.setattr(manager._ctx, "Process", fail)
+        assert (
+            wait(manager, manager.submit("scan", {"path": str(demo)}))["status"]
+            == "error"
+        )
+        assert manager.active_job() is None
+        mp.setattr(threading.Thread, "start", fail)
+        with pytest.raises(OSError):
+            manager.submit("scan", {"path": str(demo)})
+    assert manager.active_job() is None
+    assert not list(manager.tmp_root.glob("job_*"))
+    assert demo.exists()

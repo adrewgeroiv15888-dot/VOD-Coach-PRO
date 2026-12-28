@@ -217,3 +217,28 @@ def test_manifest_detects_unindexed_loss(tmp_path):
     assert len(report["timeline"]["events"]) == 2
     assert report["player_stats"] == {} and report["personal_stats"]["adr"] == 81
     store.close()
+
+
+@pytest.mark.parametrize("failure", ["encode", "sqlite"])
+def test_failed_reimport_preserves_previous_analysis_and_sidecar(tmp_path, failure):
+    import sqlite3
+
+    store = Store(tmp_path / "profile.db")
+    report = _result()
+    store.save(report, "old.dem")
+    args = report["match_id"], report["steamid"]
+    before = store.get(*args)
+    files = {f.name: f.read_bytes() for f in store.telemetry_dir.iterdir()}
+    if failure == "encode":
+        report["bad"] = object()
+    else:
+        store.db.execute(
+            "CREATE TRIGGER stop BEFORE INSERT ON analyses BEGIN SELECT RAISE(ABORT,'disk fault'); END"
+        )
+    with pytest.raises((TypeError, sqlite3.Error)):
+        store.save(report, "new.dem")
+    assert store.get(*args) == before
+    assert store.list_analyses()[0]["source_path"] == "old.dem"
+    assert {f.name: f.read_bytes() for f in store.telemetry_dir.iterdir()} == files
+    assert store.integrity_check() == ["ok"]
+    store.close()

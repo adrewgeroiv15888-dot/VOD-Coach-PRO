@@ -109,3 +109,71 @@ def test_insert_fault_never_dispatches(tmp_path, monkeypatch):
         assert not launched
         assert response.status_code == 503
         assert c.get("/limits", headers=h).json() == before
+
+
+def test_single_writer_and_owned_partial_cleanup(tmp_path):
+    import sqlite3
+    import pytest
+
+    with TestClient(create_cloud(tmp_path)) as c:
+        h = identity(c, "account")
+        demo = c.post("/demos", headers=h, content=b"PBDEMS2\0x").json()["demo"]
+        folder = next(tmp_path.glob("*/demos"))
+        partial = folder / (".upload-" + "a" * 32 + ".part")
+        private = folder / "mine.part"
+        partial.write_bytes(b"partial")
+        private.write_bytes(b"mine")
+        with (
+            pytest.raises(sqlite3.OperationalError),
+            TestClient(create_cloud(tmp_path)),
+        ):
+            pass
+        assert partial.exists()
+    with TestClient(create_cloud(tmp_path)) as c:
+        assert not partial.exists()
+        assert private.read_bytes() == b"mine"
+        assert c.get("/demos/" + demo, headers=h).content == b"PBDEMS2\0x"
+
+
+def test_hard_exit_after_claim_is_not_replayed(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+    import subprocess
+    import sys
+    from contextlib import closing
+
+    monkeypatch.setenv("ZEQUANT_STORAGE", "local")
+    monkeypatch.setenv("ZEQUANT_JOB_SLOTS", "1")
+    with TestClient(create_cloud(tmp_path)) as c:
+        h = identity(c, "abrupt")
+        body = {
+            "demo": c.post("/demos", headers=h, content=b"PBDEMS2\0x").json()["demo"]
+        }
+    child = """
+import json, os, sys, time
+from fastapi.testclient import TestClient
+from vodcoach.cloud import create_cloud
+from vodcoach.jobs import JobManager
+root,h,body=json.load(sys.stdin)
+JobManager._run=lambda worker,job:os._exit(23)
+with TestClient(create_cloud(root)) as c:
+    c.post('/jobs',json=body,headers=h).raise_for_status()
+    time.sleep(5)
+"""
+    stopped = subprocess.run(
+        [sys.executable, "-c", child],
+        input=json.dumps([str(tmp_path), h, body]),
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert stopped.returncode == 23
+    with closing(sqlite3.connect(tmp_path / "accounts.sqlite")) as db:
+        [(job, phase)] = db.execute("SELECT job,phase FROM tasks").fetchall()
+        assert phase == "running"
+    with TestClient(create_cloud(tmp_path)) as c:
+        assert c.post("/jobs", headers=h, json=body).json() == {"job_id": job}
+        state = c.get("/jobs/" + job, headers=h).json()
+        assert state["status"] == "expired" and "историю" in state["error"]
+        assert c.get("/usage", headers=h).json()["jobs"] == 1
+        assert c.get("/limits", headers=h).json()["slots"] == 1

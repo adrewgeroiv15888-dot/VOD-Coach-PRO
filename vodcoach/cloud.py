@@ -2,10 +2,12 @@
 
 import asyncio
 import atexit
+import errno
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import tempfile
@@ -24,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from . import billing, llm
 from .ai_cache import AICache
+from .demo_files import DemoSizeLimitError, check_input, require_disk
 from .jobs import JobBusy, JobManager
 from .models import Role
 from .object_storage import GIB, R2, Budget, positive
@@ -156,6 +159,15 @@ def create_cloud(root=None):
                     WHERE phase IN ('reserved','running','legacy')
                     AND NOT EXISTS (SELECT 1 FROM completed_jobs c
                     WHERE c.job=tasks.job AND c.owner=tasks.owner)""")
+            for folder in ("demos", "r2-cache"):
+                for part in base.glob(f"*/{folder}/.upload-*.part"):
+                    if (
+                        re.fullmatch(r"[a-f0-9]{32}", part.parent.parent.name)
+                        and re.fullmatch(r"\.upload-[a-f0-9]{32}\.part", part.name)
+                        and not part.is_symlink()
+                        and part.resolve().is_relative_to(base.resolve())
+                    ):
+                        part.unlink(missing_ok=True)
             yield
         finally:
             for worker in workers.values():
@@ -166,6 +178,15 @@ def create_cloud(root=None):
             guard.close()
 
     app = FastAPI(lifespan=lifespan)
+
+    @app.exception_handler(OSError)
+    async def disk_error(request, exc):
+        return JSONResponse(
+            status_code=507 if exc.errno == errno.ENOSPC else 503,
+            content={
+                "detail": "Ошибка ввода-вывода. Проверьте свободное место и права доступа, затем повторите."
+            },
+        )
 
     @app.get("/", include_in_schema=False)
     def portal():
@@ -357,6 +378,7 @@ def create_cloud(root=None):
         stream = None
         try:
             if remote:
+                require_disk(base, remote.lookup(uid, kind, key))
                 stream = tempfile.TemporaryFile(dir=base)  # noqa: SIM115 - ownership passes to Download
                 remote.download(uid, kind, key, stream)
             else:
@@ -400,6 +422,7 @@ def create_cloud(root=None):
         if not remote:
             raise HTTPException(404, "R2 disabled")
         with transfer(uid), tempfile.TemporaryFile(dir=base) as stream:
+            require_disk(base)
             info = remote.status(uid)
             available = min(quota - info["used"], total - info["global_used"])
             data = report(uid, match, player)
@@ -417,6 +440,8 @@ def create_cloud(root=None):
                     raise HTTPException(
                         429, "Недостаточно места в квоте аккаунта или сервера"
                     )
+                if (stream.tell() + len(raw)) // 1048576 != stream.tell() // 1048576:
+                    require_disk(base, len(raw))
                 digest.update(raw)
                 stream.write(raw)
             size = stream.tell()
@@ -469,20 +494,24 @@ def create_cloud(root=None):
     async def receive_demo(uid, request):
         folder = folder_for(uid)
         folder.mkdir(parents=True, exist_ok=True)
-        tmp = folder / secrets.token_hex(16)
+        require_disk(folder)
+        tmp = folder / (".upload-" + secrets.token_hex(16) + ".part")
         info = await run_in_threadpool(uploads, uid)
         available = min(quota - info["used"], total - info["global_used"])
         header = bytearray()
         charged = 0
         size, fingerprint = 0, hashlib.sha256()
+        created = False
         try:
             with tmp.open("xb") as out:
+                created = True
                 async for part in request.stream():
                     size += len(part)
-                    if size > 2**30:
+                    if size > GIB:
                         raise HTTPException(413, "Maximum 1 GiB")
                     if size > charged:
                         increment = ((size - charged + 1048575) // 1048576) * 1048576
+                        require_disk(folder, increment)
                         budget.traffic(uid, increment)
                         charged += increment
                     header.extend(part[: 8 - len(header)])
@@ -510,7 +539,8 @@ def create_cloud(root=None):
                 await run_in_threadpool(commit_upload, uid, tmp, target, size)
             return {"demo": key, "bytes": size}
         finally:
-            tmp.unlink(missing_ok=True)
+            if created:
+                tmp.unlink(missing_ok=True)
 
     def remaining_jobs(db, uid):
         counts = db.execute(
@@ -551,6 +581,10 @@ def create_cloud(root=None):
                 remote.lookup(uid, "dem", body.demo)
             if not path.is_file():
                 raise HTTPException(404, "Upload demo first")
+            try:
+                require_disk(base, check_input(path, GIB))
+            except DemoSizeLimitError as exc:
+                raise HTTPException(413, str(exc)) from exc
             limits = billing.subscription(db, uid, cached_only=True)
             if body.team and "team" not in limits["features"]:
                 raise HTTPException(403, "Team subscription required")

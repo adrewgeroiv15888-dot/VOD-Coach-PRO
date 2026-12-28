@@ -14,7 +14,7 @@ import time
 from bisect import bisect_left, bisect_right
 from pathlib import Path
 
-from .demo_files import DemoSizeLimitError, prepare_demo_file
+from .demo_files import DemoSizeLimitError, check_json, prepare_demo_file, require_disk
 from .models import Econ, Kill, Match, Round
 
 
@@ -542,6 +542,7 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
         say("Подготовка демки")
         demo = _prepare_demo_file(source, unpacked)
         decompress_seconds = time.perf_counter() - decompress_started
+        require_disk(temp_root, demo.stat().st_size)
         parse_started = time.perf_counter()
         say("Парсинг демки (demoinfocs)")
         completed = _run_parser_process(
@@ -556,6 +557,7 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
             raise GoParserError(f"Go-парсер не смог прочитать демку: {str(detail).strip()[:1400]}")
         if not output.is_file() or output.stat().st_size == 0:
             raise GoParserError("Go-парсер не создал JSON с результатами.")
+        check_json(output)
         say("Нормализация игровых событий")
         with output.open("r", encoding="utf-8") as stream:
             parsed_replay = json.load(stream)

@@ -18,7 +18,9 @@ def test_prepare_demo_file_streams_gzip_to_destination(tmp_path):
     assert destination.read_bytes() == payload
 
 
-def test_prepare_demo_file_rejects_decompression_bomb_and_removes_partial_output(tmp_path, monkeypatch):
+def test_prepare_demo_file_rejects_decompression_bomb_and_removes_partial_output(
+    tmp_path, monkeypatch
+):
     source = tmp_path / "large.dem.gz"
     destination = tmp_path / "partial.dem"
     with gzip.open(source, "wb") as stream:
@@ -49,3 +51,30 @@ def test_prepare_demo_file_reports_corrupt_compressed_input_and_cleans_up(tmp_pa
         demo_files.prepare_demo_file(source, destination)
 
     assert not destination.exists()
+
+
+def test_unpack_never_truncates_or_deletes_existing_destination(tmp_path):
+    source = tmp_path / "input.dem.gz"
+    source.write_bytes(gzip.compress(b"synthetic"))
+    target = tmp_path / "original.dem"
+    target.write_bytes(b"keep")
+    with pytest.raises(FileExistsError):
+        demo_files.prepare_demo_file(source, target)
+    assert target.read_bytes() == b"keep"
+
+
+def test_mid_unpack_no_space_only_removes_partial(tmp_path, monkeypatch):
+    source = tmp_path / "input.dem.gz"
+    original = gzip.compress(b"test" * 10)
+    source.write_bytes(original)
+    target = tmp_path / "scratch.dem"
+    monkeypatch.setattr(demo_files, "CHUNK_SIZE", 4)
+    remaining = iter([demo_files.DISK_RESERVE + 4, 0])
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        demo_files.shutil, "disk_usage", lambda _: SimpleNamespace(free=next(remaining))
+    )
+    with pytest.raises(OSError, match="места"):
+        demo_files.prepare_demo_file(source, target)
+    assert source.read_bytes() == original and not target.exists()

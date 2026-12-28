@@ -1,8 +1,12 @@
 """Bounded CS2 demo decompression shared by analysis and 3D replay paths."""
+
 from __future__ import annotations
 
 import bz2
+import errno
 import gzip
+import json
+import shutil
 from pathlib import Path
 from typing import BinaryIO
 
@@ -10,11 +14,61 @@ MAX_DEMO_UNPACKED_BYTES = 4 * 1024 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
 
 
+DISK_RESERVE = 128 * 1024**2
+MAX_JOB_JSON = 2 * 1024**3
+
+
+def require_disk(folder: Path, incoming: int = 0) -> None:
+    if shutil.disk_usage(folder).free < DISK_RESERVE + incoming:
+        raise OSError(
+            errno.ENOSPC,
+            "Недостаточно места для обработки. Освободите место на диске и повторите.",
+        )
+
+
+def check_input(source: Path, limit: int | None = None) -> int:
+    size = source.stat().st_size
+    maximum = MAX_DEMO_UNPACKED_BYTES if limit is None else limit
+    if size > maximum:
+        raise DemoSizeLimitError(
+            f"Файл демки превышает безопасный лимит {maximum // (1024**3)} GiB."
+        )
+    return size
+
+
+def check_json(path: Path) -> None:
+    if path.stat().st_size > MAX_JOB_JSON:
+        raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
+
+
+def write_job_json(path: Path, data: dict) -> None:
+    # Batch small encoder tokens. Check actual UTF-8 bytes before each write.
+    total = 0
+    buf = bytearray()
+    with path.open("xb") as stream:
+        for chunk in json.JSONEncoder(
+            ensure_ascii=False, separators=(",", ":")
+        ).iterencode(data):
+            raw = chunk.encode()
+            total += len(raw)
+            if total > MAX_JOB_JSON:
+                raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
+            buf.extend(raw)
+            if len(buf) >= CHUNK_SIZE:
+                require_disk(path.parent, len(buf))
+                stream.write(buf)
+                buf.clear()
+        require_disk(path.parent, len(buf))
+        stream.write(buf)
+
+
 class DemoSizeLimitError(ValueError):
     """Raised when a raw or decompressed demo exceeds the supported safety limit."""
 
 
-def _copy_bounded(source: BinaryIO, destination: BinaryIO, limit: int | None = None) -> int:
+def _copy_bounded(
+    source: BinaryIO, destination: BinaryIO, limit: int | None = None
+) -> int:
     limit = MAX_DEMO_UNPACKED_BYTES if limit is None else limit
     total = 0
     while True:
@@ -24,8 +78,9 @@ def _copy_bounded(source: BinaryIO, destination: BinaryIO, limit: int | None = N
         total += len(chunk)
         if total > limit:
             raise DemoSizeLimitError(
-                f"Распакованная демка превышает безопасный лимит {limit // (1024 ** 3)} GiB."
+                f"Распакованная демка превышает безопасный лимит {limit // (1024**3)} GiB."
             )
+        require_disk(Path(destination.name).parent, len(chunk))
         destination.write(chunk)
 
 
@@ -38,31 +93,32 @@ def prepare_demo_file(source: str | Path, destination: str | Path) -> Path:
     source = Path(source).expanduser().resolve()
     destination = Path(destination)
     name = source.name.lower()
+    if not name.endswith((".dem", ".dem.gz", ".dem.bz2", ".dem.zst", ".dem.zstd")):
+        raise ValueError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
+    check_input(source)
     if name.endswith(".dem"):
-        if source.stat().st_size > MAX_DEMO_UNPACKED_BYTES:
-            raise DemoSizeLimitError("Файл демки превышает безопасный лимит 4 GiB.")
         return source
 
+    created = False
     try:
-        if name.endswith(".dem.gz"):
-            with gzip.open(source, "rb") as stream, destination.open("wb") as output:
-                _copy_bounded(stream, output)
-        elif name.endswith(".dem.bz2"):
-            with bz2.open(source, "rb") as stream, destination.open("wb") as output:
-                _copy_bounded(stream, output)
-        elif name.endswith((".dem.zst", ".dem.zstd")):
-            import zstandard
-            with (
-                source.open("rb") as compressed,
-                zstandard.ZstdDecompressor().stream_reader(compressed) as stream,
-                destination.open("wb") as output,
-            ):
-                _copy_bounded(stream, output)
-        else:
-            raise ValueError("Поддерживаются .dem, .dem.gz, .dem.bz2 и .dem.zst")
+        with destination.open("xb") as output:
+            created = True
+            if name.endswith((".dem.gz", ".dem.bz2")):
+                opener = gzip.open if name.endswith(".gz") else bz2.open
+                with opener(source, "rb") as stream:
+                    _copy_bounded(stream, output)
+            else:
+                import zstandard
+
+                with (
+                    source.open("rb") as compressed,
+                    zstandard.ZstdDecompressor().stream_reader(compressed) as stream,
+                ):
+                    _copy_bounded(stream, output)
         return destination
     except Exception as exc:
-        destination.unlink(missing_ok=True)
-        if isinstance(exc, (DemoSizeLimitError, ValueError, OSError, EOFError)):
+        if created:
+            destination.unlink(missing_ok=True)
+        if isinstance(exc, (ValueError, OSError, EOFError)):
             raise
         raise ValueError(f"Не удалось распаковать демку: {exc}") from exc

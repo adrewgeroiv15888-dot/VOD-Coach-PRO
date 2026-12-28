@@ -22,6 +22,21 @@ type ParseResponse struct {
 	Error   string `json:"error,omitempty"`
 }
 
+// Keep the raw replay artifact within the Python job reader's limit.
+type replayWriter struct {
+	out       io.Writer
+	remaining int64
+}
+
+func (w *replayWriter) Write(data []byte) (int, error) {
+	if int64(len(data)) > w.remaining {
+		return 0, fmt.Errorf("replay JSON exceeds 2 GiB")
+	}
+	n, err := w.out.Write(data)
+	w.remaining -= int64(n)
+	return n, err
+}
+
 func main() {
 	if len(os.Args) == 3 && os.Args[1] == "--probe-static" {
 		if err := probeFile(os.Args[2]); err != nil {
@@ -81,7 +96,7 @@ func main() {
 			outputError(fmt.Sprintf("Failed to open replay JSON output: %v", err))
 			return
 		}
-		encodeErr := json.NewEncoder(file).Encode(replay)
+		encodeErr := json.NewEncoder(&replayWriter{file, 2 << 30}).Encode(replay)
 		closeErr := file.Close()
 		if encodeErr != nil {
 			os.Remove(jsonOutputPath)

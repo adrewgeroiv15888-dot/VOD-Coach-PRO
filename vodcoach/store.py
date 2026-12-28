@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -156,8 +157,8 @@ class Store:
             for row in rows:
                 try:
                     filename = json.loads(row["payload"]).get("_telemetry_file")
-                except (TypeError, ValueError):
-                    continue
+                except (AttributeError, TypeError, ValueError):
+                    return  # Cannot prove which sidecars are orphaned.
                 if isinstance(filename, str) and Path(filename).name == filename and "/" not in filename and "\\" not in filename:
                     referenced.add(filename)
 
@@ -165,7 +166,7 @@ class Store:
             for path in self.telemetry_dir.iterdir():
                 if not path.is_file() or path.name in referenced:
                     continue
-                if not (path.name.endswith(".tmp") or path.name.endswith(".json.gz")):
+                if path.is_symlink() or not re.fullmatch(r"[a-f0-9]{64}-[a-f0-9]{32}\.json\.gz(?:\.\d+\.tmp)?", path.name):
                     continue
                 try:
                     if path.stat().st_mtime < cutoff:
@@ -228,7 +229,7 @@ class Store:
         return self.telemetry_dir / f"{key}{suffix}.json.gz"
 
     def _remove_telemetry_file(self, filename: str | None) -> None:
-        if not filename or Path(filename).name != filename or "/" in filename or "\\" in filename:
+        if not isinstance(filename, str) or not re.fullmatch(r"[a-f0-9]{64}(?:-[a-f0-9]{32})?\.json\.gz", filename):
             return
         try:
             (self.telemetry_dir / filename).unlink(missing_ok=True)
@@ -268,8 +269,8 @@ class Store:
             # Keep explicit empty collections in the compact row for stable API contracts.
             compact.update(telemetry)
 
-        payload = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
         try:
+            payload = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
             with self.db:
                 self.db.execute("DELETE FROM findings WHERE match_id=? AND steamid=?", (mid, sid))
                 self.db.execute("INSERT OR REPLACE INTO analyses VALUES(?,?,?,?,?,?,?,?,?)",
