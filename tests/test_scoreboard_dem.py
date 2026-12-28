@@ -8,6 +8,17 @@ from collections import Counter
 import pytest
 
 
+def opposing(attacker, victim):
+    # Nullable CSV columns can encode the same team as "2.0" and "2".
+    return {float(attacker or 0), float(victim or 0)} == {2, 3}
+
+
+def test_rust_csv_side_identity():
+    assert not opposing("2.0", "2")
+    assert not opposing("", "3")
+    assert opposing("3.0", "2")
+
+
 @pytest.mark.skipif(
     not os.getenv("VODCOACH_SCORE_DEMO"), reason="private DEM not configured"
 )
@@ -62,7 +73,7 @@ def test_independent_scoreboard():
             for x in deaths
             if start <= int(x["tick"]) <= t
             and x["attacker_steamid"] in final
-            and x["attacker_team_num"] != x["user_team_num"]
+            and opposing(x["attacker_team_num"], x["user_team_num"])
         ]
         for x in duels:
             credited.update([x["attacker_steamid"], x["assister_steamid"]])
