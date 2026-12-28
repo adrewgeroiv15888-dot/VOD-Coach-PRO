@@ -1348,20 +1348,24 @@
     }
     return grid(...cards)+note("Учитываются матчи с известными возможностями для каждого события. Расстояние в плоскости карты по снимку до секунды не доказывает видимость или возможность размена.");
   }
+  let pendingSeries=0;
   function loadSeries() {
-    const current = analysis;
-    series = null;
-    seriesError = "";
-    api("/api/development/" + encodeURIComponent(selected))
-      .then((data) => {
-        if (current !== analysis) return;
-        series = data;
-        if (active === "performance") route(active);
+    const current=analysis,sid=selected,seq=++pendingSeries;
+    series=null;
+    seriesError="";
+    const refresh=()=>{
+      if (["performance","training","goals"].includes(active)) route(active);
+    };
+    api("/api/development/"+encodeURIComponent(sid))
+      .then(data=>{
+        if (seq!==pendingSeries || current!==analysis || sid!==selected) return;
+        series=data;
+        refresh();
       })
-      .catch((err) => {
-        if (current !== analysis) return;
-        seriesError = err.message;
-        if (active === "performance") route(active);
+      .catch(err=>{
+        if (seq!==pendingSeries || current!==analysis || sid!==selected) return;
+        seriesError=err.message;
+        refresh();
       });
   }
   let pendingProof = 0;
@@ -1460,23 +1464,49 @@
     );
   }
   function plan() {
+    if (seriesError) return note(seriesError) + "<button data-reload-series>Повторить</button>";
+    if (!series || series.steamid !== selected) return note("Читаю историю занятий…");
+    const group = currentGroup();
+    const rate = value => value.total ? value.hits+"/"+value.total+" · матчей "+value.matches : "нет наблюдений";
+    const tasks = (group?.plans || []).map((p,i)=>{
+      const why = p.baseline.affected+" из "+p.baseline.matches+" сопоставимых матчей с событием. Отправная точка · "+rate(p.baseline);
+      const links = p.proofs.map(e=>{
+        const r = series.matches[e.match_id];
+        return row("<b>Анализ "+new Date(r.analyzed_at*1000).toLocaleString("ru")+" · R"+e.round+" · кадр "+e.tick+"</b>",proofButtons(r,e),"<output></output>");
+      }).join("");
+      return box((i+1)+". "+p.goal+" · "+p.side+" · "+p.minutes+" мин",
+        note(why)+links+"<p>"+esc(p.exercise)+"</p>"+note("Критерий · снизить долю «"+p.metric+"».")+
+        (p.done ? note("Занятие отмечено в истории.") : row('<button data-complete-drill="'+esc(p.id)+'">Отметить выполнение</button>',"<output></output>")));
+    });
+    const history = series.history.map(p=>{
+      const verdict = p.after.matches<2 ? "Для оценки нужны два новых сопоставимых матча." :
+        p.after.lower ? "Доля ниже исходной." : "Снижения доли пока нет.";
+      return "<details><summary>"+esc(new Date(p.completed*1000).toLocaleString("ru")+" · "+p.map+" · "+p.role+" · "+p.side+" · "+p.goal)+"</summary>"+
+        note(p.exercise+" · "+p.minutes+" мин")+note(p.metric)+note("До · "+rate(p.baseline)+". После · "+rate(p.after)+". "+verdict)+"</details>";
+    }).join("");
+    return row(group ? groupSelect(group) : "",go("performance"),"<button data-reload-series>Обновить</button>")+
+      note("Порядок по числу разных матчей. Повтор события даёт тему для проверки, но не доказывает ошибку. Эпизоды из сводок проверяются при открытии.")+
+      (tasks.length ? grid(...tasks) : note("Для плана нужны одинаковые наблюдения в двух матчах на одной карте, роли и стороне."))+
+      box("История занятий игрока",note("До 50 последних отметок. После занятия учитываются впервые добавленные матчи из текущей выборки динамики. Это дата импорта, а не игры. Повторный импорт исключён. Изменение доли не доказывает эффект тренировки.")+(history||note("Пока нет отметок.")))+
+      "<details><summary>Недельный список по открытому отчёту</summary>"+weeklyPlan()+"</details>";
+  }
+  async function completeDrill(button){
+    const current=analysis,sid=selected;
+    button.disabled=true;
+    try {
+      await api("/api/development/"+encodeURIComponent(sid)+"/complete/"+button.dataset.completeDrill,{method:"POST"});
+      if(current===analysis && selected===sid) loadSeries();
+    } catch (e) {
+      button.disabled=false;
+      button.parentElement.querySelector("output").textContent=e.message;
+    }
+  }
+  function weeklyPlan() {
     const key = "vod-week-" + selected;
     const tasks = all("#trainingPlan .priority-item")
       .map((x) => x.querySelector("b")?.textContent)
       .filter(Boolean);
     if (!tasks.length || !selected) return "";
-    for (const side of ["CT", "T"]) {
-      const lost = (analysis.postplants || []).filter((v) => v.alive && v.side === side && v.won === false);
-      if (lost.length >= 2)
-        tasks.push(
-          (side === "CT" ? "Сравни подходы к ретейку" : "Сравни позиции защиты бомбы") +
-            " · " +
-            lost
-              .slice(0, 3)
-              .map((v) => "R" + v.round)
-              .join(", "),
-        );
-    }
     const today = new Date(),
       monday = new Date(today);
     monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
@@ -1624,6 +1654,7 @@
     if (b.id === "ti-refresh-tactics") return tacticalMap(analysis, true);
     if (b.dataset.plant) return comparePlant(b);
     if (b.dataset.proof) return replayProof(b);
+    if (b.dataset.completeDrill) return completeDrill(b);
     if (b.hasAttribute("data-reload-series")) {
       loadSeries();
       route(active);

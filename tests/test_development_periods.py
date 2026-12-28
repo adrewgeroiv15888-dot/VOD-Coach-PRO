@@ -133,3 +133,87 @@ def test_projection_outside_writer_lock(tmp_path, monkeypatch):
         monkeypatch.setattr(development, "project", project)
         assert list(store.development("p")["matches"]) == ["one"]
     store.close()
+
+
+def test_training_repeats_and_reassessment(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
+    path = tmp_path / "db.sqlite"
+    store = Store(path)
+    store.save(match("a"))
+    store.save(match("a"))
+    store.save(match("b", side="T"))
+    store.save(match("q", "q"))
+    store.save(match("diff", role_used="awper"))
+    with TestClient(create_app(store)) as c:
+
+        def plans():
+            return [
+                p
+                for g in c.get("/api/development/p").json()["groups"]
+                for p in g["plans"]
+            ]
+
+        assert not plans()
+        store.save(match("c"))
+        (task,) = plans()
+        assert {e["match_id"] for e in task["proofs"]} == {"a", "c"}
+        assert task["baseline"] == {"hits": 2, "total": 2, "matches": 2, "affected": 2}
+        url = "/api/development/p/complete/" + task["id"]
+        assert c.post(url.replace("/p/", "/q/")).status_code == 409
+        assert c.post(url).is_success and c.post(url).is_success
+        assert plans()[0]["done"]
+        assert not c.get("/api/development/q").json()["history"]
+    store = Store(path)
+    with TestClient(create_app(store)) as c:
+
+        def after():
+            (item,) = c.get("/api/development/p").json()["history"]
+            return item["after"]
+
+        store.save(match("a", won=True))
+        store.save(match("b", won=True))
+        store.save(match("d", won=True, side="T"))
+        store.save(match("e", won=True, map_name="de_else"))
+        store.save(match("f", won=True, role_used="awper"))
+        store.save(match("g", "q", won=True))
+        assert after()["matches"] == 0
+        store.save(match("new", won=True))
+        assert after()["matches"] == 1 and "lower" not in after()
+        store.save(match("new2"))
+        assert after() == {
+            "matches": 2,
+            "hits": 1,
+            "total": 2,
+            "affected": 1,
+            "lower": True,
+        }
+        assert c.post(url).is_success
+
+
+def test_spacing_requires_player_death_and_postplant_unique():
+    from vodcoach.development import project
+
+    report = match("one")
+    report["personal_stats"]["death_reviews"] = [
+        {
+            "round": 1,
+            "tick": 50,
+            "trade_status": "untraded",
+            "position_context": {
+                "snapshot_age_seconds": 0.5,
+                "nearest_teammate_distance": 701,
+            },
+        }
+    ]
+    plant = {
+        "player": "p",
+        "alive": True,
+        "won": False,
+        "tick": 80,
+        "round": 1,
+        "side": "CT",
+    }
+    report["postplants"] = [plant, dict(plant), {**plant, "tick": 300}]
+    data = project(report)
+    assert [e["kind"] for e in data["evidence"]] == ["lead", "after_plant"]
+    assert data["opportunities"]["CT"] == {"lead": 1, "after_plant": 1, "spacing": 0}

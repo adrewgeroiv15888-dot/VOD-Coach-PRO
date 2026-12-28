@@ -1363,6 +1363,12 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     def player_development(steamid: str):
         return store.development(steamid)
 
+    @app.post("/api/development/{steamid}/complete/{task_id}")
+    def complete_practice(steamid: str, task_id: str):
+        if not store.complete_practice(steamid, task_id):
+            raise HTTPException(409, "Выборка изменилась. Обнови план тренировки.")
+        return {"completed": True}
+
     @app.get("/api/development/{steamid}/proof/{match_id}")
     def development_proof(steamid: str, match_id: str, revision: str, kind: str, round_number: int, tick: int):
         report = store.development_proof(steamid, match_id, revision, kind, round_number, tick)

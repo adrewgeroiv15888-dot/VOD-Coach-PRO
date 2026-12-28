@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS analyses(
   match_id TEXT, steamid TEXT, analyzed_at REAL, map_name TEXT, player_name TEXT,
   role_used TEXT, team_analysis INTEGER, source_path TEXT, payload TEXT,
   PRIMARY KEY(match_id, steamid));
+CREATE TABLE IF NOT EXISTS development_seen(
+  seq INTEGER PRIMARY KEY, steamid TEXT NOT NULL, match_id TEXT NOT NULL, UNIQUE(steamid,match_id));
+CREATE TABLE IF NOT EXISTS practice_history(
+  steamid TEXT NOT NULL, task TEXT NOT NULL, completed REAL NOT NULL, cutoff INTEGER NOT NULL,
+  payload TEXT NOT NULL, PRIMARY KEY(steamid, task));
 CREATE TABLE IF NOT EXISTS findings(
   match_id TEXT, steamid TEXT, key TEXT, level TEXT, confidence REAL, is_issue INTEGER, severity REAL, payload TEXT);
 CREATE INDEX IF NOT EXISTS ix_f ON findings(steamid, key);
@@ -276,6 +281,8 @@ class Store:
                 self.db.execute("INSERT OR REPLACE INTO analyses VALUES(?,?,?,?,?,?,?,?,?)",
                                 (mid, sid, time.time(), result["map_name"], result["player_name"], result["role_used"],
                                  int(result["team_analysis"]), source_path, payload))
+                self.db.execute("INSERT OR IGNORE INTO development_seen(steamid,match_id) VALUES(?,?)",
+                                (sid,mid))
                 for finding in result["findings"]:
                     self.db.execute("INSERT INTO findings VALUES(?,?,?,?,?,?,?,?)",
                                     (mid, sid, finding["key"], finding["level"], finding["confidence"],
@@ -386,13 +393,16 @@ class Store:
         from .coach_evidence import partial
         from .development import cohorts, project
         from .engine import ANALYSIS_VERSION
+        from .practice import prescribe, reassess
 
         matches = {}
         skipped = 0
         limit = 100
         scan_limit = 500
-        sql = """SELECT match_id, analyzed_at, map_name, role_used, payload
-                 FROM analyses WHERE steamid=? ORDER BY analyzed_at DESC, match_id LIMIT ?"""
+        sql = """SELECT match_id, analyzed_at, map_name, role_used, payload,
+                 COALESCE((SELECT seq FROM development_seen s WHERE s.steamid=a.steamid
+                           AND s.match_id=a.match_id),0) AS seen
+                 FROM analyses a WHERE steamid=? ORDER BY analyzed_at DESC, match_id LIMIT ?"""
         # A separate WAL snapshot keeps projection and filesystem IO off the writer lock.
         if self.path == ":memory:":
             with self._lock:
@@ -429,7 +439,7 @@ class Store:
                     opening = stats.get("opening") or {}
                     matches[mid] = {
                         **project(report),
-                        "revision": self._report_revision(row),
+                        "revision": self._report_revision(row), "seen": row["seen"],
                         "telemetry": "unverified" if filename else "compact",
                         "match_id": mid, "steamid": steamid,
                         "analyzed_at": row["analyzed_at"], "map_name": row["map_name"],
@@ -443,8 +453,44 @@ class Store:
         finally:
             if reader is not None:
                 reader.close()
+        groups = cohorts(matches)
+        prescribe(groups, matches)
+        history = []
+        with self._lock:
+            entries = self.db.execute("""SELECT task,completed,cutoff,payload FROM practice_history
+                WHERE steamid=? ORDER BY completed DESC LIMIT 50""", (steamid,)).fetchall()
+            done = {r[0] for r in self.db.execute("SELECT task FROM practice_history WHERE steamid=?", (steamid,))}
+        for group in groups:
+            for task in group["plans"]:
+                task["done"] = task["id"] in done
+        for entry in entries:
+            task = json.loads(entry["payload"])
+            history.append({**task, "completed": entry["completed"],
+                            "after": reassess(task, matches, entry["cutoff"])})
         return {"steamid": steamid, "matches": matches, "skipped": skipped, "limit": limit,
-                "truncated": truncated, "scan_limit": scan_limit, "groups": cohorts(matches)}
+                "truncated": truncated, "scan_limit": scan_limit, "groups": groups, "history": history}
+
+    def complete_practice(self, steamid, task_id):
+        # Never accept baseline counts, match ids or completion dates from the client.
+        series = self.development(steamid)
+        task = next((p for group in series["groups"] for p in group["plans"] if p["id"] == task_id), None)
+        with self._lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.db.execute("SELECT 1 FROM practice_history WHERE steamid=? AND task=?",
+                               (steamid, task_id)).fetchone():
+                return True
+            if not task:
+                return False
+            # Include pre-upgrade reports and reports outside the projection window.
+            self.db.execute("""INSERT OR IGNORE INTO development_seen(steamid,match_id)
+                            SELECT steamid,match_id FROM analyses WHERE steamid=?""", (steamid,))
+            dates = dict(self.db.execute("SELECT match_id,analyzed_at FROM analyses WHERE steamid=?", (steamid,)))
+            if any(dates.get(mid) != r["analyzed_at"] for mid,r in series["matches"].items()):
+                return False
+            cutoff = self.db.execute("SELECT COALESCE(max(seq),0) FROM development_seen").fetchone()[0]
+            self.db.execute("INSERT INTO practice_history VALUES (?,?,?,?,?)",
+                            (steamid, task_id, time.time(), cutoff, json.dumps(task, ensure_ascii=False)))
+            return True
 
     def _sidecar_header(self, filename):
         # Cheap rejection only. Never claim CRC/manifest validation on this path.
