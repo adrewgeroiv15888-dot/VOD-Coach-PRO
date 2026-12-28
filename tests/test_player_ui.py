@@ -1,0 +1,50 @@
+"""Execute the desktop UI helpers without DEM files or external services."""
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+WEB = Path(__file__).resolve().parents[1] / "vodcoach/web"
+JS = (WEB / "tactical.js").read_text(encoding="utf-8")
+HTML = (WEB / "index.html").read_text(encoding="utf-8")
+pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+
+
+def run(code):
+    subprocess.run(["node", "-"], input='const assert=require("node:assert/strict");\n' + code,
+                   text=True, encoding="utf-8", check=True, timeout=10)
+
+
+def section(start, end, source=JS):
+    return source[source.index(start):source.index(end, source.index(start))]
+
+
+def test_profile_identity_and_real_round_tooltips():
+    run(section("function initials", "function badge") +
+        section("function playerRounds", "function graphHint") + r"""
+const esc=String;
+assert.equal(initials("   жук"),"Ж");
+assert.equal(initials("🦊player"),"🦊");
+assert.equal(initials(" "),"?");
+const a={steamid:"1",rounds:[{round:27},{round:28}],kills:[
+ {round:27,attacker:"1",victim:"2",is_duel:true},
+ {round:27,attacker:"1",victim:"1",is_duel:false}]};
+const rows=playerRounds(a);
+assert.deepEqual(rows[1],{round:28,kills:0,deaths:0});
+assert.match(roundGraph(rows,"kills",false),/Раунд 27 — убийств 1 \/ смертей 1/);
+assert.match(roundGraph(rows,"deaths",true),/Round 28 — kills 0 \/ deaths 0/);
+a.timeline={status:"partial"};
+assert.equal(playerRounds(a)[1].kills,null);
+""")
+
+
+def test_tactical_clock_uses_freeze_boundary_not_round_number():
+    run(section("function roundTimeLabel", "function tacticalEvidence") + """
+const a={tick_rate:64,rounds:[{round:41,start_tick:10,freeze_end_tick:200,end_tick:9000}]};
+assert.equal(roundTimeLabel(a,41,136),"Заморозка −00:01");
+assert.equal(roundTimeLabel(a,41,200),"00:00");
+assert.equal(roundTimeLabel(a,41,4104),"01:01");
+assert.equal(roundTimeLabel(a,42,4104),"—");
+assert.equal(roundTimeLabel(a,41,9001),"—");
+""")

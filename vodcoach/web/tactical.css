@@ -1466,3 +1466,18 @@
 #ti .round-player-buy { display:grid; white-space:normal; overflow-wrap:anywhere; gap:3px; padding:7px; border-bottom:1px solid var(--edge); }
 #ti .round-player-buy small { color:var(--dim); }
 #ti [data-econ] details[open] { width: min(440px,45vw); white-space:normal; }
+
+#ti .profile-name { display:flex; align-items:center; gap:14px; margin-block:12px; }
+#ti .profile-name .art-slot { flex:none; margin:0; }
+#ti .profile-name strong, #ti .brief strong { display:block; font-size:clamp(20px,1.8vw,32px); overflow-wrap:anywhere; }
+#ti .profile-name small { color:var(--blue); }
+#ti label.identity { display:grid; place-items:center; }
+#ti .review-copy { margin-block:14px; line-height:1.55; overflow-wrap:anywhere; }
+#ti .review-copy p { margin:4px 0; white-space:pre-line; }
+#ti .round-graph { display:flex; position:relative; height:108px; padding-bottom:40px; }
+#ti .round-graph button { flex:1; min-width:0; display:flex; align-items:end; justify-content:center;
+  padding:0 1px; border:0; background:transparent; color:var(--dim); }
+#ti .round-graph i { height:max(2px,var(--height)); width:100%; max-width:32px; border-radius:3px; background:var(--orange); }
+#ti .round-graph[data-series=deaths] i { background:var(--blue); }
+#ti .round-graph button:is(:hover,:focus-visible) { outline:1px solid var(--fg); }
+#ti .round-graph output { position:absolute; inset:auto 0 0; min-height:36px; font-size:13px; line-height:1.3; }

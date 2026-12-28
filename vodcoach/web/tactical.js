@@ -263,6 +263,12 @@
       })
       .join("")}</svg></div>`;
   }
+  function initials(name, team=false) {
+    const clean = String(name || "").replace(/[\p{Cc}\p{Bidi_Control}]/gu,"").trim();
+    const chars = typeof Intl.Segmenter === "function"
+      ? Array.from(new Intl.Segmenter().segment(clean), x=>x.segment) : Array.from(clean);
+    return chars.slice(0,team?2:1).join("").toUpperCase() || "?";
+  }
   function badge(key, name, team = false, tone = "orange") {
     const id = "vod-art-" + key;
     let src;
@@ -272,10 +278,7 @@
     const custom = !!src;
     const remote = team ? null : faceitNames?.[key]?.avatar;
     if (!src && /^https:\/\/distribution\.faceit-cdn\.net\//i.test(remote || "")) src = remote;
-    const mark = String(name || "?")
-      .trim()
-      .slice(0, 2)
-      .toUpperCase();
+    const mark = initials(name, team);
     return `<div class="art-slot"><label class="identity ${team ? "crest" : ""}" style="--ink:var(--${tone})" title="Выбрать локальное изображение PNG, JPEG или WebP">
       <b>${esc(mark)}</b>${src ? `<img alt="" referrerpolicy="no-referrer" src="${esc(src)}">` : ""}
       <input type="file" aria-label="Изображение · ${esc(name)}" data-art="${esc(id)}" accept="image/png,image/jpeg,image/webp"></label>
@@ -509,11 +512,44 @@
       )
     );
   }
+  function playerRounds(a) {
+    const sid=String(a.steamid);
+    const complete=Array.isArray(a.kills) && a.timeline?.status!=="partial" &&
+      !a.timeline?.unavailable && a.timeline?.status!=="unavailable" && !a.timeline?.diagnostics?.sources?.kills?.skipped;
+    return a.rounds.map(r=>{
+      const events=(a.kills||[]).filter(k=>k.round===r.round);
+      const kills=events.filter(k=>String(k.attacker)===sid && k.is_duel===true).length;
+      const deaths=events.filter(k=>String(k.victim)===sid).length;
+      const known=complete && !events.some(k=>String(k.attacker)===sid && k.is_duel==null);
+      return {round:r.round,kills:known?kills:null,deaths:complete?deaths:null};
+    });
+  }
+  function roundGraph(rows, key, en) {
+    const human=v=>v==null?"—":String(v);
+    const max=Math.max(1,...rows.map(r=>r[key]??0));
+    if(!rows.length)return note(en?"No rounds":"Нет данных по раундам");
+    return '<div class="round-graph" data-series="'+key+'">'+rows.map(r=>{
+      const label=en?`Round ${r.round} — kills ${human(r.kills)} / deaths ${human(r.deaths)}`:
+        `Раунд ${r.round} — убийств ${human(r.kills)} / смертей ${human(r.deaths)}`;
+      return `<button data-jump="${Number(r.round)}" aria-label="${esc(label)}" style="--height:${100*r[key]/max}%">${r[key]==null?"?":"<i></i>"}</button>`;
+    }).join("")+'<output aria-live="polite"></output></div>';
+  }
+  function graphHint(e) {
+    const b=e.target.closest?.(".round-graph button");
+    if(b)b.parentElement.querySelector("output").textContent=b.getAttribute("aria-label");
+  }
+  document.addEventListener("pointerover",graphHint);
+  document.addEventListener("focusin",graphHint);
+  function reviewParagraphs() {
+    return Array.from(document.querySelectorAll("#hudRecommendations .aim-recommendation"), el=>
+      `<section class="review-copy"><b>${esc(el.querySelector(".aim-rec-title span")?.textContent||"")}</b>
+      <p>${esc(el.querySelector("p")?.textContent||"")}</p></section>`).join("");
+  }
   function profile() {
     const a = analysis,
       p = a.personal_stats || {},
       o = p.opening || {},
-      kills = mine(),
+      series = playerRounds(a), en=q("#ti-lang").value==="en",
       u = p.situations || {};
     const maps = archive.filter((r) => r.version === REPORT_VERSION && !r.incomplete && r.steamid === selected && Number.isFinite(r.adr) && (!r.adr_status || r.adr_status==="complete")).slice(0, 8);
     return (
@@ -521,7 +557,7 @@
         box(
           "Профиль игрока",
           statSource(a) +
-          `<div class="identity">${badge(selected, a.player_name)}<div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
+          `<div class="profile-name">${badge(selected, a.player_name)}<div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
             metrics({
               "K/D": p.kd,
               ADR: p.adr,
@@ -529,22 +565,14 @@
               "HS %": p.hs_pct,
             }) +
             note("Убийства по раундам") +
-            chart(a.rounds.map((r) => count(kills, (k) => k.round === r.round))),
+            roundGraph(series,"kills",en),
         ),
         box(
           "Первые дуэли",
           row(ring(o.wins, o.attempts), metrics({ Побед: o.wins, Всего: o.attempts })) +
             metrics({ Смерти: p.deaths, "Без размена": u.untraded_deaths }) +
             note("Смерти по раундам") +
-            chart(
-              a.rounds.map((r) =>
-                count(
-                  analysis.kills || [],
-                  (k) => k.round === r.round && String(k.victim) === String(selected),
-                ),
-              ),
-              "blue",
-            ),
+            roundGraph(series,"deaths",en),
         ),
       ) +
       grid(
@@ -566,7 +594,7 @@
         box(
           "Что пересмотреть",
           note(q("#hudStrength").textContent) +
-            note(q("#hudRecommendations").textContent.slice(0, 240)) +
+            reviewParagraphs() +
             go("coach"),
         ),
       )
@@ -800,7 +828,7 @@
         .filter((k) => k.tick >= e.postplant.tick && k.tick <= e.end_tick)
         .map(
           (k) =>
-            `<div>Тик ${Number(k.tick)} · ${esc(k.attacker)} → ${esc(k.victim)} · ${esc(k.weapon)}</div>`,
+            `<div>${esc(k.attacker)} → ${esc(k.victim)} · ${esc(k.weapon)}<details><summary>Диагностика</summary>Тик ${Number(k.tick)}</details></div>`,
         )
         .join("")}</article>`,
               )
@@ -811,6 +839,13 @@
     } catch (err) {
       box.textContent = err.message;
     }
+  }
+  function roundTimeLabel(a, number, tick) {
+    const r=a.rounds.find(x=>x.round===number),rate=a.tick_rate,live=r?.freeze_end_tick;
+    if(!Number.isFinite(tick)||!Number.isFinite(rate)||rate<=0||!Number.isFinite(live)||
+       !Number.isFinite(r.start_tick)||live<r.start_tick||tick<r.start_tick||tick>r.end_tick)return "—";
+    const freeze=tick<live, seconds=freeze?Math.ceil((live-tick)/rate):Math.floor((tick-live)/rate);
+    return (freeze?"Заморозка −":"")+[Math.floor(seconds/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":");
   }
   function tacticalEvidence() {
     const episodes = analysis.tactical_episodes || [];
@@ -835,10 +870,10 @@
             line.geometry === "intersection" ? "Между позициями глаз есть поверхность" :
               line.geometry === "no_hit_partial" ? "В проверенной части карты пересечений нет" : "Геометрия неизвестна",
             line.angle_deg == null ? "Взгляд неизвестен" : "Отклонение взгляда " + line.angle_deg + "°",
-            line.smoke_tick != null ? "Возможен дым с тика " + line.smoke_tick + " (радиус модели " + line.estimated_radius + " ед.)" :
+            line.smoke_tick != null ? "Возможен дым с " + roundTimeLabel(analysis,e.round,line.smoke_tick) + " (радиус модели " + line.estimated_radius + " ед.)" :
               line.smoke_checked ? "Луч не пересекает оценочные зоны дыма. Видимость неизвестна" : "Данные о дыме неполны",
             line.flash === true ? "Флешка на снимке" : line.flash == null && "Состояние ослепления неизвестно",
-            line.blind_tick != null && "Интервал ослепления с тика " + line.blind_tick + " охватывает смерть",
+            line.blind_tick != null && "Интервал ослепления с " + roundTimeLabel(analysis,e.round,line.blind_tick) + " охватывает смерть",
           ].filter(Boolean);
           const estimate = line.assessment === "candidate" ? "Возможен быстрый размен" :
             line.assessment === "possible_constraint" ? "Возможны помехи размену" : "Возможность размена неизвестна";
@@ -848,20 +883,20 @@
           e.participants.map(name).join(" · "), c.weapon, c.own_buy && "Закупка " + c.own_buy,
           c.money != null && "$" + c.money,
           f.own_alive != null && f.own_alive + " против " + f.enemy_alive,
-          f.trader && "Разменял " + name(f.trader) + " · тик " + f.trade_tick,
+          f.trader && "Разменял " + name(f.trader) + " · " + roundTimeLabel(analysis,e.round,f.trade_tick),
           f.nearest && name(f.nearest) + " в " + f.distance + " ед.",
           f.spotted != null && (f.spotted ? "Соперник отмечен" : "Нет отметки на снимке"),
           c.flash_active && "Действовала флешка", f.through_smoke && "Через дым по DEM (kills). Видимость неизвестна",
           f.grenades?.join(", "), f.site && "Плент " + f.site,
           f.offset_s != null && f.offset_s + " с от установки", f.gap_s && "Интервал " + f.gap_s + " с",
         ].filter(Boolean);
-        return `<article data-kind="${esc(e.kind)}"><b>R${Number(e.round)} · тик ${Number(e.tick)} · ${esc(e.side)} · ${esc(e.title)}</b>
+        return `<article data-kind="${esc(e.kind)}"><b>R${Number(e.round)} · ${roundTimeLabel(analysis,e.round,e.tick)} · ${esc(e.side)} · ${esc(e.title)}</b>
           <p>Факты · ${esc(facts.join(" / "))}</p>
-          ${trade ? `<details><summary>Линии размена · ${lines.length} · снимок ${Number(f.sample_tick)}</summary>
+          ${trade ? `<details><summary>Линии размена · ${lines.length} · ${roundTimeLabel(analysis,e.round,f.sample_tick)}</summary>
           ${trade}<p>Проверен отрезок между глазами на снимке до фрага. Траектория пули, видимость и безопасность выхода не подтверждены.</p></details>` : ""}
           <p>Вывод · ${esc(e.conclusion)}</p>
           <p>Вопрос для проверки · ${esc(e.hypothesis)}</p>
-          <small>Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small>
+          <details><summary>Диагностика</summary><small>Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small></details>
           <div><button data-tactic="${i}">2D</button> <button data-tactic="${i}" data-spatial="true">3D</button></div></article>`;
       }).join("") + '</div>');
   }
