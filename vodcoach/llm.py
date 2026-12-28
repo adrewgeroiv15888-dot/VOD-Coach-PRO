@@ -13,7 +13,7 @@ from .analyzers.coaching import (
     tactical_principles_for_context,
     tactical_scenarios_for_death,
 )
-from .coach_evidence import CHECKS, events, summary
+from .coach_evidence import CHECKS, selection, summary
 from .reasoning_policy import choose_effort
 
 GEOMETRY_GUIDANCE = (
@@ -750,14 +750,14 @@ def prepare_demo(analysis: dict, model: str):
         "max_output_tokens": 8192, "options": {"temperature": 0.15},
     }
     structured = analysis.get("structured_review") is True
-    evidence = events(analysis) if structured else []
+    evidence, sample = selection(analysis) if structured else ([], {})
     if structured:
         payload["prompt"] = json.dumps(review_facts, ensure_ascii=False, separators=(",", ":"))
         payload["system"] += (
             " "
             "Верни только JSON объект. text — строка выбора 'review'. Не пиши свободный текст. "
-            "По вопросу пользователя выбери до трёх разных эпизодов из evidence. Для каждого выбери упражнение. "
-            "priorities — коды упражнений в том же порядке: cover (отход), trade (размен), utility (гранаты), angle (прицел). "
+            "По вопросу пользователя выбери от одного до трёх разных эпизодов из выборки evidence, если она не пуста. Для каждого выбери упражнение. "
+            "priorities — ровно один код на каждую ссылку в том же порядке: cover (отход), trade (размен), utility (гранаты), angle (прицел). "
             "references — список целых индексов "
             "разобранных эпизодов из evidence с нуля, пустой при их отсутствии. Используй выбранную роль. "
             "Отделяй факты от гипотез. Не выдумывай видимость, намерения, связь или движение мыши."
@@ -793,6 +793,10 @@ def prepare_demo(analysis: dict, model: str):
         "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
     }
 
+    if structured:
+        meta["coverage"]["rounds_in_context"] = meta["coverage"].pop("rounds_reviewed")
+        meta["coverage"].update(sample)
+        meta["disclaimer"] = "Выборка подтверждённых эпизодов. Охват контекста не означает просмотр каждого раунда."
     return payload, meta, evidence if structured else None
 
 
@@ -803,8 +807,12 @@ def run_demo(prepared, url, model, api_key, provider):
     if evidence is not None:
         _, checks, references = _review_parts(answer, len(evidence))
         # Model text is not a trusted source of names, numbers, or links.
-        return {**meta, "model": model, **summary(evidence, references, checks)}
+        return {**meta, "model": model, **summary(evidence, references, checks, coverage=meta["coverage"])}
     return {**meta, "text": answer, "model": model, "references": references}
+
+
+class InvalidReview(ValueError):
+    """Unusable selection. Never cache or display model prose."""
 
 
 def _review_parts(answer, count):
@@ -813,13 +821,15 @@ def _review_parts(answer, count):
         text, tasks, refs = data["text"], data["priorities"], data["references"]
         if not isinstance(text, str) or not text.strip() or not isinstance(tasks, list) or len(tasks) > 3:
             raise ValueError
-        if not all(isinstance(t, str) and t.strip() for t in tasks):
+        if not all(isinstance(t, str) and t in CHECKS for t in tasks):
             raise ValueError
         if not isinstance(refs, list) or len(refs) > 3 or not all(type(i) is int and 0 <= i < count for i in refs):
             raise ValueError
-        return text, tasks, list(dict.fromkeys(refs))
+        if len(tasks) != len(refs) or len(set(refs)) != len(refs) or (count and not refs):
+            raise ValueError
+        return text, tasks, refs
     except (ValueError, KeyError, TypeError) as exc:
-        raise ValueError("AI вернул неверный формат или ссылку на неизвестный эпизод. Повтори запрос.") from exc
+        raise InvalidReview("AI не дал уникальные ссылки с одним допустимым упражнением на каждую.") from exc
 
 
 def validated_review(answer, count):

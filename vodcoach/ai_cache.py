@@ -63,7 +63,7 @@ def review_identity(analysis, provider, model, prepared=None, endpoint=None):
         return None
     return {
         "provider": provider, "model": model, "endpoint": endpoint,
-        "revision": "review-10",
+        "revision": "review-11",
         "request": AICache.make_key("prepared", prepared) if prepared else None,
         "report": AICache.make_key("report", {k: analysis.get(k) for k in (
             "match_id", "steamid", "analysis_version", "role_used", "round_roles", "postplants",

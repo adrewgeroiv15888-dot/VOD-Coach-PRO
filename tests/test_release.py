@@ -83,7 +83,7 @@ def test_review_rejects_nonexistent_evidence():
 
     from vodcoach.llm import validated_review
 
-    answer = '{"text":"R2","priorities":["Practice"],"references":[1]}'
+    answer = '{"text":"R2","priorities":["cover"],"references":[1]}'
     assert validated_review(answer, 2)[1] == [1]
     with pytest.raises(ValueError):
         validated_review(answer, 1)

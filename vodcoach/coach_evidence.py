@@ -20,7 +20,7 @@ def partial(report):
     )
 
 
-def events(report):
+def _verified(report):
     sid = str(report.get("steamid") or "")
     if not sid or sid == "0":
         return []
@@ -60,15 +60,66 @@ def events(report):
                 "geometry": "unknown",
             }
         )
-    return result[:128]
+    return sorted(result, key=lambda e: (e["round"], e["tick"], e["index"]))
 
 
-def summary(evidence, refs, checks=(), *, local=False, reason=""):
+def _spread(rows, count):
+    if len(rows) <= count:
+        return rows
+    if count <= 1:
+        return rows[-1:] if count else []
+    return [rows[i * (len(rows) - 1) // (count - 1)] for i in range(count)]
+
+
+def selection(report):
+    """Keep the original kills index even when the source is out of order."""
+    rows = _verified(report)
+    latest = {e["round"]: e for e in rows}
+    limit = 128
+    chosen = {}
+    if len(rows) > limit:
+        # Keep both ends and the last example of each signal and outcome.
+        for e in (rows[0], rows[-1]):
+            chosen[e["index"]] = e
+        for key, value in (
+            ("through_smoke", True),
+            ("flash", True),
+            ("action", "kill"),
+            ("action", "death"),
+        ):
+            e = next((e for e in reversed(rows) if e[key] == value), None)
+            if e:
+                chosen[e["index"]] = e
+        covered = {e["round"] for e in chosen.values()}
+        for pool in ([e for n, e in latest.items() if n not in covered], rows):
+            remaining = [e for e in pool if e["index"] not in chosen]
+            for e in _spread(remaining, limit - len(chosen)):
+                chosen[e["index"]] = e
+        sample = [e for e in rows if e["index"] in chosen]
+    else:
+        sample = rows
+    return sample, {
+        "eligible_events": len(rows),
+        "sampled_events": len(sample),
+        "eligible_rounds": len(latest),
+        "sampled_rounds": len({e["round"] for e in sample}),
+    }
+
+
+def events(report):
+    return selection(report)[0]
+
+
+def summary(evidence, refs, checks=(), *, coverage, local=False, reason=""):
     lines = [
         "Локальная проверка по DEM. Без ответа AI."
         if local
         else "Эпизоды выбраны AI. Факты взяты из DEM, упражнения — вопросы для проверки."
     ]
+    lines.append(
+        f"Выборка из доступных событий игрока · {coverage['sampled_events']} из {coverage['eligible_events']}. "
+        f"Раунды с такими событиями · {coverage['sampled_rounds']} из {coverage['eligible_rounds']}."
+    )
     if reason:
         lines.append(reason)
     links = []
@@ -77,17 +128,16 @@ def summary(evidence, refs, checks=(), *, local=False, reason=""):
         action = "Фраг" if e["action"] == "kill" else "Гибель"
         smoke = " · фраг через дым по DEM" if e["through_smoke"] is True else ""
         flash = " · стрелявший ослеплён по DEM" if e["flash"] is True else ""
-        code = (
-            checks[j]
-            if j < len(checks) and checks[j] in CHECKS
-            else (
+        if local:
+            code = (
                 "utility"
                 if smoke or flash
                 else "cover"
                 if e["action"] == "death"
                 else "angle"
             )
-        )
+        else:
+            code = checks[j]
         lines.extend(
             [
                 f"R{e['round']} · кадр {e['tick']} · kills[{e['index']}] · {action}{smoke}{flash}",
@@ -110,14 +160,31 @@ def summary(evidence, refs, checks=(), *, local=False, reason=""):
 
 
 def fallback(report, reason):
-    evidence = events(report)
-    # Include the latest contact and a smoke event if present.
-    order = sorted(
-        range(len(evidence)),
-        key=lambda i: (evidence[i]["through_smoke"] is True, i),
-        reverse=True,
-    )
-    return summary(evidence, order[:3], local=True, reason=reason)
+    evidence, coverage = selection(report)
+    if partial(report):
+        reason += " Телеметрия неполная. Доступны только подтверждённые события."
+    # Greedily add distinct signals and outcomes after the final contact.
+    remaining = list(range(len(evidence)))
+    refs = []
+    seen = set()
+
+    def features(i):
+        e = evidence[i]
+        return {e["action"]} | {k for k in ("through_smoke", "flash") if e[k] is True}
+
+    while remaining and len(refs) < 3:
+        i = (
+            max(remaining, key=lambda i: (len(features(i) - seen), i))
+            if refs
+            else remaining[-1]
+        )
+        refs.append(i)
+        remaining.remove(i)
+        seen.update(features(i))
+    return {
+        **summary(evidence, refs, coverage=coverage, local=True, reason=reason),
+        "coverage": coverage,
+    }
 
 
 def matches_moment(report, finding):

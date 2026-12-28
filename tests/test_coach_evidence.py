@@ -47,7 +47,7 @@ def test_local_grounded_review(tmp_path, monkeypatch):
         return json.dumps(
             {
                 "text": "invented 900 ADR",
-                "priorities": ["invented"],
+                "priorities": ["angle"],
                 "references": [1 if len(calls) == 2 else 0],
             }
         )
@@ -85,7 +85,8 @@ def test_local_grounded_review(tmp_path, monkeypatch):
         assert review().json()["cache_hit"] and len(calls) == 1
         data["personal_stats"]["adr"] = 60
         store.save(data)
-        assert review().json()["local"]
+        invalid = review().json()
+        assert invalid["local"] and "уникальные ссылки" in invalid["text"]
         failed = review().json()
         assert failed["local"] and "private" not in str(failed)
         assert not review().json()["cache_hit"] and len(calls) == 4
@@ -147,3 +148,53 @@ def test_moment_player_and_source(tmp_path, monkeypatch):
         assert r["local"] and "invented" not in str(r)
         assert "размена" in review().json()["text"]
         assert review().json()["cache_hit"] and len(calls) == 2
+
+
+def test_late_ot_selection_and_partial_links():
+    data = report()
+    data["rounds"] = [
+        {"round": n, "start_tick": n * 100, "end_tick": n * 100 + 99}
+        for n in range(1, 42)
+    ]
+    data["kills"] = [
+        {"round": n, "tick": n * 100 + j, "attacker": "1", "victim": "2"}
+        for n in range(1, 42)
+        for j in range(4)
+    ]
+    data["kills"][158]["thrusmoke"] = True
+    data["kills"][160]["attackerblind"] = True
+    data["kills"][163].update(attacker="2", victim="1")
+    data["kills"].extend(
+        [dict(data["kills"][163], tick=4200), dict(data["kills"][163], victim="3")]
+    )
+    data["timeline"] = {"status": "partial"}
+    events, coverage = coach_evidence.selection(data)
+    assert len(events) == 128 and coverage["eligible_events"] == 164
+    assert coverage["sampled_rounds"] == 41
+    assert events == coach_evidence.events(data)
+    assert all(data["kills"][e["index"]]["tick"] == e["tick"] for e in events)
+    local = coach_evidence.fallback(data, "")
+    assert [e["index"] for e in local["episodes"]] == [163, 160, 158]
+    assert "неполная" in local["text"] and "128 из 164" in local["text"]
+    data["rounds"] = []
+    assert not coach_evidence.fallback(data, "")["episodes"]
+
+
+def test_strict_exercise_pairs():
+    import pytest
+
+    for refs, codes in [
+        ([1, 1], ["angle", "cover"]),
+        ([1, 0], ["trade"]),
+        ([0], ["cover", "angle"]),
+        ([1], ["fake"]),
+        ([], []),
+    ]:
+        with pytest.raises(llm.InvalidReview):
+            llm.validated_review(
+                json.dumps({"text": "review", "priorities": codes, "references": refs}),
+                2,
+            )
+    assert llm._review_parts(
+        '{"text":"review","priorities":["angle","cover"],"references":[1,0]}', 2
+    )[1:] == (["angle", "cover"], [1, 0])

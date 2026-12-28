@@ -67,7 +67,7 @@ def coach(tmp_path, monkeypatch):
         assert payload["max_output_tokens"] == 4096
         calls.append(payload)
         llm.usage_data.set({"prompt_tokens": 10, "completion_tokens": 2})
-        return json.dumps(dict(text="mock", priorities=[], references=[]))
+        return json.dumps(dict(text="mock", priorities=["cover"], references=[0]))
 
     monkeypatch.setattr(llm, "_cloud_text", mock)
     with TestClient(create_cloud(tmp_path)) as c:
@@ -196,7 +196,7 @@ def test_unconfirmed_spend_is_never_zero(tmp_path, coach, monkeypatch, usage):
     def missing(*args):
         calls.append(1)
         llm.usage_data.set(usage)
-        return '{"text":"mock","priorities":[],"references":[]}'
+        return '{"text":"mock","priorities":["cover"],"references":[0]}'
 
     monkeypatch.setattr(llm, "_cloud_text", missing)
     with TestClient(create_cloud(tmp_path)) as c:

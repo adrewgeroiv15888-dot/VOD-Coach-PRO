@@ -1522,6 +1522,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             else:
                 result, cached = ai_cache.get_or_compute("demo", identity, compute)
             return {**result, "cache_hit": cached}
+        except llm.InvalidReview as exc:
+            return coach_evidence.fallback(source, str(exc))
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError):
             if structured:
                 return coach_evidence.fallback(source, "AI недоступен или ответ не прошёл проверку.")
