@@ -1017,6 +1017,14 @@ function replayFloor(z){
  }
  return null;
 }
+// A paused frame has no playback timer to refit it after a sidebar or DPI change.
+if(typeof ResizeObserver!=="undefined"){
+ const radarResize=new ResizeObserver(entries=>{
+   if(analysis && frameTicks.length && !$("#page-replay").hidden &&
+      entries.some(e=>e.contentRect.width && e.contentRect.height)) drawMap();
+ });
+ $$("#mapFloorPair .map-viewport").forEach(panel=>radarResize.observe(panel));
+}
 function drawMap(){
  const control=$("#floorMode");
  control.hidden=!(mapInfoUpper&&mapInfoLower);
@@ -1151,7 +1159,20 @@ function startReplay2D(){
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopReplay2D()});
 window.addEventListener("pagehide",stopReplay2D);
-$("#play2d").onclick=()=>{if(replay2dTimer)stopReplay2D();else startReplay2D()};$$(".replay-speed").forEach(b=>b.onclick=()=>{replay2dSpeed=Number(b.dataset.speed)||1;$$(".replay-speed").forEach(x=>x.classList.toggle("active",x===b))});$("#prevTick").onclick=()=>{stopReplay2D();setReplayElapsed(Number($("#tickSlider").value)-1)};$("#nextTick").onclick=()=>{stopReplay2D();setReplayElapsed(Number($("#tickSlider").value)+1)};$("#close3d").onclick=()=>page("replay")
+$("#play2d").onclick=()=>{if(replay2dTimer)stopReplay2D();else startReplay2D()};$$(".replay-speed").forEach(b=>b.onclick=()=>{replay2dSpeed=Number(b.dataset.speed)||1;$$(".replay-speed").forEach(x=>x.classList.toggle("active",x===b))});$("#prevTick").onclick=()=>{stopReplay2D();setReplayElapsed(Number($("#tickSlider").value)-1)};$("#nextTick").onclick=()=>{stopReplay2D();setReplayElapsed(Number($("#tickSlider").value)+1)};$("#close3d").onclick=returnFromViewer;
+function returnFromViewer(){
+ const frame=$("#viewerFrame"),fromMatch=analysis?.match_id;
+ const control=frame.contentDocument?.getElementById("return2d");
+ // Use the viewer's live tick and focus, including seeks made inside 3D.
+ if(fromMatch && control && !control.hidden && !control.disabled){
+   control.click();
+   // An unloaded round or stale frame cannot send a valid return-2d.
+   setTimeout(()=>{
+     if(!$("#page-3d").hidden && analysis?.match_id===fromMatch &&
+        frame.contentDocument===control.ownerDocument) page("replay");
+   },500);
+ }else page("replay");
+}
 
 // Render model text as readable blocks. Never interpret model HTML.
 function renderCoachAnswer(r){

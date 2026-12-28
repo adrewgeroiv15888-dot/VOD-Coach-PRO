@@ -124,3 +124,33 @@ def test_inline_app_javascript_parses():
         input=inline, capture_output=True, text=True, encoding="utf-8", timeout=20,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_header_uses_live_viewer_return_and_recovers_unloaded_frame():
+    html = (ROOT / "vodcoach/web/index.html").read_text(encoding="utf-8")
+    fn = re.search(r"function returnFromViewer\(\)\{.*?\n\}", html, re.S).group()
+    assert '$("#close3d").onclick=returnFromViewer' in html
+    subprocess.run(["node", "-"], input=fn + """
+const assert = require('node:assert/strict');
+const analysis={match_id:"a"}, panel={hidden:false};
+let clicked=0, reset=0, later;
+const control={click(){clicked++}};
+const frame={contentDocument:{getElementById:id=>id==='return2d'?control:null}};
+control.ownerDocument=frame.contentDocument;
+const $=s=>s==='#viewerFrame'?frame:panel;
+const page=n=>{assert.equal(n,'replay');reset++};
+const setTimeout=cb=>{later=cb};
+returnFromViewer();
+assert.equal(clicked,1);
+panel.hidden=true; // viewer sent return-2d and seek has started
+later();
+assert.equal(reset,0);
+panel.hidden=false;
+returnFromViewer();
+later();
+assert.equal(reset,1);
+frame.contentDocument=null;
+returnFromViewer();
+assert.equal(reset,2);
+""", text=True, check=True, timeout=10)
