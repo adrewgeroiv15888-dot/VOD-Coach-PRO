@@ -142,7 +142,7 @@ def test_reject_unsafe_and_corrupt_assets(tmp_path):
         vm.geometry(stage, "arms.glb")
 
 
-def test_effect_exact_vpk_filter_pcm_retry(tmp_path):
+def test_effect_exact_vpk_filter_pcm_retry(tmp_path, monkeypatch):
     import wave
     from pathlib import Path
     from subprocess import CompletedProcess
@@ -168,9 +168,181 @@ def test_effect_exact_vpk_filter_pcm_retry(tmp_path):
                 stream.writeframes(bytes(32))
         return CompletedProcess(args, 0, "", "")
 
-    args = ("ak47", tmp_path / "pak01_dir.vpk", tmp_path, tmp_path / "cli.exe", run)
+    cache = tmp_path / "3d_agents" / "test"
+    cache.mkdir(parents=True)
+    args = ("ak47", tmp_path / "pak01_dir.vpk", cache, tmp_path / "cli.exe", run)
     with pytest.raises(ValueError):
         vm.sound_sample(*args)
-    assert not (tmp_path / "ak47.wav").exists()
+    assert not (cache / "ak47.wav").exists()
     assert vm.sound_sample(*args).read_bytes().startswith(b"RIFF")
+    monkeypatch.setattr(vm.asset_limits, "CACHE_BYTES", 1)
     assert vm.sound_sample(*args).is_file() and len(calls) == 4
+
+
+@pytest.mark.parametrize("failure", ["stdout", "stderr", "stage", "disk", "timeout", "cache"])
+def test_export_guard_kills_child_preserves_revision_and_allows_retry(tmp_path, monkeypatch, failure):
+    import subprocess
+    import sys
+
+    from vodcoach import asset_limits as limits
+    from vodcoach import viewmodel as vm
+
+    body = _game(tmp_path, monkeypatch)
+    root = tmp_path / "home/data/3d_agents"
+    monkeypatch.setattr(limits, "MODEL_BYTES", 8192)
+    monkeypatch.setattr(limits, "LOG_BYTES", 1024)
+    monkeypatch.setattr(limits, "POLL_SECONDS", .02)
+    original_disk = limits.require_disk
+    original_popen = subprocess.Popen
+    children = []
+
+    def launch(*args, **kwargs):
+        proc = original_popen(*args, **kwargs)
+        children.append(proc)
+        return proc
+
+    def disk(folder, incoming):
+        if failure == "disk" and (folder / "export/probe").exists():
+            raise OSError("no space")
+        original_disk(folder, incoming)
+
+    mode = "initial"
+
+    def export(weapon, pak, stage, cli, run):
+        if mode != "fail":
+            return _model(stage, mode == "retry")
+        stage.mkdir()
+        script = {
+            "stage": "open('probe','wb').write(b'x'*8193)",
+            "disk": "open('probe','wb').close()",
+            "stdout": "os.write(1,b'x'*4096)",
+            "stderr": "os.write(2,b'x'*4096)",
+            "timeout": "pass",
+            "cache": "raise AssertionError",
+        }[failure]
+        run([sys.executable, "-c", "import os,time;" + script + ";time.sleep(4)"],
+            cwd=stage, timeout=.2 if failure == "timeout" else 2)
+        pytest.fail("unbounded process was accepted")
+
+    monkeypatch.setattr(limits, "require_disk", disk)
+    monkeypatch.setattr(vm, "prepare", export)
+    url = "/api/3d-viewer/viewmodel"
+    with TestClient(create_app(Store(tmp_path / "db.sqlite"))) as c:
+        first = c.post(url, json={**body, "extract": True}).json()
+        marker = next(root.glob("*/*.current"))
+        before = marker.read_bytes()
+        files = set(root.rglob("*"))
+        mode = "fail"
+        if failure == "cache":
+            monkeypatch.setattr(limits, "CACHE_BYTES", 512)
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "Popen", launch)
+            failed = c.post(url, json={**body, "extract": True})
+        assert failed.status_code == 422
+        expected = {"stage": "Временный", "disk": "места", "cache": "кэша", "timeout": "время"}
+        assert expected.get(failure, failure) in failed.json()["detail"]
+        assert len(children) == int(failure != "cache")
+        assert all(p.poll() is not None and p.stdout.closed and p.stderr.closed for p in children)
+        assert marker.read_bytes() == before and set(root.rglob("*")) == files
+        assert c.post(url, json=body).json() == first
+        assert c.get(first["base"] + "arms.glb").status_code == 200
+        mode = "retry"
+        monkeypatch.setattr(limits, "CACHE_BYTES", 1 << 20)
+        assert c.post(url, json={**body, "extract": True}).json()["missing"] == []
+
+
+def test_cumulative_budget_rechecked_before_publication(tmp_path, monkeypatch):
+    from vodcoach import asset_limits as limits
+
+    monkeypatch.setattr(limits, "CACHE_BYTES", 4096)
+    cache = tmp_path / "3d_agents/key"
+    temp = cache / "stage"
+    temp.mkdir(parents=True)
+    guard = limits.ExportBudget(cache, temp, 1024)
+    (temp / "model").write_bytes(bytes(1024))
+    guard.check()
+    (cache / "another").write_bytes(bytes(3100))
+    with pytest.raises(limits.AssetLimit, match="кэша"):
+        guard.finish()
+    assert (cache / "another").exists()
+
+
+def test_shutdown_and_list_output_are_bounded(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    import threading
+
+    from vodcoach import asset_limits as limits
+
+    monkeypatch.setattr(limits, "LIST_BYTES", 512)
+    stop = threading.Event()
+    for cancel in (False, True):
+        args = [sys.executable, "-c", "import os,time;os.write(1,b'a'*1024);time.sleep(4)", "-l"]
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as proc:
+            if cancel:
+                stop.set()
+            with pytest.raises(limits.AssetLimit, match="закрытии" if cancel else "stdout"):
+                limits.collect(proc, args, 2, stop)
+            assert proc.poll() is not None
+    cache = tmp_path / "assets/revision"
+    stage = cache / "stage"
+    stage.mkdir(parents=True)
+    guard = limits.ExportBudget(cache, stage, 1024, stop)
+    with pytest.raises(limits.AssetLimit, match="закрытии"):
+        guard.finish()
+
+
+@pytest.mark.parametrize("route", ["agents", "effect"])
+def test_agent_and_sound_stop_before_retry(tmp_path, monkeypatch, route):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from vodcoach import asset_limits as limits
+    from vodcoach import viewmodel as vm
+
+    body = {**_game(tmp_path, monkeypatch), "extract": True, "weapon": "ak47"}
+    monkeypatch.setattr(limits, "MODEL_BYTES", 2048)
+    monkeypatch.setattr(limits, "EFFECT_BYTES", 2048)
+    original = subprocess.Popen
+    calls = []
+
+    def launch(args, **kw):
+        file = Path(args[args.index("-o") + 1])
+        calls.append(file)
+        return original([sys.executable, "-c", "import sys,time;open(sys.argv[1],'wb').write(bytes(3000));time.sleep(4)",
+                         str(file)], **kw)
+
+    def entries(cli, pak, filters, run):
+        name = "sounds/weapons/ak47/ak47_01.vsnd_c" if route == "effect" else filters[0]
+        return {name: 64}
+
+    monkeypatch.setattr(vm, "vpk_entries", entries)
+    with TestClient(create_app(Store(tmp_path / "db.sqlite"))) as c:
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "Popen", launch)
+            for _ in range(2):
+                response = c.post("/api/3d-viewer/" + route, json=body)
+                assert response.status_code == 422 and "Временный" in response.json()["detail"]
+        assert len(calls) == 2 and all(not p.parent.exists() for p in calls)
+        assert not list((tmp_path / "home/data/3d_agents").rglob("*.current"))
+
+
+def test_bounded_data_preserves_both_streams_and_checks_fast_exit(monkeypatch):
+    import subprocess
+    import sys
+    import threading
+
+    from vodcoach import asset_limits as limits
+
+    monkeypatch.setattr(limits, "DATA_BYTES", 131072)
+    monkeypatch.setattr(limits, "LOG_BYTES", 131072)
+    for count in (131072, 131073):
+        script = f"import sys;sys.stderr.buffer.write(b'e'*131072);sys.stdout.buffer.write(b'a'*{count})"
+        args = [sys.executable, "-c", script, "--block", "DATA"]
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as proc:
+            if count > limits.DATA_BYTES:
+                with pytest.raises(limits.AssetLimit, match="stdout"):
+                    limits.collect(proc, args, 3, threading.Event())
+            else:
+                assert limits.collect(proc, args, 3, threading.Event()) == ("a"*count, "e"*131072)

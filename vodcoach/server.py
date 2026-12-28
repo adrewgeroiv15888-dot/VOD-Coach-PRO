@@ -15,6 +15,7 @@ import time
 import uuid
 import wave
 from contextlib import asynccontextmanager
+from functools import partial
 from importlib.util import find_spec
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -26,12 +27,12 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, StrictBool
 
-from . import __version__, coach_evidence, llm
+from . import __version__, asset_limits, coach_evidence, llm
 from .ai_cache import AICache
 from .ai_cache import review_identity as _demo_ai_cache_identity
 from .captain import register as register_captain
 from .coach_library import CoachLibrary
-from .demo_files import DemoSizeLimitError, prepare_demo_file, require_disk
+from .demo_files import DemoSizeLimitError, prepare_demo_file
 from .jobs import JobBusy, JobManager
 from .local_training import LocalTrainingData
 from .paths import ensure_dirs, is_portable
@@ -306,6 +307,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             log.exception("Coach library retrieval failed")
             enriched["coach_method_references"] = []
         return enriched
+
+    @app.exception_handler(asset_limits.AssetLimit)
+    async def asset_limit_error(request, exc):
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
 
     @app.exception_handler(Exception)
     async def unhandled(request, exc):
@@ -673,12 +678,17 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             finally:
                 replay_parse_lock.release()
 
-    def _run_external_process(args: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
+    def _run_external_process(args: list[str], *, cwd: Path, timeout: int, asset=False, check=None) -> subprocess.CompletedProcess:
         if external_process_shutdown_event.is_set():
+            if asset:
+                raise asset_limits.AssetLimit("Экспорт отменён при закрытии приложения.")
             raise RuntimeError("Приложение завершает работу; запуск Source2Viewer отменён")
+        if check:
+            check()
+        pipes = {"bufsize": 0} if asset else {"text": True, "encoding": "utf-8", "errors": "replace"}
         process = subprocess.Popen(
             args, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+            stderr=subprocess.PIPE, **pipes,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         with external_process_lock:
@@ -687,9 +697,14 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             else:
                 external_processes.add(process)
         try:
-            stdout, stderr = process.communicate(timeout=timeout)
+            if asset:
+                stdout, stderr = asset_limits.collect(process, args, timeout, external_process_shutdown_event, check)
+            else:
+                stdout, stderr = process.communicate(timeout=timeout)
             return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
         except subprocess.TimeoutExpired as exc:
+            if asset:
+                raise asset_limits.AssetLimit("Не удалось дождаться остановки Source2Viewer.") from exc
             if process.poll() is None:
                 process.terminate()
             try:
@@ -868,6 +883,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                     "error": job.get("error", "")}
 
     from . import viewmodel as vm
+    run_asset = partial(_run_external_process, asset=True)
     ASSET_ERRORS = (ValueError, TypeError, KeyError, AttributeError, IndexError, OSError,
                     subprocess.SubprocessError, wave.Error, EOFError, struct.error, OverflowError)
     VIEWMODEL_FILES = {model + ".glb" for _, model, _, _ in vm.WEAPONS.values()}
@@ -907,13 +923,14 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 current = cache
             try:
                 if inspect_only:
-                    return {"source": vm.inventory(cli, pak, weapon, _run_external_process),
+                    return {"source": vm.inventory(cli, pak, weapon, run_asset),
                             "cached": list(result["clips"]) if result else []}
                 if req.extract and (not result or result["missing"]):
-                    require_disk(cache, 256 << 20)
                     with tempfile.TemporaryDirectory(dir=cache) as tmp:
                         stage = Path(tmp) / "export"
-                        fresh = vm.prepare(weapon, pak, stage, cli, _run_external_process)
+                        budget = asset_limits.ExportBudget(cache, Path(tmp), asset_limits.MODEL_BYTES, external_process_shutdown_event)
+                        fresh = vm.prepare(weapon, pak, stage, cli, partial(run_asset, check=budget.check))
+                        budget.finish()
                         if result and not set(fresh["clips"]) > set(result["clips"]):
                             raise ValueError("Нет новых совместимых клипов. Прежняя модель сохранена")
                         current = vm.publish(cache, stage, tag)
@@ -933,8 +950,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         pak, cache, cli = _local_assets(req)
         try:
             with source2viewer_lock:
-                require_disk(cache, 8 << 20)
-                sample = vm.sound_sample(req.weapon, pak, cache, cli, _run_external_process)
+                sample = vm.sound_sample(req.weapon, pak, cache, cli, run_asset, external_process_shutdown_event)
             return FileResponse(sample, media_type="audio/wav", headers={"Cache-Control": "no-store"})
         except ValueError as exc:
             raise HTTPException(422, str(exc)[:180]) from exc
@@ -1017,26 +1033,22 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             if not req.extract:
                 continue
             export_deadline = time.monotonic() + 180
-            require_disk(cache, 256 << 20)
             with tempfile.TemporaryDirectory(dir=cache) as tmp:
                 stage = Path(tmp) / "export"
                 stage.mkdir()
+                budget = asset_limits.ExportBudget(cache, Path(tmp), asset_limits.MODEL_BYTES, external_process_shutdown_event)
                 output = stage / f"{side}.glb"
                 last_error = "Модель не найдена в VPK или GLB без геометрии"
                 exported = False
                 # CS2 builds use both characters/models and agents/models.
                 paths = [candidate.replace("agents/", "characters/") for candidate in candidates]
-                with source2viewer_lock:
-                    entries = vm.vpk_entries(extractor, pak, list(candidates) + paths, _run_external_process)
+                run = partial(run_asset, check=budget.check)
+                entries = vm.vpk_entries(extractor, pak, list(candidates) + paths, run)
                 for model_path in list(candidates) + paths:
                     if model_path not in entries or entries[model_path] > 64 << 20:
                         continue
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
                         for animation_filter in (locomotion + ",death_chest_a", locomotion, "idle_rifle,walk_n_rifle,run_n_rifle,idle_crouch_rifle", "idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
-                            remaining = export_deadline - time.monotonic()
-                            if remaining <= 0:
-                                last_error = "Экспорт модели превысил общий лимит 3 минуты"
-                                break
                             output.unlink(missing_ok=True)
                             args = [
                                 str(extractor), "-i", str(pak), "-f", model_path, "-o", str(output), "-d",
@@ -1050,18 +1062,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                                 args.extend(["--gltf_animation_list", animation_filter])
                             if mesh_filter:
                                 args.extend(["--gltf_mesh_list", mesh_filter])
-                            try:
-                                with source2viewer_lock:
-                                    remaining = export_deadline - time.monotonic()
-                                    if remaining <= 0:
-                                        last_error = "Экспорт модели превысил общий лимит 3 минуты"
-                                        break
-                                    completed = _run_external_process(
-                                        args, cwd=extractor.parent, timeout=min(600, max(1, int(remaining)))
-                                    )
-                            except subprocess.TimeoutExpired:
-                                last_error = "Экспорт модели превысил лимит времени"
-                                continue
+                            remaining = export_deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise asset_limits.AssetLimit("Истекло время извлечения модели агента.")
+                            completed = run(args, cwd=extractor.parent, timeout=max(1, int(remaining)))
                             if (
                                 completed.returncode == 0 and output.is_file() and
                                 0 < output.stat().st_size <= 100 * 1024 * 1024 and
@@ -1088,6 +1092,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                     if side in available and not set(clips) > set(previous):
                         warnings.append(side.upper() + " · дополнительных совместимых клипов нет")
                         continue
+                    budget.finish()
                     dest = vm.publish(cache, stage, side)
                     available[side] = f"/api/3d-viewer/agents/{dest.name}/{side}.glb"
                     if any("death" in c.lower() for c in clips):
@@ -1104,7 +1109,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         if not agent_preparation_lock.acquire(blocking=False):
             raise HTTPException(409, "Экспорт моделей агентов уже выполняется. Дождитесь его завершения.")
         try:
-            return _prepare_3d_agents(req)
+            with source2viewer_lock:
+                return _prepare_3d_agents(req)
         except ASSET_ERRORS as exc:
             raise HTTPException(422, "Ошибка экспорта агентов. Проверьте VPK и свободное место") from exc
         finally:

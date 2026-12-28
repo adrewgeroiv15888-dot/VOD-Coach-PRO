@@ -7,6 +7,8 @@ import struct
 import uuid
 from pathlib import Path
 
+from . import asset_limits
+
 # model folder, model basename, animation folder, clip suffix
 WEAPONS = {
     "smoke grenade": (
@@ -338,7 +340,7 @@ for gun in ("ak47", "awp", "m4a1", "m4a4", "deagle", "glock", "usp", "mp9", "mac
                     rf"(?:{gun}[_-][0-9]+|(?:{gun}[_-])?(?:fire|single|shot|shoot)(?:[_-](?:single|shot|fire|close|[0-9]+))*[0-9]*)")
 
 
-def sound_sample(key, pak, cache, cli, run):
+def sound_sample(key, pak, cache, cli, run, shutdown=None):
     import tempfile
     import wave
 
@@ -361,16 +363,19 @@ def sound_sample(key, pak, cache, cli, run):
         except (ValueError, wave.Error, EOFError):
             if target.is_symlink():
                 raise ValueError("Недопустимый путь WAV") from None
-    entries = vpk_entries(cli, pak, [prefix], run)
-    candidates = sorted(path for path, size in entries.items() if 0 < size <= 4 << 20
-                        and re.fullmatch(re.escape(prefix) + pattern + r"\.vsnd_c", path))
-    if not candidates:
-        raise ValueError("Нет подходящего VSND в выбранной группе VPK")
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         folder = Path(tmp)
+        budget = asset_limits.ExportBudget(cache, folder, asset_limits.EFFECT_BYTES, shutdown)
+        entries = vpk_entries(cli, pak, [prefix], run)
+        candidates = sorted(path for path, size in entries.items() if 0 < size <= 4 << 20
+                            and re.fullmatch(re.escape(prefix) + pattern + r"\.vsnd_c", path))
+        if not candidates:
+            raise ValueError("Нет подходящего VSND в выбранной группе VPK")
         result = run([str(cli), "-i", str(pak), "-f", candidates[0], "-d", "-o", str(folder / target.name)],
-                     cwd=cli.parent, timeout=30)
+                     cwd=cli.parent, timeout=30, check=budget.check)
         if result.returncode:
             raise ValueError("Не удалось извлечь VSND")
-        validate(folder).replace(target)
+        checked = validate(folder)
+        budget.finish()
+        checked.replace(target)
     return target
