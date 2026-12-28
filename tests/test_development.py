@@ -49,6 +49,7 @@ def test_player_scoped_development_without_snapshot_io(tmp_path, monkeypatch):
             "INSERT INTO analyses(match_id,steamid,payload) VALUES(?,?,?)",
             (mid, sid, data),
         )
+    store.db.commit()
     monkeypatch.setattr(
         store, "_hydrate", lambda *_: (_ for _ in ()).throw(AssertionError())
     )

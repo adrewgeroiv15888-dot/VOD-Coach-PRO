@@ -384,21 +384,30 @@ class Store:
 
     def development(self, steamid: str) -> dict:
         from .coach_evidence import partial
-        from .development import project
+        from .development import cohorts, project
         from .engine import ANALYSIS_VERSION
 
-        # Use a single SQLite snapshot for both metrics and evidence. Only
-        # eligible reports consume the limit. Never hydrate replay sidecars here.
         matches = {}
         skipped = 0
         limit = 100
-        with self._lock:
-            rows = self.db.execute("""
-                SELECT match_id, analyzed_at, map_name, role_used, payload
-                FROM analyses WHERE steamid=?
-                ORDER BY analyzed_at DESC, match_id
-            """, (steamid,))
-            for row in rows:
+        scan_limit = 500
+        sql = """SELECT match_id, analyzed_at, map_name, role_used, payload
+                 FROM analyses WHERE steamid=? ORDER BY analyzed_at DESC, match_id LIMIT ?"""
+        # A separate WAL snapshot keeps projection and filesystem IO off the writer lock.
+        if self.path == ":memory:":
+            with self._lock:
+                snapshot = self.db.execute(sql, (steamid, scan_limit+1)).fetchall()
+            reader = None
+        else:
+            reader = sqlite3.connect(Path(self.path).resolve().as_uri() + "?mode=ro", uri=True)
+            reader.row_factory = sqlite3.Row
+        truncated = False
+        try:
+            rows = snapshot if reader is None else reader.execute(sql, (steamid, scan_limit+1))
+            for idx, row in enumerate(rows):
+                if idx == scan_limit:
+                    truncated = True
+                    break
                 try:
                     report = json.loads(row["payload"])
                     mid = row["match_id"]
@@ -412,7 +421,7 @@ class Store:
                     filename = report.get("_telemetry_file")
                     if filename and (
                         Path(filename).name != filename or "/" in filename or "\\" in filename
-                        or not (self.telemetry_dir / filename).is_file()
+                        or not self._sidecar_header(filename)
                     ):
                         skipped += 1
                         continue
@@ -420,16 +429,55 @@ class Store:
                     opening = stats.get("opening") or {}
                     matches[mid] = {
                         **project(report),
+                        "revision": self._report_revision(row),
+                        "telemetry": "unverified" if filename else "compact",
                         "match_id": mid, "steamid": steamid,
                         "analyzed_at": row["analyzed_at"], "map_name": row["map_name"],
-                        "role_used": row["role_used"], "adr": stats.get("adr"), "kd": stats.get("kd"),
+                        "role_used": row["role_used"], "adr": stats.get("adr") if stats.get("adr_status") in (None,"complete") else None, "kd": stats.get("kd"),
                         "openings": opening.get("wins"), "attempts": opening.get("attempts"),
                     }
                     if len(matches) == limit:
                         break
-                except (TypeError, ValueError, KeyError, AttributeError):
+                except (TypeError, ValueError, KeyError, AttributeError, OSError, OverflowError):
                     skipped += 1
-        return {"steamid": steamid, "matches": matches, "skipped": skipped, "limit": limit}
+        finally:
+            if reader is not None:
+                reader.close()
+        return {"steamid": steamid, "matches": matches, "skipped": skipped, "limit": limit,
+                "truncated": truncated, "scan_limit": scan_limit, "groups": cohorts(matches)}
+
+    def _sidecar_header(self, filename):
+        # Cheap rejection only. Never claim CRC/manifest validation on this path.
+        path = self.telemetry_dir / filename
+        if path.is_symlink() or not path.is_file() or path.stat().st_size < 20:
+            return False
+        with path.open("rb") as stream:
+            return stream.read(3) == b"\x1f\x8b\x08"
+
+    @staticmethod
+    def _report_revision(row):
+        return hashlib.sha256(f"{row['analyzed_at']}|{row['payload']}".encode()).hexdigest()
+
+    def development_proof(self, steamid, match_id, revision, kind, round_number, tick):
+        from .coach_evidence import partial
+        from .development import project
+
+        def snapshot():
+            with self._lock:
+                return self.db.execute("SELECT payload, analyzed_at FROM analyses WHERE steamid=? AND match_id=?",
+                                       (steamid, match_id)).fetchone()
+
+        row = snapshot()
+        if not row or self._report_revision(row) != revision:
+            return None
+        report = self._hydrate(row["payload"])
+        if partial(report) or report["steamid"] != steamid or report["match_id"] != match_id:
+            return None
+        if not any((e["kind"],e["round"],e["tick"]) == (kind,round_number,tick)
+                   for e in project(report)["evidence"]):
+            return None
+        current = snapshot()
+        return report if current and self._report_revision(current) == revision else None
 
     def list_analyses(self) -> list[dict]:
         with self._lock:
