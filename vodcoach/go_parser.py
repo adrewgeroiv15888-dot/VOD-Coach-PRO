@@ -240,6 +240,10 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     snapshot_interval = max(1, round(tick_rate / 8))
     last_snapshot_tick_by_round = {}
     sampled_ticks_by_round = {}
+    recorded = {str(p.get("SteamID")) for p in data.get("Players") or []}
+    # The controller feed can include warm-up, spectators and freeze-only
+    # stand-ins that never took part in a live round. Retain real substitutes.
+    live_ids = set(recorded)
     for frame in frames:
         sid = str(frame.get("SteamID") or "")
         if not sid or sid == "0":
@@ -249,6 +253,10 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         rd = round_for_tick(tick)
         if rd is None:
             continue
+        if not _side(frame.get("Team")):
+            continue
+        if tick >= (rd.freeze_end_tick or rd.start_tick):
+            live_ids.add(sid)
         micro_frames.append({
             "round": rd.num, "tick": tick, "steamid": sid,
             "x": float(frame.get("X") or 0), "y": float(frame.get("Y") or 0),
@@ -297,7 +305,12 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         team = _side(raw.get("Team"))
         players[sid] = {"name": str(raw.get("Name") or sid), "team": team,
                         "user_id": None}
+    if frame_by_player.keys() - live_ids:
+        snapshots = [s for s in snapshots if s["steamid"] in live_ids]
+        micro_frames = [s for s in micro_frames if s["steamid"] in live_ids]
     for sid, player_frames in frame_by_player.items():
+        if sid not in live_ids:
+            continue
         # Some demos leave disconnected participants unassigned in the final
         # scoreboard. Recover their stable team identity from their last
         # recorded in-game side so opponent contribution is not silently lost.
@@ -314,8 +327,9 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     # Anchor A to the initial T roster. Returning players vote on orientation
     # before assigning substitutes, including during overtime and reconnects.
     rosters = {}
+    live_start = {rd.num: rd.freeze_end_tick or rd.start_tick for rd in rounds}
     for snap in snapshots:
-        if snap["side"]:
+        if snap["side"] and snap["tick"] >= live_start[snap["round"]]:
             rosters.setdefault(snap["round"], {}).setdefault(snap["steamid"], snap["side"])
     for number in sorted(rosters):
         roster = rosters[number]

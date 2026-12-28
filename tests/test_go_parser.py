@@ -407,3 +407,15 @@ def test_current_freeze_inventory_not_previous_freeze_or_spending(tmp_path):
     assert not _to_match(raw, tmp_path / "missing.dem", "m").econ
     rd["PlayerBuys"][0].update(EquipmentValue=5000, SteamID=2)
     assert not _to_match(raw, tmp_path / "duplicate.dem", "m").econ
+
+
+def test_roster_excludes_warmup_and_freeze_only_but_keeps_live_replacement():
+    data = _sample()
+    template = data["PlayerFrames"][0]
+    for sid, tick, team in [(101, 80, 2), (102, 110, 3), (103, 140, 1),
+                            (104, 160, 3), (104, 175, 3)]:
+        data["PlayerFrames"].append(dict(template, SteamID=sid, Tick=tick, Team=team))
+    match = _to_match(data, "roster.dem", "mid")
+    assert set(match.players) == {str(p["SteamID"]) for p in data["Players"]} | {"104"}
+    assert {s["steamid"] for s in match.map_snapshots} == set(match.players)
+    assert len(match.kills) == 1

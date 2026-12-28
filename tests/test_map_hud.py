@@ -154,3 +154,21 @@ frame.contentDocument=null;
 returnFromViewer();
 assert.equal(reset,2);
 """, text=True, check=True, timeout=10)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_roster_uses_one_frame_at_side_switch_and_rejoin():
+    html = (ROOT / "vodcoach/web/index.html").read_text(encoding="utf-8")
+    helpers = html[html.index("function openingRoster"):html.index("function showRound(n)")]
+    side = html[html.index("function normMatchSide"):html.index("function buildMatchTeamContext")]
+    assert "fullFrame=frameRoster(fullFrame)" in html
+    subprocess.run(["node", "-"], input=side + helpers + """
+const assert=require("node:assert/strict");
+const row=(steamid,tick,side="T")=>({steamid,tick,side});
+const initial=[1,2,3,4,5].map(id=>row(id,40));
+const later=[2,3,4,5,6].map(id=>row(id,80));
+const all=[row(7,30),...later,...initial,row(5,40),row(8,40,"spectator")];
+assert.deepEqual(openingRoster(all,35).map(x=>x.steamid),[1,2,3,4,5]);
+assert.deepEqual(frameRoster(later).map(x=>x.steamid),[2,3,4,5,6]);
+assert.equal(frameRoster([...later,row(7,80)]).length,6);
+""", text=True, check=True, timeout=10)

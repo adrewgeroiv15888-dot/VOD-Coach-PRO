@@ -731,23 +731,33 @@ function frameIndexAtTick(targetTick){if(!frameTicks.length)return 0;let lo=0,hi
 function setReplayElapsed(seconds){const slider=$("#tickSlider"),duration=Number(slider.max)||0;const elapsed=Math.max(0,Math.min(duration,seconds));replaySeconds=elapsed;slider.value=String(elapsed);frameTick=frameIndexAtTick(replayRoundStart+elapsed*replayTickRate);drawMap()}
 for(const mapViewport of [$("#mapInner")?.parentElement,$("#mapInnerLower")?.parentElement])if(mapViewport){mapViewport.addEventListener("wheel",e=>{if(!document.getElementById("page-replay")||document.getElementById("page-replay").classList.contains("hidden"))return;e.preventDefault();zoomReplay2D(e.deltaY<0?1.18:1/1.18)},{passive:false});mapViewport.addEventListener("pointerdown",e=>{if(e.button!==0||replayZoom<=1||e.target.closest?.(".map-dot"))return;replayDrag={x:e.clientX-replayPanX,y:e.clientY-replayPanY};mapViewport.setPointerCapture?.(e.pointerId)});mapViewport.addEventListener("pointermove",e=>{if(!replayDrag)return;replayPanX=e.clientX-replayDrag.x;replayPanY=e.clientY-replayDrag.y;applyReplayZoom()});mapViewport.addEventListener("pointerup",()=>{replayDrag=null});mapViewport.addEventListener("pointercancel",()=>{replayDrag=null})}
 $("#zoomIn2d").onclick=()=>zoomReplay2D(1.25);$("#zoomOut2d").onclick=()=>zoomReplay2D(0.8);
+function openingRoster(snaps,freezeTick){
+ // One simultaneous observation. A later replacement is not a sixth starter.
+ let first=Infinity;
+ for(const p of snaps)if(p.tick>=freezeTick&&p.tick<first)first=p.tick;
+ return frameRoster(snaps.filter(p=>p.tick===first));
+}
+function frameRoster(rows){
+ const byId=new Map();
+ for(const p of rows){
+   const id=String(p.steamid||"");
+   if(id&&id!=="0"&&normMatchSide(p.side))byId.set(id,p);
+ }
+ return [...byId.values()];
+}
 function showRound(n){
  roundNum=n;resetReplayZoom();$$(".round").forEach(b=>b.classList.toggle("active",Number(b.dataset.round)===n));
  const r=(analysis.rounds||[]).find(x=>Number(x.round)===n)||{},kills=(analysis.kills||[]).filter(k=>Number(k.round)===n),nades=(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===n),names=analysis.players||{},ctx=buildMatchTeamContext(),freezeTick=Number(r.freeze_end_tick??r.start_tick??0),rate=Number(analysis.tick_rate)||64;
  const pname=id=>names[id]?.name||names[String(id)]?.name||id||"Неизвестный игрок",clock=t=>{const sec=Math.max(0,115-Math.floor((Number(t)-freezeTick)/rate));return String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0")};
- const snaps=snapshotsByRound.get(n)||[],latest=new Map();for(const x of snaps){const key=String(x.steamid),prev=latest.get(key);if(!prev||Number(x.tick)>Number(prev.tick))latest.set(key,x)}
- const roster=[...latest.values()],sideA=ctx.sideAByRound.get(n),labelForSide=side=>{if(!sideA)return side==="T"?"Террористы":"Спецназ";return side===sideA?ctx.labelA:ctx.labelB},ct=roster.filter(x=>normSideForTrend(x.side)==="ct"),tt=roster.filter(x=>normSideForTrend(x.side)==="t"),winner=normSideForTrend(r.winner_side);
+ const snaps=snapshotsByRound.get(n)||[];
+ const roster=openingRoster(snaps,freezeTick),sideA=ctx.sideAByRound.get(n),labelForSide=side=>{if(!sideA)return side==="T"?"Террористы":"Спецназ";return side===sideA?ctx.labelA:ctx.labelB},ct=roster.filter(x=>normSideForTrend(x.side)==="ct"),tt=roster.filter(x=>normSideForTrend(x.side)==="t"),winner=normSideForTrend(r.winner_side);
  const result=typeof r.won==="boolean"?(r.won?"Ты выиграл раунд":"Ты проиграл раунд"):(winner&&sideA?(winner===sideA?ctx.labelA:ctx.labelB)+" выиграла раунд":"Результат для выбранного игрока неизвестен");
  const teamList=(label,items,cls)=>'<div class="round-team '+cls+'"><b>'+esc(label)+' · '+items.length+'</b><div>'+items.map(x=>'<span>'+esc(x.name||pname(x.steamid))+'</span>').join("")+'</div></div>';
  const economy='<details class="round-economy"><summary>Подробная закупка каждого игрока</summary>'+roundBuyDetailsHtml(n,ctx)+'</details>';
  // Reconstruct the round's man-advantage timeline from observed alive snapshots and kill events.
  // If a side's starting roster cannot be established, leave its count unknown instead of assuming 5v5.
- const firstFrameByPlayer=new Map();
- for(const snap of snaps.filter(x=>Number(x.tick)>=freezeTick).sort((a,b)=>Number(a.tick)-Number(b.tick))){
-  const id=String(snap.steamid);if(!firstFrameByPlayer.has(id))firstFrameByPlayer.set(id,snap);
- }
  const aliveStart={t:0,ct:0};
- for(const snap of firstFrameByPlayer.values()){const side=normSideForTrend(snap.side);if(side&&snapshotAlive(snap))aliveStart[side]++}
+ for(const snap of roster){const side=normSideForTrend(snap.side);if(side&&snapshotAlive(snap))aliveStart[side]++}
  const aliveKnown={t:aliveStart.t>0,ct:aliveStart.ct>0};
  const alive={t:aliveKnown.t?aliveStart.t:null,ct:aliveKnown.ct?aliveStart.ct:null};
  const orderedKills=kills.filter(k=>k.is_duel!==false).slice().sort((a,b)=>Number(a.tick||0)-Number(b.tick||0));
@@ -762,14 +772,13 @@ function showRound(n){
  const firstContactHtml=firstContact?'<p class="muted small">Первый зарегистрированный фраг: <b>'+esc(pname(firstContact.attacker))+'</b> убил <b>'+esc(pname(firstContact.victim))+'</b> ('+esc(clock(firstContact.tick))+'). Это начало kill timeline, а не доказательство правильности или ошибки решения.</p>':'<p class="muted small">В раунде нет зарегистрированных kill events.</p>';
  const roundFlags=(r.flags||[]).length?'<p class="muted small">Метки раунда: '+esc(r.flags.join(" · "))+'</p>':'';
  $("#roundDetails").innerHTML='<div class="divider"></div><b>Раунд '+n+'</b><p class="muted small">Результат: <b>'+esc(result)+'</b> · причина: '+esc(r.win_reason||"не определена")+'</p>'+roundFlags+economy+'<div class="round-teams">'+teamList(labelForSide("T"),tt,"team-t")+teamList(labelForSide("CT"),ct,"team-ct")+'</div><h3>Как менялась численность</h3>'+firstContactHtml+(aliveKnown.t&&aliveKnown.ct?'<p class="muted small">Состав на первых доступных живых снапшотах после freeze time: T '+aliveStart.t+' · CT '+aliveStart.ct+'.</p>':'<p class="muted small">Начальная численность не показана: в DEM нет надёжного снапшота обеих сторон после freeze time.</p>')+(killTimeline||'<div class="empty">Нет последовательности убийств для реконструкции преимущества.</div>')+'<h3>Utility по раунду</h3>'+nades.map(g=>'<div class="evidence"><b>'+esc(g.type||"Граната")+' · '+esc(g.player||pname(g.thrower_steamid))+'</b><p>'+esc(clock(g.start_tick))+' · точек траектории: '+(g.points||[]).length+'</p></div>').join("");
- if(snaps.length){replaySnapshots=snaps;snapshotsByTick=new Map();for(const row of replaySnapshots){const tick=Number(row.tick);if(!Number.isFinite(tick))continue;if(!snapshotsByTick.has(tick))snapshotsByTick.set(tick,[]);snapshotsByTick.get(tick).push(row)}roundRoster=new Map();roundDeaths=new Map();
+ if(snaps.length){replaySnapshots=snaps;snapshotsByTick=new Map();for(const row of replaySnapshots){const tick=Number(row.tick);if(!Number.isFinite(tick))continue;if(!snapshotsByTick.has(tick))snapshotsByTick.set(tick,[]);snapshotsByTick.get(tick).push(row)}roundDeaths=new Map();
  for(const k of analysis.kills||[])if(Number(k.round)===roundNum)roundDeaths.set(String(k.victim),Number(k.tick));
  for(const [tick,rows] of snapshotsByTick){
   const unique=new Map();
   for(const row of rows){
    const id=String(row.steamid||"");if(!id||id==="0")continue;
    unique.set(id,row);
-   if(!roundRoster.has(id))roundRoster.set(id,{steamid:id,name:row.name,side:row.side,missing:true,is_alive:false});
   }
   snapshotsByTick.set(tick,[...unique.values()]);
  }
@@ -929,14 +938,13 @@ async function setupReplay(){stopReplay2D();if(!analysis)return;$("#replayTitle"
  btn.setAttribute("aria-current",current?"step":"false");
  if(current&&btn.offsetWidth)btn.parentElement.scrollLeft=btn.offsetLeft-btn.parentElement.clientWidth/2+btn.offsetWidth/2;
 }
-replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound.get(Number(roundNum))||[]);snapshotsByTick=new Map();for(const row of replaySnapshots){const tick=Number(row.tick);if(!Number.isFinite(tick))continue;if(!snapshotsByTick.has(tick))snapshotsByTick.set(tick,[]);snapshotsByTick.get(tick).push(row)}roundRoster=new Map();roundDeaths=new Map();
+replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound.get(Number(roundNum))||[]);snapshotsByTick=new Map();for(const row of replaySnapshots){const tick=Number(row.tick);if(!Number.isFinite(tick))continue;if(!snapshotsByTick.has(tick))snapshotsByTick.set(tick,[]);snapshotsByTick.get(tick).push(row)}roundDeaths=new Map();
  for(const k of analysis.kills||[])if(Number(k.round)===roundNum)roundDeaths.set(String(k.victim),Number(k.tick));
  for(const [tick,rows] of snapshotsByTick){
   const unique=new Map();
   for(const row of rows){
    const id=String(row.steamid||"");if(!id||id==="0")continue;
    unique.set(id,row);
-   if(!roundRoster.has(id))roundRoster.set(id,{steamid:id,name:row.name,side:row.side,missing:true,is_alive:false});
   }
   snapshotsByTick.set(tick,[...unique.values()]);
  }
@@ -965,7 +973,7 @@ replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound.get(Number(roundNu
  }
  $("#mapDataNote").textContent="Радар загружен, позиционные снимки отсутствуют.";
 }
-let roundRoster=new Map(),roundDeaths=new Map();
+let roundDeaths=new Map();
 function currentFrame(){if(!frameTicks.length)return[];const idx=Math.max(0,Math.min(frameTick,frameTicks.length-1)),lo=Math.floor(idx),hi=Math.min(frameTicks.length-1,lo+1),t0=frameTicks[lo],t1=frameTicks[hi],alpha=idx-lo,a=snapshotsByTick.get(t0)||[],b=new Map((snapshotsByTick.get(t1)||[]).map(x=>[String(x.steamid),x]));return a.map(x=>{const y=b.get(String(x.steamid));const death=roundDeaths.get(String(x.steamid));
  if(death!=null&&death<=t0+(t1-t0)*alpha)return {...x,is_alive:false,health:0};
  if(!y||!alpha||t1-t0>replayTickRate*.5||x.side!==y.side||
@@ -1123,9 +1131,7 @@ function drawSmoke(svg,round,tick,project,scale,width,floor){
  }
 }
 function drawGlobalHud(fullFrame,snap,freezeTick){
- const byId=new Map(fullFrame.map(p=>[String(p.steamid),p]));
- for(const [id,p] of roundRoster)if(!byId.has(id))byId.set(id,p);
- fullFrame=[...byId.values()];
+ fullFrame=frameRoster(fullFrame);
  const living=fullFrame.filter(snapshotAlive),focus=fullFrame.find(x=>String(x.steamid)===String(replaySelected??selected)),aliveT=living.filter(x=>normSideForTrend(x.side)==="t").length,aliveCT=living.filter(x=>normSideForTrend(x.side)==="ct").length;
  const score=replaySideScore(roundNum,snap,fullFrame),elapsed=Math.max(0,(snap-freezeTick)/(Number(analysis.tick_rate)||64)),remaining=Math.max(0,115-Math.floor(elapsed)),bombEvents=(analysis.bomb_events||[]).filter(e=>Number(e.round)===Number(roundNum)&&Number(e.tick)<=snap).sort((a,b)=>Number(a.tick)-Number(b.tick)),lastPlant=[...bombEvents].reverse().find(e=>String(e.event_type||"").toLowerCase()==="planted"),bombEnd=lastPlant?bombEvents.find(e=>Number(e.tick)>Number(lastPlant.tick)&&["defused","exploded"].includes(String(e.event_type||"").toLowerCase())):null,bombSeconds=Math.max(1,Number(analysis.bomb_time_seconds)||40),bombRemaining=lastPlant&&!bombEnd?Math.max(0,bombSeconds-Math.floor((snap-Number(lastPlant.tick))/(Number(analysis.tick_rate)||64))):null,bombStatus=bombEnd?String(bombEnd.event_type).toLowerCase():null,clock=bombRemaining!=null?String(Math.floor(bombRemaining/60)).padStart(2,"0")+":"+String(bombRemaining%60).padStart(2,"0"):bombStatus==="defused"?"DEFUSED":bombStatus==="exploded"?"BOOM":String(Math.floor(remaining/60)).padStart(2,"0")+":"+String(remaining%60).padStart(2,"0"),roster=side=>fullFrame.filter(p=>normSideForTrend(p.side)===side).sort((a,b)=>String(a.steamid).localeCompare(String(b.steamid))).map(p=>{
  const equipment=[...new Set([p.active_weapon,p.inventory].filter(Boolean))].join(" · ")||"—";
