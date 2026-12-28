@@ -430,7 +430,14 @@
       a.rounds.every((r,i) => r.round === i+1 && typeof r.won === "boolean");
     const legacy = a.analysis_version !== REPORT_VERSION
       ? note("Устаревшая статистика. Если есть исходная DEM, открой историю, выбери «Импорт заново» и того же игрока.") : "";
-    return legacy + note((complete ? "K/D/A и ADR · табло CS2 на последнем round_end." :
+    const ps = a.personal_stats || {};
+    const audit = ps.adr_source === "scoreboard" ? note(
+      "Табло CS2 · A " + fmt(ps.assists) + " · ADR = " + fmt(ps.damage_total) + " / " +
+      fmt(ps.rounds_played) + " = " + fmt(ps.adr) + ". По событиям парсера · A " +
+      fmt(ps.event_assists) + ", урон " + fmt(ps.event_damage_total) +
+      ". Флеш-ассисты отдельно не прибавляются. Правила FACEIT могут отличаться."
+    ) : "";
+    return legacy + audit + note((complete ? "K/D/A и ADR · табло CS2 на последнем round_end." :
       "Неполная статистика · полные данные табло и раундов у " + reported.length +
       " из " + rows.length + " игроков. Значения без табло рассчитаны по событиям и не подтверждены.") +
       (standardFinish ? "" : " Завершение MR12 не подтверждено. Показаны записанные раунды.") +

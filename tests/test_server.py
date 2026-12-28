@@ -571,7 +571,7 @@ def test_statistics_revision_reimport(tmp_path):
     assert wait(c, c.post("/api/analyze", json=req).json()["job_id"])["status"] == "done"
     row = history()
     report = c.get(url).json()
-    assert row["version"] == report["analysis_version"] == ANALYSIS_VERSION == 3
+    assert row["version"] == report["analysis_version"] == ANALYSIS_VERSION == 4
     assert row["adr"] == report["personal_stats"]["adr"] != 999
     assert row["kd"] == report["personal_stats"]["kd"] != 99
     assert store.db.execute("SELECT note FROM private_notes WHERE match_id=?", (mid,)).fetchone()[0] == "keep"

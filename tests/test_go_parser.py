@@ -367,3 +367,21 @@ def test_recorded_smoke_survives_estimate_until_exclusive_expiry(tmp_path):
     assert [probe(t) for t in (start - 1, start, late, expiry - 1, expiry, late)] == [
         None, start, start, start, None, start]
     assert probe(late, rnd=2) is None
+
+
+def test_scoreboard_numerator_and_assists_do_not_mix_with_combat(tmp_path):
+    from vodcoach.engine import analyze
+    raw = _sample()
+    row = raw["Players"][0]
+    row.update(Assists=2, FlashAssists=1, RoundsPlayed=1,
+               Board={"Tick": 182, "Kills": 1, "Deaths": 0, "Assists": 1, "Damage": 90})
+    match = _to_match(raw, tmp_path / "offline.dem", "mid")
+    sid = str(row["SteamID"])
+    match.damage_events = [
+        {"fields": {"attacker_steamid": sid, "attacker_side": "T", "victim_side": side,
+                    "dmg_health_raw": 110, "dmg_health": 42, "dmg_health_taken": 42}} for side in ("CT", "T")
+    ]
+    ps = analyze(match, sid).to_dict()["personal_stats"]
+    assert ps["adr_source"] == "scoreboard"
+    assert ps["damage_total"] == ps["adr"] == 90
+    assert (ps["event_damage_total"], ps["event_assists"], ps["assists"]) == (42, 2, 1)

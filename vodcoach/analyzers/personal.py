@@ -629,9 +629,14 @@ def build_personal_stats(match, sid: str) -> dict:
         "adr": adr,
         "adr_status": ("not_calculated" if not played_rounds else "unavailable") if adr is None
                       else "complete" if adr_from_parser and rounds_played_value else "partial",
-        "damage_total": round(damage_total, 1) if damage_rows else None,
+        # Keep the numerator and assists from the same source as the displayed ADR.
+        # Combat totals can differ from CS2 scoring (including post-round hits).
+        "damage_total": board["total_damage"] if board else round(damage_total, 1) if damage_rows else None,
+        "event_damage_total": round(damage_total, 1) if damage_rows else None,
+        "event_assists": match.player_stats.get(sid, {}).get("assists"),
+        "scoreboard_tick": board.get("scoreboard_tick"),
         "damage_events_used": damage_rows,
-        "adr_source": ("parser_stats" if adr_from_parser else
+        "adr_source": ("scoreboard" if board else "parser_stats" if adr_from_parser else
                        "player_hurt" if adr is not None else "unavailable"),
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,

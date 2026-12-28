@@ -12,7 +12,7 @@ from .analyzers.team import analyze_team
 from .evidence_timeline import build_evidence_timeline
 from .models import Finding, Match, Role
 
-ANALYSIS_VERSION = 3  # CS2 round-end scoreboard and fractional KAST (parser cache v14).
+ANALYSIS_VERSION = 4  # Separate scoreboard numerators from event measurements.
 
 
 @dataclass
