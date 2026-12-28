@@ -13,13 +13,13 @@ from . import __version__
 from .demo_files import check_json, write_job_json
 from .models import Econ, Kill, Match, Round
 
-CACHE_VERSION = 19
+CACHE_VERSION = 20
 KEEP = 5
 log = logging.getLogger("vodcoach.cache")
 
 
 def _parser_version() -> str:
-    return "demoinfocs-golang-v5-json-v16-freeze-inventory"
+    return "demoinfocs-golang-v5-json-v17-health-ledger"
 
 
 def _key(path: str) -> str:

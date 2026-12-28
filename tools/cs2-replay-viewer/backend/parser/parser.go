@@ -64,6 +64,7 @@ func readBoard(p *common.Player, tick int) *scoreboardRow {
 }
 
 type PlayerInfo struct {
+	DamageAudit             *damageAudit
 	Board                   *scoreboardRow
 	KASTRounds              int
 	StatsAvailable          bool
@@ -151,6 +152,8 @@ type ShotEvent struct {
 }
 
 type DamageEvent struct {
+	HealthBefore             *int
+	ReportedTaken            int
 	HealthAfter              int
 	AttackerTeam, VictimTeam int
 
@@ -434,6 +437,8 @@ func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWi
 }
 
 type frameRecorder struct {
+	health       map[*common.Player]int
+	postEnd      int
 	board        map[uint64]*scoreboardRow
 	bots         map[*common.Player]uint64
 	participants map[uint64]PlayerInfo
@@ -501,7 +506,13 @@ type pendingEquipmentDrop struct {
 	z        float64
 }
 
+type damageAudit struct {
+	Live, Capped, Post, UnknownLive, UnknownPost int
+	PostAssists                                  int
+}
+
 type playerStatTracker struct {
+	audit                   damageAudit
 	kills                   int
 	deaths                  int
 	assists                 int
@@ -546,8 +557,25 @@ func opposingSides(a, b common.Team) bool {
 	return (a == common.TeamTerrorists && b == common.TeamCounterTerrorists) || (b == common.TeamTerrorists && a == common.TeamCounterTerrorists)
 }
 
+// A recorded enemy flash assist can accompany a world/self death. It does
+// not award a kill, and an assister must never be the killer or victim.
+func (r *frameRecorder) validAssist(e events.Kill) bool {
+	if e.Victim == nil || e.Assister == nil || r.playerID(e.Assister) == 0 ||
+		!opposingSides(e.Assister.Team, e.Victim.Team) || r.playerID(e.Assister) == r.playerID(e.Victim) || r.playerID(e.Assister) == r.playerID(e.Killer) {
+		return false
+	}
+	return (e.Killer != nil && r.playerID(e.Killer) != 0 && e.Killer.Team == e.Assister.Team) ||
+		(e.AssistedFlash && (e.Killer == nil || r.playerID(e.Killer) == r.playerID(e.Victim)))
+}
+
 func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
-	if r.currentRound == nil || e.Victim == nil || r.playerID(e.Victim) == 0 {
+	if e.Victim == nil || r.playerID(e.Victim) == 0 {
+		return
+	}
+	if r.currentRound == nil {
+		if r.postEnd > 0 && p.CurrentFrame() <= r.postEnd && r.validAssist(e) {
+			r.ensureStats(r.playerID(e.Assister)).audit.PostAssists++
+		}
 		return
 	}
 	tick := p.CurrentFrame()
@@ -631,7 +659,7 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		r.roundStats[roundNum].deaths[r.playerID(e.Victim)] = true
 	}
 
-	if enemyKill && e.Assister != nil && r.playerID(e.Assister) != 0 && e.Assister.Team == e.Killer.Team && r.playerID(e.Assister) != r.playerID(e.Killer) {
+	if r.validAssist(e) {
 		kill.AssisterSteamID = r.playerID(e.Assister)
 		r.ensureStats(r.playerID(e.Assister)).assists++
 		if e.AssistedFlash {
@@ -715,6 +743,8 @@ func (r *frameRecorder) rollbackIncompleteRound() {
 
 func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 	r.rollbackIncompleteRound()
+	r.health = nil
+	r.postEnd = 0
 	r.resetSmoke(p.CurrentFrame())
 	if p.GameState().IsWarmupPeriod() {
 		r.currentRound = nil
@@ -815,6 +845,7 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 		}
 	}
 	r.currentRound.EndTick = tick + secondsToTicks(7, p)
+	r.postEnd = r.currentRound.EndTick
 	r.rememberCurrentlyDroppedEquipment(p)
 	r.closeDroppedEquipment(r.currentRound.EndTick)
 	r.closeDroppedDefuseKits(r.currentRound.EndTick)
@@ -915,6 +946,7 @@ func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 		clear(r.roundPlayers)
 	}
 	r.currentRound.FreezetimeEndTick = p.CurrentFrame()
+	r.health = make(map[*common.Player]int)
 	r.captureBuys(p)
 }
 
@@ -950,6 +982,11 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 			continue
 		}
 		r.roundPlayers[r.playerID(player)] = true
+		if r.health != nil {
+			if _, ok := r.health[player]; !ok && player.Health() > 0 {
+				r.health[player] = player.Health()
+			}
+		}
 		buy := PlayerBuy{
 			SteamID: r.playerID(player), Name: player.Name, Team: team,
 			Money: player.Money(), Spent: spent, EquipmentValue: value,
@@ -1598,10 +1635,27 @@ func (r *frameRecorder) recordBombEvent(eventType string, player *common.Player,
 	})
 }
 
+// dmg_health is an integer event field. Successive remaining-HP readings
+// can differ by one more point. Do not assign arbitrary gaps to this hit.
+func (r *frameRecorder) observeHurt(e events.PlayerHurt) (int, *int) {
+	if r.health == nil || e.Player == nil {
+		return e.HealthDamageTaken, nil
+	}
+	before, known := r.health[e.Player]
+	r.health[e.Player] = e.Health // include world, self and friendly hits
+	loss := before - e.Health
+	if !known || before <= 0 || e.Health < 0 || e.HealthDamage < 0 || loss <= 0 ||
+		loss < min(before, e.HealthDamage) || loss > e.HealthDamage+1 {
+		return e.HealthDamageTaken, nil
+	}
+	return loss, &before
+}
+
 func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parser) {
 	if r.isRecordingInitialRound() && e.Weapon != nil && e.Weapon.Type != common.EqKnife && e.Weapon.Type != common.EqWorld {
 		r.markInitialRoundNonKnife()
 	}
+	taken, before := r.observeHurt(e)
 	if e.Attacker == nil || e.Player == nil {
 		if e.Attacker == nil && e.Player != nil && e.HealthDamage > 0 && isFallDamage(e) {
 			pos := e.Player.Position()
@@ -1609,7 +1663,19 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 		}
 		return
 	}
-	if r.currentRound == nil || r.playerID(e.Attacker) == 0 || r.playerID(e.Player) == 0 || e.HealthDamageTaken <= 0 {
+	if r.playerID(e.Attacker) == 0 || r.playerID(e.Player) == 0 || taken <= 0 {
+		return
+	}
+	if r.currentRound == nil {
+		// Post-score damage is separate from combat, assists and utility.
+		if r.postEnd > 0 && p.CurrentFrame() <= r.postEnd && opposingSides(e.Attacker.Team, e.Player.Team) {
+			a := &r.ensureStats(r.playerID(e.Attacker)).audit
+			if before != nil {
+				a.Post += taken
+			} else {
+				a.UnknownPost++
+			}
+		}
 		return
 	}
 	// Same-tick shotgun pellets have different remaining HP.
@@ -1629,19 +1695,25 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 	r.damageEvents = append(r.damageEvents, DamageEvent{
 		Tick: p.CurrentFrame(), AttackerSteamID: r.playerID(e.Attacker),
 		VictimSteamID: r.playerID(e.Player), Weapon: weapon,
-		DamageHealth: e.HealthDamage, DamageHealthTaken: e.HealthDamageTaken,
+		DamageHealth: e.HealthDamage, DamageHealthTaken: taken, HealthBefore: before, ReportedTaken: e.HealthDamageTaken,
 		DamageArmor: e.ArmorDamage, HealthAfter: e.Health, AttackerTeam: int(e.Attacker.Team), VictimTeam: int(e.Player.Team),
 	})
-	r.damageMap[r.playerID(e.Attacker)][r.playerID(e.Player)] += e.HealthDamageTaken
+	r.damageMap[r.playerID(e.Attacker)][r.playerID(e.Player)] += taken
 	stats := r.ensureStats(r.playerID(e.Attacker))
 	// ADR and utility damage are enemy-impact metrics; friendly fire is retained
 	// in the raw damage event stream but excluded from these aggregates.
 	if opposingSides(e.Attacker.Team, e.Player.Team) {
-		stats.totalDamage += e.HealthDamageTaken
+		stats.totalDamage += taken
+		stats.audit.Capped += e.HealthDamageTaken
+		if before == nil {
+			stats.audit.UnknownLive++
+		} else {
+			stats.audit.Live += taken
+		}
 		if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
 			e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
-			stats.utilityDamage += e.HealthDamageTaken
-			r.ensureStats(r.playerID(e.Player)).utilityDamageTaken += e.HealthDamageTaken
+			stats.utilityDamage += taken
+			r.ensureStats(r.playerID(e.Player)).utilityDamageTaken += taken
 		}
 	}
 }
@@ -2469,6 +2541,7 @@ func (info *PlayerInfo) applyStats(stats *playerStatTracker) {
 		return
 	}
 	info.StatsAvailable = true
+	info.DamageAudit = &stats.audit
 	info.Assists = stats.assists
 	info.Kills = stats.kills
 	info.Deaths = stats.deaths

@@ -409,7 +409,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         # The parser version belongs in the cache filename so format changes invalidate old data.
         if not re.fullmatch(r"[0-9a-f]{16}", match_id):
             raise HTTPException(400, "Некорректный match_id")
-        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v12.pb"
+        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v13.pb"
 
     def usable_replay(path: Path) -> bool:
         return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
@@ -445,8 +445,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 source = next((path for path in store.demo_sources(req.match_id)
                                if Path(path).is_file()), "")
             if not source:
-                # Wire-compatible offline exports only. Never promote them to v12.
-                for version in (11, 10, 9, 8, 7):
+                # Wire-compatible offline exports only. Never promote them to v13.
+                for version in (12, 11, 10, 9, 8, 7):
                     older = cached.with_name(f"replay-{req.match_id}-v{version}.pb")
                     if usable_replay(older):
                         return cached_replay(req.match_id, older)
@@ -515,7 +515,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             return FileResponse(
                 cached, media_type="application/octet-stream",
                 headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS",
-                         "X-VOD-Replay-Version": "v12", "X-VOD-Replay-Stale": "false",
+                         "X-VOD-Replay-Version": "v13", "X-VOD-Replay-Stale": "false",
                          "X-VOD-Match-ID": match_id},
             )
         except subprocess.TimeoutExpired as e:

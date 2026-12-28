@@ -12,7 +12,7 @@ from .analyzers.team import analyze_team
 from .evidence_timeline import build_evidence_timeline
 from .models import Finding, Match, Role
 
-ANALYSIS_VERSION = 4  # Separate scoreboard numerators from event measurements.
+ANALYSIS_VERSION = 5  # Observed HP deltas and separate post-score evidence.
 
 
 @dataclass

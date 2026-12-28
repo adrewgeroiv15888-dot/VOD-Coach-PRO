@@ -433,6 +433,22 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 "flash_assists": _metric(stats.get("FlashAssists")),
             }
 
+            # Keep scoring and combat evidence separate when display_stats overlays Board.
+            audit = stats.get("DamageAudit")
+            if participation and isinstance(audit, dict):
+                values = {k: _metric(audit.get(k)) for k in
+                          ("Live", "Capped", "Post", "UnknownLive", "UnknownPost", "PostAssists")}
+                if None not in values.values():
+                    live = values["Live"] if (not values["UnknownLive"] and
+                                              values["Live"] == player_stats[sid]["total_damage"] and
+                                              data.get("DamageMeasured") is True) else None
+                    player_stats[sid]["damage_audit"] = {
+                        "live_hp": live, "capped": values["Capped"],
+                        "event_adr": round(live / participation, 1) if live is not None else None,
+                        "post_hp": None if values["UnknownPost"] else values["Post"],
+                        "live_assists": player_stats[sid]["assists"], "post_assists": values["PostAssists"],
+                        "unknown_hits": values["UnknownLive"] + values["UnknownPost"],
+                    }
             board = raw.get("Board") or {}
             totals = {k: _metric(board.get(k)) for k in ("Kills", "Deaths", "Assists", "Damage", "Tick")}
             if (rounds and participation and all(v is not None for v in totals.values())
@@ -497,6 +513,9 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
                 "attacker_steamid": str(raw.get("AttackerSteamID") or ""),
                 "victim_steamid": str(raw.get("VictimSteamID") or ""),
                 "weapon": str(raw.get("Weapon") or ""),
+                "health_before": _metric(raw.get("HealthBefore")),
+                "health_after": _metric(raw.get("HealthAfter")),
+                "reported_taken": _metric(raw.get("ReportedTaken")),
                 "dmg_health_raw": _metric(raw.get("DamageHealth")),
                 "dmg_health": _metric(raw.get("DamageHealthTaken") if "HealthAfter" in raw else raw.get("DamageHealth")),
                 "dmg_health_taken": _metric(raw.get("DamageHealthTaken")),

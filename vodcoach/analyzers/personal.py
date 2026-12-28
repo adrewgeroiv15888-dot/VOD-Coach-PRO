@@ -620,6 +620,10 @@ def build_personal_stats(match, sid: str) -> dict:
         adr = round(total_damage_hint / played_rounds, 1)
         adr_from_parser = True
 
+    audit = official_stats.get("damage_audit")
+    event_total = audit["live_hp"] if audit else round(damage_total, 1) if damage_rows else None
+    if audit and event_total is None and not board:
+        adr = None
     # A team shares one 100-point pool; the selected player's points are their share.
     team_contribution = _team_contribution(match, sid)
     impact_score = team_contribution.get("player_points")
@@ -631,8 +635,8 @@ def build_personal_stats(match, sid: str) -> dict:
                       else "complete" if adr_from_parser and rounds_played_value else "partial",
         # Keep the numerator and assists from the same source as the displayed ADR.
         # Combat totals can differ from CS2 scoring (including post-round hits).
-        "damage_total": board["total_damage"] if board else round(damage_total, 1) if damage_rows else None,
-        "event_damage_total": round(damage_total, 1) if damage_rows else None,
+        "damage_total": board["total_damage"] if board else event_total,
+        "event_damage_total": event_total,
         "event_assists": match.player_stats.get(sid, {}).get("assists"),
         "scoreboard_tick": board.get("scoreboard_tick"),
         "damage_events_used": damage_rows,
@@ -660,8 +664,8 @@ def build_personal_stats(match, sid: str) -> dict:
                       for w, v in sorted(by_weapon.items(), key=lambda x: (-x[1]["kills"], x[0]))},
         "by_side": {side: dict(v) for side, v in by_side.items()},
         "limitations": [
-            "ADR берётся из статистики Go-парсера; fallback рассчитывается только по player_hurt с подтверждённым SteamID атакующего и значением урона.",
-            "KAST и ассисты не рассчитываются: kill-события не содержат полной информации об ассистах и выживании.",
+            "ADR табло использует Damage и число сыгранных раундов. Боевой ADR не включает урон после исхода раунда.",
+            "KAST учитывает убийство, помощь, выживание или размен за 5,25 с. Ассист за ослепление не прибавляется повторно.",
             "Оружие в момент твоей смерти неизвестно; статистика оружия считает только оружие в твоих убийствах.",
             "Раунд считается активным только при зафиксированном убийстве или смерти игрока.",
             "Позиционный контекст рассчитывается по ближайшему сохранённому снапшоту; расстояние не доказывает видимость или возможность размена."

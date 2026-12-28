@@ -79,3 +79,51 @@ func TestUtilityDamageUsesVictimAndRemainingHealth(t *testing.T) {
 		t.Fatal("duplicate, overkill or utility recipient attribution error")
 	}
 }
+
+func TestHealthLedgerCreditsActualDropAndSeparatesPostScore(t *testing.T) {
+	a := &common.Player{SteamID64: 1, Team: common.TeamTerrorists}
+	v := &common.Player{SteamID64: 2, Team: common.TeamCounterTerrorists}
+	r := frameRecorder{currentRound: &RoundData{RoundNumber: 1}, health: map[*common.Player]int{v: 100},
+		playerStats: map[uint64]*playerStatTracker{}, damageMap: map[uint64]map[uint64]int{}}
+	hit := func(after, dmg int) {
+		r.recordPlayerHurt(events.PlayerHurt{Attacker: a, Player: v, Health: after, HealthDamage: dmg, HealthDamageTaken: dmg}, damageClock{})
+	}
+	hit(99, 1)
+	hit(96, 2)
+	hit(96, 2)
+	if len(r.damageEvents) != 2 || r.playerStats[1].totalDamage != 4 || r.playerStats[1].audit.Capped != 3 {
+		t.Fatal("lost 1 HP or counted duplicate")
+	}
+	r.recordPlayerHurt(events.PlayerHurt{Player: v, Attacker: v, Health: 21, HealthDamage: 75, HealthDamageTaken: 75}, damageClock{})
+	r.currentRound = nil
+	r.postEnd = 101
+	hit(0, 47)
+	if r.playerStats[1].audit.Post != 21 || r.playerStats[1].totalDamage != 4 {
+		t.Fatal("post-round overkill mixed into combat")
+	}
+}
+
+func TestHealthLedgerUnknownAndWorldFlash(t *testing.T) {
+	a := &common.Player{SteamID64: 1, Team: common.TeamTerrorists}
+	v := &common.Player{SteamID64: 2, Team: common.TeamCounterTerrorists}
+	r := frameRecorder{health: map[*common.Player]int{v: 100}}
+	if _, known := r.observeHurt(events.PlayerHurt{Player: v, Health: 62, HealthDamage: 3}); known != nil {
+		t.Fatal("unobserved gap")
+	}
+	if _, known := r.observeHurt(events.PlayerHurt{Player: &common.Player{SteamID64: 2}, Health: 59, HealthDamage: 3}); known != nil {
+		t.Fatal("reused old connection")
+	}
+	k := events.Kill{Killer: v, Victim: v, Assister: a, AssistedFlash: true}
+	if !r.validAssist(k) {
+		t.Fatal("explicit flash on world death")
+	}
+	k.AssistedFlash = false
+	if r.validAssist(k) {
+		t.Fatal("inferred assist")
+	}
+	k.AssistedFlash = true
+	k.Assister = v
+	if r.validAssist(k) {
+		t.Fatal("self assist")
+	}
+}

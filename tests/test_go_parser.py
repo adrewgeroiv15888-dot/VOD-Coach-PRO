@@ -419,3 +419,30 @@ def test_roster_excludes_warmup_and_freeze_only_but_keeps_live_replacement():
     assert set(match.players) == {str(p["SteamID"]) for p in data["Players"]} | {"104"}
     assert {s["steamid"] for s in match.map_snapshots} == set(match.players)
     assert len(match.kills) == 1
+
+
+def test_live_hp_and_post_score_evidence_are_distinct(tmp_path):
+    from vodcoach.engine import analyze
+    raw = _sample()
+    raw["DamageMeasured"] = True
+    p = raw["Players"][0]
+    sid = str(p["SteamID"])
+    p.update(TotalDamage=22, ADR=22, Assists=1, RoundsPlayed=1,
+             Board={"Tick": 182, "Kills": 1, "Deaths": 0, "Assists": 2, "Damage": 43},
+             DamageAudit={"Live": 22, "Capped": 19, "Post": 21, "UnknownLive": 0, "UnknownPost": 0, "PostAssists": 1})
+    raw["DamageEvents"][0].update(HealthBefore=100, HealthAfter=78, DamageHealthTaken=22, ReportedTaken=19)
+    match = _to_match(raw, tmp_path / "audit.dem", "mid")
+    fields = match.damage_events[0]["fields"]
+    assert fields["health_before"] - fields["health_after"] == 22
+    assert fields["reported_taken"] == 19
+    report = analyze(match, sid).to_dict()
+    row = report["player_stats"][sid]
+    assert (row["adr"], row["assists"]) == (43, 2)
+    assert row["damage_audit"] == {"live_hp": 22, "capped": 19, "post_hp": 21, "event_adr": 22,
+                                   "live_assists": 1, "post_assists": 1, "unknown_hits": 0}
+    assert report["personal_stats"]["event_damage_total"] == 22
+    p["DamageAudit"]["UnknownLive"] = 1
+    match = _to_match(raw, tmp_path / "partial.dem", "mid")
+    assert match.display_stats(sid)["damage_audit"]["event_adr"] is None
+    assert match.display_stats(sid)["adr"] == 43
+    assert analyze(match, sid).to_dict()["personal_stats"]["event_damage_total"] is None
