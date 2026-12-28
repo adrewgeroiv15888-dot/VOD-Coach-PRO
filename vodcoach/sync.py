@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -10,6 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .demo_files import require_disk
 from .development import project
 from .practice import DRILLS
 from .store import Store
@@ -19,46 +21,155 @@ MAX_BUNDLE_BYTES = 512 * 1024 * 1024
 MAX_BUNDLE_ANALYSES = 100_000
 
 
-def export_bundle(store: Store, path: str | Path, steamid: str | None = None) -> int:
+class _Writer:
+    """Encode UTF-8 once. Count buffered bytes as well as bytes already on disk."""
+
+    def __init__(self, stream, folder, progress, total):
+        self.stream, self.folder = stream, folder
+        self.progress, self.total = progress, total
+        self.used = self.done = 0
+        self.buffer = bytearray()
+        self.encoder = json.JSONEncoder(
+            ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        )
+
+    def remaining(self):
+        return MAX_BUNDLE_BYTES - self.used
+
+    def write(self, text):
+        for start in range(0, len(text), 32768):
+            chunk = text[start : start + 32768].encode("utf-8")
+            if len(chunk) > self.remaining():
+                raise OverflowError
+            self.used += len(chunk)
+            self.buffer.extend(chunk)
+            if len(self.buffer) >= 256 * 1024:
+                self.flush()
+
+    def flush(self):
+        if self.buffer:
+            require_disk(self.folder, len(self.buffer))
+            if self.stream.write(self.buffer) != len(self.buffer):
+                raise OSError("Не удалось записать файл целиком.")
+            self.buffer.clear()
+        if self.progress:
+            self.progress(self.done, self.total, self.used)
+
+    def record(self, value):
+        # Batch dense telemetry rows; never build a second serialized match.
+        if isinstance(value, dict):
+            self.write("{")
+            for i, (k, v) in enumerate(value.items()):
+                if i:
+                    self.write(",")
+                self.write(self.encoder.encode(k) + ":")
+                self.record(v)
+            self.write("}")
+        elif isinstance(value, list):
+            self.write("[")
+            for i in range(0, len(value), 128):
+                if i:
+                    self.write(",")
+                self.write(self.encoder.encode(value[i : i + 128])[1:-1])
+            self.write("]")
+        else:
+            self.write(self.encoder.encode(value))
+
+    def array(self, name, records):
+        self.write(',"' + name + '":[')
+        first = True
+        for record in records:
+            if not first:
+                self.write(",")
+            first = False
+            self.record(record)
+            if name == "analyses":
+                self.done += 1
+                self.flush()
+            del record
+        self.write("]")
+
+
+def _records(reader, table, steamid):
+    owner = "owner" if table == "captain_cards" else "steamid"
+    order = " ORDER BY seq" if table == "development_seen" else ""
+    for record in reader.execute(
+        f"SELECT * FROM {table} WHERE (? IS NULL OR {owner}=?)" + order,
+        (steamid, steamid),
+    ):
+        row = dict(record)
+        if table == "practice_history":
+            payload = json.loads(row["payload"])
+            payload.setdefault("steamid", row["steamid"])
+            row["payload"] = json.dumps(payload, ensure_ascii=False)
+        yield row
+
+
+def export_bundle(
+    store: Store, path: str | Path, steamid: str | None = None, *, progress=None
+) -> int:
     target = Path(path).expanduser()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    marker, seen, history, cards = store.export_progress()
-    rows = store.export_rows(steamid) if steamid else store.export_rows()
-    if marker != store.export_progress()[0]:
-        raise ValueError("История изменилась во время экспорта. Повторите экспорт.")
-    if steamid:
-        rows = [r for r in rows if r["result"]["steamid"] == steamid]
-        seen = [r for r in seen if r["steamid"] == steamid]
-        history = [r for r in history if r["steamid"] == steamid]
-        cards = [r for r in cards if r["owner"] == steamid]
-    for row in history:
-        payload = json.loads(row["payload"])
-        payload.setdefault("steamid", row["steamid"])
-        row["payload"] = json.dumps(payload, ensure_ascii=False)
-    data = {
-        "version": BUNDLE_VERSION,
-        "analyses": rows,
-        "seen": seen,
-        "practice": history,
-        "cards": cards,
-    }
-    if target.exists():
+    if target.exists() or target.is_symlink():
         raise ValueError("Файл уже существует. Выбери новое имя.")
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        temporary = Path(tmp.name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
     try:
-        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        if temporary.stat().st_size > MAX_BUNDLE_BYTES:
-            raise ValueError(
-                "Бандл больше 512 MiB. Используйте резервную копию профиля."
-            )
+        with store.export_snapshot() as reader:
+            count, size, biggest, paths = reader.execute(
+                """SELECT count(*), coalesce(sum(length(CAST(payload AS BLOB))),0),
+                       coalesce(max(length(CAST(payload AS BLOB))),0),
+                       coalesce(sum(length(CAST(source_path AS BLOB))),0)
+                   FROM analyses WHERE (? IS NULL OR steamid=?)""",
+                (steamid, steamid),
+            ).fetchone()
+            if count > MAX_BUNDLE_ANALYSES:
+                raise ValueError("Слишком много отчётов. Выбери один профиль.")
+            if max(biggest, paths) > MAX_BUNDLE_BYTES:
+                raise OverflowError
+            require_disk(target.parent, min(size + paths, MAX_BUNDLE_BYTES))
+            with tempfile.NamedTemporaryFile(
+                dir=target.parent, delete=False, buffering=0
+            ) as stream:
+                temporary = Path(stream.name)
+                writer = _Writer(stream, target.parent, progress, count)
+                writer.flush()
+                writer.write('{"version":' + str(BUNDLE_VERSION))
+                for key, table in (
+                    ("seen", "development_seen"),
+                    ("practice", "practice_history"),
+                    ("cards", "captain_cards"),
+                ):
+                    writer.array(key, _records(reader, table, steamid))
+                writer.array(
+                    "analyses",
+                    store.export_rows(
+                        steamid=steamid, reader=reader, remaining=writer.remaining
+                    ),
+                )
+                writer.write("}")
+                writer.flush()
+                os.fsync(stream.fileno())
         if os.name == "nt":
             os.rename(temporary, target)
+            temporary = None
         else:
             os.link(temporary, target)
+        return count
+    except OverflowError as exc:
+        raise ValueError(
+            f"Превышен лимит экспорта {MAX_BUNDLE_BYTES:,} байт. Выбери один профиль или резервную копию."
+        ) from exc
+    except FileExistsError as exc:
+        raise ValueError("Файл уже существует. Выбери новое имя.") from exc
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            raise ValueError(
+                "Недостаточно места для экспорта. Освободи место и повтори."
+            ) from exc
+        raise
     finally:
-        temporary.unlink(missing_ok=True)
-    return len(rows)
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def import_bundle(store: Store, path: str | Path, steamid: str | None = None) -> int:

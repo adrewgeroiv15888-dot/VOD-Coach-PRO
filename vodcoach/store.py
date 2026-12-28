@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -326,7 +327,7 @@ class Store:
                 (encoded, match_id, steamid, original),
             ).rowcount == 1
 
-    def _hydrate(self, payload: str, *, telemetry_only: bool = False) -> dict:
+    def _hydrate(self, payload: str, *, telemetry_only: bool = False, telemetry_limit=None) -> dict:
         from .timeline import TIMELINE_VERSION, timeline
 
         result = json.loads(payload)
@@ -338,8 +339,20 @@ class Store:
                 raise ValueError("invalid telemetry sidecar reference")
             path = self.telemetry_dir / filename
             try:
-                with gzip.open(path, "rt", encoding="utf-8") as stream:
-                    telemetry = json.load(stream)
+                with gzip.open(path, "rb") as stream:
+                    if telemetry_limit is None:
+                        telemetry = json.load(stream)
+                    else:
+                        # The gzip trailer is only a preflight hint. Bound actual inflation too.
+                        with path.open("rb") as raw:
+                            raw.seek(-4, os.SEEK_END)
+                            if int.from_bytes(raw.read(4),"little") > telemetry_limit:
+                                raise OverflowError("Телеметрия превышает оставшийся лимит экспорта.")
+                        data = stream.read(telemetry_limit + 1)
+                        if len(data) > telemetry_limit:
+                            raise OverflowError("Телеметрия превышает оставшийся лимит экспорта.")
+                        telemetry = json.loads(data)
+                        del data
                 _merge_telemetry(result, telemetry, manifest)
                 index = result.get("timeline", {})
                 if not isinstance(index, dict) or (index.get("version") == TIMELINE_VERSION
@@ -677,27 +690,50 @@ class Store:
                                "revision":row["revision"], "cohort_count":total})
         return len(rows), issues
 
-    def export_rows(self, steamid=None) -> list[dict]:
-        """Snapshot compact records together, decompress outside the writer lock."""
+    @contextmanager
+    def export_snapshot(self):
+        """Read one consistent view. File-backed profiles use WAL outside the writer lock."""
+        if self.path == ":memory:":
+            reader = sqlite3.connect(":memory:")
+        else:
+            reader = sqlite3.connect(Path(self.path).resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            reader.row_factory = sqlite3.Row
+            with self._lock:
+                if self.path == ":memory:":
+                    if self.db.in_transaction:
+                        raise ValueError("Заверши запись истории перед экспортом.")
+                    self.db.backup(reader)
+                marker = self._export_marker()
+            reader.execute("BEGIN")
+            yield reader
+            with self._lock:
+                if marker != self._export_marker():
+                    raise ValueError("История изменилась во время экспорта. Повторите экспорт.")
+        finally:
+            reader.close()
+
+    def _export_marker(self):
+        return self.db.total_changes, self.db.execute("PRAGMA data_version").fetchone()[0]
+
+    def export_rows(self, steamid=None, *, reader=None, remaining=None):
+        """The bundle writer consumes a cursor. Keep the list API for small legacy callers."""
+        if reader is not None:
+            return self._export_iter(reader,steamid,remaining)
+        with self.export_snapshot() as snapshot:
+            return list(self._export_iter(snapshot,steamid,None))
+
+    def _export_iter(self,reader,steamid,remaining):
         from .coach_evidence import partial
 
-        with self._lock:
-            rows = self.db.execute(
-                "SELECT analyzed_at,payload,source_path,steamid,match_id FROM analyses WHERE (? IS NULL OR steamid=?) ORDER BY analyzed_at, match_id, steamid", (steamid, steamid)
-            ).fetchall()
-        results = []
+        rows=reader.execute("""SELECT analyzed_at,payload,source_path,steamid,match_id FROM analyses
+                WHERE (? IS NULL OR steamid=?) ORDER BY analyzed_at, match_id, steamid""",(steamid,steamid))
         for row in rows:
-            result = self._hydrate(row["payload"], telemetry_only=True)
+            limit = remaining() if remaining else None
+            result = self._hydrate(row["payload"],telemetry_only=True,telemetry_limit=limit)
             if (partial(result) or result.get("match_id") != row["match_id"]
                     or result.get("steamid") != row["steamid"]):
                 raise ValueError("Экспорт остановлен. Неполный отчёт или повреждённая телеметрия.")
-            results.append({"result": result, "source_path": row["source_path"],
-                            "analyzed_at": row["analyzed_at"], "revision": self._report_revision(row)})
-        return results
-
-    def export_progress(self):
-        with self._lock:
-            seen = [dict(r) for r in self.db.execute("SELECT * FROM development_seen ORDER BY seq")]
-            history = [dict(r) for r in self.db.execute("SELECT * FROM practice_history")]
-            cards = [dict(r) for r in self.db.execute("SELECT * FROM captain_cards")]
-            return (self.db.total_changes, self.db.execute("PRAGMA data_version").fetchone()[0]), seen, history, cards
+            yield {"result": result, "source_path": row["source_path"],
+                   "analyzed_at": row["analyzed_at"], "revision": self._report_revision(row)}
+            del result

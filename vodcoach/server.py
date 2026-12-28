@@ -1552,12 +1552,28 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 return coach_evidence.fallback(source, "AI недоступен или ответ не прошёл проверку.")
             raise HTTPException(503, "Полный разбор демки не выполнен.")
 
+    export_gate = threading.Lock()
+    export_status = {}
+
+    @app.get("/api/export/progress")
+    def export_progress():
+        return dict(export_status)
+
     @app.post("/api/export")
     def export(req: BundleReq):
+        if not export_gate.acquire(False):
+            raise HTTPException(409, "Экспорт уже выполняется.")
+
+        def progress(done, total, size):
+            export_status.update(done=done,total=total,bytes=size)
+
         try:
-            return {"exported": export_bundle(store, req.path, req.steamid)}
+            return {"exported": export_bundle(store, req.path, req.steamid, progress=progress)}
         except (ValueError, OSError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
+        finally:
+            export_status.clear()
+            export_gate.release()
 
     @app.post("/api/import")
     def imp(req: BundleReq):

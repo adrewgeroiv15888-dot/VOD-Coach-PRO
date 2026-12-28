@@ -1440,13 +1440,20 @@
     const who=steamid ? profile.selectedOptions[0].textContent : "все профили";
     if(!confirm((importing?"Импортировать доверенный локальный файл без замены истории":"Экспортировать приватные данные в новый файл")+" · "+who+"? Другие фильтры не применяются."))return;
     panel.querySelectorAll("button").forEach(b=>b.disabled=true);
-    output.textContent="Обрабатываю файл…";
+    output.textContent=importing?"Проверяю файл…":"Подготавливаю экспорт…";
+    let finished=false;
+    const watch=importing?null:setInterval(async()=>{
+      try{
+        const p=await api("/api/export/progress");
+        if(!finished && Number.isFinite(p.bytes))output.textContent="Экспорт · отчётов "+p.done+"/"+p.total+" · "+(p.bytes/1048576).toFixed(1)+" МиБ";
+      }catch{/* The POST reports final status. */}
+    },800);
     try{
       const data=await api("/api/"+button.dataset.bundle,{method:"POST",body:{path,steamid}});
       if(importing){await loadHistory();if(analysis)loadSeries();status("Импортировано отчётов · "+data.imported)}
       else output.textContent="Экспортировано отчётов · "+data.exported;
     }catch(err){output.textContent=err.message}
-    finally{panel.querySelectorAll("button").forEach(b=>b.disabled=false)}
+    finally{finished=true;clearInterval(watch);panel.querySelectorAll("button").forEach(b=>b.disabled=false)}
   }
   function history(rows) {
     historyRows = archive = rows;

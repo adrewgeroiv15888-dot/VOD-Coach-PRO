@@ -293,9 +293,9 @@ def test_export_bundle_uses_store_snapshot_and_roundtrips(tmp_path, monkeypatch)
     store.save(result, "demo.dem")
     original = store.export_rows
     calls = []
-    def tracked_snapshot():
-        calls.append(True)
-        return original()
+    def tracked_snapshot(**kwargs):
+        calls.append(kwargs.get("reader") is not None)
+        return original(**kwargs)
     monkeypatch.setattr(store, "export_rows", tracked_snapshot)
     out = tmp_path / "bundle.json"
     assert export_bundle(store, out) == 1
