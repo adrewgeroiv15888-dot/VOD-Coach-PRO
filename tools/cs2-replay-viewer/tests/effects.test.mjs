@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {eventCues, firstCueAfter, effectKey} from '../src/lib/replay/effects.ts';
+import {EffectCache, resetSoundCursor, eventCues, firstCueAfter, effectKey} from '../src/lib/replay/effects.ts';
 import {clipAt} from '../src/lib/renderer/pov-time.ts';
 
 test('only explicit footsteps and detonations, no duplicate trajectory or ambiguous legacy noise',()=>{
@@ -25,4 +25,44 @@ test('static idle and missing or expired clips survive switching, reload and bac
   assert.equal(clipAt(clips,6,2,2,3)[0],'idle');
   assert.equal(clipAt(clips,2,.1,.2,Infinity)[0],'shoot1');
   assert.equal(clipAt({idle},2,.1,.2,.1)[0],'idle');
+});
+
+test('one bounded local batch, exact weapon, serial decode and PCM memory cap',async()=>{
+  const cache=new EffectCache();
+  let requests=0, busy=0, summary='';
+  const keys=['awp','awp','ak47','step','smoke','mp9','p250','glock',...Array.from({length:50},(_,i)=>'gun'+i)];
+  await cache.load(keys, async wanted=>{
+    requests++;
+    assert.equal(wanted.length,32);
+    assert.equal(new Set(wanted).size,32);
+    return {...Object.fromEntries(wanted.map(k=>[k,'missing'])),awp:{pcm:'AA=='},ak47:'missing',step:'unsupported',smoke:{pcm:'!' },
+      mp9:{pcm:'AA=='},p250:{pcm:'AA=='},glock:{pcm:'AA=='},other:{pcm:'AA=='}};
+  },async()=>{
+    assert.equal(++busy,1);
+    await Promise.resolve();
+    busy--;
+    return {length:2**21,numberOfChannels:2};
+  },msg=>summary=msg);
+  assert.equal(requests,1);
+  assert.deepEqual([...cache.samples.keys()],['awp','mp9','p250']);
+  assert.match(summary,/отсутствуют: 26 · не поддерживаются: 1 · повреждены: 1 · сверх лимита: 26/);
+  assert.notEqual(effectKey('M4A1'),effectKey('M4A1-S'));
+});
+
+test('mute and replay switch invalidate in-flight decode, seek and pause consume no past cues',async()=>{
+  const cache=new EffectCache();
+  let finish, stale=false;
+  const first=cache.load(['step'],async()=>({step:{pcm:'AA=='}}),
+    ()=>new Promise(resolve=>finish=resolve),()=>{stale=true});
+  await Promise.resolve(); await Promise.resolve();
+  cache.clear();
+  finish({length:1,numberOfChannels:1});
+  await first;
+  assert.equal(stale,false);
+  assert.equal(cache.samples.size,0);
+  await cache.load([],()=>assert.fail(),()=>assert.fail(),()=>{});
+  assert.equal(resetSoundCursor(false,true,100,103,64),true);
+  assert.equal(resetSoundCursor(true,false,100,103,64),true);
+  assert.equal(resetSoundCursor(true,true,100,103,64),false);
+  assert.equal(firstCueAfter([{tick:101},{tick:103},{tick:104}],103),2);
 });

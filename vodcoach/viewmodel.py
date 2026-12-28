@@ -340,6 +340,24 @@ for gun in ("ak47", "awp", "m4a1", "m4a4", "deagle", "glock", "usp", "mp9", "mac
                     rf"(?:{gun}[_-][0-9]+|(?:{gun}[_-])?(?:fire|single|shot|shoot)(?:[_-](?:single|shot|fire|close|[0-9]+))*[0-9]*)")
 
 
+def cached_pcm(folder, key):
+    import io
+    import wave
+
+    file = local_file(folder, key + ".wav", 4 << 20)
+    with file.open("rb") as stream:
+        data = stream.read((4 << 20) + 1)
+    if len(data) > 4 << 20:
+        raise ValueError("Превышен лимит WAV")
+    with wave.open(io.BytesIO(data), "rb") as wav:
+        n = wav.getnframes()
+        width = wav.getsampwidth() * wav.getnchannels()
+        if (wav.getnchannels() not in (1, 2) or not 8000 <= wav.getframerate() <= 96000 or
+                not 0 < n <= 6 * wav.getframerate() or len(wav.readframes(n)) != n * width):
+            raise ValueError("Неподдерживаемый WAV")
+    return data
+
+
 def sound_sample(key, pak, cache, cli, run, shutdown=None):
     import tempfile
     import wave
@@ -348,14 +366,8 @@ def sound_sample(key, pak, cache, cli, run, shutdown=None):
     target = cache / (key + ".wav")
 
     def validate(folder):
-        file = local_file(folder, target.name, 4 << 20)
-        with wave.open(str(file), "rb") as wav:
-            n = wav.getnframes()
-            width = wav.getsampwidth() * wav.getnchannels()
-            if (wav.getnchannels() not in (1, 2) or not 8000 <= wav.getframerate() <= 96000 or
-                    not 0 < n <= 6 * wav.getframerate() or len(wav.readframes(n)) != n * width):
-                raise ValueError("Неподдерживаемый WAV")
-        return file
+        cached_pcm(folder, key)
+        return folder / target.name
 
     if target.is_file():
         try:

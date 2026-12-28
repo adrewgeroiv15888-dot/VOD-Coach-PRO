@@ -6,10 +6,10 @@ export type AudioCue = { player?: bigint; tick: number; kind: 'shot' | 'step' | 
 export function effectKey(name: string) {
   const id = name.toLowerCase().replace(/^weapon_/, '').replace(/[^a-z0-9]/g, '');
   const aliases: Record<string,string> = {
-    m4a1silencer:'m4a1s', m4a1:'m4a1s', uspsilencer:'usps', glock18:'glock',
+    m4a1silencer:'m4a1s', uspsilencer:'usps', glock18:'glock',
     deserteagle:'deagle', dualberettas:'elite', scout:'ssg08'
   };
-  return aliases[id] || id;
+  return Object.prototype.hasOwnProperty.call(aliases,id) ? aliases[id] : id;
 }
 
 export function eventCues(data: ReplayData): AudioCue[] {
@@ -33,4 +33,58 @@ export function firstCueAfter(cues: AudioCue[], tick: number): number {
   let lo = 0, hi = cues.length;
   while (lo < hi) { const mid = (lo + hi) >>> 1; if (cues[mid].tick <= tick) lo = mid + 1; else hi = mid; }
   return lo;
+}
+
+type Batch = Record<string, string | {pcm:string}>;
+
+// A decode already submitted to Web Audio cannot be cancelled. Serialize across
+// toggles and discard results from any superseded session.
+export class EffectCache {
+  samples = new Map<string,AudioBuffer>();
+  private pending = Promise.resolve();
+  private session?: AbortController;
+
+  clear() {
+    this.session?.abort();
+    this.samples.clear();
+  }
+
+  load(keys:string[], read:(keys:string[], signal:AbortSignal)=>Promise<Batch>,
+       decode:(data:ArrayBuffer)=>Promise<AudioBuffer>, report:(message:string)=>void) {
+    this.clear();
+    const session = this.session = new AbortController();
+    const {signal} = session;
+    const unique = [...new Set(keys.filter(k=>/^[a-z0-9]{1,48}$/.test(k)))];
+    const wanted = unique.slice(0,32);
+    this.pending = this.pending.then(async()=>{
+      if (signal.aborted) return;
+      const batch = wanted.length ? await read(wanted,signal) : {};
+      const counts = {missing:0,unsupported:0,corrupt:0,limit:unique.length-wanted.length};
+      let remaining = 12<<20, decoded = 48<<20;
+      for (const key of wanted) {
+        if (signal.aborted) return;
+        const item = batch[key];
+        if (item==='missing'||item==='unsupported'||item==='limit') { counts[item]++; continue; }
+        if (!item || typeof item==='string') { counts.corrupt++; continue; }
+        try {
+          if (item.pcm.length > 4*Math.ceil(Math.min(remaining,4<<20)/3)) { counts.limit++; continue; }
+          const bytes = Uint8Array.from(atob(item.pcm), c=>c.charCodeAt(0));
+          if (bytes.length > Math.min(remaining,4<<20)) { counts.limit++; continue; }
+          remaining -= bytes.length;
+          const buffer = await decode(bytes.buffer);
+          if (signal.aborted) return;
+          const size = buffer.length*buffer.numberOfChannels*4;
+          if (size>decoded) { counts.limit++; continue; }
+          decoded -= size;
+          this.samples.set(key,buffer);
+        } catch { counts.corrupt++; }
+      }
+      if (!signal.aborted) report(`Кэш WAV: ${this.samples.size} · отсутствуют: ${counts.missing} · не поддерживаются: ${counts.unsupported} · повреждены: ${counts.corrupt} · сверх лимита: ${counts.limit}`);
+    }).catch(()=>{ if (!signal.aborted) report('Не удалось проверить кэш WAV. Проверьте путь и версию CS2.'); });
+    return this.pending;
+  }
+}
+
+export function resetSoundCursor(fromClock:boolean, playing:boolean, previous:number, tick:number, rate:number) {
+  return !fromClock || !playing || tick < previous || tick - previous > rate * 0.5;
 }

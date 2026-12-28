@@ -118,6 +118,10 @@ class ViewModelReq(AssetReq):
     weapon: str
 
 
+class CachedEffectsReq(Map3DReq):
+    keys: list[str]
+
+
 class FaceitResolveReq(BaseModel):
     steamids: list[str]
 
@@ -888,19 +892,26 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                     subprocess.SubprocessError, wave.Error, EOFError, struct.error, OverflowError)
     VIEWMODEL_FILES = {model + ".glb" for _, model, _, _ in vm.WEAPONS.values()}
 
-    def _local_assets(req: Map3DReq):
+    def _local_assets(req: Map3DReq, *, readonly=False):
         name = req.map_name.strip().lower()
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", name):
             raise HTTPException(400, "Неподдерживаемое имя карты CS2")
         if req.game_path.startswith(("//", "\\\\")):
             raise HTTPException(400, "Укажите локальную установку CS2")
-        root = _resolve_cs2_root(req.game_path, name)
+        if readonly:
+            path = req.game_path or settings.get().get("cs2_game_path", "")
+            if not path or path.startswith(("//", "\\\\")):
+                raise HTTPException(409, "Не определена локальная установка CS2")
+            root = Path(path).expanduser().resolve()
+        else:
+            root = _resolve_cs2_root(req.game_path, name)
         pak = root / "game" / "csgo" / "pak01_dir.vpk"
         if not pak.is_file() or pak.resolve() != pak or str(pak).startswith(("//", "\\\\")):
             raise HTTPException(404, "Не найден локальный pak01_dir.vpk CS2")
         try:
             cache = vm.asset_folder(dirs["data"], _export_cache_key(pak))
-            cache.mkdir(parents=True, exist_ok=True)
+            if not readonly:
+                cache.mkdir(parents=True, exist_ok=True)
         except (ValueError, OSError) as exc:
             raise HTTPException(422, "Недоступен каталог локальных ресурсов") from exc
         return pak, cache, source2viewer_executable()
@@ -942,6 +953,34 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 raise HTTPException(422, str(exc)[:180]) from exc
             except ASSET_ERRORS as exc:
                 raise HTTPException(422, "Экспорт POV прерван. Проверьте установку и место на диске") from exc
+
+    @app.post("/api/3d-viewer/effects/cache")
+    def cached_effects(req: CachedEffectsReq):
+        if len(req.keys) > 32 or any(not re.fullmatch(r"[a-z0-9]{1,48}", k) for k in req.keys):
+            raise HTTPException(400, "Недопустимый список эффектов")
+        pak, cache, _ = _local_assets(req, readonly=True)
+        remaining = 12 << 20
+        results = {}
+        for key in dict.fromkeys(req.keys):
+            target = cache / (key + ".wav")
+            if key not in vm.EFFECTS:
+                results[key] = "unsupported"
+            elif not target.exists() and not target.is_symlink():
+                results[key] = "missing"
+            else:
+                try:
+                    data = vm.cached_pcm(cache, key)
+                except ASSET_ERRORS:
+                    results[key] = "corrupt"
+                    continue
+                if len(data) > remaining:
+                    results[key] = "limit"
+                    continue
+                remaining -= len(data)
+                results[key] = {"pcm": base64.b64encode(data).decode("ascii")}
+        if cache.name != _export_cache_key(pak):
+            raise HTTPException(409, "Установка CS2 изменилась")
+        return JSONResponse(results, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/3d-viewer/effect")
     def prepare_effect(req: ViewModelReq):

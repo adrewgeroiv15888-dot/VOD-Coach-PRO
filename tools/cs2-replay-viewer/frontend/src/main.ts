@@ -1,4 +1,4 @@
-import { eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
+import { resetSoundCursor, EffectCache, eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov } from './pov';
@@ -265,7 +265,7 @@ function updateBroadcastHud(force = false) {
   }).join(''));
 }
 
-// Only decode samples explicitly selected on this device.
+// Sound stays off until explicitly enabled for this replay.
 let audio: AudioContext | null = null;
 let audioEnabled = false;
 let audioCursor = 0;
@@ -274,24 +274,32 @@ const activeSounds = new Set<AudioScheduledSourceNode>();
 const soundButton = document.createElement('button');
 soundButton.type = 'button';
 soundButton.textContent = 'Звук: выкл';
+const cachedEffects = new EffectCache();
 const samples=new Map<string,AudioBuffer>();
 const files=document.createElement('input');
 files.type='file';files.accept='.wav';files.multiple=true;files.hidden=true;
 const loadSounds=document.createElement('button');
 loadSounds.textContent='Выбрать WAV';
-loadSounds.title=soundButton.title='Локальные WAV: ak47, awp, m4a1s, step, reload, bomb, nade. Без файла событие беззвучно.';
+loadSounds.title=soundButton.title='Локальные WAV: ak47, awp, m4a1s, step, reload, bomb, smoke, flashbang, hegrenade. Без файла событие беззвучно.';
 loadSounds.onclick=()=>files.click();
-soundButton.textContent='Нет WAV';
+soundButton.disabled=true;
 $('play').parentElement!.append(loadSounds,files);
 files.onchange=async()=>{
   audio??=new AudioContext();
+  const source = replay;
   const failed:string[]=[];
-  for(const f of Array.from(files.files||[])){
+  for(const f of Array.from(files.files||[]).slice(0,32)){
     if(f.size>4*1024*1024){failed.push(f.name);continue}
-    try{samples.set(effectKey(f.name.replace(/\.wav$/i,'')),await audio.decodeAudioData(await f.arrayBuffer()))}
+    try{
+      const key=effectKey(f.name.replace(/\.wav$/i,''));
+      const buffer=await audio.decodeAudioData(await f.arrayBuffer());
+      if(source!==replay)return;
+      if(buffer.duration>6 || buffer.numberOfChannels>2 || (!samples.has(key)&&samples.size>=32))throw Error();
+      samples.set(key,buffer);
+    }
     catch{failed.push(f.name)}
   }
-  soundButton.textContent=samples.size?'Звук: '+(audioEnabled?'вкл':'выкл'):'Нет WAV';
+  soundButton.textContent='Звук: '+(audioEnabled?'вкл':'выкл');
   status.textContent='Локальных WAV: '+samples.size+'. '+loadSounds.title+(failed.length?' Не прочитаны: '+failed.join(', '):'');
 };
 $('play').parentElement!.appendChild(soundButton);
@@ -299,23 +307,50 @@ function stopSounds() {
   for (const source of activeSounds) { try { source.stop(); } catch {} }
   activeSounds.clear();
 }
+function muteEffects() {
+  audioEnabled = false;
+  cachedEffects.clear();
+  stopSounds();
+  soundButton.textContent = 'Звук: выкл';
+  soundButton.title = loadSounds.title;
+}
+function restoreEffects(first?:string) {
+  assetChoices();
+  const keys = Array.from(effectChoice.options, o=>o.value);
+  if (first && keys.includes(first)) keys.unshift(first);
+  const body = assetBody();
+  return cachedEffects.load(keys.filter(k=>!samples.has(k)), async (keys,signal)=>{
+    const response = await fetch('/api/3d-viewer/effects/cache',{
+      method:'POST', cache:'no-store', redirect:'error', mode:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,keys}),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+    if (!response.ok) throw Error();
+    return response.json();
+  }, data=>audio!.decodeAudioData(data), message=>{
+    soundButton.title = message+' · Новые эффекты извлекаются вручную.';
+    status.textContent = soundButton.title;
+  });
+}
 soundButton.addEventListener('click', async () => {
-  if (!samples.size){files.click();return}
-  if (audioEnabled) {
-    audioEnabled = false; stopSounds(); soundButton.textContent = 'Звук: выкл'; return;
-  }
+  if (audioEnabled) { muteEffects(); return; }
+  soundButton.disabled = true;
+  const source = replay;
   try {
     audio ??= new AudioContext();
     await audio.resume();
+    if (!source || source!==replay) return;
     audioEnabled = true; audioCursor = currentTick;
     soundButton.textContent = 'Звук: вкл';
-  } catch { soundButton.textContent = 'Звук недоступен'; }
+    void restoreEffects();
+  } catch { muteEffects(); soundButton.textContent = 'Звук недоступен'; }
+  finally { soundButton.disabled = false; }
 });
 function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string, effect?:string) {
   if (!audio || !audioEnabled || audio.state !== 'running') return;
   const ctx = audio, now = ctx.currentTime;
   if (kind === 'shot' && !weapon) return;
-  const buffer=samples.get(kind==='shot'?effectKey(weapon||''):effect||kind) ?? (kind==='nade'?samples.get('nade'):undefined);
+  const key = kind==='shot'?effectKey(weapon||''):effect||kind;
+  const buffer=samples.get(key) ?? cachedEffects.samples.get(key);
   if(!buffer)return;
   const source=ctx.createBufferSource(),gain=ctx.createGain();
   source.buffer=buffer;
@@ -438,8 +473,9 @@ voiceButton.addEventListener('click', async () => {
 function setTick(value: number, fromClock = false) {
   if (!fromClock && playing) playbackClock.reset(performance.now());
   if(clip)value=Math.max(clip.start,Math.min(clip.end,value));
-  if (!playing || Math.abs(value - currentTick) > tickRate * 0.5) { stopSounds(); audioCursor = value; }
-  currentTick = Math.max(0, Math.min(maxTick, value));
+  const target = Math.max(0, Math.min(maxTick, value));
+  if (resetSoundCursor(fromClock,playing,currentTick,target,tickRate)) { stopSounds(); audioCursor = target; }
+  currentTick = target;
   syncVoice(!playing);
   scene.setTick(currentTick);
   tickInput.value = String(Math.floor(currentTick));
@@ -484,6 +520,7 @@ function setRound(roundNumber: number) {
 }
 
 async function loadReplay(demoPath: string, matchId = '') {
+  muteEffects(); samples.clear(); files.value = ""; soundButton.disabled = true;
   // Switching during export would strip PBR texture slots in the analysis loader.
   renderModeButton.disabled = true;
   activeDemoPath = demoPath;
@@ -647,6 +684,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     canvas.focus();
 
     assetPath = mapGamePath;
+    soundButton.disabled = false;
     const povMap = replay.header.mapName;
     scene.viewModel.request = weapon => postJson('/api/3d-viewer/viewmodel', {
       map_name: povMap, game_path: mapGamePath, weapon
@@ -889,9 +927,9 @@ localAction('asset-sound','Проверка и распаковка эффект
   const response = await fetch('/api/3d-viewer/effect',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({...assetBody(),weapon:key,extract:true}),signal:AbortSignal.timeout(120000)});
   if (!response.ok) throw Error((await response.json()).detail || 'Нет WAV');
-  samples.set(key,await audio.decodeAudioData(await response.arrayBuffer()));
-  soundButton.textContent = audioEnabled?'Звук: вкл':'Звук: выкл';
-  return key+' · WAV загружен. Включите звук на панели воспроизведения.';
+  await response.body?.cancel();
+  if (audioEnabled) await restoreEffects(key);
+  return key+' · WAV сохранён. '+(audioEnabled?soundButton.title:'Включите звук на панели воспроизведения.');
 });
 
 const graphics = $('graphics-panel') as HTMLDialogElement;
@@ -904,7 +942,7 @@ $('graphics').onclick = () => {
   pausePlayback();
   showCounters();
   assetChoices();
-  if (!assetInfo.textContent) assetInfo.textContent = 'Активные WAV: '+(Array.from(samples.keys()).join(', ')||'нет');
+  if (!assetInfo.textContent) assetInfo.textContent = 'Активные WAV: '+([...samples.keys(),...cachedEffects.samples.keys()].join(', ')||'нет');
   const current = selectedPlayer && latestFrameAt(framesByPlayer.get(selectedPlayer)||[],currentTick);
   if(current && current.weapon) weaponChoice.value = current.weapon;
   graphics.showModal();

@@ -346,3 +346,49 @@ def test_bounded_data_preserves_both_streams_and_checks_fast_exit(monkeypatch):
                     limits.collect(proc, args, 3, threading.Event())
             else:
                 assert limits.collect(proc, args, 3, threading.Event()) == ("a"*count, "e"*131072)
+
+
+def test_readonly_effects_restart_and_identity(tmp_path, monkeypatch):
+    import base64
+    import subprocess
+    import wave
+    from pathlib import Path
+
+    from vodcoach import viewmodel as vm
+    from vodcoach.replay_cache import export_cache_key
+
+    body = _game(tmp_path, monkeypatch)
+    pak = Path(body["game_path"]) / "game/csgo/pak01_dir.vpk"
+    cache = vm.asset_folder(tmp_path / "home/data", export_cache_key(pak))
+    cache.mkdir(parents=True)
+    file = cache / "awp.wav"
+    with wave.open(str(file), "wb") as wav:
+        wav.setparams((1, 2, 8000, 0, "NONE", ""))
+        wav.writeframes(bytes(32))
+    original = file.read_bytes()
+    (cache / "step.wav").write_bytes(original[:-4])
+    url = "/api/3d-viewer/effects/cache"
+    body.update(keys=["step", "awp", "ak47", "other", "awp"], extract=True)
+    monkeypatch.setattr(vm, "sound_sample", lambda *a: pytest.fail("unexpected export"))
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("unexpected process"))
+
+    def client():
+        return TestClient(create_app(Store(tmp_path / "db.sqlite")))
+
+    for _ in range(2):
+        with client() as c:
+            r = c.post(url, json=body)
+            assert r.headers["cache-control"] == "no-store"
+            assert r.json() == {"awp": {"pcm": base64.b64encode(original).decode()},
+                                "step": "corrupt", "ak47": "missing", "other": "unsupported"}
+            for invalid in [["../awp"], ["awp"] * 33]:
+                assert c.post(url, json={**body, "keys": invalid}).status_code == 400
+    with monkeypatch.context() as profile:
+        profile.setenv("VODCOACH_HOME", str(tmp_path / "other"))
+        with client() as c:
+            assert c.post(url, json=body).json()["awp"] == "missing"
+    pak.write_bytes(b"changed installation")
+    with client() as c:
+        assert c.post(url, json=body).json()["awp"] == "missing"
+    assert list(cache.parent.iterdir()) == [cache]
+    assert file.read_bytes() == original
