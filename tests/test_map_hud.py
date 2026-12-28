@@ -172,3 +172,46 @@ assert.deepEqual(openingRoster(all,35).map(x=>x.steamid),[1,2,3,4,5]);
 assert.deepEqual(frameRoster(later).map(x=>x.steamid),[2,3,4,5,6]);
 assert.equal(frameRoster([...later,row(7,80)]).length,6);
 """, text=True, check=True, timeout=10)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_dashboard_renders_for_report_owner_and_discards_late_history():
+    html = (ROOT / "vodcoach/web/index.html").read_text(encoding="utf-8")
+    helpers = html[html.index("function hudFmt"):html.index("const REPORT_VERSION")]
+    side = html[html.index("function normMatchSide"):html.index("function buildMatchTeamContext")]
+    subprocess.run(["node", "-"], input=helpers + side + r"""
+const assert=require("node:assert/strict");
+const nodes=new Map(),esc=String,selected='other';
+const $=s=>{
+ if(!nodes.has(s))nodes.set(s,{style:{},querySelectorAll:()=>[],appendChild:()=>{}});
+ return nodes.get(s);
+};
+const buttons=['kd','win','adr','impact'].map(trend=>({dataset:{trend},classList:{toggle(){}}}));
+const $$=s=>s==='.aim-trend-tabs button'?buttons:[];
+const document={createElement:()=>({})};
+const api=async()=>[{steamid:'a',match_id:'m',map_name:'de_nuke'},
+                     {steamid:'other',match_id:'n',map_name:'de_mirage'}];
+let analysis={steamid:'a',players:{a:{name:'Alpha'}},personal_stats:{kd:0.5,kills:1,deaths:2},
+ rounds:[{round:1,won:true},{round:2,player_side:'CT',winner_side:'T'},{round:3}],
+ kills:[{round:1,victim:'a',attacker:'b'}]};
+(async()=>{
+ renderHud();
+ await Promise.resolve();
+ assert.match($('#hudTrend').innerHTML,/<circle/);
+ assert.equal($('#hudPlayerName').textContent,'Alpha');
+ assert.equal($('#hudWinRate').textContent,'50.0%');
+ assert.match($('#hudRounds').innerHTML,/unknown/);
+ assert.match($('#hudRecommendations').innerHTML,/K\/D/);
+ assert.match($('#hudRecentMatches').innerHTML,/de_nuke/);
+ assert.doesNotMatch($('#hudRecentMatches').innerHTML,/de_mirage/);
+ buttons[1].onclick();
+ assert.equal($('#hudTrend').innerHTML.match(/<circle/g).length,2);
+ buttons[2].onclick();
+ assert.match($('#hudTrend').innerHTML,/нужны/);
+ const late=renderHudRecent();
+ analysis={steamid:'other'};
+ $('#hudRecentMatches').innerHTML='new';
+ await late;
+ assert.equal($('#hudRecentMatches').innerHTML,'new');
+})().catch(err=>{console.error(err);process.exitCode=1});
+""", text=True, check=True, timeout=10)
