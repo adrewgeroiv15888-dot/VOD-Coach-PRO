@@ -37,3 +37,24 @@ def test_repaired_shared_materials_invalidate_export(tmp_path):
     assert restored != partial
     archive.write_bytes(b"updated materials")
     assert shared_vpk_identity(tmp_path) != restored
+
+
+def test_onefile_extraction_directory_does_not_invalidate_local_exports(tmp_path, monkeypatch):
+    from vodcoach import replay_cache
+
+    pak = tmp_path / "Steam Library" / "game" / "csgo" / "pak01_dir.vpk"
+    pak.parent.mkdir(parents=True)
+    pak.write_bytes(b"index")
+    monkeypatch.setattr(replay_cache.sys, "frozen", True, raising=False)
+
+    def launch(tag, content):
+        bundle = tmp_path / tag
+        tool = bundle / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
+        tool.parent.mkdir(parents=True)
+        tool.write_bytes(content)
+        monkeypatch.setattr(replay_cache.sys, "_MEIPASS", str(bundle), raising=False)
+        return replay_cache.export_cache_key(pak)
+
+    first = launch("_MEI001", b"extractor")
+    assert launch("_MEI002", b"extractor") == first
+    assert launch("_MEI003", b"new-build") != first

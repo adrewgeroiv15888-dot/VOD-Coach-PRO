@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import wave
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -156,6 +157,16 @@ def steam_cs2_candidates() -> list[Path]:
 def source2viewer_executable() -> Path:
     return Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "tools" / "source2viewer" / "Source2Viewer-CLI.exe"
 
+@lru_cache(maxsize=4)
+def _bundled_digest(path: Path, size: int, modified: int) -> str:
+    # A one-file Windows EXE extracts the identical CLI into a new _MEI folder at each launch.
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def export_cache_key(asset: Path) -> str:
     extractor = source2viewer_executable()
     if not extractor.is_file():
@@ -163,11 +174,14 @@ def export_cache_key(asset: Path) -> str:
     shared_folder = asset.parent if asset.name == "pak01_dir.vpk" else asset.parent.parent
     asset_stat = asset.stat()
     extractor_stat = extractor.stat()
+    tool = (_bundled_digest(extractor, extractor_stat.st_size, extractor_stat.st_mtime_ns)
+            if getattr(sys, "frozen", False) else
+            "|".join((str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns))))
     identity = "|".join((
         "agent-clips-5" if asset.name == "pak01_dir.vpk" else "map-materials-4",
         shared_vpk_identity(shared_folder),
         str(asset.resolve()), str(asset_stat.st_size), str(asset_stat.st_mtime_ns),
-        str(extractor.resolve()), str(extractor_stat.st_size), str(extractor_stat.st_mtime_ns),
+        tool,
     ))
     return "v4-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
 
