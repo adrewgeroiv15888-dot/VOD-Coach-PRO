@@ -139,9 +139,9 @@ def _buy_type(round_num: int, equipment_value: int, cash_left=None) -> str:
 
 
 def _damage_coverage(data, stats, events, invalid, round_count):
-    """Check each player's aggregates against the retained opponent hits, independently of Board."""
+    """Check retained enemy hits per player. Board is a cross-check, never a source of hits."""
     hits = {}
-    seen = set()
+    seen = {}
     for event in events:
         if not event["round"]:  # Discarded knife rounds survive in the raw stream.
             continue
@@ -157,9 +157,9 @@ def _damage_coverage(data, stats, events, invalid, round_count):
             continue
         key = (event["tick"], victim, f["health_after"])
         if key in seen:
-            invalid.add(sid)
+            invalid.update((sid, seen[key]))
             continue
-        seen.add(key)
+        seen[key] = sid
         hits.setdefault(sid, []).append(f)
 
     measured = data.get("DamageMeasured") is True and bool(hits)
@@ -177,7 +177,7 @@ def _damage_coverage(data, stats, events, invalid, round_count):
         taken = [f["dmg_health_taken"] for f in records]
         reported = [f["reported_taken"] for f in records]
         zero = (not records and board.get("total_damage") == audit["post_hp"]
-                and audit["post_hp"] is not None and row["total_damage"] == 0)
+                and audit["post_hp"] is not None and audit["live_hp"] == 0 and row["total_damage"] == 0)
         stream = (measured and sid not in invalid and "*" not in invalid
                   and rounds <= round_count and (bool(records) or zero)
                   and all(n is not None and n > 0 for n in taken) and sum(taken) == row["total_damage"])
@@ -186,7 +186,7 @@ def _damage_coverage(data, stats, events, invalid, round_count):
             f["health_before"] is not None and f["health_after"] is not None
             and f["health_before"] - f["health_after"] == f["dmg_health_taken"] for f in records
         )
-        mismatch = (hp_ok and audit["post_hp"] is not None and board
+        mismatch = (hp_ok and audit["post_hp"] is not None and bool(board)
                     and audit["live_hp"] + audit["post_hp"] != board["total_damage"])
         audit["observed_hits"] = len(records)
         audit["coverage"] = ("partial" if mismatch or not stream else
@@ -196,7 +196,9 @@ def _damage_coverage(data, stats, events, invalid, round_count):
             audit["observed_go"] = audit["capped"]
         if not raw_ok or mismatch:
             audit["capped"] = None
-        if not hp_ok or mismatch:
+        if hp_ok and not mismatch:
+            row["adr"] = audit["live_hp"] / rounds
+        else:
             audit["live_hp"] = audit["event_adr"] = None
             row["adr"] = row["total_damage"] = None
         if not stream or mismatch:
@@ -501,24 +503,19 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
 
             # Keep scoring and combat evidence separate when display_stats overlays Board.
             audit = stats.get("DamageAudit")
-            if participation and isinstance(audit, dict):
+            if "DamageAudit" in raw or "DamageMeasured" in data:
+                audit = audit if isinstance(audit, dict) else {}
                 values = {k: _metric(audit.get(k)) for k in
                           ("Live", "Capped", "Post", "UnknownLive", "UnknownPost", "PostAssists")}
-                if None not in values.values():
-                    live = values["Live"] if (not values["UnknownLive"] and
-                                              values["Live"] == player_stats[sid]["total_damage"] and
-                                              data.get("DamageMeasured") is True) else None
-                    player_stats[sid]["damage_audit"] = {
-                        "live_hp": live, "capped": values["Capped"],
-                        "event_adr": round(live / participation, 1) if live is not None else None,
-                        "post_hp": None if values["UnknownPost"] else values["Post"],
-                        "live_assists": player_stats[sid]["assists"], "post_assists": values["PostAssists"],
-                        "unknown_hits": values["UnknownLive"] + values["UnknownPost"],
-                    }
-            if ("DamageAudit" in raw or "DamageMeasured" in data) and "damage_audit" not in player_stats[sid]:
+                live = values["Live"] if (participation and values["UnknownLive"] == 0 and
+                                          values["Live"] == player_stats[sid]["total_damage"]) else None
+                unknown = (values["UnknownLive"], values["UnknownPost"])
                 player_stats[sid]["damage_audit"] = {
-                    "live_hp": None, "capped": None, "post_hp": None, "event_adr": None,
-                    "live_assists": player_stats[sid]["assists"], "post_assists": None, "unknown_hits": None,
+                    "live_hp": live, "capped": values["Capped"] if participation else None,
+                    "event_adr": round(live / participation, 1) if live is not None else None,
+                    "post_hp": values["Post"] if values["UnknownPost"] == 0 and participation else None,
+                    "live_assists": player_stats[sid]["assists"], "post_assists": values["PostAssists"],
+                    "unknown_hits": sum(unknown) if None not in unknown else None,
                 }
             board = raw.get("Board") if isinstance(raw.get("Board"), dict) else {}
             totals = {k: _metric(board.get(k)) for k in ("Kills", "Deaths", "Assists", "Damage", "Tick")}

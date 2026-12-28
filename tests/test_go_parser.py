@@ -536,3 +536,27 @@ def test_cache_rejects_truncated_damage_evidence(tmp_path):
     path.write_text(json.dumps(saved), encoding="utf-8")
     assert cache.load(folder, str(demo)) is None
     assert demo.read_bytes() == b"fixture"
+
+
+def test_malformed_hp_audit_keeps_go_and_partial_map_does_not_invent_full_adr():
+    raw = _damage_sample()
+    player = raw["Players"][0]
+    sid = str(player["SteamID"])
+    player["DamageAudit"]["UnknownLive"] = False
+    row = _to_match(raw.copy(), "a.dem", "a").player_stats[sid]
+    assert row["damage_audit"]["coverage"] == "go_only"
+    assert row["damage_audit"]["capped"] == 35 and row["adr"] is None
+    player["RoundsPlayed"] = 2
+    row = _to_match(raw, "a.dem", "b").player_stats[sid]
+    assert row["damage_audit"]["coverage"] == "partial" and row["adr"] is None
+    assert row["scoreboard"]["total_damage"] == 35
+
+
+def test_mismatched_board_keeps_observed_go_without_deriving_full_adr():
+    raw = _damage_sample()
+    player = raw["Players"][0]
+    player["Board"]["Damage"] = 55
+    row = _to_match(raw, "partial.dem", "a").display_stats(str(player["SteamID"]))
+    audit = row["damage_audit"]
+    assert row["adr"] == 55 and audit["observed_go"] == 35
+    assert audit["coverage"] == "partial" and audit["event_adr"] is None and audit["capped"] is None

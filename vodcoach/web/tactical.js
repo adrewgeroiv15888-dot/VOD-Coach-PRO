@@ -453,7 +453,7 @@
   }
 
   function scoreAudit(a) {
-    const rows = Object.entries(a.player_stats || {});
+    const rows = scoreRows(a);
     if (!rows.some(([,p])=>p.damage_audit)) return "";
     const columns = [
       ["Игрок","Имя из DEM"], ["Раунды","Сыгранные раунды игрока, знаменатель ADR и KAST"],
@@ -474,14 +474,15 @@
     ];
     const data = rows.map(([id,p])=>{
       const b=p.scoreboard || {}, h=p.damage_audit || {};
-      const checked=["events","go_only","hp_only"].includes(h.coverage);
-      const raw=checked ? h.capped : h.observed_go ?? (h.capped>0 ? h.capped : null);
-      const goADR=checked && Number.isFinite(raw) && p.rounds_played>0 ? raw/p.rounds_played : null;
+      const hpChecked=["events","hp_only"].includes(h.coverage);
+      const goChecked=["events","go_only"].includes(h.coverage);
+      const raw=goChecked ? h.capped : h.observed_go ?? (h.capped>0 ? h.capped : null);
+      const goADR=goChecked && Number.isFinite(raw) && p.rounds_played>0 ? raw/p.rounds_played : null;
       const label=({events:"HP и Go",go_only:"Только Go · HP неизвестны",hp_only:"Только HP",partial:"Неполно"})[h.coverage] || "Без проверки";
-      const coverage=label+(Number.isInteger(h.observed_hits) ? " · "+h.observed_hits : "");
+      const coverage=!a.player_stats?.[id] ? "Нет статистики" : label+(Number.isInteger(h.observed_hits) ? " · "+h.observed_hits : "");
       const values=[a.players?.[id]?.name || "Без имени",p.rounds_played,b.assists,h.live_assists,
-        p.flash_assists,h.post_assists,b.total_damage,checked?h.live_hp:null,h.coverage?h.post_hp:null,fmtOneDecimal(b.adr),
-        fmtOneDecimal(checked?h.event_adr:null),raw,fmtOneDecimal(goADR),coverage,p.kast_rounds,fmtOneDecimal(p.kast)];
+        p.flash_assists,h.post_assists,b.total_damage,hpChecked?h.live_hp:null,h.coverage?h.post_hp:null,fmtOneDecimal(b.adr),
+        fmtOneDecimal(hpChecked?h.event_adr:null),raw,fmtOneDecimal(goADR),coverage,p.kast_rounds,fmtOneDecimal(p.kast)];
       return "<tr>"+values.map(x=>"<td>"+esc(fmt(x))+"</td>").join("")+"</tr>";
     }).join("");
     return '<details class="ti-box"><summary>Сверить табло и события · все игроки</summary>'+
@@ -491,16 +492,22 @@
       "</tr></thead><tbody>"+data+"</tbody></table></div></details>";
   }
 
+  function scoreRows(a) {
+    const ids = new Set([...Object.keys(a.player_stats || {}), ...Object.keys(a.players || {})]);
+    return [...ids].map(id=>[id,a.player_stats?.[id] || {}]);
+  }
+
   function statSource(a) {
-    const rows = Object.values(a.player_stats || {});
+    const rows = scoreRows(a).map(([,row])=>row);
     const reported = rows.filter(row => row.scoreboard_tick != null &&
       ["kills", "deaths", "assists", "adr", "kast_rounds"].every(k => Number.isFinite(row[k])) &&
       row.rounds_played === a.rounds.length);
     const wins = a.rounds.filter(r => r.won === true).length;
     const losses = a.rounds.length - wins;
     const high = Math.max(wins, losses), low = Math.min(wins, losses);
-    const standardFinish = (high === 13 && low <= 11) ||
-      (high >= 16 && (high - 16) % 3 === 0 && high - low >= 2 && high - low <= 4);
+    const standardFinish = a.rounds.every(r=>typeof r.won==="boolean") &&
+      ((high === 13 && low <= 11) ||
+       (high >= 16 && (high - 16) % 3 === 0 && high - low >= 2 && high - low <= 4));
     const complete = reported.length === 10 && rows.length === 10 &&
       a.rounds.every((r,i) => r.round === i+1 && typeof r.won === "boolean");
     const legacy = a.analysis_version !== REPORT_VERSION

@@ -96,6 +96,8 @@ def test_score_audit_keeps_live_and_board_distinct_and_escapes_names():
     assert.ok(result.includes('<td>43.0</td><td>22.0</td>'));
     row.damage_audit.event_adr=null;
     assert.ok(scoreAudit(a).includes('<td>43.0</td><td>—</td>'));
+    a.players.b={name:"Returning"};
+    assert.match(scoreAudit(a),/Returning.*Нет статистики/);
     assert.equal(scoreAudit({player_stats:{a:{}}}),"");
     """)
 
