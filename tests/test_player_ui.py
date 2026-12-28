@@ -89,7 +89,7 @@ def test_score_audit_keeps_live_and_board_distinct_and_escapes_names():
     const esc=x=>String(x).replaceAll('<','&lt;'), note=x=>x, fmt=x=>x??'—',
       fmtOneDecimal=x=>x==null?'—':x.toFixed(1);
     const row={scoreboard:{assists:2,total_damage:43,adr:43},rounds_played:1,
-      damage_audit:{live_hp:22,post_hp:21,live_assists:1,post_assists:1,event_adr:22}};
+      damage_audit:{coverage:"events",live_hp:22,post_hp:21,live_assists:1,post_assists:1,event_adr:22}};
     const a={players:{a:{name:'<img>'}},player_stats:{a:row}};
     const result=scoreAudit(a);
     assert.ok(!result.includes('<img>'));
@@ -103,13 +103,21 @@ def test_score_audit_keeps_live_and_board_distinct_and_escapes_names():
 def test_score_audit_parser_estimate_uses_participation_without_post_or_extra_flash():
     run(JS[JS.index("  function scoreAudit("):JS.index("  function statSource(")] + r"""
     const esc=String, note=String, fmt=x=>x??'—', fmtOneDecimal=x=>x==null?'—':x.toFixed(1);
-    const h={live_assists:3,post_assists:1,live_hp:81,post_hp:17,capped:79,event_adr:40.5};
+    const h={coverage:"events",live_assists:3,post_assists:1,live_hp:81,post_hp:17,capped:79,event_adr:40.5};
     const p={rounds_played:2,flash_assists:2,damage_audit:h,scoreboard:{assists:4,adr:49,total_damage:98}};
     const render=()=>scoreAudit({player_stats:{a:p}});
     const cells=()=>Array.from(render().matchAll(/<td>(.*?)<\/td>/g),m=>m[1]);
     assert.match(render(),/title="[^"]*HealthDamageTaken/);
     assert.match(render(),/title="[^"]*5,25/);
     assert.deepEqual(cells().slice(2,13),['4','3','2','1','98','81','17','49.0','40.5','79','39.5']);
+    delete h.coverage;
+    assert.equal(cells()[12],'—');
+    assert.equal(cells()[10],'—');
+    assert.equal(cells()[11],'79');
+    h.coverage='go_only';
+    h.live_hp=h.event_adr=null;
+    assert.equal(cells()[12],'39.5');
+    assert.match(cells()[13],/Только Go/);
     h.capped=0;
     assert.equal(cells()[12],'0.0');
     p.rounds_played=0;

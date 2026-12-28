@@ -13,7 +13,7 @@ from . import __version__
 from .demo_files import check_json, write_job_json
 from .models import Econ, Kill, Match, Round
 
-CACHE_VERSION = 20
+CACHE_VERSION = 21
 KEEP = 5
 log = logging.getLogger("vodcoach.cache")
 
@@ -88,6 +88,14 @@ def _decode(d: dict) -> Match:
     )
 
 
+def _damage_checksum(payload: dict) -> str:
+    # Cover the ledger and its evidence without serializing positional telemetry again.
+    digest = hashlib.sha256()
+    for part in (payload["player_stats"], payload["damage_events"]):
+        digest.update(json.dumps(part, sort_keys=True, separators=(",", ":")).encode())
+    return digest.hexdigest()
+
+
 def load(cache_dir: Path, path: str) -> Match | None:
     try:
         f = Path(cache_dir) / f"{_key(path)}.json"
@@ -101,6 +109,8 @@ def load(cache_dir: Path, path: str) -> Match | None:
             data = json.load(stream)
         if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
+        if data.get("damage_checksum") != _damage_checksum(data["match"]):
+            raise ValueError("damage ledger mismatch")
         return _decode(data["match"])
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         log.warning("Кэш %s повреждён или устарел (%s) — удаляю", f.name, e)
@@ -115,6 +125,7 @@ def save(cache_dir: Path, path: str, match: Match, *, workdir: Path | None = Non
     tmp = (workdir or cache_dir) / f"{f.stem}.{uuid.uuid4().hex}.tmp"
     data = {"header": {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()},
             "match": _encode(match)}
+    data["damage_checksum"] = _damage_checksum(data["match"])
     try:
         write_job_json(tmp, data)
         os.replace(tmp, f)

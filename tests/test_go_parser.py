@@ -430,7 +430,8 @@ def test_live_hp_and_post_score_evidence_are_distinct(tmp_path):
     p.update(TotalDamage=22, ADR=22, Assists=1, RoundsPlayed=1,
              Board={"Tick": 182, "Kills": 1, "Deaths": 0, "Assists": 2, "Damage": 43},
              DamageAudit={"Live": 22, "Capped": 19, "Post": 21, "UnknownLive": 0, "UnknownPost": 0, "PostAssists": 1})
-    raw["DamageEvents"][0].update(HealthBefore=100, HealthAfter=78, DamageHealthTaken=22, ReportedTaken=19)
+    raw["DamageEvents"][0].update(HealthBefore=100, HealthAfter=78, DamageHealthTaken=22, ReportedTaken=19,
+                                 AttackerTeam=2, VictimTeam=3)
     match = _to_match(raw, tmp_path / "audit.dem", "mid")
     fields = match.damage_events[0]["fields"]
     assert fields["health_before"] - fields["health_after"] == 22
@@ -439,10 +440,99 @@ def test_live_hp_and_post_score_evidence_are_distinct(tmp_path):
     row = report["player_stats"][sid]
     assert (row["adr"], row["assists"]) == (43, 2)
     assert row["damage_audit"] == {"live_hp": 22, "capped": 19, "post_hp": 21, "event_adr": 22,
-                                   "live_assists": 1, "post_assists": 1, "unknown_hits": 0}
+                                   "live_assists": 1, "post_assists": 1, "unknown_hits": 0,
+                                   "coverage": "events", "observed_hits": 1}
     assert report["personal_stats"]["event_damage_total"] == 22
     p["DamageAudit"]["UnknownLive"] = 1
     match = _to_match(raw, tmp_path / "partial.dem", "mid")
     assert match.display_stats(sid)["damage_audit"]["event_adr"] is None
     assert match.display_stats(sid)["adr"] == 43
     assert analyze(match, sid).to_dict()["personal_stats"]["event_damage_total"] is None
+
+
+def _damage_sample():
+    raw = _sample()
+    raw["DamageMeasured"] = True
+    for i, player in enumerate(raw["Players"]):
+        hp = 0 if i else 35
+        player.update(TotalDamage=hp, ADR=hp, RoundsPlayed=1,
+                      Board={"Tick": 182, "Kills": 0, "Deaths": 0, "Assists": 0, "Damage": hp},
+                      DamageAudit={"Live": hp, "Capped": hp, "Post": 0, "UnknownLive": 0,
+                                   "UnknownPost": 0, "PostAssists": 0})
+    raw["DamageEvents"][0].update(HealthBefore=100, HealthAfter=65, ReportedTaken=35,
+                                  AttackerTeam=2, VictimTeam=3)
+    return raw
+
+
+def test_damage_zero_needs_individual_evidence():
+    raw = _damage_sample()
+    player = raw["Players"][1]
+    sid = str(player["SteamID"])
+    assert _to_match(raw.copy(), "a.dem", "a").player_stats[sid]["damage_audit"]["event_adr"] == 0
+    del player["Board"]
+    row = _to_match(raw, "a.dem", "a").player_stats[sid]
+    assert row["adr"] is None and row["damage_audit"]["capped"] is None
+
+
+def test_damage_go_only_and_discarded_round():
+    raw = _damage_sample()
+    player = raw["Players"][0]
+    player["DamageAudit"].update(Live=0, UnknownLive=1)
+    raw["DamageEvents"][0]["HealthBefore"] = None
+    raw["DamageEvents"].insert(0, dict(raw["DamageEvents"][0], Tick=1))
+    row = _to_match(raw, "a.dem", "a").display_stats(str(player["SteamID"]))
+    audit = row["damage_audit"]
+    assert row["adr"] == 35 and audit["event_adr"] is None
+    assert audit["coverage"] == "go_only" and audit["capped"] == 35 and audit["observed_hits"] == 1
+
+
+def test_damage_missing_or_corrupt_stream_keeps_board():
+    for key in ("empty", "bad", "duplicate", "victim", "legacy", "bad_tick", "team", "unmeasured"):
+        raw = _damage_sample()
+        events = raw["DamageEvents"]
+        if key == "empty":
+            events.clear()
+        elif key == "bad":
+            events.append(None)
+        elif key == "duplicate":
+            events.append(events[0])
+        elif key == "victim":
+            raw["Players"].pop()
+        elif key == "legacy":
+            del raw["Players"][0]["DamageAudit"]
+        elif key == "bad_tick":
+            events[0]["Tick"] = {}
+        elif key == "team":
+            events[0].pop("VictimTeam")
+        else:
+            raw["DamageMeasured"] = False
+        row = _to_match(raw, "a.dem", "a").display_stats(str(raw["Players"][0]["SteamID"]))
+        audit = row["damage_audit"]
+        assert row["adr"] == 35 and audit["coverage"] == "partial", key
+        assert audit["event_adr"] is None and audit["capped"] is None
+
+
+def test_missing_go_field_preserves_hp_and_rejoin_denominator():
+    raw = _damage_sample()
+    raw["Rounds"].append(dict(raw["Rounds"][0], RoundNumber=2, StartTick=210, EndTick=300))
+    raw["Players"][0]["Board"]["Tick"] = 290
+    del raw["DamageEvents"][0]["ReportedTaken"]
+    row = _to_match(raw, "a.dem", "a").display_stats(str(raw["Players"][0]["SteamID"]))
+    audit = row["damage_audit"]
+    assert audit["coverage"] == "hp_only" and audit["capped"] is None and audit["event_adr"] == 35
+
+
+def test_cache_rejects_truncated_damage_evidence(tmp_path):
+    import json
+
+    demo = tmp_path / "copy.dem"
+    demo.write_bytes(b"fixture")
+    match = _to_match(_damage_sample(), demo, "mid")
+    folder = tmp_path / "cache"
+    cache.save(folder, str(demo), match)
+    path = next(folder.glob("*.json"))
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["match"]["damage_events"] = []
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    assert cache.load(folder, str(demo)) is None
+    assert demo.read_bytes() == b"fixture"

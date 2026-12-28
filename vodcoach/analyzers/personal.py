@@ -624,6 +624,7 @@ def build_personal_stats(match, sid: str) -> dict:
     event_total = audit["live_hp"] if audit else round(damage_total, 1) if damage_rows else None
     if audit and event_total is None and not board:
         adr = None
+        adr_from_parser = False
     # A team shares one 100-point pool; the selected player's points are their share.
     team_contribution = _team_contribution(match, sid)
     impact_score = team_contribution.get("player_points")

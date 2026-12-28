@@ -468,19 +468,24 @@
       ["ADR бой","HP бой / сыгранные раунды. Урон после исхода исключён"],
       ["HP Go","Сумма HealthDamageTaken до исхода. Оценка парсера может отличаться от dmg_health и потери HP"],
       ["ADR Go","HP Go / сыгранные раунды. Правила внешних сервисов могут отличаться"],
+      ["Проверка урона","Число записей против соперников. Проверяются суммы по игроку в записанных раундах. Пропуски в исходной DEM возможны"],
       ["KAST раунды","Раунды с убийством, боевым ассистом, выживанием или разменом смерти за 5,25 с"],
       ["KAST %","Доля таких раундов по событиям DEM. Каждый раунд учитывается один раз"]
     ];
     const data = rows.map(([id,p])=>{
       const b=p.scoreboard || {}, h=p.damage_audit || {};
-      const goADR=Number.isFinite(h.capped) && p.rounds_played>0 ? h.capped/p.rounds_played : null;
+      const checked=["events","go_only","hp_only"].includes(h.coverage);
+      const raw=checked ? h.capped : h.observed_go ?? (h.capped>0 ? h.capped : null);
+      const goADR=checked && Number.isFinite(raw) && p.rounds_played>0 ? raw/p.rounds_played : null;
+      const label=({events:"HP и Go",go_only:"Только Go · HP неизвестны",hp_only:"Только HP",partial:"Неполно"})[h.coverage] || "Без проверки";
+      const coverage=label+(Number.isInteger(h.observed_hits) ? " · "+h.observed_hits : "");
       const values=[a.players?.[id]?.name || "Без имени",p.rounds_played,b.assists,h.live_assists,
-        p.flash_assists,h.post_assists,b.total_damage,h.live_hp,h.post_hp,fmtOneDecimal(b.adr),
-        fmtOneDecimal(h.event_adr),h.capped,fmtOneDecimal(goADR),p.kast_rounds,fmtOneDecimal(p.kast)];
+        p.flash_assists,h.post_assists,b.total_damage,checked?h.live_hp:null,h.coverage?h.post_hp:null,fmtOneDecimal(b.adr),
+        fmtOneDecimal(checked?h.event_adr:null),raw,fmtOneDecimal(goADR),coverage,p.kast_rounds,fmtOneDecimal(p.kast)];
       return "<tr>"+values.map(x=>"<td>"+esc(fmt(x))+"</td>").join("")+"</tr>";
     }).join("");
     return '<details class="ti-box"><summary>Сверить табло и события · все игроки</summary>'+
-      note("CS2 — табло в конце последнего раунда. Бой — потеря HP до исхода, после — отдельно. Go — оценка урона парсером до исхода. ADR — урон противникам за раунд. KAST вычислен по событиям. Прочерк — нет подтверждения. Наведите на заголовок для подробностей.")+
+      note("CS2 — табло в конце последнего раунда. Бой — потеря HP до исхода, после — отдельно. Go — оценка урона парсером до исхода. ADR — урон противникам за раунд. KAST вычислен по событиям. Прочерк — нет подтверждения. Проверка относится к записанным событиям. Для старого отчёта без проверки повторите импорт DEM.")+
       '<div class="table-wrap"><table><thead><tr>'+
       columns.map(([label,tip])=>'<th scope="col" title="'+esc(tip)+'">'+esc(label)+'</th>').join("")+
       "</tr></thead><tbody>"+data+"</tbody></table></div></details>";
@@ -502,14 +507,14 @@
       ? note("Устаревшая статистика. Если есть исходная DEM, открой историю, выбери «Импорт заново» и того же игрока.") : "";
     const ps = a.personal_stats || {};
     const hp = a.player_stats?.[a.steamid]?.damage_audit;
-    const evidence = hp ? " Бой · ADR " + fmtOneDecimal(hp.event_adr) +
+    const evidence = hp && !hp.coverage ? " Старый отчёт без проверки урона по игроку." : hp ? " Бой · ADR " + fmtOneDecimal(hp.event_adr) +
       ". После исхода · HP " + fmt(hp.post_hp) + ", A " + fmt(hp.post_assists) +
       (hp.unknown_hits ? ". Не восстановлен запас HP для событий: " + hp.unknown_hits : "") +
       ". Урон по разнице HP может отличаться от поля dmg_health." : "";
     const audit = ps.adr_source === "scoreboard" ? note(
       "Табло CS2 · A " + fmt(ps.assists) + " · ADR = " + fmt(ps.damage_total) + " / " +
       fmt(ps.rounds_played) + " = " + fmt(ps.adr) + ". По событиям парсера · A " +
-      fmt(ps.event_assists) + ", урон " + fmt(ps.event_damage_total) +
+      fmt(ps.event_assists) + ", урон " + fmt(hp && !hp.coverage ? null : ps.event_damage_total) +
       "." + evidence + " Флеш-ассисты входят в A. Внешней сверки с FACEIT нет."
     ) : "";
     return legacy + audit + note((complete ? "K/D/A и ADR · табло CS2 на последнем round_end." :
