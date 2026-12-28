@@ -240,7 +240,7 @@ function updateBroadcastHud(force = false) {
       const armorIcon = hasHelmet ? 'armor_helmet.svg' : 'armor.svg';
       // PlayerFrame.Utilities also contains carried guns. Only grenades and
       // tactical equipment belong in the compact utility row.
-      const utilityItems = inventory.filter(x => /flashbang|smoke|hegrenade|he grenade|molotov|incendiary|decoy|defuse.?kit/i.test(x));
+      const utilityItems = inventory.filter(x => /zeus|flashbang|smoke|hegrenade|he grenade|molotov|incendiary|decoy|defuse.?kit/i.test(x));
       const utilityIcons = utilityItems.slice(0, 5).map(x => itemIcon(x, x.replace(/^weapon_/, '').replace(/_/g, ' '))).join('') +
         (f.hasBomb ? itemIcon('c4', 'C4') : '') +
         (f.hasDefuseKit ? itemIcon('defuser', 'Defuse kit') : '');

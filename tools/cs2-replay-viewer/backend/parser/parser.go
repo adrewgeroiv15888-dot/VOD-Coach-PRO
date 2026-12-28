@@ -994,10 +994,11 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 			Weapons: make([]string, 0, 8),
 		}
 		for _, equipment := range player.Weapons() {
-			if equipment != nil && (isShootingWeapon(equipment) || isInventoryUtility(equipment)) {
+			if carriedItem(equipment) {
 				buy.Weapons = append(buy.Weapons, equipment.String())
 			}
 		}
+		buy.Weapons = completeFlashes(buy.Weapons, player.FlashbangCount())
 		sort.Strings(buy.Weapons)
 		r.currentRound.PlayerBuys = append(r.currentRound.PlayerBuys, buy)
 	}
@@ -1875,7 +1876,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			}
 			// Keep the full carried loadout, not just grenades: the 3D HUD uses
 			// this list for primary/secondary weapons and utility icons.
-			if isShootingWeapon(equipment) || isInventoryUtility(equipment) {
+			if carriedItem(equipment) {
 				frame.Utilities = append(frame.Utilities, equipment.String())
 			}
 		}
@@ -1886,6 +1887,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 				frame.Utilities = append(frame.Utilities, "Kevlar Vest")
 			}
 		}
+		frame.Utilities = completeFlashes(frame.Utilities, player.FlashbangCount())
 		sort.Strings(frame.Utilities)
 		if hasPrevious {
 			if defuseKitWasDropped(previous, frame) {
@@ -1965,6 +1967,28 @@ func droppedEquipmentCategory(equipment *common.Equipment) (string, bool) {
 		return "weapon", true
 	}
 	return "", false
+}
+
+func carriedItem(e *common.Equipment) bool {
+	return e != nil && (e.Type == common.EqZeus || isShootingWeapon(e) || isInventoryUtility(e))
+}
+
+// Two flashbangs can occupy a single weapon entity. Only expand an observed
+// flash when the pawn's ammo count confirms the second one.
+func completeFlashes(items []string, count uint64) []string {
+	if count != 2 {
+		return items
+	}
+	n := 0
+	for _, name := range items {
+		if name == common.EqFlash.String() {
+			n++
+		}
+	}
+	if n == 1 {
+		return append(items, common.EqFlash.String())
+	}
+	return items
 }
 
 func isInventoryUtility(equipment *common.Equipment) bool {

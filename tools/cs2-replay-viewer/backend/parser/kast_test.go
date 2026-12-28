@@ -127,3 +127,21 @@ func TestHealthLedgerUnknownAndWorldFlash(t *testing.T) {
 		t.Fatal("self assist")
 	}
 }
+
+func TestCarriedFlashCountAndZeus(t *testing.T) {
+	if !carriedItem(&common.Equipment{Type: common.EqZeus}) || carriedItem(nil) {
+		t.Fatal("missing taser")
+	}
+	for _, c := range []struct {
+		n     uint64
+		items []string
+		want  int
+	}{
+		{0, []string{"Flashbang"}, 1}, {2, []string{"Flashbang", "AK-47"}, 3},
+		{2, []string{"Flashbang", "Flashbang"}, 2}, {2, []string{"AK-47"}, 1}, {3, []string{"Flashbang"}, 1},
+	} {
+		if got := len(completeFlashes(c.items, c.n)); got != c.want {
+			t.Fatal(got, c)
+		}
+	}
+}

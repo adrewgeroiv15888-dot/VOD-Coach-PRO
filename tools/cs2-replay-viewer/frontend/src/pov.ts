@@ -50,7 +50,8 @@ export function paintPov(name: string, player: PlayerFrame | null | undefined,
   el('pov-mag').textContent = player.magazine?.toString() ?? '';
   el('pov-stock').textContent = player.reserve?.toString() ?? '';
   el('pov-weapon').textContent = player.weapon;
-  const items = [...new Set([player.weapon, ...player.utilities])].filter(item => item && !/kevlar|kit/i.test(item));
+  const items = player.utilities.filter(item => item && !/kevlar|kit/i.test(item));
+  if (player.weapon && !items.includes(player.weapon)) items.unshift(player.weapon);
   updateMarkup(el('pov-kit'), items.map(item => icon(item,item)).join(''));
   const lower = lowerFloor(name, player.z);
   const floor = name === 'de_nuke' ? (lower ? ' · Нижний' : ' · Верхний') : '';
