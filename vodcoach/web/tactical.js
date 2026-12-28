@@ -1283,9 +1283,10 @@
     if (seriesError)
       return box("Динамика", note(seriesError) + "<button data-reload-series>Повторить</button>");
     if (!series) return note("Читаю сохранённые отчёты…");
-    const rows = archive
-      .filter((r) => r.version === REPORT_VERSION && r.steamid === selected && Object.hasOwn(series.matches, r.match_id))
-      .map((r) => ({ ...r, ...series.matches[r.match_id] }));
+    if (series.steamid !== selected) return note("Обнови выборку для выбранного игрока.");
+    const rows = Object.values(series.matches)
+      .filter((r) => r.steamid === selected)
+      .sort((a, b) => b.analyzed_at - a.analyzed_at || (a.match_id < b.match_id ? -1 : 1));
     const select = (field, label, value) =>
       `<select data-scope="${field}" aria-label="${label}"><option value="">${label}</option>${[...new Set(rows.map((r) => r[field]).filter(Boolean))].map((x) => `<option value="${esc(x)}" ${value === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
     const sample = rows.filter(
@@ -1300,8 +1301,8 @@
       note(
         "По дате анализа · до " +
           series.limit +
-          " последних отчётов игрока · пропущено повреждённых или неполных: " +
-          series.skipped + ". Устаревшие отчёты исключены. Для обновления повтори импорт DEM.",
+          " последних подходящих отчётов игрока · пропущено при отборе (устаревшие, повреждённые или неполные) · " +
+          series.skipped + ". Для обновления повтори импорт DEM.",
       );
     if (!sample.length) return filters + note("В выборке нет матчей.");
     function group(title, list) {

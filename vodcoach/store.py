@@ -383,24 +383,53 @@ class Store:
         return [r["source_path"] for r in rows]
 
     def development(self, steamid: str) -> dict:
+        from .coach_evidence import partial
         from .development import project
+        from .engine import ANALYSIS_VERSION
 
-        with self._lock:
-            rows = self.db.execute("""
-                SELECT match_id, payload FROM analyses WHERE steamid=?
-                ORDER BY analyzed_at DESC, match_id LIMIT 100
-            """, (steamid,)).fetchall()
+        # Use a single SQLite snapshot for both metrics and evidence. Only
+        # eligible reports consume the limit. Never hydrate replay sidecars here.
         matches = {}
         skipped = 0
-        for row in rows:
-            try:
-                report = json.loads(row["payload"])
-                if report["steamid"] != steamid or not report.get("rounds"):
-                    raise ValueError("Missing player rounds")
-                matches[row["match_id"]] = project(report)
-            except (TypeError, ValueError, KeyError, AttributeError):
-                skipped += 1
-        return {"matches": matches, "skipped": skipped, "limit": 100}
+        limit = 100
+        with self._lock:
+            rows = self.db.execute("""
+                SELECT match_id, analyzed_at, map_name, role_used, payload
+                FROM analyses WHERE steamid=?
+                ORDER BY analyzed_at DESC, match_id
+            """, (steamid,))
+            for row in rows:
+                try:
+                    report = json.loads(row["payload"])
+                    mid = row["match_id"]
+                    if (
+                        report.get("steamid") != steamid or report.get("match_id") != mid
+                        or report.get("analysis_version") != ANALYSIS_VERSION
+                        or not report.get("rounds") or partial(report)
+                    ):
+                        skipped += 1
+                        continue
+                    filename = report.get("_telemetry_file")
+                    if filename and (
+                        Path(filename).name != filename or "/" in filename or "\\" in filename
+                        or not (self.telemetry_dir / filename).is_file()
+                    ):
+                        skipped += 1
+                        continue
+                    stats = report.get("personal_stats") or {}
+                    opening = stats.get("opening") or {}
+                    matches[mid] = {
+                        **project(report),
+                        "match_id": mid, "steamid": steamid,
+                        "analyzed_at": row["analyzed_at"], "map_name": row["map_name"],
+                        "role_used": row["role_used"], "adr": stats.get("adr"), "kd": stats.get("kd"),
+                        "openings": opening.get("wins"), "attempts": opening.get("attempts"),
+                    }
+                    if len(matches) == limit:
+                        break
+                except (TypeError, ValueError, KeyError, AttributeError):
+                    skipped += 1
+        return {"steamid": steamid, "matches": matches, "skipped": skipped, "limit": limit}
 
     def list_analyses(self) -> list[dict]:
         with self._lock:
