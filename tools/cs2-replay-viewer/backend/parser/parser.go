@@ -108,6 +108,7 @@ type PlayerBuy struct {
 	Name           string
 	Team           int
 	Money          int
+	Spent          *int
 	EquipmentValue int
 	Armor          int
 	Helmet         bool
@@ -926,14 +927,24 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 		if player == nil || r.playerID(player) == 0 || !player.IsAlive() || seen[r.playerID(player)] {
 			continue
 		}
+		// m_unFreezetimeEndEquipmentValue can still describe the previous
+		// round on this frame. Read the pawn that owns this inventory now.
+		value := player.EquipmentValueCurrent()
+		var spent *int
+		if player.Entity != nil {
+			if v, ok := player.Entity.PropertyValue("m_pInGameMoneyServices.m_iCashSpentThisRound"); ok && v.Any != nil {
+				amount := player.MoneySpentThisRound()
+				spent = &amount
+			}
+		}
 		seen[r.playerID(player)] = true
 		team := int(player.Team)
 		switch team {
 		case 2:
-			tValue += player.EquipmentValueFreezeTimeEnd()
+			tValue += value
 			tPlayers++
 		case 3:
-			ctValue += player.EquipmentValueFreezeTimeEnd()
+			ctValue += value
 			ctPlayers++
 		default:
 			continue
@@ -941,7 +952,7 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 		r.roundPlayers[r.playerID(player)] = true
 		buy := PlayerBuy{
 			SteamID: r.playerID(player), Name: player.Name, Team: team,
-			Money: player.Money(), EquipmentValue: player.EquipmentValueFreezeTimeEnd(),
+			Money: player.Money(), Spent: spent, EquipmentValue: value,
 			Armor: player.Armor(), Helmet: player.HasHelmet(), DefuseKit: player.HasDefuseKit(),
 			Weapons: make([]string, 0, 8),
 		}

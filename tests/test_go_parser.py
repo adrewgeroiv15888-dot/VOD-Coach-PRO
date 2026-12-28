@@ -385,3 +385,25 @@ def test_scoreboard_numerator_and_assists_do_not_mix_with_combat(tmp_path):
     assert ps["adr_source"] == "scoreboard"
     assert ps["damage_total"] == ps["adr"] == 90
     assert (ps["event_damage_total"], ps["event_assists"], ps["assists"]) == (42, 2, 1)
+
+
+def test_current_freeze_inventory_not_previous_freeze_or_spending(tmp_path):
+    from vodcoach.go_parser import _buy_type
+    raw = _sample()
+    rd = raw["Rounds"][0]
+    rd.update(RoundNumber=3, TeamTEquipmentValue=340, TeamTPlayers=5)
+    rd["PlayerBuys"] = [
+        dict(SteamID=i, Team=2, Money=50, Spent=0, EquipmentValue=4360, Weapons=["AK-47"])
+        for i in range(1, 6)
+    ]
+    match = _to_match(raw, tmp_path / "r3.dem", "m")
+    assert match.econ[3, "T"].buy_type == "full"
+    assert match.econ[3, "T"].equipment_value == 4360
+    assert match.item_events[0]["fields"]["spent"] == 0
+    assert (3, "CT") not in match.econ
+    assert [_buy_type(25, 1640, cash) for cash in (500, 1400)] == ["force", "half"]
+    assert _buy_type(13, 800) == "pistol"
+    rd["PlayerBuys"][0]["EquipmentValue"] = 0
+    assert not _to_match(raw, tmp_path / "missing.dem", "m").econ
+    rd["PlayerBuys"][0].update(EquipmentValue=5000, SteamID=2)
+    assert not _to_match(raw, tmp_path / "duplicate.dem", "m").econ

@@ -658,29 +658,32 @@ function playerTableHtml(teamKey,ctx){
 }
 function roundPlayerBuyGroups(roundNumber,ctx){
  const grouped={A:[],B:[]},sideA=ctx.sideAByRound.get(Number(roundNumber));
+ const seen=new Set();
  const events=(analysis?.item_events||[]).filter(e=>e&&e.event==="round_buy"&&Number(e.round)===Number(roundNumber));
  for(const event of events){
   const f=event.fields||{},sid=String(f.steamid||f.player_steamid||"");
   const side=normMatchSide(f.side||f.team),teamKey=sideA&&side?(side===sideA?"A":"B"):ctx.teamForPlayer[sid];
-  if(!grouped[teamKey])continue;
+  if(!sid||seen.has(sid)||!grouped[teamKey])continue;
+  seen.add(sid);
   const name=analysis?.players?.[sid]?.name||f.name||"Игрок";
-  grouped[teamKey].push({name,weapons:Array.isArray(f.weapons)?f.weapons:[],money:f.money,equipment:f.equipment_value,armor:f.armor,helmet:f.helmet,kit:f.defuse_kit});
+  grouped[teamKey].push({name,weapons:Array.isArray(f.weapons)?f.weapons:[],money:f.money,spent:f.spent,equipment:f.equipment_value,armor:f.armor,helmet:f.helmet,kit:f.defuse_kit});
  }
  for(const key of ["A","B"])grouped[key].sort((a,b)=>a.name.localeCompare(b.name));
  return grouped;
 }
 function roundBuyTeamHtml(roundNumber,teamKey,grouped,aggregate,ownIsA){
  const rows=grouped[teamKey]||[];
- if(!rows.length){
-  const value=ownIsA===null?null:teamKey==="A"?(ownIsA?aggregate.own_equipment:aggregate.enemy_equipment):(ownIsA?aggregate.enemy_equipment:aggregate.own_equipment);
+ const value=ownIsA===null?null:teamKey==="A"?(ownIsA?aggregate.own_equipment:aggregate.enemy_equipment):(ownIsA?aggregate.enemy_equipment:aggregate.own_equipment);
   const type=ownIsA===null?null:teamKey==="A"?(ownIsA?aggregate.own_buy:aggregate.enemy_buy):(ownIsA?aggregate.enemy_buy:aggregate.own_buy);
+ if(!rows.length){
   return '<p class="muted small">Персональный инвентарь не записан в этой демке. Средняя стоимость экипировки на игрока: '+esc(value==null?"—":value+"$")+' · оценка закупа: '+esc(type||"—")+'</p>';
  }
- return '<div class="round-player-buy-list">'+rows.map(p=>'<div class="round-player-buy"><b>'+esc(p.name)+'</b><span>'+esc(p.weapons.length?p.weapons.join(" · "):"Оружие не зафиксировано")+'</span><small>Экипировка: '+esc(p.equipment==null?"—":p.equipment+"$")+' · Остаток денег: '+esc(p.money==null?"—":p.money+"$")+' · Броня: '+esc(p.armor==null?"—":p.armor)+' HP'+(p.helmet?" · Шлем":"")+(p.kit?" · Дефьюз-кит":"")+'</small></div>').join("")+'</div>';
+ const summary='<p class="muted small">Игроков: '+rows.length+' · Средняя экипировка: '+esc(value==null?"—":value+"$")+' · '+esc(type||"нет оценки")+'</p>';
+ return summary+'<div class="round-player-buy-list">'+rows.map(p=>'<div class="round-player-buy"><b>'+esc(p.name)+'</b><span>'+esc(p.weapons.length?p.weapons.join(" · "):"Оружие не зафиксировано")+'</span><small>Экипировка: '+esc(p.equipment==null?"—":p.equipment+"$")+' · Потрачено: '+esc(p.spent==null?"—":p.spent+"$")+' · Остаток денег: '+esc(p.money==null?"—":p.money+"$")+' · Броня: '+esc(p.armor==null?"—":p.armor)+' HP'+(p.helmet?" · Шлем":"")+(p.kit?" · Дефьюз-кит":"")+'</small></div>').join("")+'</div>';
 }
 function roundBuyDetailsHtml(roundNumber,ctx){
  const grouped=roundPlayerBuyGroups(roundNumber,ctx),aggregate=(analysis?.rounds||[]).find(r=>Number(r.round)===Number(roundNumber))||{},sideA=ctx.sideAByRound.get(Number(roundNumber)),playerSide=normMatchSide(aggregate.player_side),ownIsA=sideA&&playerSide?playerSide===sideA:null;
- return '<div class="round-buy-grid"><div><b>'+esc(ctx.labelA)+'</b>'+roundBuyTeamHtml(roundNumber,"A",grouped,aggregate,ownIsA)+'</div><div><b>'+esc(ctx.labelB)+'</b>'+roundBuyTeamHtml(roundNumber,"B",grouped,aggregate,ownIsA)+'</div></div>';
+ return '<p class="muted small">Инвентарь в конце заморозки. Сохранённое или переданное оружие не обязательно куплено этим игроком.</p><div class="round-buy-grid"><div><b>'+esc(ctx.labelA)+'</b>'+roundBuyTeamHtml(roundNumber,"A",grouped,aggregate,ownIsA)+'</div><div><b>'+esc(ctx.labelB)+'</b>'+roundBuyTeamHtml(roundNumber,"B",grouped,aggregate,ownIsA)+'</div></div>';
 }
 
 function renderMatchCenter(){

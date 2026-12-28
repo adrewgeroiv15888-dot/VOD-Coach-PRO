@@ -1461,3 +1461,8 @@
   /* Put transport before the two floor panels on short windows. */
   #ti #page-replay .timeline-row { order: -1; }
 }
+
+#ti .round-buy-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); }
+#ti .round-player-buy { display:grid; white-space:normal; overflow-wrap:anywhere; gap:3px; padding:7px; border-bottom:1px solid var(--edge); }
+#ti .round-player-buy small { color:var(--dim); }
+#ti [data-econ] details[open] { width: min(440px,45vw); white-space:normal; }

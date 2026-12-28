@@ -1249,6 +1249,7 @@
   }
   function economy() {
     const rounds = analysis.rounds || [];
+    const teams = buildMatchTeamContext();
     const buys = {full:"Полная закупка",force:"Форс",eco:"Эко",half:"Частичная закупка",pistol:"Пистолетный"};
     const reasons = {bomb_detonated:"Взрыв бомбы",bomb_defused:"Обезвреживание",ct_win:"Победа CT",t_win:"Победа T",target_saved:"Время вышло",draw:"Ничья",ct_surrender:"CT сдались",t_surrender:"T сдались",unknown:"—"};
     const types = [...new Set(rounds.map((r) => r.own_buy).filter(Boolean))];
@@ -1260,7 +1261,7 @@
     const data = rounds
       .map(
         (r) => `<tr data-econ="${esc(r.player_side)}">
-     <td><button data-jump="${Number(r.round)}">R${Number(r.round)}</button></td>
+     <td><button data-jump="${Number(r.round)}">R${Number(r.round)}</button><details><summary>Состав</summary>${roundBuyDetailsHtml(r.round, teams)}</details></td>
      ${[r.player_side, buys[r.own_buy] ?? r.own_buy, r.own_equipment, buys[r.enemy_buy] ?? r.enemy_buy, r.enemy_equipment, r.score?.join(" : "), reasons[r.win_reason] ?? r.win_reason].map((v) => "<td>" + esc(fmt(v)) + "</td>").join("")}</tr>`,
       )
       .join("");
@@ -1268,7 +1269,7 @@
       grid(...cards) +
       box(
         "Экономика раундов",
-        note("Стоимость экипировки из DEM. Прочерк означает, что показатель не записан.") +
+        note("Средняя экипировка на конец заморозки. Оценка по стоимости · до $1500 эко, от $3500 полная. Между ними форс при среднем остатке менее $1000, иначе частичная. R1/R13 до $1500 — пистолетный. Прочерк — нет оценки.") +
           '<select id="buySide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>' +
           '<div class="table-wrap"><table><thead><tr><th>Раунд</th><th>Сторона</th><th>Закупка</th><th>$</th><th>Соперник</th><th>$</th><th>Счёт</th><th>Причина</th></tr></thead><tbody>' +
           data +

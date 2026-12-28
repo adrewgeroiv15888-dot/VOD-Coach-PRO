@@ -127,14 +127,14 @@ def _prepare_demo_file(source: Path, unpacked: Path) -> Path:
         raise GoParserError(f"Не удалось распаковать демку: {exc}") from exc
 
 
-def _buy_type(round_num: int, equipment_value: int) -> str:
+def _buy_type(round_num: int, equipment_value: int, cash_left=None) -> str:
     """Classify the observed average freeze-end loadout value; thresholds are explicit heuristics."""
     if round_num in (1, 13) and equipment_value <= 1500:
         return "pistol"
     if equipment_value < 1500:
         return "eco"
     if equipment_value < 3500:
-        return "force"
+        return "force" if cash_left is not None and cash_left < 1000 else "half"
     return "full"
 
 
@@ -179,7 +179,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
 
     econ = {}
     for raw in data.get("Rounds") or []:
-        if not raw.get("EconomyKnown"):
+        if not raw.get("EconomyKnown") or not raw.get("FreezetimeEndTick"):
             continue
         round_num = int(raw.get("RoundNumber") or 0)
         for side, value_key, count_key in (
@@ -188,10 +188,25 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         ):
             value = int(raw.get(value_key) or 0)
             count = int(raw.get(count_key) or 0)
+            # Current exports include Spent (nullable). Never infer a team
+            # economy from an incomplete snapshot or a previous freeze.
+            buys = raw.get("PlayerBuys") or []
+            cash = None
+            if any("Spent" in b for b in buys):
+                team = [b for b in buys if _side(b.get("Team")) == side]
+                ids = {str(b.get("SteamID") or "0") for b in team}
+                values = [_metric(b.get("EquipmentValue")) for b in team]
+                if (len(team) != 5 or len(ids) != 5 or "0" in ids or not all(values)
+                        or any(_side(b.get("Team")) != side and str(b.get("SteamID")) in ids for b in buys)):
+                    continue
+                value, count = sum(values) // len(values), len(values)
+                money = [_metric(b.get("Money")) for b in team]
+                if None not in money:
+                    cash = sum(money) / count
             if round_num and count > 0 and value > 0:
                 econ[(round_num, side)] = Econ(
                     round=round_num, side=side, equipment_value=value,
-                    buy_type=_buy_type(round_num, value), n_players=count,
+                    buy_type=_buy_type(round_num, value, cash), n_players=count,
                 )
 
     item_events = []
@@ -200,14 +215,15 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         freeze_tick = int(raw_round.get("FreezetimeEndTick") or 0)
         for buy in raw_round.get("PlayerBuys") or []:
             sid = str(buy.get("SteamID") or "")
-            if not sid or sid == "0" or not round_num:
+            if not sid or sid == "0" or not round_num or not freeze_tick:
                 continue
             item_events.append({
                 "event": "round_buy", "tick": freeze_tick, "round": round_num,
                 "fields": {
                     "steamid": sid, "name": str(buy.get("Name") or ""),
                     "side": _side(buy.get("Team")), "money": _metric(buy.get("Money")),
-                    "equipment_value": _metric(buy.get("EquipmentValue")),
+                    "equipment_value": _metric(buy.get("EquipmentValue")) or None,
+                    "spent": _metric(buy.get("Spent")),
                     "armor": _metric(buy.get("Armor")), "helmet": buy.get("Helmet"),
                     "defuse_kit": buy.get("DefuseKit"),
                     "weapons": [str(item) for item in (buy.get("Weapons") or []) if item],

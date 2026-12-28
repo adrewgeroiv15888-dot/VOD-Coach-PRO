@@ -83,3 +83,17 @@ def test_independent_scoreboard():
         assert stats["adr"] == pytest.approx(int(row["damage_total"]) / n)
         assert stats["kast_rounds"] == kast[sid]
         assert stats["kast"] == round(100 * kast[sid] / n, 1)
+
+    # Compare DEM server ticks by round ordinal, not Go frame numbers.
+    freezes = rows(parser.parse_event("round_freeze_end"))[-n:]
+    assert len(freezes) == n
+    inventory = rows(parser.parse_ticks(
+        ["team_num", "current_equip_value"], ticks=[int(x["tick"]) for x in freezes],
+    ))
+    for rd, freeze in zip(match.rounds, freezes):
+        expected = {x["steamid"]: int(x["current_equip_value"]) for x in inventory
+                    if x["tick"] == freeze["tick"] and x["team_num"] in ("2", "3")}
+        observed = {x["fields"]["steamid"]: x["fields"]["equipment_value"]
+                    for x in match.item_events if x["event"] == "round_buy"
+                    and x["round"] == rd.num and x["tick"] == rd.freeze_end_tick}
+        assert len(expected) == 10 and observed == expected, rd.num
