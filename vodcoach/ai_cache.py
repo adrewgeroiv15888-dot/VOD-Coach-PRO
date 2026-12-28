@@ -55,3 +55,19 @@ class AICache:
                 db.execute("DELETE FROM ai_responses WHERE key IN (SELECT key FROM ai_responses ORDER BY created_at DESC LIMIT -1 OFFSET ?)",
                            (self.max_entries,))
             return result, False
+
+
+def review_identity(analysis, provider, model, prepared=None, endpoint=None):
+    """Hash the actual generated instructions, evidence and request options."""
+    if not all(str(analysis.get(k) or "").strip() for k in ("match_id", "steamid")):
+        return None
+    return {
+        "provider": provider, "model": model, "endpoint": endpoint,
+        "revision": "review-10",
+        "request": AICache.make_key("prepared", prepared) if prepared else None,
+        "report": AICache.make_key("report", {k: analysis.get(k) for k in (
+            "match_id", "steamid", "analysis_version", "role_used", "round_roles", "postplants",
+            "personal_stats", "player_stats", "rounds", "kills", "decisions", "tactical_episodes",
+            "structured_review", "question", "coach_method_references", "warnings",
+        )}),
+    }

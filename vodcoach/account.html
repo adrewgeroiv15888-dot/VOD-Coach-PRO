@@ -209,6 +209,7 @@ async function refresh(reloadFiles=true){
  renderTeam(policy,team,reports,rows);
  el("policy").textContent=policy.plan.toUpperCase()+" · "+policy.status+(policy.cancel_at_period_end?" · до конца периода":"")+(policy.sandbox_available?"":" · Stripe не настроен");
  el("usage").textContent="За 30 дней · "+u.analyses+" / "+policy.analyses+" анализов · "+u.ai.requests+" / "+policy.ai+" AI-запросов · "+(u.storage_bytes/1048576).toFixed(1)+" МБ на диске · "+u.processing_seconds+" с обработки";
+ if(u.ai.requests)el("usage").textContent+=u.ai.estimated_cost==null?" · Стоимость неизвестна, резерв учитывается":" · Оценка по тарифу "+u.ai.estimated_cost;
  for(const b of document.querySelectorAll("[data-tier]")){
   b.disabled=!policy.sandbox_available;
   b.onclick=async()=>{b.disabled=true;try{const {url}=await call("/billing/"+b.dataset.tier,"POST");location.assign(url)}catch(e){el("notice").textContent=e.message;b.disabled=false}};

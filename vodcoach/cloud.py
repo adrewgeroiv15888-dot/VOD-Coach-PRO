@@ -14,7 +14,6 @@ import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
-from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
@@ -24,8 +23,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from . import billing, llm
-from .ai_cache import AICache
+from . import billing
+from .ai_budget import CoachBudget
 from .demo_files import DemoSizeLimitError, check_input, require_disk
 from .jobs import JobBusy, JobManager
 from .models import Role
@@ -96,10 +95,6 @@ def create_cloud(root=None):
         "analyze": positive("GLOBAL_ANALYSES_30D", 300),
     }
 
-    @lru_cache(maxsize=16)
-    def coach_cache(uid):
-        return AICache(base / uid / "coach.db")
-
     lock = threading.RLock()
 
     @contextmanager
@@ -111,6 +106,8 @@ def create_cloud(root=None):
                 yield db
         finally:
             db.close()
+
+    coach_budget = CoachBudget(connect)
 
     with connect() as db:
         db.executescript("""
@@ -154,6 +151,8 @@ def create_cloud(root=None):
         guard = sqlite3.connect(base / "jobs.lock.sqlite", timeout=0)
         try:
             guard.execute("BEGIN EXCLUSIVE")
+            with connect() as db:
+                CoachBudget.migrate(db)
             with connect() as db:
                 db.execute("""UPDATE tasks SET phase='interrupted'
                     WHERE phase IN ('reserved','running','legacy')
@@ -900,7 +899,8 @@ def create_cloud(root=None):
             ).fetchone()
             ai = db.execute(
                 """SELECT count(*) requests, sum(input) input_tokens, sum(output) output_tokens,
-              sum(cost) estimated_cost,count(cost) priced_requests FROM usage WHERE owner=? AND created>=?""",
+              CASE WHEN count(cost)=count(*) THEN sum(cost) END estimated_cost,count(cost) priced_requests,
+              sum(tokens) budget_tokens,sum(micro) budget_micro FROM usage WHERE owner=? AND created>=?""",
                 (uid, time.time() - 30 * 86400),
             ).fetchone()
             elapsed = db.execute(
@@ -920,54 +920,28 @@ def create_cloud(root=None):
         }
 
     @app.post("/coach/{match}/{player}")
-    def coach(uid: User, match: str, player: str):
-        policy = subscription(uid)
+    def coach(
+        uid: User,
+        match: str,
+        player: str,
+        key: Annotated[
+            str | None, Header(alias="Idempotency-Key", min_length=8, max_length=128)
+        ] = None,
+    ):
+        with connect() as db:
+            policy = billing.subscription(db, uid, cached_only=True)
         if "ai" not in policy["features"]:
             raise HTTPException(403, "AI requires Pro or Team")
-        secret = os.getenv("VOD_DEEPSEEK_KEY")
-        if not secret:
-            raise HTTPException(503, "DeepSeek not configured")
         data = report(uid, match, player)
-        model = os.getenv("VOD_DEEPSEEK_MODEL", "deepseek-chat")
+        if data.get("match_id") != match or str(data.get("steamid")) != player:
+            raise HTTPException(409, "Отчёт не соответствует игроку или матчу.")
         data["structured_review"] = True
-        identity = {
-            "model": model,
-            "match": match,
-            "player": player,
-            "role": data.get("role_used"),
-            "version": data.get("analysis_version"),
-            "prompt": 1,
-            "decisions": data.get("decisions", [])[:24],
-        }
-
-        def compute():
-            with connect() as db:
-                count = db.execute(
-                    "SELECT count(*) FROM usage WHERE owner=? AND created>=?",
-                    (uid, time.time() - 30 * 86400),
-                ).fetchone()[0]
-                if count >= policy["ai"]:
-                    raise HTTPException(429, "AI request budget exhausted")
-                row = db.execute(
-                    "INSERT INTO usage(owner,created) VALUES(?,?)", (uid, time.time())
-                ).lastrowid
-            llm.usage_data.set({})
-            try:
-                return llm.explain_demo(
-                    data, model=model, api_key=secret, provider="deepseek"
-                )
-            except (RuntimeError, ValueError, OSError) as exc:
-                raise HTTPException(502, "Unable to obtain validated review") from exc
-            finally:
-                tokens = llm.usage_data.get()
-                a, b = tokens.get("prompt_tokens"), tokens.get("completion_tokens")
-                with connect() as db:
-                    db.execute(
-                        "UPDATE usage SET input=?,output=?,cost=? WHERE rowid=?",
-                        (a, b, billing.cost(a, b), row),
-                    )
-
-        result, cached = coach_cache(uid).get_or_compute("review", identity, compute)
-        return {**result, "cache_hit": cached}
+        return coach_budget.review(
+            uid,
+            data,
+            os.getenv("VOD_DEEPSEEK_MODEL", "deepseek-chat").strip(),
+            policy["ai"],
+            key,
+        )
 
     return app

@@ -321,6 +321,11 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                  model: str = "deepseek-flash", api_key: str = "", provider: str = "deepseek") -> dict:
+    prepared = prepare_demo(analysis, model)
+    return run_demo(prepared, url, model, api_key, provider)
+
+
+def prepare_demo(analysis: dict, model: str):
     """Coach the full match from round timelines, player frames, utility and player-specific patterns."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
@@ -754,15 +759,8 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             payload["prompt"] += "\n" + json.dumps({"postplants": analysis["postplants"][:64]}, ensure_ascii=False)
         payload["prompt"] += "\n" + json.dumps({"round_roles": analysis.get("round_roles") or {}, "evidence": evidence, "role": analysis.get("role_used"),
                                                    "question": str(analysis.get("question", ""))[:400]}, ensure_ascii=False)
-    answer = _cloud_text(payload, api_key, model, 240, provider, url)
-    references = []
-    if structured:
-        answer, references = validated_review(answer, len(evidence))
-    batch_reviews = [{"rounds": [item.get("round") for item in compact_rounds], "review": answer}]
-    return {
-        "text": answer, "model": model,
-        "references": references,
-        "coverage": {"rounds_total": len(rounds), "rounds_reviewed": sum(len(x["rounds"]) for x in batch_reviews),
+    meta = {
+        "coverage": {"rounds_total": len(rounds), "rounds_reviewed": len(compact_rounds),
                      "batches": 1, "rounds": [item.get("round") for item in rounds],
                      "kill_events": len(analysis.get("kill_events") or analysis.get("kills") or []),
                      "unassigned_kill_events": len(facts["unassigned_kill_events"]),
@@ -778,6 +776,18 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                       "position_samples_sent": sum(len(item.get("position_samples") or []) for item in rounds)},
         "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
     }
+
+
+    return payload, meta, evidence if structured else None
+
+
+def run_demo(prepared, url, model, api_key, provider):
+    payload, meta, evidence = prepared
+    answer = _cloud_text(payload, api_key, model, 240, provider, url)
+    references = []
+    if evidence is not None:
+        answer, references = validated_review(answer, len(evidence))
+    return {**meta, "text": answer, "model": model, "references": references}
 
 
 def validated_review(answer, count):
