@@ -83,11 +83,13 @@ def resolve(rows):
     return "free", rows[0]["status"] if rows else "none", False
 
 
-def subscription(db, uid, refresh=False):
+def subscription(db, uid, refresh=False, *, cached_only=False):
     customer = db.execute("SELECT * FROM billing WHERE owner=?", (uid,)).fetchone()
     tier, status, ending = "free", "none", False
     if customer and configured():
         if refresh or time.time() - customer["updated"] > 300:
+            if cached_only:
+                raise HTTPException(503, "Обновите сведения о подписке в кабинете и повторите.")
             rows = stripe(
                 "subscriptions",
                 {"customer": customer["customer"], "status": "all", "limit": 100},

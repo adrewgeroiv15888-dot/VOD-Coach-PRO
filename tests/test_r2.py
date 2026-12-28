@@ -5,11 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
+from test_service import identity
 
 from vodcoach import object_storage
 from vodcoach.cloud import create_cloud
 from vodcoach.store import Store
-from test_service import identity
 
 DEM = b"PBDEMS2\0x"
 
@@ -126,7 +126,10 @@ def test_snapshot(fake, tmp_path, monkeypatch):
         path.write_bytes(gzip.compress(b'{"chat_events":[]}'))
         assert c.post("/snapshots/m/1", headers=a).status_code == 409
         assert not fake.data
-        assert c.get("/history/m/1", headers=a).json()["timeline"]["status"] == "unavailable"
+        assert (
+            c.get("/history/m/1", headers=a).json()["timeline"]["status"]
+            == "unavailable"
+        )
         path.write_bytes(original)
         key = c.post("/snapshots/m/1", headers=a).json()["id"]
         assert c.get("/snapshots/" + key, headers=a).json()["shot_events"] == [
@@ -232,3 +235,88 @@ def test_operation_classes(fake, tmp_path, monkeypatch):
         assert spy.put_object.call_count == 2
         assert spy.list_objects_v2.call_count == 8 - 2
         assert c.get("/limits", headers=a).json()["r2"]["A"] == 0
+
+
+def test_job_reservation_restart_and_retry_without_sdk(fake, tmp_path, monkeypatch):
+    from contextlib import closing
+    from unittest.mock import Mock
+
+    from vodcoach.jobs import JobManager
+
+    for name in ("list_objects_v2", "put_object", "get_object", "delete_object"):
+        monkeypatch.setattr(fake, name, Mock(wraps=getattr(fake, name)))
+
+    def calls():
+        return [
+            getattr(fake, name).call_count
+            for name in ("list_objects_v2", "put_object", "get_object", "delete_object")
+        ]
+
+    def phase():
+        with closing(sqlite3.connect(tmp_path / "accounts.sqlite")) as db:
+            return db.execute("SELECT job,phase FROM tasks ORDER BY rowid").fetchall()
+
+    dispatched = []
+    real_submit = JobManager.submit
+
+    def stop_after_commit(worker, kind, spec):
+        assert phase() == [(spec["_reserved_id"], "reserved")]
+        # Simulate the server vanishing before a thread was created.
+        dispatched.append(spec["_reserved_id"])
+
+    monkeypatch.setenv("ZEQUANT_JOB_SLOTS", "1")
+    monkeypatch.setenv("ZEQUANT_SCANS_30D", "2")
+    monkeypatch.setattr(JobManager, "submit", stop_after_commit)
+    with TestClient(create_cloud(tmp_path)) as c:
+        a, b = identity(c, "first"), identity(c, "second")
+        body = {"demo": c.post("/demos", headers=a, content=DEM).json()["demo"]}
+        initial = calls()
+        assert initial[1:] == [1, 0, 0]
+        with ThreadPoolExecutor(4) as pool:
+            jobs = list(
+                pool.map(
+                    lambda _: c.post("/jobs", json=body, headers=a).json()["job_id"],
+                    range(4),
+                )
+            )
+        assert dispatched == [jobs[0]] and len(set(jobs)) == 1
+        assert (
+            c.post("/jobs", headers=a, json={**body, "player": "1"}).status_code == 409
+        )
+
+    def fail_completion(worker, job):
+        assert phase()[-1] == (job.id, "running")
+        worker._finish(job, ("crashed", 42), 0)
+
+    monkeypatch.setattr(JobManager, "submit", real_submit)
+    monkeypatch.setattr(JobManager, "_run", fail_completion)
+    with TestClient(create_cloud(tmp_path)) as c:
+        path = "/jobs/" + jobs[0]
+        assert c.get(path, headers=b).status_code == 404
+        assert c.get(path, headers=a).json()["status"] == "expired"
+        assert c.post("/jobs", headers=a, json=body).json()["job_id"] == jobs[0]
+        assert c.get("/limits", headers=a).json()["scans"] == 1
+        with closing(sqlite3.connect(tmp_path / "accounts.sqlite")) as db:
+            db.execute(
+                "CREATE TRIGGER fail BEFORE INSERT ON completed_jobs BEGIN SELECT RAISE(ABORT,'disk fault'); END"
+            )
+        retry = c.post(
+            path + "/retry", headers={**a, "Idempotency-Key": "retry-job"}
+        ).json()["job_id"]
+    assert phase() == [(jobs[0], "interrupted"), (retry, "running")]
+    with TestClient(create_cloud(tmp_path)) as c:
+        assert c.get("/jobs/" + retry, headers=a).json()["can_retry"]
+        assert (
+            c.post(
+                path + "/retry", headers={**a, "Idempotency-Key": "retry-job"}
+            ).json()["job_id"]
+            == retry
+        )
+        assert (
+            c.post(
+                "/jobs", headers={**a, "Idempotency-Key": "third-key"}, json=body
+            ).status_code
+            == 429
+        )
+        assert c.get("/limits", headers=a).json()["slots"] == 1
+    assert calls() == initial

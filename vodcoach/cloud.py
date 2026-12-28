@@ -32,15 +32,21 @@ from .store import Store
 
 class ServerJobs(JobManager):
     def _run(self, job):
-        # Work directory creation precedes the normal worker exception handler.
         try:
-            super()._run(job)
-        except Exception:
-            if job.status in ("running", "cancelling"):
-                self._finish(
-                    job, ("error", "Ошибка подготовки или завершения задания", ""), None
-                )
-            raise
+            if not self.claim(job.id):
+                raise RuntimeError("Reservation no longer active")
+        except sqlite3.Error:
+            self._finish(
+                job,
+                (
+                    "error",
+                    "Не удалось подтвердить резерв задания. Проверьте диск и повторите.",
+                    "",
+                ),
+                None,
+            )
+            return
+        super()._run(job)
 
 
 class Credentials(BaseModel):
@@ -122,13 +128,42 @@ def create_cloud(root=None):
           created REAL, PRIMARY KEY(owner,key));
         """)
 
+        if "phase" not in {
+            row["name"] for row in db.execute("PRAGMA table_info(tasks)")
+        }:
+            db.execute(
+                "ALTER TABLE tasks ADD COLUMN phase TEXT NOT NULL DEFAULT 'legacy'"
+            )
+
+    def claim(job_id):
+        with connect() as db:
+            return (
+                db.execute(
+                    "UPDATE tasks SET phase='running' WHERE job=? AND phase='reserved'",
+                    (job_id,),
+                ).rowcount
+                == 1
+            )
+
     @asynccontextmanager
     async def lifespan(app):
-        yield
-        for worker in workers.values():
-            worker.shutdown()
-            atexit.unregister(worker.shutdown)
-            worker.store.close()
+        # Recovery must never mistake another live instance for a crashed one.
+        guard = sqlite3.connect(base / "jobs.lock.sqlite", timeout=0)
+        try:
+            guard.execute("BEGIN EXCLUSIVE")
+            with connect() as db:
+                db.execute("""UPDATE tasks SET phase='interrupted'
+                    WHERE phase IN ('reserved','running','legacy')
+                    AND NOT EXISTS (SELECT 1 FROM completed_jobs c
+                    WHERE c.job=tasks.job AND c.owner=tasks.owner)""")
+            yield
+        finally:
+            for worker in workers.values():
+                worker.shutdown()
+                atexit.unregister(worker.shutdown)
+                worker.store.close()
+            workers.clear()
+            guard.close()
 
     app = FastAPI(lifespan=lifespan)
 
@@ -149,8 +184,13 @@ def create_cloud(root=None):
 
     def completed(uid, state):
         with connect() as db:
+            if not db.execute(
+                "UPDATE tasks SET phase='finished' WHERE owner=? AND job=? AND phase IN ('running','reserved')",
+                (uid, state["job_id"]),
+            ).rowcount:
+                return
             db.execute(
-                "INSERT OR REPLACE INTO completed_jobs VALUES(?,?,?,?)",
+                "INSERT INTO completed_jobs VALUES(?,?,?,?)",
                 (
                     uid,
                     state["job_id"],
@@ -174,6 +214,7 @@ def create_cloud(root=None):
                     {"home": home, "data": home},
                     on_finished=lambda state: completed(uid, state),
                 )
+                workers[uid].claim = claim
             return workers[uid]
 
     def account(auth: Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]):
@@ -476,7 +517,7 @@ def create_cloud(root=None):
             """SELECT count(*) FILTER(WHERE owner=? AND player IS NULL),
             count(*) FILTER(WHERE player IS NULL),count(player),
             count(player) FILTER(WHERE owner=?) FROM
-            (SELECT owner,json_extract(payload,'$.player') player FROM tasks WHERE created>=?)""",
+            (SELECT owner,json_extract(payload,'$.player') player FROM tasks WHERE phase!='rejected' AND created>=?)""",
             (uid, uid, time.time() - 30 * 86400),
         ).fetchone()
         return {
@@ -495,25 +536,24 @@ def create_cloud(root=None):
                 "r2": remote.remaining(db) if remote else None,
             }
 
-    def launch(uid, body, key):
-        path = folder_for(uid) / (body.demo + ".dem")
+    def reserve(uid, body, key, path, kind):
         payload = body.model_dump_json()
-        with lock, connect() as db:
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             prior = db.execute(
                 "SELECT payload,job FROM tasks WHERE owner=? AND key=?", (uid, key)
             ).fetchone()
             if prior:
                 if prior[0] != payload:
                     raise HTTPException(409, "Different request for this key")
-                return {"job_id": prior[1]}
+                return prior[1], False
             if remote:
                 remote.lookup(uid, "dem", body.demo)
             if not path.is_file():
                 raise HTTPException(404, "Upload demo first")
-            limits = billing.subscription(db, uid)
+            limits = billing.subscription(db, uid, cached_only=True)
             if body.team and "team" not in limits["features"]:
                 raise HTTPException(403, "Team subscription required")
-            kind = "analyze" if body.player else "scan"
             left = remaining_jobs(db, uid)
             if body.player and left["analyses_used"] >= limits["analyses"]:
                 raise HTTPException(429, "Исчерпан лимит анализов аккаунта за 30 дней")
@@ -528,30 +568,51 @@ def create_cloud(root=None):
                 raise HTTPException(
                     429, "Все места для заданий заняты. Повторите позже."
                 )
-            try:
-                job = manager(uid).submit(
-                    kind,
-                    {
-                        "path": str(path),
-                        "role": body.role.value,
-                        "steamid": body.player,
-                        "team": body.team,
-                    },
-                )
-            except JobBusy as exc:
-                raise HTTPException(409, "Worker busy") from exc
-            except (RuntimeError, OSError) as exc:
-                # Thread.start can fail after submit has published a running job.
-                worker = workers.pop(uid, None)
-                if worker:
-                    atexit.unregister(worker.shutdown)
-                    worker.store.close()
-                raise HTTPException(503, "Не удалось запустить задание") from exc
+            if uid in workers and workers[uid].active_job():
+                raise HTTPException(409, "Worker busy")
+            job_id = secrets.token_hex(16)
             db.execute(
-                "INSERT INTO tasks VALUES(?,?,?,?,?)",
-                (uid, key, payload, job.id, time.time()),
+                "INSERT INTO tasks(owner,key,payload,job,created,phase) VALUES(?,?,?,?,?,'reserved')",
+                (uid, key, payload, job_id, time.time()),
             )
-        return {"job_id": job.id}
+            return job_id, True
+
+    def launch(uid, body, key):
+        path = folder_for(uid) / (body.demo + ".dem")
+        kind = "analyze" if body.player else "scan"
+        with lock:
+            try:
+                job_id, fresh = reserve(uid, body, key, path, kind)
+            except sqlite3.Error as exc:
+                raise HTTPException(
+                    503,
+                    "Ошибка записи задания. Проверьте место на диске и повторите с тем же ключом.",
+                ) from exc
+            if fresh:
+                try:
+                    manager(uid).submit(
+                        kind,
+                        {
+                            "_reserved_id": job_id,
+                            "path": str(path),
+                            "role": body.role.value,
+                            "steamid": body.player,
+                            "team": body.team,
+                        },
+                    )
+                except (JobBusy, RuntimeError, OSError, sqlite3.Error) as exc:
+                    # Only an unclaimed reservation can be released. A racing
+                    # thread must win the SQLite claim before doing any work.
+                    with connect() as db:
+                        rejected = db.execute(
+                            "UPDATE tasks SET phase='rejected' WHERE job=? AND phase='reserved'",
+                            (job_id,),
+                        ).rowcount
+                    if rejected:
+                        raise HTTPException(
+                            503, "Задание не запущено. Проверьте ресурсы и повторите."
+                        ) from exc
+            return {"job_id": job_id}
 
     Key = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=128)]
 
@@ -570,7 +631,7 @@ def create_cloud(root=None):
 
     @app.get("/jobs/{job}")
     def status(uid: User, job: str):
-        owned(uid, job)
+        task = owned(uid, job)
         with lock:
             state = workers[uid].get(job) if uid in workers else None
         if state:
@@ -581,7 +642,22 @@ def create_cloud(root=None):
             ).fetchone()
         if saved:
             return json.loads(saved["state"])
-        return {"status": "expired", "can_retry": True}
+        with connect() as db:
+            phase = db.execute(
+                "SELECT phase FROM tasks WHERE owner=? AND job=?", (uid, job)
+            ).fetchone()[0]
+        rejected = phase == "rejected"
+        return {
+            "job_id": job,
+            "kind": "analyze" if task.player else "scan",
+            "status": "error" if rejected else "expired",
+            "can_retry": True,
+            "can_cancel": False,
+            "stage": "Не запущено" if rejected else "Прервано",
+            "error": "Не удалось запустить задание. Повторите вручную."
+            if rejected
+            else "Выполнение прервано или итог не записан. Проверьте историю перед повтором.",
+        }
 
     @app.delete("/jobs/{job}")
     def cancel(uid: User, job: str):
@@ -785,7 +861,7 @@ def create_cloud(root=None):
             counts = db.execute(
                 """SELECT count(*) jobs,
               count(json_extract(payload,'$.player')) analyses, count(distinct json_extract(payload,'$.demo')) demos
-              FROM tasks WHERE owner=? AND created>=?""",
+              FROM tasks WHERE phase!='rejected' AND owner=? AND created>=?""",
                 (uid, time.time() - 30 * 86400),
             ).fetchone()
             ai = db.execute(

@@ -126,7 +126,7 @@ def worker_main(q, kind, spec, loader_spec, workdir, cache_dir):
 
 class Job:
     def __init__(self, kind: str, spec: dict):
-        self.id = uuid.uuid4().hex
+        self.id = spec.pop("_reserved_id", None) or uuid.uuid4().hex
         self.kind, self.spec = kind, spec
         self.status = "running"          # running | cancelling | done | error | cancelled
         self.stage, self.stage_idx = "Запуск", 0
@@ -200,7 +200,14 @@ class JobManager:
             for old in [j for j in self.jobs if j != job.id and self.jobs[j].status not in ("running", "cancelling")][:-HISTORY]:
                 self.jobs.pop(old, None)
         log.info("Задача %s (%s) запущена: %s [режим %s]", job.id[:8], kind, spec.get("path"), self.mode)
-        threading.Thread(target=self._run, args=(job,), daemon=True, name=f"job-{job.id[:8]}").start()
+        try:
+            threading.Thread(target=self._run, args=(job,), daemon=True, name=f"job-{job.id[:8]}").start()
+        except (RuntimeError, OSError):
+            with self._lock:
+                self.jobs.pop(job.id, None)
+                if self.active == job.id:
+                    self.active = None
+            raise
         return job
 
     def get(self, job_id: str) -> dict | None:

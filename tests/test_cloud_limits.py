@@ -2,9 +2,10 @@ from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 
 from fastapi.testclient import TestClient
+from test_service import identity
+
 from vodcoach.cloud import create_cloud
 from vodcoach.jobs import JobManager
-from test_service import identity
 
 
 def test_slots_retry(tmp_path, monkeypatch):
@@ -80,4 +81,31 @@ def test_rejected_start(tmp_path, monkeypatch):
         demo = c.post("/demos", headers=h, content=b"PBDEMS2\0x").json()["demo"]
         before = c.get("/limits", headers=h).json()
         assert c.post("/jobs", headers=h, json={"demo": demo}).status_code == 503
+        assert c.get("/limits", headers=h).json() == before
+        # The same request never attempts a second dispatch.
+        original = c.post("/jobs", headers=h, json={"demo": demo}).json()["job_id"]
+        state = c.get("/jobs/" + original, headers=h).json()
+        assert state["can_retry"] and state["stage"] == "Не запущено"
+
+
+def test_insert_fault_never_dispatches(tmp_path, monkeypatch):
+    import sqlite3
+
+    launched = []
+    monkeypatch.setattr(
+        JobManager,
+        "_run",
+        lambda w, j: (launched.append(j.id), w._finish(j, ("done", {}, {}), 0)),
+    )
+    with TestClient(create_cloud(tmp_path), raise_server_exceptions=False) as c:
+        h = identity(c, "fault")
+        demo = c.post("/demos", headers=h, content=b"PBDEMS2\0x").json()["demo"]
+        before = c.get("/limits", headers=h).json()
+        with sqlite3.connect(tmp_path / "accounts.sqlite") as db:
+            db.execute(
+                "CREATE TRIGGER fail BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT,'disk fault'); END"
+            )
+        response = c.post("/jobs", headers=h, json={"demo": demo})
+        assert not launched
+        assert response.status_code == 503
         assert c.get("/limits", headers=h).json() == before
