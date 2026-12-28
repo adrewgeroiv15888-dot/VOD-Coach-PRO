@@ -11,6 +11,27 @@ try {
     cameraFragments: [], mapColliders: [], colliderGrid: new Map(), globalColliders: [],
     raycastCandidates: [], raycastCandidateSet: new Set(), visitedRayCells: new Set()
   });
+  const layers = [];
+  const overlay = {visible:true};
+  const composite = Object.assign(Object.create(ReplayScene.prototype), {
+    camera: new PerspectiveCamera(), firstPersonFlashOverlay: overlay,
+    renderer:{autoClear:true, render(obj) {
+      if (obj === overlay) assert.ok(overlay.visible && !this.autoClear);
+      else assert.equal(overlay.visible,false);
+      layers.push(obj === overlay ? 'flash' : 'map');
+    }},
+    viewModel:{draw(){layers.push('arms')}}
+  });
+  composite.renderPovLayers();
+  assert.deepEqual(layers.splice(0), ['map','arms','flash']);
+  assert.ok(composite.renderer.autoClear && overlay.visible);
+  composite.camera.zoom = 2;
+  composite.renderPovLayers();
+  assert.deepEqual(layers.splice(0), ['map','flash']);
+  composite.camera.zoom = 1;
+  overlay.visible = false;
+  composite.renderPovLayers();
+  assert.deepEqual(layers, ['map','arms']);
   const flashes = Object.assign(Object.create(ReplayScene.prototype), {
     cameraMode: 'player', selectedPlayer: 1n, tick: 100,
     muzzleFlashEvents: [1n, 2n].map(shooter => ({shooter, startTick: 100, endTick: 105, position: new Vector3()})),

@@ -2481,10 +2481,29 @@ export class ReplayScene {
       if (visual.inventory.visible) visual.inventory.quaternion.copy(this.camera.quaternion);
     }
     this.sky.position.copy(this.camera.position);
-    this.renderer.render(this.scene, this.camera);
-    if (this.camera.zoom === 1 && !this.firstPersonFlashOverlay.visible) this.viewModel.draw(this.renderer, this.camera.aspect);
+    this.renderPovLayers();
     this.animationFrame = requestAnimationFrame(this.render);
   };
+
+  // Composite a fading flash over both layers. The scope intentionally hides the gun.
+  private renderPovLayers(): void {
+    const flash = this.firstPersonFlashOverlay;
+    const visible = flash.visible;
+    const autoClear = this.renderer.autoClear;
+    try {
+      flash.visible = false;
+      this.renderer.render(this.scene, this.camera);
+      if (this.camera.zoom === 1) this.viewModel.draw(this.renderer, this.camera.aspect);
+      if (visible) {
+        flash.visible = true;
+        this.renderer.autoClear = false;
+        this.renderer.render(flash, this.camera);
+      }
+    } finally {
+      flash.visible = visible;
+      this.renderer.autoClear = autoClear;
+    }
+  }
 
   private findDeathTicks(frames: PlayerFrame[]): number[] {
     const ticks: number[] = [];
