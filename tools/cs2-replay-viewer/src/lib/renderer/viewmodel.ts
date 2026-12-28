@@ -1,3 +1,4 @@
+import { clipAt } from './pov-time';
 import { AmbientLight, DirectionalLight, Group, LoadingManager, Mesh, Object3D, PerspectiveCamera, Quaternion, Vector3, Scene, Texture, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -85,6 +86,17 @@ export class ViewModel {
     });
   }
 
+  retry(weapon: string) {
+    if (this.wanted !== weapon) return;
+    if (this.rig?.weapon === weapon) {
+      this.scene.remove(this.rig.root);
+      this.release(this.rig.root);
+      this.rig = undefined;
+    }
+    this.wanted = '';
+    this.update(weapon, this.time, this.shot, this.drawAge, this.reloadAge);
+  }
+
   private async load(weapon: string, generation: number) {
     const data = await this.fetchRig!(weapon);
     if (generation !== this.generation) return;
@@ -119,6 +131,7 @@ export class ViewModel {
       const bones = data.names.map(name => arms.getObjectByName(name));
       const warnings = [];
       if (weapon.toLowerCase() === 'knife') warnings.push('стандартный нож CT · вариант DEM неизвестен');
+      if (/^(usp-s|m4a1|m4a1-s)$/i.test(weapon)) warnings.push('совместимые клипы семейства · точный вариант не подтверждён');
       if (missing) warnings.push('не загружено ' + missing);
       if (data.missing?.length) warnings.push('нет анимаций ' + data.missing.join(', '));
       const warning = warnings.length ? 'POV · ' + warnings.join(' · ') : '';
@@ -134,18 +147,8 @@ export class ViewModel {
   draw(renderer: WebGLRenderer, aspect: number) {
     if (!this.wanted || !this.rig) return;
     const { data, bones } = this.rig;
-    const { idle, reload, shoot1, draw } = data.clips;
-    let clip = idle, t = this.time % (idle.duration || 1);
-    if (reload && this.reloadAge < reload.duration) {
-      clip = reload;
-      t = this.reloadAge;
-    } else if (shoot1 && this.shot < shoot1.duration && this.shot <= this.drawAge) {
-      clip = shoot1;
-      t = this.shot;
-    } else if (draw && this.drawAge < draw.duration) {
-      clip = draw;
-      t = this.drawAge;
-    }
+    const [action,t] = clipAt(data.clips, this.time, this.shot, this.drawAge, this.reloadAge);
+    const clip = data.clips[action]!;
     // Sample exported poses in demo time, independent of render FPS and seek direction.
     const cursor = t * (clip.frames.length - 1) / (clip.duration || 1);
     const index0 = Math.floor(cursor);

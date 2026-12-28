@@ -170,6 +170,15 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
   </select></label>
   <p>Меняется только разрешение 3D. HUD и данные DEM сохраняются.</p>
   <pre id="graphics-info" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text"></pre>
+  <fieldset id="asset-controls" style="min-width:0"><legend>Ресурсы CS2 · только локально</legend>
+    <p>Выберите ресурс этой DEM. Экспорт из установленной игры запускается кнопкой. Повторите после проверки файлов Steam.</p>
+    <select id="asset-weapon" aria-label="Оружие DEM"></select>
+    <button id="asset-check">Проверить VPK</button> <button id="asset-pov">Извлечь POV</button>
+    <button id="asset-agents">Извлечь CT/T</button>
+    <p><select id="asset-effect" aria-label="Эффект DEM" style="max-width:100%"></select> <button id="asset-sound">Извлечь эффект</button></p>
+    <small>Звук по событиям DEM. Вариант записи, поверхность и акустика неизвестны. В старых повторах шаги неотличимы от прочих шумов.</small>
+    <div id="asset-info" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#ffaa55"></div>
+  </fieldset>
   <button id="reset-profile">Начать новый замер</button>
 </dialog>
 <dialog id="lines">

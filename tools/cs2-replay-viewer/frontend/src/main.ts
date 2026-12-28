@@ -1,3 +1,4 @@
+import { eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov } from './pov';
@@ -268,33 +269,12 @@ function updateBroadcastHud(force = false) {
 let audio: AudioContext | null = null;
 let audioEnabled = false;
 let audioCursor = 0;
-type AudioCue = { player?: bigint; tick: number; kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade'; x: number; y: number };
 let audioCues: AudioCue[] = [];
-function indexAudioCues(data: ReplayData) {
-  audioCues = [];
-  for (const n of data.noises) {
-    const kind = n.noiseType === 'shooting' ? 'shot' : n.noiseType === 'running' ? 'step' : n.noiseType === 'weapon_reload' ? 'reload' : null;
-    if (kind) audioCues.push({tick: n.tick, player:n.steamId, kind, x: n.x, y: n.y});
-  }
-  for (const b of data.bombs) audioCues.push({tick: b.tick, kind: 'bomb', x: b.x, y: b.y});
-  for (const n of data.nades) if (n.detonationTick > 0) audioCues.push({tick: n.detonationTick, kind: 'nade', x: n.endX, y: n.endY});
-  audioCues.sort((a,b) => a.tick - b.tick);
-}
-function firstCueAfter(tick: number): number {
-  let lo = 0, hi = audioCues.length;
-  while (lo < hi) { const mid = (lo + hi) >>> 1; if (audioCues[mid].tick <= tick) lo = mid + 1; else hi = mid; }
-  return lo;
-}
 const activeSounds = new Set<AudioScheduledSourceNode>();
 const soundButton = document.createElement('button');
 soundButton.type = 'button';
 soundButton.textContent = 'Звук: выкл';
 const samples=new Map<string,AudioBuffer>();
-const keyOf=(name:string)=>{
-  const id=name.toLowerCase().replace(/^weapon_/,'').replace(/[^a-z0-9]/g,'');
-  const aliases:Record<string,string>={m4a1silencer:'m4a1s',uspsilencer:'usps',glock18:'glock',ssg08:'scout'};
-  return aliases[id]||id;
-};
 const files=document.createElement('input');
 files.type='file';files.accept='.wav';files.multiple=true;files.hidden=true;
 const loadSounds=document.createElement('button');
@@ -307,7 +287,8 @@ files.onchange=async()=>{
   audio??=new AudioContext();
   const failed:string[]=[];
   for(const f of Array.from(files.files||[])){
-    try{samples.set(keyOf(f.name.replace(/\.wav$/i,'')),await audio.decodeAudioData(await f.arrayBuffer()))}
+    if(f.size>4*1024*1024){failed.push(f.name);continue}
+    try{samples.set(effectKey(f.name.replace(/\.wav$/i,'')),await audio.decodeAudioData(await f.arrayBuffer()))}
     catch{failed.push(f.name)}
   }
   soundButton.textContent=samples.size?'Звук: '+(audioEnabled?'вкл':'выкл'):'Нет WAV';
@@ -330,10 +311,10 @@ soundButton.addEventListener('click', async () => {
     soundButton.textContent = 'Звук: вкл';
   } catch { soundButton.textContent = 'Звук недоступен'; }
 });
-function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string) {
+function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string, effect?:string) {
   if (!audio || !audioEnabled || audio.state !== 'running') return;
   const ctx = audio, now = ctx.currentTime;
-  const buffer=samples.get(kind==='shot'?keyOf(weapon||''):kind);
+  const buffer=samples.get(kind==='shot'?effectKey(weapon||''):effect||kind) ?? (kind==='nade'?samples.get('nade'):undefined);
   if(!buffer)return;
   const source=ctx.createBufferSource(),gain=ctx.createGain();
   source.buffer=buffer;
@@ -341,7 +322,7 @@ function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nad
   const pan = ctx.createStereoPanner();
   let attenuation = 1;
   const listener = selectedPlayer === null ? null : latestFrameAt(framesByPlayer.get(selectedPlayer) || [], eventTick);
-  if (listener && x !== undefined && y !== undefined) {
+  if (listener && eventTick-listener.tick <= tickRate/4 && x !== undefined && y !== undefined) {
     const dx = x - listener.x, dy = y - listener.y, distance = Math.hypot(dx, dy);
     const yaw = listener.yaw * Math.PI / 180;
     pan.pan.value = Math.max(-1, Math.min(1, (dx * Math.sin(yaw) - dy * Math.cos(yaw)) / Math.max(100, distance)));
@@ -359,8 +340,8 @@ function advanceAudio(tick: number) {
     stopSounds(); audioCursor = tick; return;
   }
   let count = 0;
-  for (let i = firstCueAfter(audioCursor); i < audioCues.length && audioCues[i].tick <= tick && count < 12; i++, count++) {
-    const event = audioCues[i]; cue(event.tick,event.kind,event.x,event.y,event.player?latestFrameAt(framesByPlayer.get(event.player)||[],event.tick)?.weapon:undefined);
+  for (let i = firstCueAfter(audioCues,audioCursor); i < audioCues.length && audioCues[i].tick <= tick && count < 12; i++, count++) {
+    const event = audioCues[i]; cue(event.tick,event.kind,event.x,event.y,observedWeapon(event),event.effect);
   }
   audioCursor = tick;
 }
@@ -572,7 +553,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     sortedRounds = [...replay.rounds].sort((a, b) => a.startTick - b.startTick);
     const firstRound = sortedRounds[0];
     indexSides(replay);
-    indexAudioCues(replay);
+    audioCues = eventCues(replay);
     scene.setReplay(replay, framesByPlayer);
     scene.setAnalysisMode(false);
     analysisView = false;
@@ -664,6 +645,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     if(((clip && params.get('anchor')!=='1') || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
     canvas.focus();
 
+    assetPath = mapGamePath;
     const povMap = replay.header.mapName;
     scene.viewModel.request = weapon => postJson('/api/3d-viewer/viewmodel', {
       map_name: povMap, game_path: mapGamePath, weapon
@@ -835,6 +817,78 @@ $('probe').addEventListener('click', () => {
   lines.showModal();
 });
 
+const weaponChoice = $<HTMLSelectElement>('asset-weapon');
+const effectChoice = $<HTMLSelectElement>('asset-effect');
+const assetInfo = $('asset-info');
+let assetPath: string | undefined;
+let indexedReplay: ReplayData | null = null;
+function assetChoices() {
+  if (!replay || indexedReplay === replay) return;
+  indexedReplay = replay;
+  const weapons = new Set<string>();
+  for (const f of replay.frames) if (f.weapon && f.isAlive) weapons.add(f.weapon);
+  weaponChoice.replaceChildren(...[...weapons].sort().map(w=>new Option(w,w)));
+  const effects = new Map<string,string>();
+  for (const e of audioCues) {
+    if (e.kind === 'step') effects.set('step','Шаг · вариант поверхности неизвестен');
+    if (e.effect) effects.set(e.effect,'Граната · '+e.effect);
+    if (e.kind === 'shot' && e.player) {
+      const w = observedWeapon(e);
+      if (w) effects.set(effectKey(w),'Выстрел · '+w);
+    }
+  }
+  effectChoice.replaceChildren(...[...effects].map(([key,label])=>new Option(label,key)));
+}
+function observedWeapon(e: AudioCue) {
+  const frame = e.player && latestFrameAt(framesByPlayer.get(e.player) || [],e.tick);
+  return frame && frame.isAlive && e.tick-frame.tick <= tickRate/4 ? frame.weapon : '';
+}
+function localAction(id: string, title: string, task: () => Promise<string>) {
+  $(id).onclick = async () => {
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#asset-controls button'));
+    buttons.forEach(b=>b.disabled=true);
+    const start = performance.now();
+    const update = () => { assetInfo.textContent = title+' · '+Math.floor((performance.now()-start)/1000)+' с'; };
+    update();
+    const timer = setInterval(update,1000);
+    try { assetInfo.textContent = await task(); }
+    catch (e) { assetInfo.textContent = (e instanceof Error ? e.message : String(e))+' · Проверьте файлы Steam и повторите.'; }
+    finally { clearInterval(timer); buttons.forEach(b=>b.disabled=false); }
+  };
+}
+const assetBody = () => ({map_name:replay?.header?.mapName,game_path:assetPath});
+localAction('asset-check','Проверка VPK',async()=>{
+  const weapon = weaponChoice.value;
+  const r = await postJson<{source:Record<string,string>;cached:string[]}>('/api/3d-viewer/viewmodel?inspect_only=true',
+    {...assetBody(),weapon});
+  return weapon+' · кэш: '+(r.cached.join(', ')||'нет')+'\n'+Object.entries(r.source).map(([k,v])=>k+' — '+v).join(' · ');
+});
+localAction('asset-pov','Экспорт модели, рук и клипов',async()=>{
+  const weapon = weaponChoice.value;
+  const r = await postJson<{clips:Record<string,unknown>;missing:string[]}>('/api/3d-viewer/viewmodel',
+    {...assetBody(),weapon,extract:true});
+  scene.viewModel.retry(weapon);
+  return weapon+' · кэш: '+Object.keys(r.clips).join(', ')+(r.missing.length?' · не извлечено: '+r.missing.join(', '):'');
+});
+localAction('asset-agents','Экспорт CT/T',async()=>{
+  const result = await postJson<{models:{ct?:string;t?:string};warnings:string[]}>('/api/3d-viewer/agents',
+    {...assetBody(),extract:true});
+  if (!result.models.ct && !result.models.t) throw Error(result.warnings.join(' · ') || 'Нет моделей CT/T');
+  const loaded = await scene.loadPlayerModels(result.models.ct||null,result.models.t||null);
+  return 'CT '+(loaded.ct?'загружена':'недоступна')+' · T '+(loaded.t?'загружена':'недоступна')+' · '+result.warnings.join(' · ');
+});
+localAction('asset-sound','Проверка и распаковка эффекта',async()=>{
+  const key = effectChoice.value;
+  if (!key) throw Error('Нет подходящих событий DEM');
+  audio ??= new AudioContext();
+  const response = await fetch('/api/3d-viewer/effect',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({...assetBody(),weapon:key,extract:true}),signal:AbortSignal.timeout(120000)});
+  if (!response.ok) throw Error((await response.json()).detail || 'Нет WAV');
+  samples.set(key,await audio.decodeAudioData(await response.arrayBuffer()));
+  soundButton.textContent = audioEnabled?'Звук: вкл':'Звук: выкл';
+  return key+' · WAV загружен. Включите звук на панели воспроизведения.';
+});
+
 const graphics = $('graphics-panel') as HTMLDialogElement;
 const quality = $('quality') as HTMLSelectElement;
 function showCounters() {
@@ -844,6 +898,9 @@ function showCounters() {
 $('graphics').onclick = () => {
   pausePlayback();
   showCounters();
+  assetChoices();
+  const current = selectedPlayer && latestFrameAt(framesByPlayer.get(selectedPlayer)||[],currentTick);
+  if(current && current.weapon) weaponChoice.value = current.weapon;
   graphics.showModal();
 };
 $('reset-profile').onclick = () => { scene.profile.reset(); showCounters(); };

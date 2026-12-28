@@ -38,3 +38,12 @@ export function eyeAt(a: PlayerFrame, b: PlayerFrame, alpha: number) {
   const left = eye(a), right = eye(b);
   return left.map((v, i) => v + (right[i] - v) * alpha);
 }
+
+// Select only exported actions. A missing clip never dates a new action.
+export function clipAt(clips: {idle:{duration:number};draw?:{duration:number};shoot1?:{duration:number};reload?:{duration:number}},
+                       time: number, shot: number, drawAge: number, reloadAge: number) {
+  if (clips.reload && reloadAge >= 0 && reloadAge < clips.reload.duration) return ['reload',reloadAge] as const;
+  if (clips.shoot1 && shot >= 0 && shot < clips.shoot1.duration && shot <= drawAge) return ['shoot1',shot] as const;
+  if (clips.draw && drawAge >= 0 && drawAge < clips.draw.duration) return ['draw',drawAge] as const;
+  return ['idle',time % (clips.idle.duration || 1)] as const;
+}
