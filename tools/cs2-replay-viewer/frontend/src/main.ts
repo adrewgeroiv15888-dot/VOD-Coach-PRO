@@ -1,3 +1,4 @@
+import { AssetActions } from '$lib/replay/asset-actions';
 import { resetSoundCursor, EffectCache, eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
@@ -119,11 +120,11 @@ function showError(message: string) {
 
 class MissingGamePath extends Error {}
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+async function postJson<T>(url: string, body: unknown, lifetime?: AbortSignal): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(600_000),
+    signal: AbortSignal.any([AbortSignal.timeout(600_000), ...(lifetime ? [lifetime] : [])]),
     body: JSON.stringify(body)
   });
   if (!response.ok) {
@@ -286,6 +287,7 @@ soundButton.disabled=true;
 $('play').parentElement!.append(loadSounds,files);
 files.onchange=async()=>{
   audio??=new AudioContext();
+  const lifetime = actions.signal;
   const source = replay;
   const failed:string[]=[];
   for(const f of Array.from(files.files||[]).slice(0,32)){
@@ -293,12 +295,13 @@ files.onchange=async()=>{
     try{
       const key=effectKey(f.name.replace(/\.wav$/i,''));
       const buffer=await audio.decodeAudioData(await f.arrayBuffer());
-      if(source!==replay)return;
+      if(lifetime.aborted || source!==replay)return;
       if(buffer.duration>6 || buffer.numberOfChannels>2 || (!samples.has(key)&&samples.size>=32))throw Error();
       samples.set(key,buffer);
     }
     catch{failed.push(f.name)}
   }
+  if (lifetime.aborted) return;
   soundButton.textContent='Звук: '+(audioEnabled?'вкл':'выкл');
   status.textContent='Локальных WAV: '+samples.size+'. '+loadSounds.title+(failed.length?' Не прочитаны: '+failed.join(', '):'');
 };
@@ -334,16 +337,17 @@ function restoreEffects(first?:string) {
 soundButton.addEventListener('click', async () => {
   if (audioEnabled) { muteEffects(); return; }
   soundButton.disabled = true;
+  const lifetime = actions.signal;
   const source = replay;
   try {
     audio ??= new AudioContext();
     await audio.resume();
-    if (!source || source!==replay) return;
+    if (lifetime.aborted || !source || source!==replay) return;
     audioEnabled = true; audioCursor = currentTick;
     soundButton.textContent = 'Звук: вкл';
     void restoreEffects();
-  } catch { muteEffects(); soundButton.textContent = 'Звук недоступен'; }
-  finally { soundButton.disabled = false; }
+  } catch { if (lifetime.aborted) return; muteEffects(); soundButton.textContent = 'Звук недоступен'; }
+  finally { if (!lifetime.aborted) soundButton.disabled = false; }
 });
 function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string, effect?:string) {
   if (!audio || !audioEnabled || audio.state !== 'running') return;
@@ -520,6 +524,12 @@ function setRound(roundNumber: number) {
 }
 
 async function loadReplay(demoPath: string, matchId = '') {
+  const lifetime = actions.reset();
+  controls.disabled = true;
+  assetInfo.textContent = assetStatus = '';
+  assetPath = undefined;
+  indexedReplay = null;
+  scene.viewModel.resetReplay();
   muteEffects(); samples.clear(); files.value = ""; soundButton.disabled = true;
   // Switching during export would strip PBR texture slots in the analysis loader.
   renderModeButton.disabled = true;
@@ -533,6 +543,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     const parseController = new AbortController();
     const parseTimeout = window.setTimeout(() => parseController.abort(), 930_000);
     const parseStatusTimer = window.setInterval(() => {
+      if (lifetime.aborted) return;
       const elapsed = Math.floor((Date.now() - parseStartedAt) / 1000);
       const minutes = Math.floor(elapsed / 60);
       const seconds = String(elapsed % 60).padStart(2, '0');
@@ -546,7 +557,7 @@ async function loadReplay(demoPath: string, matchId = '') {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(matchId ? { match_id: matchId, ...(demoPath ? { path: demoPath } : {}) } : { path: demoPath }),
-        signal: parseController.signal,
+        signal: AbortSignal.any([lifetime,parseController.signal]),
       });
     } catch (error) {
       if (parseController.signal.aborted) {
@@ -577,6 +588,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' :
       'Разбор завершён. Загружаю данные игроков…';
     const bytes = new Uint8Array(await response.arrayBuffer());
+    if (lifetime.aborted) return;
     replay = fromBinary(ReplayDataSchema, bytes);
     if (!replay.header?.mapName || !replay.players.length || !replay.frames.length) {
       throw new Error('В демке не найдены полные данные игроков и карты.');
@@ -634,17 +646,23 @@ async function loadReplay(demoPath: string, matchId = '') {
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
     let map: { status: string; url?: string; map_name: string; job_id?: string; error?: string };
+    const mapRequest = async (url:string, body:unknown) => {
+      const result = await postJson<typeof map>(url,body,lifetime);
+      lifetime.throwIfAborted();
+      return result;
+    };
     let mapGamePath: string | undefined;
     try {
-      map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName });
+      map = await mapRequest('/api/3d-viewer/map', { map_name: replay.header.mapName });
     } catch (firstError) {
+      if (lifetime.aborted) return;
       if (!(firstError instanceof MissingGamePath)) throw firstError;
       const gamePath = window.prompt(
         'Не удалось автоматически найти CS2. Укажи папку установки "Counter-Strike Global Offensive":'
       );
       if (!gamePath) throw firstError;
       mapGamePath = gamePath;
-      map = await postJson('/api/3d-viewer/map', {
+      map = await mapRequest('/api/3d-viewer/map', {
         map_name: replay.header.mapName, game_path: gamePath
       });
     }
@@ -655,14 +673,15 @@ async function loadReplay(demoPath: string, matchId = '') {
         status.textContent = 'Подготавливаю карту ' + replay.header.mapName +
           ' в фоне… ' + Math.floor((Date.now() - started) / 1000) + ' сек.';
         await new Promise(resolve => window.setTimeout(resolve, 1500));
-        map = await postJson('/api/3d-viewer/map?status_only=true', {
+        if (lifetime.aborted) return;
+        map = await mapRequest('/api/3d-viewer/map?status_only=true', {
           map_name: replay.header.mapName, game_path: mapGamePath
         });
         if (map.status === 'ready') break;
         if (map.status === 'error') {
           const message = map.error || 'Не удалось подготовить 3D-карту.';
           if (statusRouteRecoveries++ === 0 && /не найдена|прервана/i.test(message)) {
-            map = await postJson('/api/3d-viewer/map', { map_name: replay.header.mapName, game_path: mapGamePath });
+            map = await mapRequest('/api/3d-viewer/map', { map_name: replay.header.mapName, game_path: mapGamePath });
             if (map.status === 'ready') break;
             continue;
           }
@@ -675,7 +694,8 @@ async function loadReplay(demoPath: string, matchId = '') {
     }
     status.textContent = 'Загружаю геометрию и текстуры ' + replay.header.mapName + '…';
     try {
-      await scene.loadMap(map.url);
+      await scene.loadMap(map.url,lifetime);
+      if (lifetime.aborted) return;
     } catch (error) {
       throw new Error('Карта ' + replay.header.mapName + ' · ' + (error instanceof Error ? error.message : 'ошибка чтения ресурсов'));
     }
@@ -688,7 +708,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     const povMap = replay.header.mapName;
     scene.viewModel.request = weapon => postJson('/api/3d-viewer/viewmodel', {
       map_name: povMap, game_path: mapGamePath, weapon
-    });
+    },lifetime);
     // Player-agent models are exported from the user's own CS2 pak01 VPK.
     // Preserve original CS2 meshes even when this game build exposes no usable clips.
     try {
@@ -697,9 +717,11 @@ async function loadReplay(demoPath: string, matchId = '') {
         available: boolean;
         models: { ct?: string; t?: string };
         warnings: string[];
-      }>('/api/3d-viewer/agents', { map_name: replay.header.mapName, game_path:mapGamePath });
+      }>('/api/3d-viewer/agents', { map_name: replay.header.mapName, game_path:mapGamePath },lifetime);
+      if (lifetime.aborted) return;
       if (agents.available && (agents.models.ct || agents.models.t)) {
-        const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null);
+        const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null,lifetime);
+        if (lifetime.aborted) return;
         status.textContent = loaded.ct && loaded.t
           ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
           : loaded.ct || loaded.t
@@ -711,13 +733,16 @@ async function loadReplay(demoPath: string, matchId = '') {
           (agents.warnings || []).join(' · ') + ' · показаны тактические фигуры по данным DEM.';
       }
     } catch (modelError) {
+      if (lifetime.aborted) return;
       status.textContent = 'Модели агентов не загружены; доступны тактические фигуры. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
     assetStatus = [...scene.assetReport, cacheInfo, status.textContent].filter(Boolean).join(" · ");
     status.textContent = assetStatus;
+    controls.disabled = false;
     renderModeButton.disabled = false;
   } catch (error) {
+    if (lifetime.aborted) return;
     showError(error instanceof Error ? error.message : String(error));
   }
 }
@@ -825,10 +850,6 @@ if(window.parent!==window && matchId){
    pausePlayback();
  };
 }
-if (matchId) void loadReplay(demoPath, matchId);
-else if (demoPath) void loadReplay(demoPath);
-else showError('Сначала открой матч в zequant, затем выбери «3D Replay».');
-
 const lines = $('lines') as HTMLDialogElement;
 $('probe').addEventListener('click', () => {
   if (playing) $('play').click();
@@ -883,52 +904,52 @@ function observedWeapon(e: AudioCue) {
   return frame && frame.isAlive && e.tick-frame.tick <= tickRate/4 &&
     sortedRounds.some(rd=>rd.startTick<=frame.tick && e.tick<=rd.endTick) ? frame.weapon : '';
 }
-function localAction(id: string, title: string, task: () => Promise<string>) {
-  $(id).onclick = async () => {
-    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#asset-controls button'));
-    buttons.forEach(b=>b.disabled=true);
-    const start = performance.now();
-    const update = () => { assetInfo.textContent = title+' · '+Math.floor((performance.now()-start)/1000)+' с'; };
-    update();
-    const timer = setInterval(update,1000);
-    try { assetInfo.textContent = await task(); }
-    catch (e) { assetInfo.textContent = (e instanceof Error ? e.message : String(e))+' · Проверьте файлы Steam и повторите.'; }
-    finally { clearInterval(timer); buttons.forEach(b=>b.disabled=false); }
+const actions = new AssetActions();
+const controls = $<HTMLFieldSetElement>('asset-controls');
+function localAction(id: string, title: string, task: (signal:AbortSignal) => Promise<string>) {
+  $(id).onclick = () => {
+    if (controls.disabled) return;
+    return actions.run(title,task,text=>assetInfo.textContent=text,busy=>controls.disabled=busy);
   };
 }
 const assetBody = () => ({map_name:replay?.header?.mapName,game_path:assetPath});
-localAction('asset-check','Проверка VPK',async()=>{
+localAction('asset-check','Проверка VPK',async signal=>{
   const weapon = weaponChoice.value;
   const r = await postJson<{source:Record<string,string>;cached:string[]}>('/api/3d-viewer/viewmodel?inspect_only=true',
-    {...assetBody(),weapon});
+    {...assetBody(),weapon},signal);
   return weapon+' · кэш: '+(r.cached.join(', ')||'нет')+'\n'+Object.entries(r.source).map(([k,v])=>k+' — '+v).join(' · ');
 });
-localAction('asset-pov','Экспорт модели, рук и клипов',async()=>{
+localAction('asset-pov','Экспорт модели, рук и клипов',async signal=>{
   const weapon = weaponChoice.value;
   const r = await postJson<{clips:Record<string,unknown>;missing:string[]}>('/api/3d-viewer/viewmodel',
-    {...assetBody(),weapon,extract:true});
+    {...assetBody(),weapon,extract:true},signal);
+  signal.throwIfAborted();
   scene.viewModel.retry(weapon);
   return weapon+' · кэш: '+Object.keys(r.clips).join(', ')+(r.missing.length?' · не извлечено: '+r.missing.join(', '):'');
 });
-localAction('asset-agents','Экспорт CT/T',async()=>{
+localAction('asset-agents','Экспорт CT/T',async signal=>{
   const result = await postJson<{models:{ct?:string;t?:string};warnings:string[]}>('/api/3d-viewer/agents',
-    {...assetBody(),extract:true});
+    {...assetBody(),extract:true},signal);
+  signal.throwIfAborted();
   if (!result.models.ct && !result.models.t) throw Error(result.warnings.join(' · ') || 'Нет моделей CT/T');
-  const loaded = await scene.loadPlayerModels(result.models.ct||null,result.models.t||null);
+  const loaded = await scene.loadPlayerModels(result.models.ct||null,result.models.t||null,signal,true);
+  signal.throwIfAborted();
   showCounters();
   assetStatus = scene.agentCoverage().replace('\n',' · ') + ' · ' + result.warnings.join(' · ');
   status.textContent = assetStatus;
   return 'CT '+(loaded.ct?'загружена':'недоступна')+' · T '+(loaded.t?'загружена':'недоступна')+' · '+result.warnings.join(' · ');
 });
-localAction('asset-sound','Проверка и распаковка эффекта',async()=>{
+localAction('asset-sound','Проверка и распаковка эффекта',async signal=>{
   const key = effectChoice.value;
   if (!key) throw Error('Нет подходящих событий DEM');
   audio ??= new AudioContext();
   const response = await fetch('/api/3d-viewer/effect',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({...assetBody(),weapon:key,extract:true}),signal:AbortSignal.timeout(120000)});
+    body:JSON.stringify({...assetBody(),weapon:key,extract:true}),signal:AbortSignal.any([signal,AbortSignal.timeout(120000)])});
   if (!response.ok) throw Error((await response.json()).detail || 'Нет WAV');
   await response.body?.cancel();
+  signal.throwIfAborted();
   if (audioEnabled) await restoreEffects(key);
+  signal.throwIfAborted();
   return key+' · WAV сохранён. '+(audioEnabled?soundButton.title:'Включите звук на панели воспроизведения.');
 });
 
@@ -955,3 +976,7 @@ quality.onchange = () => {
     requestAnimationFrame(showCounters);
   }
 };
+
+if (matchId) void loadReplay(demoPath, matchId);
+else if (demoPath) void loadReplay(demoPath);
+else showError('Сначала открой матч в zequant, затем выбери «3D Replay».');

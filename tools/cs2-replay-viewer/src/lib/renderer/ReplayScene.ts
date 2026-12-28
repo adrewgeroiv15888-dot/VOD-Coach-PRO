@@ -733,7 +733,7 @@ export class ReplayScene {
     this.assetReport.push(label+': '+(mapped?'цветовые текстуры '+mapped+'/'+mats.size:'нет цветовых текстур, показана геометрия'));
   }
 
-  async loadPlayerModels(ctUrl: string | null, tUrl: string | null) {
+  async loadPlayerModels(ctUrl: string | null, tUrl: string | null, signal?: AbortSignal, keepExisting = false) {
     const loadOptional = async (url: string | null, side: string) => {
       if (!url) {
         this.assetReport.push(side + ' · файл агента не экспортирован');
@@ -742,11 +742,13 @@ export class ReplayScene {
       const manager = new LoadingManager();
       manager.setURLModifier(path => path.replaceAll('\\', '/'));
       manager.onError = path => {
+        if (signal?.aborted) return;
         const warning = side + ' · ресурс недоступен: ' + this.resourceLabel(path);
         if (!this.assetReport.includes(warning)) this.assetReport.push(warning);
       };
       try {
         const result = await new GLTFLoader(manager).loadAsync(url);
+        if (signal?.aborted) { this.disposeObject(result.scene); return null; }
         const bounds = new Box3();
         result.scene.updateMatrixWorld(true);
         result.scene.traverse(object => {
@@ -776,6 +778,7 @@ export class ReplayScene {
         result.animations = clips;
         return result;
       } catch (error) {
+        if (signal?.aborted) return null;
         if (!this.assetReport.includes(side + ' · ресурс недоступен: ' + this.resourceLabel(url))) {
           this.assetReport.push(side + " · ошибка чтения модели " + this.resourceLabel(url));
         }
@@ -787,6 +790,11 @@ export class ReplayScene {
       loadOptional(ctUrl, 'CT'),
       loadOptional(tUrl, 'T')
     ]);
+    if (signal?.aborted) {
+      if (ct) this.disposeObject(ct.scene);
+      if (t) this.disposeObject(t.scene);
+      signal.throwIfAborted();
+    }
     if (ct) this.trackAgentTextures(ct.scene);
     if (t) this.trackAgentTextures(t.scene);
     const prepare = (gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>> | null) => {
@@ -800,7 +808,7 @@ export class ReplayScene {
     const ctTemplate = prepare(ct);
     const tTemplate = prepare(t);
     for (const [side, previous] of this.agentTemplates) {
-      if (!(side === 3 ? ctTemplate : tTemplate)) {
+      if (!keepExisting && !(side === 3 ? ctTemplate : tTemplate)) {
         this.disposeObject(previous.scene);
         this.agentTemplates.delete(side);
       }
@@ -923,7 +931,7 @@ export class ReplayScene {
     if (duration > 0) visual.agentMixer.setTime((this.tick / tickRate) % duration);
   }
 
-  async loadMap(url: string): Promise<void> {
+  async loadMap(url: string, signal?: AbortSignal): Promise<void> {
     let failedResource = '';
     const manager = new LoadingManager();
     this.assetReport.length=0;
@@ -943,6 +951,7 @@ export class ReplayScene {
     let gltf;
     try {
       gltf = await loader.loadAsync(url);
+      if (signal?.aborted) { this.disposeMapRoot(gltf.scene); return; }
     } catch (cause) {
       if (cause instanceof TypeError || (cause instanceof Error && cause.name === 'HttpError')) {
         throw new TypeError('Недоступен ресурс ' + this.resourceLabel(failedResource || url));
@@ -991,7 +1000,8 @@ export class ReplayScene {
         }
       }
     });
-    await this.loadPhysicsColliders(url);
+    await this.loadPhysicsColliders(url,signal);
+    if (signal?.aborted) return;
     this.buildColliderIndex();
     // Avoid rendering the full world behind the loading screen while physics loads.
     this.frameDirty = true;
@@ -1147,7 +1157,7 @@ export class ReplayScene {
     this.onCameraMovement = handler;
   }
 
-  private async loadPhysicsColliders(mapUrl: string): Promise<void> {
+  private async loadPhysicsColliders(mapUrl: string, signal?: AbortSignal): Promise<void> {
     if (this.physicsRoot) {
       this.disposeObject(this.physicsRoot);
       this.physicsRoot = null;
@@ -1156,6 +1166,7 @@ export class ReplayScene {
     if (physicsUrl === mapUrl) return;
     try {
       const physics = await new GLTFLoader().loadAsync(physicsUrl);
+      if (signal?.aborted) { this.disposeObject(physics.scene); return; }
       this.physicsRoot = physics.scene;
       physics.scene.updateMatrixWorld(true);
       physics.scene.traverse((object) => {

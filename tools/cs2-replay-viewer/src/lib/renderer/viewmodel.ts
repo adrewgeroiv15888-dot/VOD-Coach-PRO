@@ -86,6 +86,18 @@ export class ViewModel {
     });
   }
 
+  resetReplay() {
+    this.generation++;
+    this.fetchRig = undefined;
+    this.wanted = this.message.textContent = '';
+    if (this.rig) {
+      this.scene.remove(this.rig.root);
+      this.release(this.rig.root);
+    }
+    if (this.previous) this.release(this.previous.root);
+    this.rig = this.previous = undefined;
+  }
+
   retry(weapon: string) {
     if (this.previous?.weapon === weapon) {
       this.release(this.previous.root);
