@@ -6,8 +6,10 @@ import json
 import logging
 import os
 import re
+import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -29,7 +31,7 @@ from .ai_cache import AICache
 from .ai_cache import review_identity as _demo_ai_cache_identity
 from .captain import register as register_captain
 from .coach_library import CoachLibrary
-from .demo_files import DemoSizeLimitError, prepare_demo_file
+from .demo_files import DemoSizeLimitError, prepare_demo_file, require_disk
 from .jobs import JobBusy, JobManager
 from .local_training import LocalTrainingData
 from .paths import ensure_dirs, is_portable
@@ -107,7 +109,11 @@ class Map3DReq(BaseModel):
     game_path: str = ""
 
 
-class ViewModelReq(Map3DReq):
+class AssetReq(Map3DReq):
+    extract: StrictBool = False
+
+
+class ViewModelReq(AssetReq):
     weapon: str
 
 
@@ -409,7 +415,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         # The parser version belongs in the cache filename so format changes invalidate old data.
         if not re.fullmatch(r"[0-9a-f]{16}", match_id):
             raise HTTPException(400, "Некорректный match_id")
-        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v13.pb"
+        return dirs["data"] / "3d_replay" / f"replay-{match_id}-v14.pb"
 
     def usable_replay(path: Path) -> bool:
         return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
@@ -445,8 +451,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 source = next((path for path in store.demo_sources(req.match_id)
                                if Path(path).is_file()), "")
             if not source:
-                # Wire-compatible offline exports only. Never promote them to v13.
-                for version in (12, 11, 10, 9, 8, 7):
+                # Wire-compatible offline exports only. Never promote them to v14.
+                for version in (13, 12, 11, 10, 9, 8, 7):
                     older = cached.with_name(f"replay-{req.match_id}-v{version}.pb")
                     if usable_replay(older):
                         return cached_replay(req.match_id, older)
@@ -515,7 +521,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             return FileResponse(
                 cached, media_type="application/octet-stream",
                 headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS",
-                         "X-VOD-Replay-Version": "v13", "X-VOD-Replay-Stale": "false",
+                         "X-VOD-Replay-Version": "v14", "X-VOD-Replay-Stale": "false",
                          "X-VOD-Match-ID": match_id},
             )
         except subprocess.TimeoutExpired as e:
@@ -861,21 +867,83 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             return {"status": job.get("status", "preparing"), "map_name": map_name,
                     "error": job.get("error", "")}
 
-    def _prepare_3d_agents(req: Map3DReq):
-        """Export default CT/T agent models from the user's local CS2 VPK; never redistribute game assets."""
-        map_name = req.map_name.strip().lower()
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
+    from . import viewmodel as vm
+    ASSET_ERRORS = (ValueError, TypeError, KeyError, AttributeError, IndexError, OSError,
+                    subprocess.SubprocessError, wave.Error, EOFError, struct.error, OverflowError)
+    VIEWMODEL_FILES = {model + ".glb" for _, model, _, _ in vm.WEAPONS.values()}
+
+    def _local_assets(req: Map3DReq):
+        name = req.map_name.strip().lower()
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", name):
             raise HTTPException(400, "Неподдерживаемое имя карты CS2")
-        game_root = _resolve_cs2_root(req.game_path, map_name)
-        pak = game_root / "game" / "csgo" / "pak01_dir.vpk"
-        if not pak.is_file():
+        if req.game_path.startswith(("//", "\\\\")):
+            raise HTTPException(400, "Укажите локальную установку CS2")
+        root = _resolve_cs2_root(req.game_path, name)
+        pak = root / "game" / "csgo" / "pak01_dir.vpk"
+        if not pak.is_file() or pak.resolve() != pak or str(pak).startswith(("//", "\\\\")):
             raise HTTPException(404, "Не найден локальный pak01_dir.vpk CS2")
-        cache_key = _export_cache_key(pak)
-        cache = dirs["data"] / "3d_agents" / cache_key
-        cache.mkdir(parents=True, exist_ok=True)
-        extractor = source2viewer_executable()
-        if not extractor.is_file():
-            raise HTTPException(503, "Не установлен Source 2 model extractor")
+        try:
+            cache = vm.asset_folder(dirs["data"], _export_cache_key(pak))
+            cache.mkdir(parents=True, exist_ok=True)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(422, "Недоступен каталог локальных ресурсов") from exc
+        return pak, cache, source2viewer_executable()
+
+    @app.post("/api/3d-viewer/viewmodel")
+    def prepare_viewmodel(req: ViewModelReq, inspect_only: bool = False):
+        weapon = req.weapon.strip().lower()
+        if weapon == "m4a1":
+            weapon = "m4a1-s"
+        if weapon not in vm.WEAPONS:
+            raise HTTPException(400, "Нет поддерживаемой модели POV для этого оружия")
+        pak, cache, cli = _local_assets(req)
+        tag = vm.WEAPONS[weapon][1]
+        with source2viewer_lock:
+            try:
+                current = vm.revision(dirs["data"], cache, tag)
+                result = vm.read_manifest(current, weapon)
+            except ASSET_ERRORS:
+                result = None
+                current = cache
+            try:
+                if inspect_only:
+                    return {"source": vm.inventory(cli, pak, weapon, _run_external_process),
+                            "cached": list(result["clips"]) if result else []}
+                if req.extract and (not result or result["missing"]):
+                    require_disk(cache, 256 << 20)
+                    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+                        stage = Path(tmp) / "export"
+                        fresh = vm.prepare(weapon, pak, stage, cli, _run_external_process)
+                        if result and not set(fresh["clips"]) > set(result["clips"]):
+                            raise ValueError("Нет новых совместимых клипов. Прежняя модель сохранена")
+                        current = vm.publish(cache, stage, tag)
+                        result = fresh
+                if not result:
+                    raise HTTPException(404, "Нет проверенного кэша. Откройте настройки 3D → Ресурсы CS2")
+                return {**result, "base": f"/api/3d-viewer/agents/{current.name}/"}
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)[:180]) from exc
+            except ASSET_ERRORS as exc:
+                raise HTTPException(422, "Экспорт POV прерван. Проверьте установку и место на диске") from exc
+
+    @app.post("/api/3d-viewer/effect")
+    def prepare_effect(req: ViewModelReq):
+        if not req.extract or req.weapon not in vm.EFFECTS:
+            raise HTTPException(400, "Выберите поддерживаемый эффект CS2")
+        pak, cache, cli = _local_assets(req)
+        try:
+            with source2viewer_lock:
+                require_disk(cache, 8 << 20)
+                sample = vm.sound_sample(req.weapon, pak, cache, cli, _run_external_process)
+            return FileResponse(sample, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)[:180]) from exc
+        except ASSET_ERRORS as exc:
+            raise HTTPException(422, "Нет совместимого PCM WAV или экспорт прерван") from exc
+
+    def _prepare_3d_agents(req: AssetReq):
+        pak, cache, extractor = _local_assets(req)
+
         def glb_has_meshes(asset: Path) -> bool:
             try:
                 with asset.open("rb") as stream:
@@ -934,21 +1002,40 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         available = {}
         warnings = []
         for side, candidates in model_paths.items():
-            export_deadline = time.monotonic() + 900
-            output = cache / f"{side}.glb"
-            if output.is_file() and (output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output)):
-                output.unlink(missing_ok=True)
-            if not output.is_file():
+            previous = []
+            try:
+                current = vm.revision(dirs["data"], cache, side)
+                previous = vm.geometry(current, side + ".glb")
+                available[side] = f"/api/3d-viewer/agents/{current.name}/{side}.glb"
+                if not any("death" in c.lower() for c in previous):
+                    warnings.append(side.upper() + " · нет клипа смерти в кэше")
+                else:
+                    continue
+            except ASSET_ERRORS:
+                if not req.extract:
+                    warnings.append(side.upper() + " · нет проверенного кэша. Откройте настройки 3D → Ресурсы CS2")
+            if not req.extract:
+                continue
+            export_deadline = time.monotonic() + 180
+            require_disk(cache, 256 << 20)
+            with tempfile.TemporaryDirectory(dir=cache) as tmp:
+                stage = Path(tmp) / "export"
+                stage.mkdir()
+                output = stage / f"{side}.glb"
                 last_error = "Модель не найдена в VPK или GLB без геометрии"
                 exported = False
                 # CS2 builds use both characters/models and agents/models.
                 paths = [candidate.replace("agents/", "characters/") for candidate in candidates]
+                with source2viewer_lock:
+                    entries = vm.vpk_entries(extractor, pak, list(candidates) + paths, _run_external_process)
                 for model_path in list(candidates) + paths:
+                    if model_path not in entries or entries[model_path] > 64 << 20:
+                        continue
                     for mesh_filter in ("thirdperson_body,thirdperson_default_gloves", None):
-                        for animation_filter in (locomotion, "idle_rifle,walk_n_rifle,run_n_rifle,idle_crouch_rifle", "idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
+                        for animation_filter in (locomotion + ",death_chest_a", locomotion, "idle_rifle,walk_n_rifle,run_n_rifle,idle_crouch_rifle", "idle,walk,run,crouch,duck,death,die", "idle,walk,run", None, "disabled"):
                             remaining = export_deadline - time.monotonic()
                             if remaining <= 0:
-                                last_error = "Экспорт модели превысил общий лимит 15 минут"
+                                last_error = "Экспорт модели превысил общий лимит 3 минуты"
                                 break
                             output.unlink(missing_ok=True)
                             args = [
@@ -967,7 +1054,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                                 with source2viewer_lock:
                                     remaining = export_deadline - time.monotonic()
                                     if remaining <= 0:
-                                        last_error = "Экспорт модели превысил общий лимит 15 минут"
+                                        last_error = "Экспорт модели превысил общий лимит 3 минуты"
                                         break
                                     completed = _run_external_process(
                                         args, cwd=extractor.parent, timeout=min(600, max(1, int(remaining)))
@@ -996,43 +1083,30 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 if last_error:
                     warnings.append(f"{side.upper()}: {last_error}")
                     continue
-            if output.stat().st_size > 100 * 1024 * 1024 or not glb_has_meshes(output):
-                output.unlink(missing_ok=True)
-                warnings.append(f"{side.upper()}: GLB без геометрии или экспорт превышает лимит 100 MiB")
-                continue
-            available[side] = f"/api/3d-viewer/agents/{cache_key}/{side}.glb"
+                try:
+                    clips = vm.geometry(stage, output.name)
+                    if side in available and not set(clips) > set(previous):
+                        warnings.append(side.upper() + " · дополнительных совместимых клипов нет")
+                        continue
+                    dest = vm.publish(cache, stage, side)
+                    available[side] = f"/api/3d-viewer/agents/{dest.name}/{side}.glb"
+                    if any("death" in c.lower() for c in clips):
+                        warnings = [w for w in warnings if not w.startswith(side.upper())]
+                    else:
+                        warnings.append(side.upper() + " · смерть не экспортирована")
+                except ASSET_ERRORS:
+                    warnings.append(side.upper() + " · не удалось проверить модель или текстуры")
         return {"available": bool(available), "models": available, "warnings": warnings,
                 "source": "local_cs2_install"}
 
-    from .viewmodel import WEAPONS, prepare
-    VIEWMODEL_FILES = {model + ".glb" for _, model, _, _ in WEAPONS.values()}
-
-    @app.post("/api/3d-viewer/viewmodel")
-    def prepare_viewmodel(req: ViewModelReq):
-        name = req.map_name.strip().lower()
-        weapon = req.weapon.strip().lower()
-        if weapon == "m4a1":
-            weapon = "m4a1-s"
-        if weapon not in WEAPONS or not re.fullmatch(r"de_[a-z0-9_]{2,48}", name):
-            raise HTTPException(400, "Нет модели POV для этого оружия или карты")
-        pak = _resolve_cs2_root(req.game_path, name) / "game" / "csgo" / "pak01_dir.vpk"
-        if not pak.is_file():
-            raise HTTPException(404, "Не найден pak01_dir.vpk")
-        key = _export_cache_key(pak)
-        cache = dirs["data"] / "3d_agents" / key
-        try:
-            with source2viewer_lock:
-                result = prepare(weapon, pak, cache, source2viewer_executable(), _run_external_process)
-        except (ValueError, IndexError, OSError, subprocess.SubprocessError) as exc:
-            raise HTTPException(422, f"Ошибка экспорта POV ({weapon}): {exc}") from exc
-        return {**result, "base": f"/api/3d-viewer/agents/{key}/"}
-
     @app.post("/api/3d-viewer/agents")
-    def prepare_3d_agents(req: Map3DReq):
+    def prepare_3d_agents(req: AssetReq):
         if not agent_preparation_lock.acquire(blocking=False):
             raise HTTPException(409, "Экспорт моделей агентов уже выполняется. Дождитесь его завершения.")
         try:
             return _prepare_3d_agents(req)
+        except ASSET_ERRORS as exc:
+            raise HTTPException(422, "Ошибка экспорта агентов. Проверьте VPK и свободное место") from exc
         finally:
             agent_preparation_lock.release()
 
@@ -1042,8 +1116,11 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             asset_name in ("ct.glb", "t.glb", "arms.glb") or asset_name in VIEWMODEL_FILES or re.fullmatch(r"[a-zA-Z0-9_.-]{1,240}\.png", asset_name)
         ):
             raise HTTPException(400, "Некорректный путь к модели агента")
-        root = (dirs["data"] / "3d_agents" / cache_key).resolve()
-        target = (root / asset_name).resolve()
+        try:
+            root = vm.asset_folder(dirs["data"], cache_key)
+            target = vm.local_file(root, asset_name, (64 if asset_name.endswith(".png") else 100) << 20)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(404, "Недоступный ресурс") from exc
         if not target.is_relative_to(root) or not target.is_file():
             raise HTTPException(404, "Модель агента не найдена")
         # Source 2 Viewer writes PNGs beside binary GLTF, even for GLB exports.

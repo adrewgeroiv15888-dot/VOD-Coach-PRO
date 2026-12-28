@@ -4,6 +4,7 @@ import json
 import math
 import re
 import struct
+import uuid
 from pathlib import Path
 
 # model folder, model basename, animation folder, clip suffix
@@ -143,6 +144,7 @@ def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
                 invoke("-i", pak, "-f", path, "-o", cache / "raw")
         if not source.is_file():
             raise ValueError("Не найден " + path)
+        local_file(pak.parent if source == pak.parent / path else cache / "raw", path, 8 << 20)
         return invoke("-i", source, "--block", "DATA")
 
     for key, path in (
@@ -153,7 +155,7 @@ def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
         if not target.is_file():
             path = "weapons/models/" + path + ".vmdl_c"
             source = pak.parent / path
-            args = [source] if source.is_file() else [pak, "-f", path]
+            args = [local_file(pak.parent, path, 64 << 20)] if source.is_file() else [pak, "-f", path]
             temp = cache / ("tmp_" + key + ".glb")
             temp.unlink(missing_ok=True)
             invoke(
@@ -178,11 +180,7 @@ def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
         names = re.findall('"([^"]+)"', sk.split("m_boneIDs =")[1].split("]")[0])
         clips = {}
         warnings = []
-        for action in (
-            ("idle", "draw", "shoot1", "reload")
-            if weapon not in ("knife", "smoke grenade")
-            else ("idle", "draw")
-        ):
+        for action in actions(weapon):
             path = f"animation/anims/viewmodel/{anim}/{action}_{suffix}.vnmclip_c"
             try:
                 clips[action] = decode(dump(path), names)
@@ -197,4 +195,182 @@ def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
         temp = manifest.with_suffix(".tmp")
         temp.write_text(content, encoding="utf-8")
         temp.replace(manifest)
-    return json.loads(manifest.read_text(encoding="utf-8"))
+    return read_manifest(cache, weapon)
+
+
+def local_file(root, relative, limit):
+    if Path(relative).is_absolute() or ".." in Path(relative).parts:
+        raise ValueError("Недопустимый путь")
+    path = root / relative
+    if path.resolve() != root.resolve() / relative or not path.is_file() or not 0 < path.stat().st_size <= limit:
+        raise ValueError(f"Недоступен или превышает лимит: {Path(relative).name}")
+    return path
+
+
+def geometry(folder, name):
+    """Only embedded buffers and sibling PNGs can be served by our GLB route."""
+    path = local_file(folder, name, 100 << 20)
+    with path.open("rb") as stream:
+        magic, version, size, length, kind = struct.unpack("<4sIIII", stream.read(20))
+        if (magic != b"glTF" or version != 2 or size != path.stat().st_size
+                or kind != 0x4E4F534A or length > 16 << 20):
+            raise ValueError("Повреждён заголовок GLB")
+        doc = json.loads(stream.read(length))
+    if not doc.get("meshes") or any("uri" in b for b in doc.get("buffers", [])):
+        raise ValueError("GLB без геометрии или с внешними данными")
+    for image in doc.get("images", []):
+        if "uri" not in image:
+            continue
+        uri = image["uri"]
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,240}\.png", uri):
+            raise ValueError("Недопустимый адрес текстуры")
+        with local_file(folder, uri, 64 << 20).open("rb") as f:
+            if f.read(8) != b"\x89PNG\r\n\x1a\n":
+                raise ValueError("Повреждена текстура")
+    return [a.get("name", "") for a in doc.get("animations", []) if a.get("channels")]
+
+
+def actions(weapon):
+    return ("idle", "draw") if weapon in ("knife", "smoke grenade") else ("idle", "draw", "shoot1", "reload")
+
+
+def read_manifest(cache, weapon):
+    model = WEAPONS[weapon][1]
+    manifest = local_file(cache, model + ".v2.json", 24 << 20)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    names, clips = data["names"], data["clips"]
+    if (data["model"] != model or not isinstance(names, list) or not 0 < len(names) <= 512
+            or not all(isinstance(n, str) for n in names) or "idle" not in clips):
+        raise ValueError("Повреждён манифест POV")
+    for action, clip in clips.items():
+        frames = clip["frames"]
+        if (action not in actions(weapon) or not 0 <= clip["duration"] <= 120 or (clip["duration"] == 0 and len(frames) != 1) or not 1 <= len(frames) <= 1024
+                or any(len(f) != 7 * len(names) or not all(math.isfinite(n) for n in f) for f in frames)):
+            raise ValueError("Повреждён клип POV")
+    data["missing"] = [a for a in actions(weapon) if a not in clips]
+    geometry(cache, "arms.glb")
+    geometry(cache, model + ".glb")
+    return data
+
+
+def asset_folder(data, key):
+    if not re.fullmatch(r"v4-[0-9a-f]{20}|v[23]-[0-9]+-[0-9]+", key):
+        raise ValueError("Недопустимый ключ")
+    root = data.resolve() / "3d_agents" / key
+    if root.resolve() != root:
+        raise ValueError("Перенаправление каталога ресурсов")
+    return root
+
+
+def revision(data, cache, tag):
+    marker = cache / (tag + ".current")
+    if marker.is_file():
+        key = local_file(cache, marker.name, 32).read_text(encoding="ascii")
+        return asset_folder(data, key)
+    return cache
+
+
+def publish(cache, stage, tag):
+    """Only expose completed files. Keep the previous URL usable by open replays."""
+    total = 0
+    for p in stage.rglob("*"):
+        if p.is_symlink() or p.resolve() != p.absolute():
+            raise ValueError("Недопустимый путь экспорта")
+        if p.is_file():
+            total += p.stat().st_size
+    if total > 256 << 20:
+        raise ValueError("Экспорт превышает 256 МиБ")
+    key = "v4-" + uuid.uuid4().hex[:20]
+    dest = cache.parent / key
+    marker = cache / (tag + ".current")
+    tmp = stage.parent / "revision.tmp"
+    tmp.write_text(key, encoding="ascii")
+    stage.rename(dest)
+    try:
+        tmp.replace(marker)
+    except OSError:
+        dest.rename(stage)
+        raise
+    return dest
+
+
+def vpk_entries(cli, pak, paths, run):
+    # Source2Viewer -l returns one "path CRC:... size:..." record per entry.
+    result = run([str(cli), "-i", str(pak), "-l", "-f", ",".join(paths)], cwd=cli.parent, timeout=30)
+    if result.returncode == 1 and "No files matched the given filters" in (result.stdout + result.stderr):
+        return {}
+    if result.returncode or len(result.stdout) > 4 << 20:
+        raise ValueError("Не удалось получить ограниченный список VPK")
+    entries = {}
+    for line in result.stdout.splitlines():
+        match = re.fullmatch(r"([a-zA-Z0-9_./+-]+) CRC:[0-9a-fA-F]+ size:([0-9]+)", line.strip())
+        if match and all(seg not in ("", ".", "..") for seg in match[1].split("/")):
+            entries[match[1]] = int(match[2])
+    return entries
+
+
+def inventory(cli, pak, weapon, run):
+    folder, model, anim, suffix = WEAPONS[weapon]
+    paths = {"руки": "weapons/models/shared/arms/weapon_arms.vmdl_c",
+             "модель": f"weapons/models/{folder}/weapon_{model}.vmdl_c",
+             "скелет": "animation/skeletons/characters/viewmodel.vnmskel_c"}
+    for action in actions(weapon):
+        paths[action] = f"animation/anims/viewmodel/{anim}/{action}_{suffix}.vnmclip_c"
+    entries = vpk_entries(cli, pak, paths.values(), run)
+    found = {name: "файл" if (pak.parent / path).is_file() else "VPK" if path in entries else "не найден"
+             for name, path in paths.items()}
+    return found
+
+
+# Only event-specific game effects. No generic sound-bank export or user-supplied VPK filters.
+EFFECTS = {
+    "m4a1s": ("sounds/weapons/m4a1_silencer/", r"m4a1(?:_silencer)?[_-](?:fire|single|shot|silenced)[_0-9]*"),
+    "usps": ("sounds/weapons/usp_silencer/", r"usp(?:_silencer)?[_-](?:fire|single|shot|silenced)[_0-9]*"),
+    "step": ("sounds/player/footsteps/", r"(?:[a-z]+/)?(?:concrete|tile|dirt)(?:_?(?:walk|run|step))?[_0-9]+"),
+    "hegrenade": ("sounds/weapons/hegrenade/", r"(?:hegrenade_)?explode[_0-9]*"),
+    "flashbang": ("sounds/weapons/flashbang/", r"(?:flashbang_)?explode[_0-9]*"),
+    "smoke": ("sounds/weapons/smokegrenade/", r"(?:smokegrenade_)?(?:explode|emit)[_0-9]*"),
+}
+for gun in ("ak47", "awp", "m4a1", "m4a4", "deagle", "glock", "usp", "mp9", "mac10",
+            "aug", "galilar", "famas", "ssg08", "p250", "tec9", "mp7", "scar20", "mag7",
+            "xm1014", "negev", "fiveseven", "elite"):
+    EFFECTS[gun] = (f"sounds/weapons/{gun}/",
+                    rf"(?:{gun}[_-][0-9]+|(?:{gun}[_-])?(?:fire|single|shot|shoot)(?:[_-](?:single|shot|fire|close|[0-9]+))*[0-9]*)")
+
+
+def sound_sample(key, pak, cache, cli, run):
+    import tempfile
+    import wave
+
+    prefix, pattern = EFFECTS[key]
+    target = cache / (key + ".wav")
+
+    def validate(folder):
+        file = local_file(folder, target.name, 4 << 20)
+        with wave.open(str(file), "rb") as wav:
+            n = wav.getnframes()
+            width = wav.getsampwidth() * wav.getnchannels()
+            if (wav.getnchannels() not in (1, 2) or not 8000 <= wav.getframerate() <= 96000 or
+                    not 0 < n <= 6 * wav.getframerate() or len(wav.readframes(n)) != n * width):
+                raise ValueError("Неподдерживаемый WAV")
+        return file
+
+    if target.is_file():
+        try:
+            return validate(cache)
+        except (ValueError, wave.Error, EOFError):
+            if target.is_symlink():
+                raise ValueError("Недопустимый путь WAV") from None
+    entries = vpk_entries(cli, pak, [prefix], run)
+    candidates = sorted(path for path, size in entries.items() if 0 < size <= 4 << 20
+                        and re.fullmatch(re.escape(prefix) + pattern + r"\.vsnd_c", path))
+    if not candidates:
+        raise ValueError("Нет подходящего VSND в выбранной группе VPK")
+    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+        folder = Path(tmp)
+        result = run([str(cli), "-i", str(pak), "-f", candidates[0], "-d", "-o", str(folder / target.name)],
+                     cwd=cli.parent, timeout=30)
+        if result.returncode:
+            raise ValueError("Не удалось извлечь VSND")
+        validate(folder).replace(target)
+    return target

@@ -1402,7 +1402,7 @@ func (r *frameRecorder) recordFootstep(e events.Footstep, p demoinfocs.Parser) {
 
 	tick := p.CurrentFrame()
 	pos := e.Player.Position()
-	r.recordNoise(tick, secondsToTicks(0.28, p), r.playerID(e.Player), pos.X, pos.Y, pos.Z, 450, "running")
+	r.recordNoise(tick, secondsToTicks(0.28, p), r.playerID(e.Player), pos.X, pos.Y, pos.Z, 450, "footstep")
 }
 
 func (r *frameRecorder) recordPlayerJump(e events.PlayerJump, p demoinfocs.Parser) {
