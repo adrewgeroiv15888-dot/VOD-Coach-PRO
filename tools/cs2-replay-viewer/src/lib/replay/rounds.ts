@@ -115,3 +115,13 @@ export function roundEntryTick(
     }
     return Number.isFinite(Math.max(ct, t)) ? Math.max(ct, t) : start;
 }
+
+// A range input clamps its value before dispatching input. Keep visited rounds
+// selectable across automatic boundaries; an explicit round pick resets the span.
+export function seekSpan(previous: {start:number; end:number} | null,
+  round: {startTick:number; endTick:number}, tick:number) {
+  return {
+    start: Math.min(previous?.start ?? round.startTick, round.startTick, Math.floor(tick)),
+    end: Math.max(previous?.end ?? round.endTick, round.endTick, Math.ceil(tick))
+  };
+}

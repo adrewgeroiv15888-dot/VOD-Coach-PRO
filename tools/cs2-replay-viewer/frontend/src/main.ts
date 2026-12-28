@@ -4,7 +4,7 @@ import { layout, paintPov } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
 import { ReplayClock } from '$lib/replay/clock';
 import { hudFrameAt, indexFrames } from '$lib/replay';
-import { roundEntryTick } from '$lib/replay/rounds';
+import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
 import { ReplayScene } from '$lib/renderer/ReplayScene';
 import { ReplayDataSchema, type PlayerFrame, type ReplayData } from '$lib/types/replay/replay_pb';
@@ -60,6 +60,8 @@ let speed = 1;
 const playbackClock = new ReplayClock();
 let selectedPlayer: bigint | null = null;
 let activeRound = 1;
+let span: ReturnType<typeof seekSpan> | null = null;
+let sortedRounds: ReplayData['rounds'] = [];
 const orientation = new Map<number, boolean>();
 function indexSides(data: ReplayData) {
   orientation.clear();
@@ -146,19 +148,20 @@ function latestFrameAt(frames: PlayerFrame[], tick: number): PlayerFrame | null 
 
 function updateBroadcastHud(force = false) {
   if (!replay) return;
-  const now = performance.now();
-  if (!force && now - lastHudUpdate < 80) return;
-  lastHudUpdate = now;
-
-  const rounds = [...replay.rounds].sort((a, b) => a.startTick - b.startTick);
+  const rounds = sortedRounds;
   const round = rounds.find(r => currentTick >= r.startTick && currentTick <= r.endTick) ||
     [...rounds].reverse().find(r => currentTick >= r.startTick) || rounds[0];
   if (!round) return;
 
+  const now = performance.now();
+  if (!force && activeRound === round.roundNumber && currentTick <= Number(tickInput.max)
+      && now - lastHudUpdate < 80) return;
+  lastHudUpdate = now;
   activeRound = round.roundNumber;
   if (roundSelect.value !== String(activeRound)) roundSelect.value = String(activeRound);
-  tickInput.min=String(clip?.start??round.startTick);
-  tickInput.max=String(clip?.end??round.endTick);
+  span = clip ?? seekSpan(span,round,currentTick);
+  tickInput.min=String(span.start);
+  tickInput.max=String(span.end);
   tickInput.value=String(Math.floor(currentTick));
   $('round-time').textContent=(clip?'Эпизод · событие '+roundTime(clip.event-clip.start)+' · ':'')+roundTime(currentTick-Number(tickInput.min))+' / '+roundTime(Number(tickInput.max)-Number(tickInput.min));
   const hudFrames = new Map(replay.players.map(player => [
@@ -504,7 +507,7 @@ function selectPlayer(id: bigint | null) {
 function setRound(roundNumber: number) {
   const round = replay?.rounds.find(r => r.roundNumber === roundNumber);
   if (!round) return;
-  clip=null;activeRound = roundNumber;
+  clip=null;span=null;activeRound = roundNumber;
   stopSounds(); audioCursor = roundEntryTick(round, framesByPlayer.values(), tickRate);
   setTick(audioCursor); syncVoice(true);
 }
@@ -577,7 +580,8 @@ async function loadReplay(demoPath: string, matchId = '') {
     framesByPlayer = indexFrames(replay);
     playerNames.clear();
     for (const player of replay.players) playerNames.set(player.steamId, player.name);
-    const firstRound = [...replay.rounds].sort((a, b) => a.startTick - b.startTick)[0];
+    sortedRounds = [...replay.rounds].sort((a, b) => a.startTick - b.startTick);
+    const firstRound = sortedRounds[0];
     indexSides(replay);
     indexAudioCues(replay);
     scene.setReplay(replay, framesByPlayer);
@@ -616,7 +620,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       if(!rd||!framesByPlayer.has(id)||!(rd.startTick<=start&&start<=requestedTick&&requestedTick<=end&&end<=rd.endTick&&end>start))
         throw Error('Эпизод не соответствует игроку или раунду этой демки');
       clip={start,end,event:requestedTick};
-      setTick(start);selectPlayer(id);
+      setTick(params.get("anchor")==="1" ? requestedTick : start);selectPlayer(id);
     }else setTick(Number.isFinite(requestedTick)&&requestedTick>0?requestedTick:(firstRound ? roundEntryTick(firstRound, framesByPlayer.values(), tickRate) : 0));
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
@@ -668,7 +672,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       throw new Error('Карта ' + replay.header.mapName + ' · ' + (error instanceof Error ? error.message : 'ошибка чтения ресурсов'));
     }
     loading.hidden = true;
-    if((clip || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
+    if(((clip && params.get('anchor')!=='1') || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
     canvas.focus();
 
     const povMap = replay.header.mapName;
@@ -780,7 +784,7 @@ $('speed').addEventListener('change', e => {
   speed = Number((e.target as HTMLSelectElement).value) || 1;
   syncVoice(true);
 });
-tickInput.addEventListener('input', () => { stopSounds();audioCursor=Number(tickInput.value);setTick(audioCursor); updateBroadcastHud(true);syncVoice(true); });
+tickInput.addEventListener('input', () => { pausePlayback();audioCursor=Number(tickInput.value);setTick(audioCursor); });
 roundSelect.addEventListener('change', () => setRound(Number(roundSelect.value)));
 playerSelect.addEventListener('change', () => {
   const value = playerSelect.value;

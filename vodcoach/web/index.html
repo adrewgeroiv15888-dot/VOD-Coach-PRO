@@ -831,6 +831,7 @@ function openRoundReplay(tick,round,focus=selected,interval=null){
  const query=new URLSearchParams({...episodeWindow({round:rd.round,tick}),match_id:analysis.match_id,speed:replay2dSpeed});
  if(interval){
   const bounds=episodeWindow(interval);
+  query.set("anchor","1");
   query.set("start",String(bounds.start));query.set("end",String(bounds.end));
  }
  if(focus!=null)query.set("player",String(focus));

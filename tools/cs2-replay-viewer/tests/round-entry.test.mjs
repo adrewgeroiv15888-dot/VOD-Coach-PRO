@@ -23,3 +23,15 @@ test('disconnected Nuke player expires and can be restored by seeking', () => {
   assert.equal(hudFrameAt(frames, 4915, 4546, 8500), null);
   assert.equal(hudFrameAt(frames, 4920, 4919, 8500), null);
 });
+
+test('automatic round crossing permits reverse seek without reselecting a round', async () => {
+  const {seekSpan} = await import('../src/lib/replay/rounds.ts');
+  const a = {startTick:160000,endTick:164000}, b = {startTick:164303,endTick:171000};
+  const first = seekSpan(null,a,163855);
+  const gap = seekSpan(first,a,164020);
+  const next = seekSpan(gap,b,168090);
+  assert.deepEqual(next,{start:160000,end:171000});
+  assert.equal(Math.max(next.start,163978),163978);
+  assert.deepEqual(seekSpan(next,a,163855),next);
+  assert.equal(seekSpan(null,b,168090).start,164303);
+});
