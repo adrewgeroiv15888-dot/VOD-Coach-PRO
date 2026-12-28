@@ -1,3 +1,4 @@
+import { Mesh, MeshStandardMaterial, type Object3D } from 'three';
 import type { GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 type MapMaterial = {
@@ -51,4 +52,22 @@ export function sourceWater({ json }: GLTFParser): GLTFLoaderPlugin {
       return null;
     }
   };
+}
+
+// GLTFLoader's implicit material is a perfect metal. With no environment
+// reflection it goes black in shadow, even in an otherwise textured scene.
+export function prepareMapDefaults(root: Object3D, parser: GLTFParser): boolean {
+  let unassigned = false;
+  root.traverseVisible(node => {
+    if (!(node instanceof Mesh)) return;
+    for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
+      // GLTFLoader preserves the source index on clones for vertex colours.
+      // An authored material can be untextured, metallic, or at index zero.
+      if (!(mat instanceof MeshStandardMaterial) || mat.map ||
+          parser.associations.get(mat)?.materials !== undefined) continue;
+      mat.metalness = 0;
+      if (!node.geometry.getAttribute('color')) unassigned = true;
+    }
+  });
+  return unassigned;
 }

@@ -699,7 +699,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       status.textContent = 'Модели агентов не загружены; доступны тактические фигуры. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
-    assetStatus = [cacheInfo, status.textContent, ...scene.assetReport].filter(Boolean).join(" · ");
+    assetStatus = [...scene.assetReport, cacheInfo, status.textContent].filter(Boolean).join(" · ");
     status.textContent = assetStatus;
     renderModeButton.disabled = false;
   } catch (error) {

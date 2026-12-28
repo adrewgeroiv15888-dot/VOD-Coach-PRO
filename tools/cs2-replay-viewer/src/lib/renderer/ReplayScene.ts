@@ -69,7 +69,7 @@ import { frameAt, indexFrames, lerpAngleDegrees, type FrameIndex } from '$lib/re
 import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
 import { SOURCE_UNIT_METERS, sourceToThree, sourceViewDirection } from './coordinates';
 import { CompactMapBitmaps, softwareRenderer } from './map-bitmaps';
-import { skipLightingTextures, sourceWater } from './map-materials';
+import { prepareMapDefaults, skipLightingTextures, sourceWater } from './map-materials';
 
 export type CameraMode = 'free' | 'follow' | 'player';
 
@@ -920,15 +920,8 @@ export class ReplayScene {
     }
     this.analysisMaterials.forEach((material) => material.dispose());
     this.analysisMaterials.clear();
-    // With no material definitions glTF defaults to perfect metal, which
-    // renders black in shadow without an environment reflection probe.
-    if (!gltf.parser.json.materials?.length) {
-      gltf.scene.traverse(node => {
-        if (!(node instanceof Mesh)) return;
-        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
-          if (mat instanceof MeshStandardMaterial && !mat.map) mat.metalness = 0;
-        }
-      });
+    if (prepareMapDefaults(gltf.scene, gltf.parser)) {
+      this.assetReport.unshift('Часть геометрии без назначенных материалов. Проверьте путь к полной установке CS2 и файлы игры в Steam, затем откройте карту заново.');
     }
     this.mapRoot = gltf.scene;
     this.applyMapMaterialMode();
