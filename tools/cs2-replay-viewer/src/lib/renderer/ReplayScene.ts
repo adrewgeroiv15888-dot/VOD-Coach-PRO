@@ -1,4 +1,4 @@
-import { isSmokeEffect, smokeActive } from '$lib/replay/smoke';
+import { isSmokeEffect, smokeActive, smokeEnvelope } from '$lib/replay/smoke';
 import { probeSegment } from './segment';
 import { actionAge, eyeAt, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
@@ -1915,9 +1915,9 @@ export class ReplayScene {
           const lifetime = Math.max(1, endTick - nade.detonationTick);
           const age = Math.max(0, Math.min(1, (this.tick - nade.detonationTick) / lifetime));
           if (nade.nadeType === 'smoke') {
-            effect.material.opacity = 0.48 * Math.min(1, age * 5 + 0.12);
-            const expansion = 0.78 + age * 0.32;
-            effect.scale.setScalar(expansion);
+            const cloud = smokeEnvelope(age);
+            effect.material.opacity = cloud.opacity;
+            effect.scale.setScalar(cloud.scale);
             effect.rotation.y = age * 0.22;
           } else if (nade.nadeType === 'molotov' || nade.nadeType === 'incendiary') {
             effect.material.opacity = 0.92 * (1 - age * 0.35);

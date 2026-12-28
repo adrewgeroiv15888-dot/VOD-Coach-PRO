@@ -27,3 +27,4 @@
 #lines p {color:#b3bece;font-size:13px;line-height:1.45}
 #line-list div {padding:8px;background:#171c23;margin:3px 0;font-size:13px;overflow-wrap:anywhere}
 #line-list .hit {border-left:3px solid #ff782e}
+#radar-label{display:block;width:fit-content;max-width:28%;margin:-1% 0 0 1.6%;background:#0b0d10dd;padding:4px 7px;border-radius:4px;font:600 12px/1.35 Arial,sans-serif;overflow-wrap:anywhere}

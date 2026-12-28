@@ -1,3 +1,4 @@
+import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
@@ -165,8 +166,8 @@ function updateBroadcastHud(force = false) {
   ]));
   for(const opt of Array.from(playerSelect.options)){
     if(!opt.value)continue;
-    const id=BigInt(opt.value),side=hudFrames.get(id)?.team;
-    const label=(side===3?'CT':side===2?'T':'Нет данных')+' · '+playerNames.get(id)+' · '+opt.value.slice(-5);
+    const id=BigInt(opt.value);
+    const label=playerLabel(playerNames.get(id),hudFrames.get(id));
     if(opt.text!==label)opt.text=label;
   }
   const teamAIsCTAtRound=(n:number)=>orientation.get(n);
@@ -221,7 +222,7 @@ function updateBroadcastHud(force = false) {
       '<span class="hud-item-fallback">' + escapeHtml(label.slice(0, 3).toUpperCase()) + '</span>';
   };
   paintPov(replay.header?.mapName ?? '', selectedPlayer ? hudFrames.get(selectedPlayer) : null,
-    hudFrames.values(), itemIcon, () => updateBroadcastHud(true));
+    hudFrames.values(), playerNames.get(selectedPlayer ?? 0n), itemIcon, () => updateBroadcastHud(true));
   const renderTeam = (team: number) => replay!.players
     .map(p => ({ player: p, frame: hudFrames.get(p.steamId) ?? null }))
     .filter(x => x.frame !== null && x.frame.team === team)
@@ -337,7 +338,7 @@ soundButton.addEventListener('click', async () => {
     soundButton.textContent = 'Звук: вкл';
   } catch { soundButton.textContent = 'Звук недоступен'; }
 });
-function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string) {
+function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string) {
   if (!audio || !audioEnabled || audio.state !== 'running') return;
   const ctx = audio, now = ctx.currentTime;
   const buffer=samples.get(kind==='shot'?keyOf(weapon||''):kind);
@@ -347,7 +348,7 @@ function cue(kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?:
   gain.gain.value = kind === 'shot' ? 0.22 : 0.08;
   const pan = ctx.createStereoPanner();
   let attenuation = 1;
-  const listener = selectedPlayer === null ? null : latestFrameAt(framesByPlayer.get(selectedPlayer) || [], currentTick);
+  const listener = selectedPlayer === null ? null : latestFrameAt(framesByPlayer.get(selectedPlayer) || [], eventTick);
   if (listener && x !== undefined && y !== undefined) {
     const dx = x - listener.x, dy = y - listener.y, distance = Math.hypot(dx, dy);
     const yaw = listener.yaw * Math.PI / 180;
@@ -367,7 +368,7 @@ function advanceAudio(tick: number) {
   }
   let count = 0;
   for (let i = firstCueAfter(audioCursor); i < audioCues.length && audioCues[i].tick <= tick && count < 12; i++, count++) {
-    const event = audioCues[i]; cue(event.kind,event.x,event.y,event.player?latestFrameAt(framesByPlayer.get(event.player)||[],event.tick)?.weapon:undefined);
+    const event = audioCues[i]; cue(event.tick,event.kind,event.x,event.y,event.player?latestFrameAt(framesByPlayer.get(event.player)||[],event.tick)?.weapon:undefined);
   }
   audioCursor = tick;
 }

@@ -1,3 +1,4 @@
+import {lowerFloor} from '$lib/replay/radar';
 import type { PlayerFrame } from '$lib/types/replay/replay_pb';
 import { updateMarkup } from '$lib/replay/hud';
 
@@ -38,7 +39,7 @@ async function loadRadar(name: string, lower: boolean, refresh: () => void) {
 }
 
 export function paintPov(name: string, player: PlayerFrame | null | undefined,
-  frames: Iterable<PlayerFrame | null | undefined>, icon: (item:string,label:string)=>string, refresh:()=>void) {
+  frames: Iterable<PlayerFrame | null | undefined>, nickname:string|undefined, icon: (item:string,label:string)=>string, refresh:()=>void) {
   const hud = el('pov-game');
   hud.hidden = !player?.isAlive;
   if (!player?.isAlive || !focused) return;
@@ -51,7 +52,9 @@ export function paintPov(name: string, player: PlayerFrame | null | undefined,
   el('pov-weapon').textContent = player.weapon;
   const items = [...new Set([player.weapon, ...player.utilities])].filter(item => item && !/kevlar|kit/i.test(item));
   updateMarkup(el('pov-kit'), items.map(item => icon(item,item)).join(''));
-  const lower = name === 'de_nuke' && player.z < -495;
+  const lower = lowerFloor(name, player.z);
+  const floor = name === 'de_nuke' ? (lower ? ' · Нижний' : ' · Верхний') : '';
+  el('radar-label').textContent = (nickname || 'Без имени') + floor + ' · ↑ взгляд';
   const key = name + lower;
   if (current !== key) el('radar-error').textContent = '';
   current = key;
@@ -72,6 +75,7 @@ export function paintPov(name: string, player: PlayerFrame | null | undefined,
   ctx.drawImage(image,0,0,1024,1024);
   for (const other of frames) {
     if (!other?.isAlive || other.team !== player.team || other.steamId === player.steamId) continue;
+    if (lowerFloor(name, other.z) !== lower) continue;
     ctx.fillStyle = player.team === 3 ? '#80cdff' : '#ffc76a';
     ctx.beginPath();
     ctx.arc((other.x-t.pos_x)/t.scale,(t.pos_y-other.y)/t.scale,10,0,Math.PI*2);

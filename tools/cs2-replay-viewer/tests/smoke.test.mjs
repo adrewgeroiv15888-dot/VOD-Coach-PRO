@@ -12,3 +12,10 @@ test('cloud is separate from projectile, seek is reversible and reset clears old
     [false,true,true,false,true,false]);
   assert.equal(smokeActive(smoke,170,165),false);
 });
+
+test('smoke visual growth and fade are reversible and bounded by the event', async () => {
+  const {smokeEnvelope} = await import('../src/lib/replay/smoke.ts');
+  assert.deepEqual([0,.05,.5,1,.5].map(t=>smokeEnvelope(t).opacity),[0,.24,.48,0,.48]);
+  assert.ok(smokeEnvelope(.98).opacity < smokeEnvelope(.95).opacity);
+  assert.ok(smokeEnvelope(.03).scale < smokeEnvelope(.1).scale);
+});
