@@ -452,6 +452,23 @@
       d.skipped + " (" + missing + "). Проверь данные раундов и тиков.");
   }
 
+  function scoreAudit(a) {
+    const rows = Object.entries(a.player_stats || {});
+    if (!rows.some(([,p])=>p.damage_audit)) return "";
+    const data = rows.map(([id,p])=>{
+      const b=p.scoreboard || {}, h=p.damage_audit || {};
+      const values=[a.players?.[id]?.name || "Без имени",p.rounds_played,b.assists,h.live_assists,
+        h.post_assists,b.total_damage,h.live_hp,h.post_hp,fmtOneDecimal(b.adr),
+        fmtOneDecimal(h.event_adr),p.kast_rounds,fmtOneDecimal(p.kast)];
+      return "<tr>"+values.map(x=>"<td>"+esc(fmt(x))+"</td>").join("")+"</tr>";
+    }).join("");
+    return '<details class="ti-box"><summary>Сверить табло и события · все игроки</summary>'+
+      note("Табло CS2 на последнем round_end. Бой — до исхода раунда, после — события после исхода. ADR = урон противникам / сыгранные раунды. Флеш-ассисты входят в A. Прочерк — нет подтверждения.")+
+      '<div class="table-wrap"><table><thead><tr>'+
+      ["Игрок","Раунды","A табло","A бой","A после","HP табло","HP бой","HP после","ADR табло","ADR бой","KAST раунды","KAST %"]
+        .map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+data+"</tbody></table></div></details>";
+  }
+
   function statSource(a) {
     const rows = Object.values(a.player_stats || {});
     const reported = rows.filter(row => row.scoreboard_tick != null &&
@@ -467,11 +484,16 @@
     const legacy = a.analysis_version !== REPORT_VERSION
       ? note("Устаревшая статистика. Если есть исходная DEM, открой историю, выбери «Импорт заново» и того же игрока.") : "";
     const ps = a.personal_stats || {};
+    const hp = a.player_stats?.[a.steamid]?.damage_audit;
+    const evidence = hp ? " Бой · ADR " + fmtOneDecimal(hp.event_adr) +
+      ". После исхода · HP " + fmt(hp.post_hp) + ", A " + fmt(hp.post_assists) +
+      (hp.unknown_hits ? ". Не восстановлен запас HP для событий: " + hp.unknown_hits : "") +
+      ". Урон по разнице HP может отличаться от поля dmg_health." : "";
     const audit = ps.adr_source === "scoreboard" ? note(
       "Табло CS2 · A " + fmt(ps.assists) + " · ADR = " + fmt(ps.damage_total) + " / " +
       fmt(ps.rounds_played) + " = " + fmt(ps.adr) + ". По событиям парсера · A " +
       fmt(ps.event_assists) + ", урон " + fmt(ps.event_damage_total) +
-      ". Флеш-ассисты отдельно не прибавляются. Правила FACEIT могут отличаться."
+      "." + evidence + " Флеш-ассисты входят в A. Внешней сверки с FACEIT нет."
     ) : "";
     return legacy + audit + note((complete ? "K/D/A и ADR · табло CS2 на последнем round_end." :
       "Неполная статистика · полные данные табло и раундов у " + reported.length +
@@ -505,7 +527,7 @@
       })
       .join("");
     return (
-      scoreboard(a, teams, w, l, known) + timelineWarning(a) + statSource(a) +
+      scoreboard(a, teams, w, l, known) + timelineWarning(a) + statSource(a) + scoreAudit(a) +
       '<div class="match-stats"><article class="ti-box">' +
       metrics({
         "K/D": p.kd,

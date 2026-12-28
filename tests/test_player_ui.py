@@ -82,3 +82,19 @@ assert.match(radarInventory({armor:90,inventory:"Kevlar + Helmet, AK-47"}).badge
 assert.match(radarInventory({armor:90,inventory:"Kevlar Vest"}).badge,/armor.svg/);
 assert.equal(radarInventory({armor:90}).badge,"");
 """)
+
+
+def test_score_audit_keeps_live_and_board_distinct_and_escapes_names():
+    run(JS[JS.index("  function scoreAudit("):JS.index("  function statSource(")] + """
+    const esc=x=>String(x).replaceAll('<','&lt;'), note=x=>x, fmt=x=>x??'—',
+      fmtOneDecimal=x=>x==null?'—':x.toFixed(1);
+    const row={scoreboard:{assists:2,total_damage:43,adr:43},rounds_played:1,
+      damage_audit:{live_hp:22,post_hp:21,live_assists:1,post_assists:1,event_adr:22}};
+    const a={players:{a:{name:'<img>'}},player_stats:{a:row}};
+    const result=scoreAudit(a);
+    assert.ok(!result.includes('<img>'));
+    assert.ok(result.includes('<td>43.0</td><td>22.0</td>'));
+    row.damage_audit.event_adr=null;
+    assert.ok(scoreAudit(a).includes('<td>43.0</td><td>—</td>'));
+    assert.equal(scoreAudit({player_stats:{a:{}}}),"");
+    """)
