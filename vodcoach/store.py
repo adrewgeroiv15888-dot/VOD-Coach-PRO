@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS analyses(
   match_id TEXT, steamid TEXT, analyzed_at REAL, map_name TEXT, player_name TEXT,
   role_used TEXT, team_analysis INTEGER, source_path TEXT, payload TEXT,
   PRIMARY KEY(match_id, steamid));
+CREATE INDEX IF NOT EXISTS ix_development_history ON analyses(steamid, analyzed_at DESC, match_id);
 CREATE TABLE IF NOT EXISTS development_seen(
   seq INTEGER PRIMARY KEY, steamid TEXT NOT NULL, match_id TEXT NOT NULL, UNIQUE(steamid,match_id));
 CREATE TABLE IF NOT EXISTS practice_history(
@@ -152,6 +153,11 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
+        # One-time registration of reports saved by versions before practice history.
+        with self.db:
+            if not self.db.execute("SELECT 1 FROM development_seen LIMIT 1").fetchone():
+                self.db.execute("""INSERT OR IGNORE INTO development_seen(steamid,match_id)
+                                SELECT steamid,match_id FROM analyses""")
         self._cleanup_orphan_telemetry()
 
     def _cleanup_orphan_telemetry(self) -> None:
@@ -481,12 +487,11 @@ class Store:
                 return True
             if not task:
                 return False
-            # Include pre-upgrade reports and reports outside the projection window.
-            self.db.execute("""INSERT OR IGNORE INTO development_seen(steamid,match_id)
-                            SELECT steamid,match_id FROM analyses WHERE steamid=?""", (steamid,))
-            dates = dict(self.db.execute("SELECT match_id,analyzed_at FROM analyses WHERE steamid=?", (steamid,)))
-            if any(dates.get(mid) != r["analyzed_at"] for mid,r in series["matches"].items()):
-                return False
+            for mid, report in series["matches"].items():
+                row = self.db.execute("SELECT analyzed_at FROM analyses WHERE steamid=? AND match_id=?",
+                                      (steamid,mid)).fetchone()
+                if not row or row[0] != report["analyzed_at"]:
+                    return False
             cutoff = self.db.execute("SELECT COALESCE(max(seq),0) FROM development_seen").fetchone()[0]
             self.db.execute("INSERT INTO practice_history VALUES (?,?,?,?,?)",
                             (steamid, task_id, time.time(), cutoff, json.dumps(task, ensure_ascii=False)))
@@ -534,18 +539,25 @@ class Store:
             SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,source_path,
                    json_extract(payload,'$.analysis_version') AS version,
                    json_extract(payload,'$.personal_stats.adr') AS adr,
+                   json_extract(payload,'$.personal_stats.adr_status') AS adr_status,
+                   CASE WHEN json_extract(payload,'$.match_id') IS NOT match_id
+                       OR json_extract(payload,'$.steamid') IS NOT steamid
+                       OR json_extract(payload,'$.timeline.status') IN ('partial','unavailable')
+                       OR EXISTS(SELECT 1 FROM json_each(payload,'$.warnings')
+                                 WHERE value LIKE 'Не удалось загрузить телеметрию%')
+                       THEN 1 ELSE 0 END AS incomplete,
                    json_extract(payload,'$.personal_stats.kd') AS kd,
                    json_extract(payload,'$.personal_stats.opening.wins') AS openings,
                    json_extract(payload,'$.personal_stats.opening.attempts') AS attempts,
                    COALESCE(json_extract(payload,'$.personal_stats.rating'),json_extract(payload,'$.history_rating')) AS rating,
                    json_array_length(payload,'$.rounds') AS rounds,
                    (SELECT count(*) FROM json_each(payload,'$.rounds')
-                    WHERE json_extract(value,'$.won')=1) AS wins,
+                    WHERE CASE WHEN type='object' THEN json_type(value,'$.won')='true' END) AS wins,
                    (SELECT count(*) FROM json_each(payload,'$.rounds')
-                    WHERE json_extract(value,'$.won')=0) AS losses
+                    WHERE CASE WHEN type='object' THEN json_type(value,'$.won')='false' END) AS losses
             FROM (SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,source_path,
                   CASE WHEN json_valid(payload) THEN payload ELSE '{}' END payload FROM analyses)
-            ORDER BY analyzed_at DESC""").fetchall()
+            ORDER BY analyzed_at DESC, match_id, steamid""").fetchall()
         return [dict(r) for r in rows]
 
     def get(self, match_id: str, steamid: str) -> dict | None:

@@ -499,10 +499,8 @@ function renderPerformancePage(){
  const host=$("#performanceMetrics"),roundHost=$("#performanceRounds");
  if(!analysis||!selected){host.innerHTML='<div class="empty">Сначала загрузи демку и выбери игрока для анализа.</div>';roundHost.innerHTML='<div class="empty">Нет данных.</div>';return}
  const ps=analysis.personal_stats||{},kills=analysis.kills||[],rounds=analysis.rounds||[],name=analysis.players?.[analysis.steamid||selected]?.name||analysis.player_name||"Игрок";
- const mine=kills.filter(k=>String(k.attacker||"")===String(analysis.steamid||selected)&&String(k.attacker||"")!==String(k.victim||"")&&k.is_duel!==false&&(!k.attacker_side||k.attacker_side!==k.victim_side)),lost=kills.filter(k=>String(k.victim||"")===String(analysis.steamid||selected));
- const assists=kills.filter(k=>String(k.assister||"")===String(analysis.steamid||selected));
- const kd=lost.length?(mine.length/lost.length).toFixed(2):mine.length?"∞":"0.00";
- const rows=[["Убийства",ps.kills??mine.length],["Смерти",ps.deaths??lost.length],["K/D",ps.kd??kd],["Ассисты",assists.length],["ADR",fmtOneDecimal(ps.adr)],["HS%",ps.hs_pct==null?"—":ps.hs_pct+"%"],["Opening",ps.opening?(ps.opening.wins??0)+" / "+(ps.opening.attempts??0):"—"],["Utility throws",ps.utility?.available?(ps.utility.throws??0):"—"]];
+ const kd=ps.deaths>0&&Number.isFinite(ps.kills)?(ps.kills/ps.deaths).toFixed(2):"—";
+ const rows=[["Убийства",ps.kills??"—"],["Смерти",ps.deaths??"—"],["K/D",ps.kd??kd],["Ассисты",ps.assists??"—"],["ADR",fmtOneDecimal(ps.adr)],["HS%",ps.hs_pct==null?"—":ps.hs_pct+"%"],["Opening",ps.opening?(ps.opening.wins??"—")+" / "+(ps.opening.attempts??"—"):"—"],["Utility throws",ps.utility?.available?(ps.utility.throws??"—"):"—"]];
  host.innerHTML='<p><b>'+esc(name)+'</b> · '+esc(analysis.map_name||"CS2")+'</p><div class="kpis">'+rows.map(x=>'<div class="kpi"><label>'+esc(x[0])+'</label><strong>'+esc(x[1])+'</strong></div>').join("")+'</div>';
  host.innerHTML+='<p class="muted small">ADR = урон здоровью противников за фактически сыгранные раунды ('+esc(ps.rounds_played??"нет данных")+' раундов). Источник: '+esc((ps.adr_status==="partial"?"неполные данные · ":"")+(ps.adr_source==="parser_stats"?"статистика парсера":ps.adr_source==="player_hurt"?"события урона":"данные недоступны"))+'</p>';
  renderMicroMechanics();

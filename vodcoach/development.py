@@ -173,7 +173,7 @@ def period(rows):
             and type(b) is int
             and a >= 0
             and b >= 0
-            and (ratio or 0 < a <= b or (a == 0 and b > 0))
+            and (ratio or (b > 0 and a <= b))
         ]
         if not pairs:
             return None

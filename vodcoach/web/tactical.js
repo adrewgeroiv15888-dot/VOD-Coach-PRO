@@ -508,7 +508,7 @@
       o = p.opening || {},
       kills = mine(),
       u = p.situations || {};
-    const maps = archive.filter((r) => r.version === REPORT_VERSION && r.steamid === selected && r.adr != null).slice(0, 8);
+    const maps = archive.filter((r) => r.version === REPORT_VERSION && !r.incomplete && r.steamid === selected && Number.isFinite(r.adr) && (!r.adr_status || r.adr_status==="complete")).slice(0, 8);
     return (
       grid(
         box(
@@ -1411,15 +1411,31 @@
       b.disabled = false;
     }
   }
+  let historyRows = [];
+  function historySummary(rows) {
+    const players = new Set(rows.map(r=>r.steamid));
+    const matches = new Set(rows.map(r=>r.match_id));
+    const totals = {Матчей:matches.size,Игроков:players.size,Отчётов:rows.length};
+    if (players.size!==1) return metrics(totals)+note("Для доли побед выбери одного игрока.");
+    const complete = rows.filter(r=>!r.incomplete && r.version===REPORT_VERSION && r.rounds && r.wins+r.losses===r.rounds);
+    const wins = count(complete,r=>r.wins>r.losses), losses=count(complete,r=>r.wins<r.losses);
+    return '<div class="archive-summary">'+ring(wins,complete.length)+
+      metrics({...totals, Победы:wins,Поражения:losses,Ничьи:complete.length-wins-losses})+'</div>'+
+      note("Победы среди отфильтрованных актуальных отчётов с известным исходом · "+wins+"/"+complete.length);
+  }
   function history(rows) {
-    archive = rows;
+    historyRows = archive = rows;
     if (!rows.length) return note("Нет сохранённых анализов");
-    const complete = rows.filter((r) => r.rounds && r.wins + r.losses === r.rounds);
-    const wins = count(complete, (r) => r.wins > r.losses);
-    const losses = count(complete, (r) => r.wins < r.losses);
+    function options(field,label) {
+      const values = new Map();
+      for (const r of rows) if(r[field] && !values.has(r[field]))
+        values.set(r[field],field==="steamid" ? (r.player_name||"Игрок")+" · профиль "+(values.size+1) : r[field]);
+      return `<select data-history-filter="${field}" aria-label="${label}"><option value="">${label}</option>`+
+        [...values].map(([v,name])=>`<option value="${esc(v)}">${esc(name)}</option>`).join("")+"</select>";
+    }
     return (
-      `<div class="archive-summary">${ring(wins, complete.length)}${metrics({ Отчётов: rows.length, Победы: wins, Поражения: losses, Ничьи: complete.length - wins - losses })}</div>` +
-      note("Доля побед среди полных отчётов всех игроков до фильтрации.") +
+      '<div id="ti-history-summary">'+historySummary(rows)+'</div>'+
+      row(options("steamid","Все игроки"),options("map_name","Все карты"),options("role_used","Все роли"))+
       row(
         '<select id="sortReports" aria-label="Сортировка"><option value="analyzed_at">Сначала новые</option><option value="adr">ADR ↓</option><option value="kd">K/D ↓</option></select>',
         '<input id="ti-search" placeholder="Карта или игрок" type="search" aria-label="Поиск матчей">',
@@ -1427,9 +1443,9 @@
       ) +
       `<div class="table-wrap"><table><thead><tr>${["Карта", "Игрок", "Счёт", "Результат", "Дата анализа", "Роль", "K/D", "Первые дуэли", "ADR", "Рейтинг", "Отчёт", ""].map((k) => "<th>" + k + "</th>").join("")}</tr></thead><tbody>${rows
         .map((r, i) => {
-          const known = r.rounds && r.wins + r.losses === r.rounds,
+          const known = !r.incomplete && r.rounds && r.wins + r.losses === r.rounds,
             verdict = known ? result(r.wins, r.losses) : "—";
-          return `<tr data-report="${i}" data-verdict="${verdict}"><td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name)}</span></td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}</td><td>${esc(fmt(r.rating))}</td><td>${r.version === REPORT_VERSION ? "Готов" : "Устаревшая статистика" + (r.source_available ? "" : " · DEM недоступна")}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_available ? "<button data-repeat>Импорт заново</button>" : ""} <button data-delete-report>Удалить</button></td></tr>`;
+          return `<tr data-report="${i}" data-verdict="${verdict}"><td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name)}</span></td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}${r.adr_status==="partial"?" (частично)":""}</td><td>${esc(fmt(r.rating))}</td><td>${r.incomplete ? "Неполный отчёт" : r.version === REPORT_VERSION ? "Сводка" : "Устаревшая статистика"}${r.source_available ? "" : " · DEM недоступна"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_available ? "<button data-repeat>Импорт заново</button>" : ""} <button data-delete-report>Удалить</button></td></tr>`;
         })
         .join("")}</tbody></table></div>`
     );
@@ -1662,7 +1678,7 @@
     }
     if (b.matches("[data-repeat],[data-delete-report]")) {
       const open = b.closest("tr").querySelector("[data-match]");
-      const report = archive.find(
+      const report = historyRows.find(
         (r) => r.match_id === open.dataset.match && r.steamid === open.dataset.player,
       );
       if (!report) return;
@@ -1720,7 +1736,7 @@
     if (e.target.id === "sortReports") {
       const field = e.target.value,
         rows = all("[data-report]");
-      const value = (r) => archive[r.dataset.report]?.[field] ?? -Infinity;
+      const value = (r) => historyRows[r.dataset.report]?.[field] ?? -Infinity;
       rows.sort((a, b) => value(b) - value(a));
       for (const row of rows) row.parentElement.append(row);
     }
@@ -1739,11 +1755,18 @@
     if (e.target.id === "decisionSide")
       for (const a of all(".decision-list article[data-side]"))
         a.hidden = !!e.target.value && a.dataset.side !== e.target.value;
-    if (["ti-search", "ti-result"].includes(e.target.id)) {
-      for (const r of all("[data-verdict]"))
-        r.hidden =
-          !r.textContent.toLowerCase().includes(q("#ti-search").value.toLowerCase()) ||
-          !r.dataset.verdict.includes(q("#ti-result").value);
+    if (["ti-search","ti-result"].includes(e.target.id) || e.target.dataset.historyFilter) {
+      const filters = all("[data-history-filter]").filter(el=>el.value);
+      const query = q("#ti-search").value.trim().toLowerCase();
+      const visible = [];
+      for (const tr of all("[data-verdict]")) {
+        const r = historyRows[tr.dataset.report];
+        tr.hidden = ![r.map_name,r.player_name].some(x=>String(x||"").toLowerCase().includes(query)) ||
+          !tr.dataset.verdict.includes(q("#ti-result").value) ||
+          filters.some(el=>r[el.dataset.historyFilter]!==el.value);
+        if (!tr.hidden) visible.push(r);
+      }
+      q("#ti-history-summary").innerHTML=historySummary(visible);
     }
     if (["ti-query", "ti-kind"].includes(e.target.id)) {
       for (const r of all("[data-topic]"))
