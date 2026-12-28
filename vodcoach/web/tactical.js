@@ -455,18 +455,35 @@
   function scoreAudit(a) {
     const rows = Object.entries(a.player_stats || {});
     if (!rows.some(([,p])=>p.damage_audit)) return "";
+    const columns = [
+      ["Игрок","Имя из DEM"], ["Раунды","Сыгранные раунды игрока, знаменатель ADR и KAST"],
+      ["A CS2","Ассисты на табло CS2 при последнем round_end"],
+      ["A бой","Ассисты по событиям до исхода включительно"],
+      ["Из них флеш","Боевые ассисты с признаком AssistedFlash. Уже входят в A бой"],
+      ["A после","Ассисты после исхода раунда, отдельно от A бой"],
+      ["HP CS2","Урон противникам на табло CS2 при последнем round_end"],
+      ["HP бой","Восстановленная потеря HP противников до исхода включительно"],
+      ["HP после","Восстановленная потеря HP противников после исхода"],
+      ["ADR CS2","HP CS2 / сыгранные раунды"],
+      ["ADR бой","HP бой / сыгранные раунды. Урон после исхода исключён"],
+      ["HP Go","Сумма HealthDamageTaken до исхода. Оценка парсера может отличаться от dmg_health и потери HP"],
+      ["ADR Go","HP Go / сыгранные раунды. Правила внешних сервисов могут отличаться"],
+      ["KAST раунды","Раунды с убийством, боевым ассистом, выживанием или разменом смерти за 5,25 с"],
+      ["KAST %","Доля таких раундов по событиям DEM. Каждый раунд учитывается один раз"]
+    ];
     const data = rows.map(([id,p])=>{
       const b=p.scoreboard || {}, h=p.damage_audit || {};
+      const goADR=Number.isFinite(h.capped) && p.rounds_played>0 ? h.capped/p.rounds_played : null;
       const values=[a.players?.[id]?.name || "Без имени",p.rounds_played,b.assists,h.live_assists,
-        h.post_assists,b.total_damage,h.live_hp,h.post_hp,fmtOneDecimal(b.adr),
-        fmtOneDecimal(h.event_adr),p.kast_rounds,fmtOneDecimal(p.kast)];
+        p.flash_assists,h.post_assists,b.total_damage,h.live_hp,h.post_hp,fmtOneDecimal(b.adr),
+        fmtOneDecimal(h.event_adr),h.capped,fmtOneDecimal(goADR),p.kast_rounds,fmtOneDecimal(p.kast)];
       return "<tr>"+values.map(x=>"<td>"+esc(fmt(x))+"</td>").join("")+"</tr>";
     }).join("");
     return '<details class="ti-box"><summary>Сверить табло и события · все игроки</summary>'+
-      note("Табло CS2 на последнем round_end. Бой — до исхода раунда, после — события после исхода. ADR = урон противникам / сыгранные раунды. Флеш-ассисты входят в A. Прочерк — нет подтверждения.")+
+      note("CS2 — табло в конце последнего раунда. Бой — потеря HP до исхода, после — отдельно. Go — оценка урона парсером до исхода. ADR — урон противникам за раунд. KAST вычислен по событиям. Прочерк — нет подтверждения. Наведите на заголовок для подробностей.")+
       '<div class="table-wrap"><table><thead><tr>'+
-      ["Игрок","Раунды","A табло","A бой","A после","HP табло","HP бой","HP после","ADR табло","ADR бой","KAST раунды","KAST %"]
-        .map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+data+"</tbody></table></div></details>";
+      columns.map(([label,tip])=>'<th scope="col" title="'+esc(tip)+'">'+esc(label)+'</th>').join("")+
+      "</tr></thead><tbody>"+data+"</tbody></table></div></details>";
   }
 
   function statSource(a) {

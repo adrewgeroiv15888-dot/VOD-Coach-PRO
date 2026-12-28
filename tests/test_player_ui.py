@@ -1,7 +1,7 @@
 """Execute the desktop UI helpers without DEM files or external services."""
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -97,4 +97,24 @@ def test_score_audit_keeps_live_and_board_distinct_and_escapes_names():
     row.damage_audit.event_adr=null;
     assert.ok(scoreAudit(a).includes('<td>43.0</td><td>—</td>'));
     assert.equal(scoreAudit({player_stats:{a:{}}}),"");
+    """)
+
+
+def test_score_audit_parser_estimate_uses_participation_without_post_or_extra_flash():
+    run(JS[JS.index("  function scoreAudit("):JS.index("  function statSource(")] + r"""
+    const esc=String, note=String, fmt=x=>x??'—', fmtOneDecimal=x=>x==null?'—':x.toFixed(1);
+    const h={live_assists:3,post_assists:1,live_hp:81,post_hp:17,capped:79,event_adr:40.5};
+    const p={rounds_played:2,flash_assists:2,damage_audit:h,scoreboard:{assists:4,adr:49,total_damage:98}};
+    const render=()=>scoreAudit({player_stats:{a:p}});
+    const cells=()=>Array.from(render().matchAll(/<td>(.*?)<\/td>/g),m=>m[1]);
+    assert.match(render(),/title="[^"]*HealthDamageTaken/);
+    assert.match(render(),/title="[^"]*5,25/);
+    assert.deepEqual(cells().slice(2,13),['4','3','2','1','98','81','17','49.0','40.5','79','39.5']);
+    h.capped=0;
+    assert.equal(cells()[12],'0.0');
+    p.rounds_played=0;
+    assert.equal(cells()[12],'—');
+    p.rounds_played=2;
+    h.capped=null;
+    assert.equal(cells()[12],'—');
     """)
