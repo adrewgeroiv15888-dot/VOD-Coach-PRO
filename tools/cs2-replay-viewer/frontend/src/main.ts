@@ -314,6 +314,7 @@ soundButton.addEventListener('click', async () => {
 function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string, effect?:string) {
   if (!audio || !audioEnabled || audio.state !== 'running') return;
   const ctx = audio, now = ctx.currentTime;
+  if (kind === 'shot' && !weapon) return;
   const buffer=samples.get(kind==='shot'?effectKey(weapon||''):effect||kind) ?? (kind==='nade'?samples.get('nade'):undefined);
   if(!buffer)return;
   const source=ctx.createBufferSource(),gain=ctx.createGain();
@@ -322,7 +323,7 @@ function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nad
   const pan = ctx.createStereoPanner();
   let attenuation = 1;
   const listener = selectedPlayer === null ? null : latestFrameAt(framesByPlayer.get(selectedPlayer) || [], eventTick);
-  if (listener && eventTick-listener.tick <= tickRate/4 && x !== undefined && y !== undefined) {
+  if (listener && eventTick-listener.tick <= tickRate/4 && listener.isAlive && x !== undefined && y !== undefined) {
     const dx = x - listener.x, dy = y - listener.y, distance = Math.hypot(dx, dy);
     const yaw = listener.yaw * Math.PI / 180;
     pan.pan.value = Math.max(-1, Math.min(1, (dx * Math.sin(yaw) - dy * Math.cos(yaw)) / Math.max(100, distance)));
@@ -841,7 +842,8 @@ function assetChoices() {
 }
 function observedWeapon(e: AudioCue) {
   const frame = e.player && latestFrameAt(framesByPlayer.get(e.player) || [],e.tick);
-  return frame && frame.isAlive && e.tick-frame.tick <= tickRate/4 ? frame.weapon : '';
+  return frame && frame.isAlive && e.tick-frame.tick <= tickRate/4 &&
+    sortedRounds.some(rd=>rd.startTick<=frame.tick && e.tick<=rd.endTick) ? frame.weapon : '';
 }
 function localAction(id: string, title: string, task: () => Promise<string>) {
   $(id).onclick = async () => {
@@ -875,6 +877,9 @@ localAction('asset-agents','Экспорт CT/T',async()=>{
     {...assetBody(),extract:true});
   if (!result.models.ct && !result.models.t) throw Error(result.warnings.join(' · ') || 'Нет моделей CT/T');
   const loaded = await scene.loadPlayerModels(result.models.ct||null,result.models.t||null);
+  showCounters();
+  assetStatus = scene.agentCoverage().replace('\n',' · ') + ' · ' + result.warnings.join(' · ');
+  status.textContent = assetStatus;
   return 'CT '+(loaded.ct?'загружена':'недоступна')+' · T '+(loaded.t?'загружена':'недоступна')+' · '+result.warnings.join(' · ');
 });
 localAction('asset-sound','Проверка и распаковка эффекта',async()=>{
@@ -892,13 +897,14 @@ localAction('asset-sound','Проверка и распаковка эффект
 const graphics = $('graphics-panel') as HTMLDialogElement;
 const quality = $('quality') as HTMLSelectElement;
 function showCounters() {
-  $('graphics-info').textContent = scene.diagnostics() + '\n\n' +
+  $('graphics-info').textContent = scene.diagnostics() + '\n' + scene.agentCoverage() + '\n\n' +
     rosterEvidence3D(replay, framesByPlayer, activeRound, currentTick, tickRate, selectedPlayer);
 }
 $('graphics').onclick = () => {
   pausePlayback();
   showCounters();
   assetChoices();
+  if (!assetInfo.textContent) assetInfo.textContent = 'Активные WAV: '+(Array.from(samples.keys()).join(', ')||'нет');
   const current = selectedPlayer && latestFrameAt(framesByPlayer.get(selectedPlayer)||[],currentTick);
   if(current && current.weapon) weaponChoice.value = current.weapon;
   graphics.showModal();

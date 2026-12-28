@@ -87,6 +87,10 @@ export class ViewModel {
   }
 
   retry(weapon: string) {
+    if (this.previous?.weapon === weapon) {
+      this.release(this.previous.root);
+      this.previous = undefined;
+    }
     if (this.wanted !== weapon) return;
     if (this.rig?.weapon === weapon) {
       this.scene.remove(this.rig.root);

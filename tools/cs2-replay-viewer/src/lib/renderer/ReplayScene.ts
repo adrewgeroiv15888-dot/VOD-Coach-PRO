@@ -199,6 +199,11 @@ interface FlashVisibility {
   remainingRatio: number;
 }
 
+function isDeathMotion(clip: AnimationClip) {
+  return /death|die_/i.test(clip.name) && !/death_poses/i.test(clip.name) &&
+    clip.duration > 0 && clip.tracks.some(track => track.times.length > 1);
+}
+
 export class ReplayScene {
   readonly viewModel = new ViewModel(() => { this.frameDirty = true; }, root => this.disposeObject(root));
   private shots = new Map<bigint, number[]>();
@@ -306,6 +311,19 @@ export class ReplayScene {
     this.profile.reset();
     this.renderer.setPixelRatio(renderRatio(mode, devicePixelRatio));
     this.resize();
+  }
+
+  agentCoverage() {
+    return [3,2].map(side => {
+      const team = side === 3 ? 'CT' : 'T';
+      const model = this.agentTemplates.get(side);
+      if (!model) return team + ' · нет загруженной модели';
+      const names = model.animations.map(c => clipKey(c.name));
+      const has = (pattern: RegExp) => names.some(name => pattern.test(name)) ? 'есть' : 'нет';
+      return team + ' · idle ' + has(/idle|stand/) + ' · ходьба ' + has(/walk/) +
+        ' · бег ' + has(/run/) + ' · приседание ' + has(/crouch|duck/) +
+        ' · смерть ' + (model.animations.some(isDeathMotion) ? 'типовая' : 'нет клипа');
+    }).join('\n');
   }
 
   diagnostics() {
@@ -752,7 +770,7 @@ export class ReplayScene {
           !/viewmodel/i.test(c.name) && /idle|stand|walk|run|duck|crouch|death|die/i.test(c.name)
         );
         this.assetReport.push(side+(clips.length?' · клипы: '+clips.length:' · статическая модель'));
-        if (!clips.some(c => /death|die_/i.test(c.name))) {
+        if (!clips.some(isDeathMotion)) {
           this.assetReport.push(side + ' · нет клипа смерти, поза условная');
         }
         result.animations = clips;
@@ -866,7 +884,7 @@ export class ReplayScene {
     const walkClip = indexed.get('walk_n_rifle') ?? clips.find(c => /walk/i.test(c.name)) ?? idleClip;
     const runClip = indexed.get('run_n_rifle') ?? clips.find(c => /run/i.test(c.name)) ?? walkClip;
     const crouch = indexed.get('idle_crouch_rifle') ?? clips.find(c => /duck|crouch/i.test(c.name));
-    const death = clips.find(c => /death|die_/i.test(c.name));
+    const death = clips.find(isDeathMotion);
     visual.agentMixer = mixer;
     visual.agentActions = {
       clips: indexed,
