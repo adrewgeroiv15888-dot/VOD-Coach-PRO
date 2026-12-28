@@ -22,11 +22,12 @@ from urllib.request import Request, urlopen
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from . import __version__, coach_evidence, llm
 from .ai_cache import AICache
 from .ai_cache import review_identity as _demo_ai_cache_identity
+from .captain import register as register_captain
 from .coach_library import CoachLibrary
 from .demo_files import DemoSizeLimitError, prepare_demo_file
 from .jobs import JobBusy, JobManager
@@ -124,6 +125,8 @@ class FolderReq(BaseModel):
 
 
 class ProImportReq(BaseModel):
+    source: str = ""
+    rights: StrictBool = False
     folder: str | None = None
 
 
@@ -269,6 +272,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     app.state.ai_cache = ai_cache
     app.state.shared_knowledge = shared_knowledge
     register_shared_knowledge_routes(app, shared_knowledge)
+    register_captain(app, store, pro_knowledge, coach_library)
 
     def attach_shared_examples(payload: dict, *, sync=True) -> dict:
         enriched = dict(payload)
@@ -1271,8 +1275,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
 
     @app.post("/api/pro-knowledge/import")
     def pro_knowledge_import(req: ProImportReq):
+        if not req.rights or not req.source.strip():
+            raise HTTPException(400, "Укажи происхождение DEM и подтверди право локального использования.")
         try:
-            return pro_knowledge.start_import(req.folder)
+            return pro_knowledge.start_import(req.folder, source=req.source, rights=req.rights)
         except RuntimeError as e:
             raise HTTPException(409, str(e))
         except ValueError as e:

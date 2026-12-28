@@ -1,10 +1,11 @@
-"""Local Tier-1 demo knowledge base.
+"""Local CS2 episode catalogue. Import is not verification of professional status.
 
 The module stores measured demo facts and conservative, rule-derived episodes. It does
 not label round wins as good decisions and does not require Ollama or network access.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
@@ -16,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from .analyzers.context import _initial_alive_count
+from .demo_files import check_input
+from .go_parser import load_demo_go
 from .parser import load_demo
 
 log = logging.getLogger("vodcoach.pro_knowledge")
@@ -162,6 +165,10 @@ class ProKnowledge:
                 FOREIGN KEY(match_id) REFERENCES demos(match_id) ON DELETE CASCADE)""")
             db.execute("""CREATE TABLE IF NOT EXISTS private_notes(
                 episode_id TEXT PRIMARY KEY, category TEXT NOT NULL, note TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS library_sources(
+                match_id TEXT PRIMARY KEY REFERENCES demos(match_id) ON DELETE CASCADE,
+                digest TEXT UNIQUE NOT NULL, label TEXT NOT NULL, declared_at REAL NOT NULL,
+                quality TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind ON episodes(map_name, kind)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_map_kind_round_tick ON episodes(map_name, kind, round_no, tick)")
             db.execute("CREATE INDEX IF NOT EXISTS idx_episode_match ON episodes(match_id)")
@@ -182,13 +189,23 @@ class ProKnowledge:
                 "demos": demos, "episodes": episodes, "maps": maps,
                 "by_kind": by_kind, "recent": recent, "job": job}
 
-    def start_import(self, folder: str | None = None) -> dict:
+    def start_import(self, folder: str | None = None, *, source="", rights=False) -> dict:
         target = Path(folder).expanduser() if folder else self.demo_dir
         if not target.exists() or not target.is_dir():
             raise ValueError(f"Папка не найдена: {target}")
-        files = sorted(p for p in target.rglob("*") if p.is_file() and p.name.lower().endswith(DEMO_SUFFIXES))
+        files = []
+        for candidate in target.rglob("*"):
+            if candidate.is_symlink() or not candidate.name.lower().endswith(DEMO_SUFFIXES) or not candidate.is_file():
+                continue
+            files.append(candidate)
+            if len(files) > 100:
+                raise ValueError("Выбери папку не более чем со 100 DEM.")
+        files.sort()
         if not files:
             raise ValueError(f"В папке нет демок .dem/.dem.gz/.dem.bz2/.dem.zst: {target}")
+        source = source.strip()
+        if rights is not True or not 1 <= len(source) <= 240:
+            raise ValueError("Укажи происхождение DEM и подтверди право локального использования.")
         with self._lock:
             if self._worker and self._worker.is_alive():
                 raise RuntimeError("Предыдущий импорт ещё завершает работу")
@@ -199,7 +216,7 @@ class ProKnowledge:
             self._job = {"job_id": job_id, "status": "running", "total": len(files),
                          "processed": 0, "imported": 0, "skipped": 0, "failed": 0,
                          "current": "", "errors": [], "started_at": time.time()}
-        worker = threading.Thread(target=self._run_import, args=(files,), daemon=True,
+        worker = threading.Thread(target=self._run_import, args=(files,source,time.time()), daemon=True,
                                    name=f"pro-knowledge-{job_id}")
         with self._lock:
             self._worker = worker
@@ -215,7 +232,46 @@ class ProKnowledge:
         with self._lock:
             return dict(self._job)
 
-    def _run_import(self, files: list[Path]):
+    def _import_reference(self, path, source, declared_at):
+        if not check_input(path):
+            raise ValueError("Пустая DEM")
+        initial = path.stat()
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        with self._connect() as db:
+            if db.execute("SELECT 1 FROM library_sources WHERE digest=?", (digest,)).fetchone():
+                return False
+        # The Go parser does not fetch optional radar assets.
+        match = load_demo_go(path)
+        current=path.stat()
+        if (initial.st_size,initial.st_mtime_ns,initial.st_ino)!=(current.st_size,current.st_mtime_ns,current.st_ino):
+            raise ValueError("DEM изменилась во время импорта")
+        rounds={r.num:r for r in match.rounds}
+        if (not match.match_id or not match.map_name or not rounds or len(rounds)!=len(match.rounds)
+                or not match.tick_rate or match.tick_rate<=0 or len(match.players)<2
+                or any(r.num<=0 or not 0<=r.start_tick<r.end_tick for r in match.rounds)
+                or any(k.round not in rounds or not rounds[k.round].start_tick<=k.tick<=rounds[k.round].end_tick
+                       for k in match.kills if k.is_duel)):
+            raise ValueError("Нет надёжной шкалы раундов или игроков")
+        episodes = extract_episodes(match, path.name)
+        warnings = getattr(match,"warnings",[])
+        quality = "limited" if warnings or not match.map_snapshots or not match.kills else "parsed"
+        for e in episodes:
+            e["origin"]="library_import"
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone():
+                return False
+            db.execute("INSERT INTO demos VALUES (?,?,?,?,?,?,?,?)", (
+                match.match_id,path.name,match.map_name,time.time(),"",len(rounds),len(episodes),_json(warnings)))
+            db.execute("INSERT INTO library_sources VALUES(?,?,?,?,?)",
+                       (match.match_id,digest,source,declared_at,quality))
+            db.executemany("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)", [
+                (e["episode_id"],match.match_id,e.get("map"),e.get("round"),e.get("kind"),"",
+                 e.get("start_tick"),_json(e)) for e in episodes])
+        return True
+
+    def _run_import(self, files: list[Path], source: str, declared_at: float):
         try:
             for path in files:
                 with self._lock:
@@ -223,29 +279,12 @@ class ProKnowledge:
                         return
                     self._job["current"] = path.name
                 try:
-                    match = load_demo(path)
-                    episodes = extract_episodes(match, str(path))
-                    for episode in episodes:
-                        episode["origin"] = "library_import"
-                    with self._connect() as db:
-                        exists = db.execute("SELECT 1 FROM demos WHERE match_id=?", (match.match_id,)).fetchone()
-                        if exists:
-                            with self._lock:
-                                self._job["skipped"] += 1
-                        else:
-                            db.execute("INSERT INTO demos VALUES (?,?,?,?,?,?,?,?)", (
-                                match.match_id, str(path), match.map_name, time.time(), "",
-                                len(match.rounds), len(episodes), _json(match.warnings)))
-                            db.executemany("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?)", [
-                                (e["episode_id"], match.match_id, e.get("map"), e.get("round"),
-                                 e.get("kind"), e.get("team"), e.get("start_tick"), _json(e))
-                                for e in episodes
-                            ])
-                            with self._lock:
-                                self._job["imported"] += 1
-                except Exception as exc:
+                    added = self._import_reference(path,source,declared_at)
+                    with self._lock:
+                        self._job["imported" if added else "skipped"] += 1
+                except Exception as exc:  # noqa: BLE001 - isolate invalid files in the local batch
                     if not self._shutdown_event.is_set():
-                        log.exception("Tier-1 demo import failed: %s", path)
+                        log.warning("Local reference import failed (%s)", type(exc).__name__)
                         with self._lock:
                             self._job["failed"] += 1
                             self._job["errors"].append({"file": path.name, "error": str(exc)[:500]})
@@ -319,7 +358,8 @@ class ProKnowledge:
 
     def list_episodes(self, map_name: str = "", kind: str = "", limit: int = 100) -> list[dict]:
         limit = max(1, min(int(limit), 300))
-        query = "SELECT e.payload FROM episodes e JOIN demos d ON d.match_id=e.match_id WHERE 1=1"
+        query = """SELECT e.payload,s.label,s.digest,s.quality,s.declared_at FROM episodes e
+            JOIN demos d ON d.match_id=e.match_id LEFT JOIN library_sources s ON s.match_id=e.match_id WHERE 1=1"""
         args: list = []
         if map_name:
             query += " AND e.map_name=?"; args.append(map_name)
@@ -327,7 +367,9 @@ class ProKnowledge:
             query += " AND e.kind=?"; args.append(kind)
         query += " ORDER BY d.parsed_at DESC, e.round_no DESC, e.tick DESC LIMIT ?"; args.append(limit)
         with self._connect() as db:
-            return [json.loads(r[0]) for r in db.execute(query, args)]
+            return [{**json.loads(r[0]),"provenance":{"label": r["label"],"sha256": r["digest"],
+                     "rights_declared_at": r["declared_at"],"quality": r["quality"] or "unknown",
+                     "professional_verified": False}} for r in db.execute(query,args)]
 
     def find_similar(self, context: dict, limit: int = 5) -> dict:
         """Transparent weighted matching over known fields; unknown values are not treated as matches."""

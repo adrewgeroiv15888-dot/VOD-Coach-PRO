@@ -82,3 +82,22 @@ def test_transfer_and_backup(tmp_path):
         assert s.development("p")["history"][0]["after"]["matches"] == 2
         s.close()
     store.close()
+
+
+def test_v1_real_store_and_conflicting_insert(tmp_path):
+    source = tmp_path / "legacy.json"
+    data = {"version": 1, "analyses": [{"result": match("a")}]}
+    source.write_text(json.dumps(data), encoding="utf-8")
+    store = Store(tmp_path / "local.db")
+    assert import_bundle(store, source) == 1
+    assert not store.development("p")["history"]
+    data["analyses"].insert(0, {"result": match("b")})
+    data["analyses"][1]["result"]["personal_stats"]["adr"] = 999
+    source.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError):
+        import_bundle(store, source)
+    assert (
+        store.get("a", "p")["personal_stats"]["adr"] == 80
+        and store.get("b", "p") is None
+    )
+    store.close()

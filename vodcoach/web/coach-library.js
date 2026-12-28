@@ -19,9 +19,9 @@ $("ck-panel").querySelector("h2").insertAdjacentHTML("afterend",`
 <p>Добавь разбор карты от про-игрока в виде текста, видео или ссылки YouTube. Для видео нужен локальный Whisper. После добавления автоматически создаётся поисковый индекс. Это не обучение весов. Передача фрагментов в AI отключена по умолчанию. Включи её в настройках и проверь список источников в разборе эпизода. Для повторной попытки снова нажми кнопку добавления.</p>
 <div class="ck-item"><b>Проверить источник</b>
 <input id="ck-query" placeholder="Например, Mirage выход на A"><button id="ck-search">Найти фрагмент</button><div id="ck-found" aria-live="polite"></div></div>
-<div class="ck-item"><b>Демки профессиональных матчей CS2</b>
+<div class="ck-item"><b>Отдельный импорт DEM для разбора</b>
 <p>Укажи папку с DEM. Локальный импорт выделит игровые эпизоды. Открой Pro Knowledge для просмотра эпизодов.</p>
-<input id="ck-dir" placeholder="Папка с DEM"><button id="ck-import">Импортировать / повторить</button><div id="ck-progress" aria-live="polite"></div></div>`);
+<input id="ck-source" maxlength="240" placeholder="Источник · турнир, архив или происхождение неизвестно"><input id="ck-dir" placeholder="Папка с DEM"><button id="ck-import">Импортировать / повторить</button><div id="ck-progress" aria-live="polite"></div></div>`);
 $("ck-search").onclick=async()=>{
  const out=$("ck-found");out.textContent="Поиск…";
  try{
@@ -31,7 +31,7 @@ $("ck-search").onclick=async()=>{
 };
 $("ck-import").onclick=async()=>{
  $("ck-import").disabled=true;
- try{if(!confirm("Проверь источник и право использовать выбранные DEM в локальной базе. Подтверждаешь право на импорт?"))return;await api("/api/pro-knowledge/import",{method:"POST",body:JSON.stringify({folder:$("ck-dir").value||null})});await refresh()}
+ try{if(!confirm("Проверь источник и право использовать выбранные DEM в локальной базе. Подтверждаешь право на импорт?"))return;await api("/api/pro-knowledge/import",{method:"POST",body:JSON.stringify({folder:$("ck-dir").value||null,source:$("ck-source").value.trim(),rights:true})});await refresh()}
  catch(e){$("ck-progress").textContent=e.message}
  finally{$("ck-import").disabled=false}
 };

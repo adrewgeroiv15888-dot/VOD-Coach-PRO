@@ -22,7 +22,7 @@ MAX_BUNDLE_ANALYSES = 100_000
 def export_bundle(store: Store, path: str | Path, steamid: str | None = None) -> int:
     target = Path(path).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
-    marker, seen, history = store.export_progress()
+    marker, seen, history, cards = store.export_progress()
     rows = store.export_rows(steamid) if steamid else store.export_rows()
     if marker != store.export_progress()[0]:
         raise ValueError("История изменилась во время экспорта. Повторите экспорт.")
@@ -30,6 +30,7 @@ def export_bundle(store: Store, path: str | Path, steamid: str | None = None) ->
         rows = [r for r in rows if r["result"]["steamid"] == steamid]
         seen = [r for r in seen if r["steamid"] == steamid]
         history = [r for r in history if r["steamid"] == steamid]
+        cards = [r for r in cards if r["owner"] == steamid]
     for row in history:
         payload = json.loads(row["payload"])
         payload.setdefault("steamid", row["steamid"])
@@ -39,15 +40,22 @@ def export_bundle(store: Store, path: str | Path, steamid: str | None = None) ->
         "analyses": rows,
         "seen": seen,
         "practice": history,
+        "cards": cards,
     }
-    temporary = target.with_name(target.name + f".{os.getpid()}.tmp")
+    if target.exists():
+        raise ValueError("Файл уже существует. Выбери новое имя.")
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        temporary = Path(tmp.name)
     try:
         temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         if temporary.stat().st_size > MAX_BUNDLE_BYTES:
             raise ValueError(
                 "Бандл больше 512 MiB. Используйте резервную копию профиля."
             )
-        os.replace(temporary, target)
+        if os.name == "nt":
+            os.rename(temporary, target)
+        else:
+            os.link(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
     return len(rows)
@@ -121,13 +129,16 @@ def import_bundle(store: Store, path: str | Path, steamid: str | None = None) ->
     if not isinstance(seen, list) or not isinstance(history, list):
         raise TypeError("Повреждён журнал развития")
     try:
-        _restore(store, validated, seen, history, steamid, data["version"])
+        cards = data.get("cards", []) if data["version"] == 2 else []
+        if not isinstance(cards, list):
+            raise TypeError("Некорректный список карточек")
+        _restore(store, validated, seen, history, steamid, data["version"], cards)
     except (KeyError, AttributeError, IndexError, OverflowError) as exc:
         raise ValueError("Некорректная запись журнала развития") from exc
     return len(validated)
 
 
-def _restore(store, validated, seen, history, steamid, version):
+def _restore(store, validated, seen, history, steamid, version, cards):
     """Stage on the destination volume. Publish rows together, never replace local reports."""
     ledger = {}
     last = 0
@@ -166,6 +177,13 @@ def _restore(store, validated, seen, history, steamid, version):
             for row in rows:
                 key = row["steamid"], row["match_id"]
                 originals[key]["new_revision"] = store._report_revision(row)
+            card_rows = [
+                _restore_card(c, originals)
+                for c in cards
+                if not steamid or c["owner"] == steamid
+            ]
+            if len({c[0] for c in card_rows}) != len(card_rows):
+                raise ValueError("Дубликат карточки")
             entries = []
             for row in history:
                 if steamid and steamid != row["steamid"]:
@@ -178,6 +196,12 @@ def _restore(store, validated, seen, history, steamid, version):
             with store._lock, store.db:
                 db = store.db
                 db.execute("BEGIN IMMEDIATE")
+                for card in card_rows:
+                    if db.execute(
+                        "SELECT 1 FROM captain_cards WHERE id=?", (card[0],)
+                    ).fetchone():
+                        raise ValueError("Карточка уже существует")
+                    db.execute("INSERT INTO captain_cards VALUES(?,?,?,?)", card)
                 for key in originals:
                     if db.execute(
                         "SELECT 1 FROM analyses WHERE steamid=? AND match_id=?", key
@@ -282,3 +306,59 @@ def _entry(row, ledger, originals):
         seq for (owner, _), seq in ledger.items() if owner == sid and seq <= cutoff
     )
     return sid, task, date, cutoff, json.dumps(plan, ensure_ascii=False)
+
+
+def _restore_card(row, originals):
+    from .captain import Card
+    from .coach_evidence import _verified
+
+    raw = json.loads(row["payload"])
+    card = Card(**{k: raw[k] for k in Card.model_fields if k in raw})
+    data = card.model_dump()
+    if (
+        card.steamid != row["owner"]
+        or not re.fullmatch("[0-9a-f]{32}", row["id"])
+        or type(row["created"]) not in (int, float)
+        or not math.isfinite(row["created"])
+        or (card.kind != "general" and not card.steamid)
+        or (card.kind == "fact" and not card.contact)
+        or sum(map(bool, (card.contact, card.episode_id, card.chunk_id))) > 1
+    ):
+        raise ValueError("Неверная карточка или профиль")
+    if card.contact:
+        a = card.contact
+        origin = originals.get((card.steamid, a.match_id))
+        data.update(revision=None, source=f"kills[{a.index}]")
+        if card.kind == "fact":
+            data.update(
+                title="Контакт требует проверки",
+                note="",
+                category="situation",
+                position="",
+                situation="",
+            )
+        if origin and raw["revision"] == origin["revision"]:
+            report = origin["result"]
+            event = next(
+                (
+                    e
+                    for e in _verified(report)
+                    if (e["index"], e["tick"], e["round"]) == (a.index, a.tick, a.round)
+                ),
+                None,
+            )
+            if not event:
+                raise ValueError("Нет подтверждающего контакта")
+            data.update(
+                revision=origin["new_revision"],
+                map_name=report["map_name"],
+                role=report["role_used"],
+                event=event,
+            )
+            if card.kind == "fact":
+                data["title"] = "Фраг" if event["action"] == "kill" else "Гибель"
+    elif card.chunk_id:
+        data["chunk_hash"] = raw["chunk_hash"]
+    elif card.episode_id:
+        data["reference"] = raw["reference"]
+    return row["id"], row["owner"], row["created"], json.dumps(data, ensure_ascii=False)

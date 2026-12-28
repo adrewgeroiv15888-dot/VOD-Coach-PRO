@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS analyses(
 CREATE INDEX IF NOT EXISTS ix_development_history ON analyses(steamid, analyzed_at DESC, match_id);
 CREATE TABLE IF NOT EXISTS development_seen(
   seq INTEGER PRIMARY KEY, steamid TEXT NOT NULL, match_id TEXT NOT NULL, UNIQUE(steamid,match_id));
+CREATE TABLE IF NOT EXISTS captain_cards(
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL, created REAL NOT NULL, payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_captain_owner ON captain_cards(owner,created DESC);
 CREATE TABLE IF NOT EXISTS practice_history(
   steamid TEXT NOT NULL, task TEXT NOT NULL, completed REAL NOT NULL, cutoff INTEGER NOT NULL,
   payload TEXT NOT NULL, PRIMARY KEY(steamid, task));
@@ -552,6 +555,7 @@ class Store:
                                (steamid, task_id)).fetchone():
                 return True
             task["steamid"] = steamid
+            task["verified_pair"] = True
             task["pending"] = False
             task["done"] = True
             for mid, report in series["matches"].items():
@@ -695,4 +699,5 @@ class Store:
         with self._lock:
             seen = [dict(r) for r in self.db.execute("SELECT * FROM development_seen ORDER BY seq")]
             history = [dict(r) for r in self.db.execute("SELECT * FROM practice_history")]
-            return (self.db.total_changes, self.db.execute("PRAGMA data_version").fetchone()[0]), seen, history
+            cards = [dict(r) for r in self.db.execute("SELECT * FROM captain_cards")]
+            return (self.db.total_changes, self.db.execute("PRAGMA data_version").fetchone()[0]), seen, history, cards

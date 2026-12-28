@@ -1065,7 +1065,7 @@
         box("Сильные стороны", note(q("#hudStrength").textContent) + go("episodes", "К доказательствам")),
         box(
           "Фокус тренировки",
-          note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
+          note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training") + captainLink(),
         ),
       ) +
       roleControls()
@@ -1424,9 +1424,33 @@
       metrics({...totals, Победы:wins,Поражения:losses,Ничьи:complete.length-wins-losses})+'</div>'+
       note(complete.length ? "Победы среди отфильтрованных актуальных отчётов с известным исходом · "+wins+"/"+complete.length : "Нет актуальных отчётов с известным исходом.");
   }
+  function transferPanel(){
+    return '<details id="profile-transfer"><summary>Локальный перенос истории · JSON</summary>'+
+      note("При экспорте выбери игрока в фильтре или все профили. В файл входят личная статистика, телеметрия, локальные пути, занятия и карточки. Храни файл приватно. Исходные DEM и отдельная библиотека материалов не включены.")+
+      row('<input placeholder="Полный путь к файлу .json" aria-label="Файл переноса">',
+        '<button data-bundle="export">Экспорт</button>','<button data-bundle="import">Импорт</button>',"<output></output>")+"</details>";
+  }
+  async function transfer(button){
+    const panel=q("#profile-transfer"),output=panel.querySelector("output");
+    const path=panel.querySelector("input").value.trim();
+    const profile=q('[data-history-filter="steamid"]');
+    const steamid=profile?.value||null;
+    const importing=button.dataset.bundle==="import";
+    if(!path.toLowerCase().endsWith(".json")){output.textContent="Укажи путь к JSON.";return}
+    const who=steamid ? profile.selectedOptions[0].textContent : "все профили";
+    if(!confirm((importing?"Импортировать доверенный локальный файл без замены истории":"Экспортировать приватные данные в новый файл")+" · "+who+"? Другие фильтры не применяются."))return;
+    panel.querySelectorAll("button").forEach(b=>b.disabled=true);
+    output.textContent="Обрабатываю файл…";
+    try{
+      const data=await api("/api/"+button.dataset.bundle,{method:"POST",body:{path,steamid}});
+      if(importing){await loadHistory();if(analysis)loadSeries();status("Импортировано отчётов · "+data.imported)}
+      else output.textContent="Экспортировано отчётов · "+data.exported;
+    }catch(err){output.textContent=err.message}
+    finally{panel.querySelectorAll("button").forEach(b=>b.disabled=false)}
+  }
   function history(rows) {
     historyRows = archive = rows;
-    if (!rows.length) return note("Нет сохранённых анализов");
+    if (!rows.length) return transferPanel()+note("Нет сохранённых анализов");
     function options(field,label) {
       const values = new Map();
       for (const r of rows) if(r[field] && !values.has(r[field]))
@@ -1435,7 +1459,7 @@
         [...values].map(([v,name])=>`<option value="${esc(v)}">${esc(name)}</option>`).join("")+"</select>";
     }
     return (
-      '<div id="ti-history-summary">'+historySummary(rows)+'</div>'+
+      transferPanel()+'<div id="ti-history-summary">'+historySummary(rows)+'</div>'+
       row(options("steamid","Все игроки"),options("map_name","Все карты"),options("role_used","Все роли"))+
       row(
         '<select id="sortReports" aria-label="Сортировка"><option value="analyzed_at">Сначала новые</option><option value="adr">ADR ↓</option><option value="kd">K/D ↓</option></select>',
@@ -1451,6 +1475,113 @@
         .join("")}</tbody></table></div>`
     );
   }
+  const topics={principle:"Принцип",role:"Роль",concept:"Концепция",map:"Карта",position:"Позиция",situation:"Ситуация",recommendation:"Рекомендация"};
+  const kinds={general:"Общие знания",observation:"Личное наблюдение",hypothesis:"Гипотеза",fact:"Событие DEM"};
+  let filterCaptain=false;
+  function captainLink(){
+    return '<button data-captain-context>Captain Knowledge · материалы по карте</button>';
+  }
+  function captainPanel(episodes) {
+    const sid=String(analysis?.steamid||"");
+    const options=obj=>Object.entries(obj).map(([v,n])=>`<option value="${v}">${n}</option>`).join("");
+    const contacts=(analysis?.kills||[]).map((k,i)=>[k,i]).filter(([k])=>[String(k.attacker),String(k.victim)].includes(sid));
+    const filters = row('<input name="q" placeholder="Поиск по тексту и источнику" maxlength="160">',
+      '<select name="kind"><option value="">Все виды</option>'+options(kinds)+'</select>',
+      '<select name="category"><option value="">Все темы</option>'+options(topics)+'</select>')+
+      row(...["Карта","Роль","Позиция","Ситуация"].map((n,i)=>`<input name="${["map_name","role","position","situation"][i]}" placeholder="${n}" maxlength="100">`),
+          '<button>Найти</button>');
+    const contactOptions=contacts.map(([k,i])=>`<option value="${i}">R${Number(k.round)} · кадр ${Number(k.tick)} · kills[${i}]</option>`).join("");
+    const sources=episodes.map(e=>`<option value="${esc(e.episode_id)}">${esc(e.map)} · R${Number(e.round)} · ${esc(e.kind)} · ${Number(e.start_tick)} · ${esc(e.episode_id)}</option>`).join("");
+    return box("Captain Knowledge · локальные карточки",
+      note("Общие принципы хранятся на устройстве. Личные записи относятся к открытому игроку. Заметки не передаются AI. Проверка DEM подтверждает событие, но не тактическую интерпретацию.")+
+      '<form id="cap-filter">'+filters+'</form><details id="cap-editor"><summary>Добавить карточку</summary><form id="cap-create">'+
+      row('<select name="kind">'+options(kinds)+'</select>','<select name="category">'+options(topics)+'</select>',
+          '<input name="title" placeholder="Заголовок" maxlength="180" required>')+
+      row(...["Карта","Роль","Позиция","Ситуация"].map((n,i)=>`<input name="${["map_name","role","position","situation"][i]}" placeholder="${n}" maxlength="120">`))+
+      row('<input name="source" placeholder="Источник · название или раздел" maxlength="180">',
+          '<select name="contact"><option value="">Контакт открытого игрока</option>'+contactOptions+'</select>',
+          '<select name="episode_id"><option value="">Эпизод каталога</option>'+sources+'</select>')+
+      row('<input id="cap-words" placeholder="Поиск по локальным транскриптам"><button type="button" id="cap-transcripts">Найти источник</button><select name="chunk_id"><option value="">Фрагмент методики</option></select>')+
+      note("Выбери один источник. Для события DEM заголовок и факт берутся только из отчёта. Свои выводы сохраняй отдельной гипотезой.")+
+      '<textarea name="note" placeholder="Текст или рекомендация" maxlength="2000"></textarea><button>Сохранить локально</button><output></output></form></details><div id="cap-results"></div>');
+  }
+  function mountCaptain(){
+    const filter=q("#cap-filter"),form=q("#cap-create"),out=q("#cap-results"),current=analysis,sid=String(current?.steamid||"");
+    if(filterCaptain && current) filter.elements.map_name.value=current.map_name;
+    filterCaptain=false;
+    let seq=0;
+    async function search(offset=0){
+      const params=new URLSearchParams(new FormData(filter)),request=++seq;
+      params.set("steamid",sid);params.set("offset",offset);
+      try {
+        const {items,total}=await api("/api/captain?"+params);
+        if(request!==seq||!out.isConnected)return;
+        out.innerHTML=note("Найдено · "+total)+grid(...items.map(c=>{
+          const e=c.event;
+          const source=c.status==="stale"?note("Отчёт изменился. Связь требует повторной проверки."):
+            e?row("<b>R"+e.round+" · кадр "+e.tick+"</b>",...["2D","3D"].map(mode=>`<button data-card="${esc(c.id)}" data-mode="${mode}">Проверить · ${mode}</button>`),"<output></output>"):
+            c.chunk_id?row(`<button data-card="${esc(c.id)}">Показать исходный фрагмент</button>`,"<output></output>"):
+            c.reference?row(`<button data-card="${esc(c.id)}">Сверить эпизод каталога</button>`,"<output></output>"):"";
+          return box(c.title,note([kinds[c.kind],topics[c.category],c.map_name,c.role,c.position,c.situation].filter(Boolean).join(" · "))+
+            (c.note?"<p>"+esc(c.note)+"</p>":"")+note("Источник · "+c.source)+source);
+        }))+row(offset?'<button data-offset="'+(offset-40)+'">Назад</button>':"",offset+40<total?'<button data-offset="'+(offset+40)+'">Дальше</button>':"");
+      }catch(err){out.textContent=err.message}
+    }
+    filter.onsubmit=e=>{e.preventDefault();search()};
+    q("#cap-transcripts").onclick=async()=>{
+      const sel=form.elements.chunk_id;
+      sel.replaceChildren(new Option("Фрагмент методики",""));
+      try{
+        const {matches}=await api("/api/coach-library/search",{method:"POST",body:{query:q("#cap-words").value,limit:8}});
+        for(const m of matches)sel.add(new Option(m.title+" · "+m.text.slice(0,90),m.chunk_id));
+        form.querySelector("output").textContent=matches.length?"Выбери фрагмент списка":"Ничего не найдено";
+      }catch(err){form.querySelector("output").textContent=err.message}
+    };
+    form.elements.kind.onchange=()=>{
+      const fact=form.elements.kind.value==="fact";
+      form.elements.note.disabled=form.elements.title.disabled=fact;
+    };
+    form.onsubmit=async ev=>{
+      ev.preventDefault();
+      const body=Object.fromEntries(new FormData(form)),message=form.querySelector("output");
+      const k=body.contact!==""?current?.kills[Number(body.contact)]:null;
+      body.contact=k?{index:Number(body.contact),match_id:current.match_id,round:k.round,tick:k.tick}:null;
+      body.steamid=body.kind==="general"&&!k?"":sid;
+      if(body.kind==="fact")body.title="DEM";
+      if(body.kind!=="general" && !sid){message.textContent="Открой отчёт игрока.";return}
+      try {
+        await api("/api/captain",{method:"POST",body});
+        form.reset();form.elements.kind.onchange();filter.reset();message.textContent="Сохранено локально";search();
+      }catch(err){message.textContent=err.message}
+    };
+    out.onclick=async ev=>{
+      const btn=ev.target.closest("button");if(!btn)return;
+      if(btn.hasAttribute("data-offset"))return search(Number(btn.dataset.offset));
+      if(!btn.dataset.card)return;
+      const message=btn.parentElement.querySelector("output");
+      btn.disabled=true;
+      try{
+        const data=await api("/api/captain/"+encodeURIComponent(btn.dataset.card)+"/source?steamid="+encodeURIComponent(sid));
+        if(!btn.isConnected||current!==analysis||active!=="knowledge")return;
+        if(data.chunk){
+          const c=data.chunk;
+          message.textContent=c.title+" · "+(c.end_seconds>c.start_seconds?c.start_seconds+"–"+c.end_seconds+" с":"без метки времени")+" · "+c.text;
+          return;
+        }
+        if(data.reference){
+          const ref=data.reference;
+          message.textContent=ref.map+" · R"+ref.round+" · кадр "+ref.tick+" · "+ref.source+" · "+(ref.sha256||"хеш неизвестен");return;
+        }
+        const {report,event:e}=data;
+        if(String(selected)!==sid||e.player!==sid)throw Error("Игрок изменился");
+        const file=analysisFiles.get(current);
+        if(file&&current.match_id===report.match_id)analysisFiles.set(report,file);
+        analysis=report;renderAnalysis();
+        if(btn.dataset.mode==="2D")await jump2D(e,sid,true);else coach3D(e.round,e.tick);
+      }catch(err){message.textContent=err.message}finally{btn.disabled=false}
+    };
+    search();
+  }
   async function library(rows) {
     const notes = await api("/api/pro-knowledge/notes").catch(() => null);
     const editor = (id) =>
@@ -1462,7 +1593,7 @@
         .join("")}</select>
       <textarea maxlength="2000">${esc(notes[id]?.note || "")}</textarea>
       <button data-annotate="${esc(id)}">Сохранить</button><output></output></details>`;
-    q("#ti-knowledge").innerHTML = box(
+    q("#ti-knowledge").innerHTML = captainPanel(rows) + box(
       "Каталог ситуаций · " + rows.length,
       row(
         '<input id="ti-query" type="search" placeholder="Карта, ситуация, команда" aria-label="Поиск ситуаций">',
@@ -1475,10 +1606,11 @@
         grid(
           ...rows.map(
             (r) =>
-              `<div class="evidence" data-topic="${esc(r.kind)}"><div class="map-label ${coverClass(r.map)}">${esc(r.map)} · R${esc(r.round)}</div><small>${r.origin === "player_analysis" ? "Личный анализ" : r.origin === "library_import" ? "Импорт библиотеки" : "Источник не классифицирован"}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>${esc(r.source_file || r.match_id || "Локальная DEM")}</p>${editor(r.episode_id)}</div>`,
+              `<div class="evidence" data-topic="${esc(r.kind)}"><div class="map-label ${coverClass(r.map)}">${esc(r.map)} · R${esc(r.round)}</div><small>${r.origin === "player_analysis" ? "Личный анализ" : r.origin === "library_import" ? "Импорт библиотеки" : "Источник не классифицирован"}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>R${esc(r.round)} · кадр ${esc(r.start_tick)} · ${esc(r.provenance?.label||"Происхождение не подтверждено")}</p>${r.provenance?.sha256?note("Права заявлены пользователем · профессиональный статус не проверен · "+(r.provenance.quality==="limited"?"данные ограничены":"разобрано")+" · SHA-256 "+r.provenance.sha256):""}${editor(r.episode_id)}</div>`,
           ),
         ),
     );
+    mountCaptain();
   }
   function plan() {
     if (seriesError) return note(seriesError) + "<button data-reload-series>Повторить</button>";
@@ -1499,9 +1631,9 @@
       const verdict = p.after.matches<2 ? "Для оценки нужны два новых сопоставимых матча." :
         p.after.lower ? "Доля ниже исходной." : "Снижения доли пока нет.";
       return "<details><summary>"+esc(new Date(p.completed*1000).toLocaleString("ru")+" · "+p.map+" · "+p.role+" · "+p.side+" · "+p.goal)+"</summary>"+
-        note(p.exercise+" · "+p.minutes+" мин")+note(p.metric)+note("До · "+rate(p.baseline)+". После · "+rate(p.after)+". "+verdict)+"</details>";
+        note(p.verified_pair?"Два эпизода сверены при отметке.":"Архивная отметка без подтверждения пары эпизодов.")+note(p.exercise+" · "+p.minutes+" мин")+note(p.metric)+note("До · "+rate(p.baseline)+". После · "+rate(p.after)+". "+verdict)+"</details>";
     }).join("");
-    return row(group ? groupSelect(group) : "",go("performance"),"<button data-reload-series>Обновить</button>")+
+    return row(group ? groupSelect(group) : "",go("performance"),captainLink(),"<button data-reload-series>Обновить</button>")+
       note("Порядок по числу разных матчей. Повтор события даёт тему для проверки, но не доказывает ошибку. Эпизоды из сводок проверяются при открытии.")+
       (tasks.length ? grid(...tasks) : note("Для плана нужны одинаковые наблюдения в двух матчах на одной карте, роли и стороне."))+
       box("История занятий игрока",note("До 50 последних отметок. После занятия учитываются впервые добавленные матчи из текущей выборки динамики. Это дата импорта, а не игры. Повторный импорт исключён. Изменение доли не доказывает эффект тренировки.")+(history||note("Пока нет отметок.")))+
@@ -1680,6 +1812,7 @@
     if (b.id === "ti-refresh-tactics") return tacticalMap(analysis, true);
     if (b.dataset.plant) return comparePlant(b);
     if (b.dataset.proof) return replayProof(b);
+    if (b.dataset.bundle) return transfer(b);
     if (b.dataset.completeDrill) return completeDrill(b);
     if (b.hasAttribute("data-reload-series")) {
       loadSeries();
@@ -1740,6 +1873,7 @@
       showRound(Number(b.dataset.jump));
       page("replay");
     }
+    if (b.hasAttribute("data-captain-context")) {filterCaptain=true;page("knowledge");return;}
     if (b.hasAttribute("data-library")) q("#ck-launch")?.click();
   });
   document.addEventListener("input", (e) => {
