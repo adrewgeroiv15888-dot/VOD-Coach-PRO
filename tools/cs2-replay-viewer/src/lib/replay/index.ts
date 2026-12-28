@@ -50,3 +50,46 @@ export function lerpAngleDegrees(a: number, b: number, alpha: number): number {
 export function hudFrameAt(frames: PlayerFrame[], tick: number, start: number, end: number, tickRate = 64): PlayerFrame | null {
   return frameAt(frames, tick, tickRate, start, end)?.[0] ?? null;
 }
+
+export function latestFrameAt(frames: PlayerFrame[], tick: number): PlayerFrame | null {
+  if (!frames.length) return null;
+  let low = 0, high = frames.length - 1, found = -1;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    if (frames[mid].tick <= tick) { found = mid; low = mid + 1; }
+    else high = mid - 1;
+  }
+  return found >= 0 ? frames[found] : null;
+}
+
+export function rosterEvidence3D(replay: ReplayData | null, framesByPlayer: FrameIndex, activeRound: number,
+                          currentTick: number, tickRate: number, selectedPlayer: bigint | null): string {
+  const rd = replay?.rounds.find(r => r.roundNumber === activeRound);
+  if (!rd || !replay) return 'Нет кадра';
+  const ids = [...new Set(replay.players.map(p => p.steamId))].sort();
+  const lines: string[] = [];
+  let t = 0, ct = 0, stale = 0, unknown = 0, duplicates = replay.players.length - ids.length;
+  ids.forEach((id, i) => {
+    const frames = framesByPlayer.get(id) ?? [];
+    const f = hudFrameAt(frames, currentTick, rd.startTick, rd.endTick, tickRate);
+    const last = f ?? latestFrameAt(frames, currentTick);
+    const label = '#' + (i + 1) + (id === selectedPlayer ? '*' : '');
+    if (!last || last.tick < rd.startTick || last.tick > rd.endTick) {
+      lines.push(label + ' нет снимка');
+      return;
+    }
+    const duplicate = frames[frames.lastIndexOf(last) - 1]?.tick === last.tick;
+    if (duplicate) duplicates++;
+    const late = currentTick - last.tick > tickRate * .5;
+    if (late) stale++;
+    const side = last.team === 2 ? 'T' : last.team === 3 ? 'CT' : '?';
+    if (!id || side === '?') unknown++;
+    if (f && side === 'T') t++;
+    if (f && side === 'CT') ct++;
+    lines.push(label + ' ' + side + (last.isAlive ? ' жив' : ' погиб') + ' @' + last.tick +
+      (duplicate ? ' дубль' : '') + (late ? ' вне окна' : '') + (!f ? ' вне HUD' : ''));
+  });
+  return '3D · R' + activeRound + ' · тик ' + Math.round(currentTick) + ' · HUD T ' + t + ' / CT ' + ct +
+    ' · дубли ' + duplicates + ' · неизвестно ' + unknown + ' · вне окна ' + stale +
+    '\n' + lines.join(' · ') + '\n# — номер ID в составе, * — выбран, @ — тик записи. Вне окна — старше 0,5 с.';
+}

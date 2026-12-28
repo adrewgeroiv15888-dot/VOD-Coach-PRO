@@ -219,3 +219,23 @@ let analysis={steamid:'a',players:{a:{name:'Alpha'}},personal_stats:{kd:0.5,kill
  assert.match($('#hudRecentMatches').innerHTML,/de_mirage/);
 })().catch(err=>{console.error(err);process.exitCode=1});
 """, text=True, encoding="utf-8", check=True, timeout=10)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_roster_diagnostic_anonymizes_and_counts_before_deduplication():
+    html = (ROOT / "vodcoach/web/index.html").read_text(encoding="utf-8")
+    helpers = html[html.index("function frameRoster"):html.index("function showRound(n)")]
+    side = html[html.index("function normMatchSide"):html.index("function buildMatchTeamContext")]
+    diag = html[html.index("function rosterEvidence"):html.index("function updateRosterEvidence")]
+    subprocess.run(["node", "-"], input=side + helpers + diag + """
+const assert=require("node:assert/strict"),snapshotAlive=p=>p.is_alive;
+const ids=Array.from({length:6},(_,i)=>'7656119999999999'+i);
+const rows=ids.map(steamid=>({steamid,side:'T',tick:80,is_alive:true,name:'hidden'}));
+rows.push({...rows[0],is_alive:false}, {side:'spectator',tick:1});
+const text=rosterEvidence(rows,ids,80,64,ids[0]);
+assert.ok(text.includes("T 6 (живы 5)"));
+assert.ok(text.includes("дубли 1 · неизвестно 1 · вне окна 1"));
+assert.ok(text.includes("#1* T погиб @80 дубль"));
+assert.doesNotMatch(text,/765611|hidden/);
+assert.match(rosterEvidence([],ids,81,64,null),/Нет снимка/);
+""", text=True, encoding="utf-8", check=True, timeout=10)

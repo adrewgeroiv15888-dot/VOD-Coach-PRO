@@ -3,7 +3,7 @@ import './pov.css';
 import { layout, paintPov } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
 import { ReplayClock } from '$lib/replay/clock';
-import { hudFrameAt, indexFrames } from '$lib/replay';
+import { hudFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
 import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
 import { ReplayScene } from '$lib/renderer/ReplayScene';
@@ -133,17 +133,6 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     throw new Error(detail);
   }
   return response.json() as Promise<T>;
-}
-
-function latestFrameAt(frames: PlayerFrame[], tick: number): PlayerFrame | null {
-  if (!frames.length) return null;
-  let low = 0, high = frames.length - 1, found = -1;
-  while (low <= high) {
-    const mid = (low + high) >>> 1;
-    if (frames[mid].tick <= tick) { found = mid; low = mid + 1; }
-    else high = mid - 1;
-  }
-  return found >= 0 ? frames[found] : null;
 }
 
 function updateBroadcastHud(force = false) {
@@ -849,7 +838,8 @@ $('probe').addEventListener('click', () => {
 const graphics = $('graphics-panel') as HTMLDialogElement;
 const quality = $('quality') as HTMLSelectElement;
 function showCounters() {
-  $('graphics-info').textContent = scene.diagnostics();
+  $('graphics-info').textContent = scene.diagnostics() + '\n\n' +
+    rosterEvidence3D(replay, framesByPlayer, activeRound, currentTick, tickRate, selectedPlayer);
 }
 $('graphics').onclick = () => {
   pausePlayback();
