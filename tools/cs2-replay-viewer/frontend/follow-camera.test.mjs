@@ -30,6 +30,10 @@ try {
   const player = { eye, direction: new Vector3(0, 0, -1) };
   scene.updateFollowCamera(player);
   assert.ok(scene.camera.position.distanceTo(new Vector3(0, 3.25, 16.1)) < 1e-6);
+  for (const pitch of [-1, 1]) {
+    scene.updateFollowCamera({eye, direction:new Vector3(0, pitch, -0.02).normalize()});
+    assert.ok(scene.camera.position.distanceTo(new Vector3(0, 3.25, 16.1)) < 1e-6);
+  }
   // Wall lies in the next 12 m grid cell. Camera travel is shorter than one grid step.
   const wall = new Mesh(new BoxGeometry(20, 6, 0.1));
   wall.position.set(0, 2, 12.5);

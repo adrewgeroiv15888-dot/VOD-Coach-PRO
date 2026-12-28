@@ -1,8 +1,8 @@
-import { AmbientLight, DirectionalLight, Group, LoadingManager, Mesh, Object3D, PerspectiveCamera, Scene, Texture, WebGLRenderer } from 'three';
+import { AmbientLight, DirectionalLight, Group, LoadingManager, Mesh, Object3D, PerspectiveCamera, Quaternion, Vector3, Scene, Texture, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 type Clip = { duration: number; frames: number[][] };
-type Manifest = { base: string; model: string; names: string[]; clips: { idle: Clip; shoot1?: Clip; reload?: Clip; draw?: Clip } };
+type Manifest = { missing?: string[]; base: string; model: string; names: string[]; clips: { idle: Clip; shoot1?: Clip; reload?: Clip; draw?: Clip } };
 type Rig = { weapon: string; root: Group; bones: (Object3D | undefined)[]; data: Manifest };
 
 export class ViewModel {
@@ -11,6 +11,8 @@ export class ViewModel {
   private wanted = '';
   private generation = 0;
   private rig?: Rig;
+  private nextPosition = new Vector3();
+  private nextRotation = new Quaternion();
   private time = 0;
   private shot = Infinity;
   private drawAge = Infinity;
@@ -56,7 +58,7 @@ export class ViewModel {
     }
     this.message.textContent = 'POV · загрузка ' + weapon;
     this.load(weapon, generation).catch(error => {
-      if (generation === this.generation) this.message.textContent = 'POV · ' + weapon + ' · ' + String(error);
+      if (generation === this.generation) this.message.textContent = 'POV без модели рук · ' + weapon + ' · ' + String(error);
     });
   }
 
@@ -71,6 +73,7 @@ export class ViewModel {
     try {
       const arms = (await loader.loadAsync(data.base + 'arms.glb')).scene;
       root.add(arms);
+      if (generation !== this.generation) return;
       const gun = (await loader.loadAsync(data.base + data.model + '.glb')).scene;
       root.add(gun);
       if (generation !== this.generation) return;
@@ -93,7 +96,10 @@ export class ViewModel {
       const bones = data.names.map(name => arms.getObjectByName(name));
       this.rig = { weapon, root, data, bones };
       this.scene.add(root);
-      this.message.textContent = missing ? 'POV · не загружено ' + missing : '';
+      const warnings = [];
+      if (missing) warnings.push('не загружено ' + missing);
+      if (data.missing?.length) warnings.push('нет анимаций ' + data.missing.join(', '));
+      this.message.textContent = warnings.length ? 'POV · ' + warnings.join(' · ') : '';
       this.invalidate();
     } finally {
       if (this.rig?.root !== root) this.release(root);
@@ -115,11 +121,20 @@ export class ViewModel {
       clip = draw;
       t = this.drawAge;
     }
-    const frame = clip.frames[Math.round(t * (clip.frames.length - 1) / (clip.duration || 1))];
+    // Sample exported poses in demo time, independent of render FPS and seek direction.
+    const cursor = t * (clip.frames.length - 1) / (clip.duration || 1);
+    const index0 = Math.floor(cursor);
+    const frame = clip.frames[index0], next = clip.frames[index0 + 1];
+    const blend = cursor - index0;
     bones.forEach((bone, index) => {
       if (!bone) return;
-      bone.position.fromArray(frame, index * 7).multiplyScalar(.0254);
+      bone.position.fromArray(frame, index * 7);
       bone.quaternion.fromArray(frame, index * 7 + 3).normalize();
+      if (next && blend > 0) {
+        bone.position.lerp(this.nextPosition.fromArray(next, index * 7), blend);
+        bone.quaternion.slerp(this.nextRotation.fromArray(next, index * 7 + 3).normalize(), blend);
+      }
+      bone.position.multiplyScalar(.0254);
     });
     // Retain a stable horizontal weapon footprint in a wide replay pane.
     this.camera.fov = 2 * Math.atan(Math.tan(28 * Math.PI / 180) * Math.min(1, (16/9) / aspect)) * 180 / Math.PI;

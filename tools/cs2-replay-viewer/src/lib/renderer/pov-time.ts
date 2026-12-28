@@ -12,8 +12,11 @@ export function actionAge(samples: PlayerFrame[], tick: number, rate: number, st
   if (!current?.isAlive || current.tick < start) return Infinity;
   for (let i = lo - 1; i > 0 && tick - samples[i].tick <= rate * 6; --i) {
     const prev = samples[i - 1];
-    if (!prev.isAlive || prev.tick < start || samples[i].tick - prev.tick > rate / 2) break;
-    if (prev.weapon !== current.weapon || (current.isReloading && !prev.isReloading))
+    if (!prev.isAlive || prev.tick < start || prev.team !== current.team || samples[i].tick - prev.tick > rate / 4) break;
+    // A switch into an already reloading sample does not date the reload.
+    if (prev.weapon !== current.weapon)
+      return current.isReloading ? Infinity : (tick - samples[i].tick) / rate;
+    if (current.isReloading && !prev.isReloading)
       return (tick - samples[i].tick) / rate;
   }
   return Infinity;
@@ -25,4 +28,13 @@ export function scopeZoom(weapon: string, level: number) {
   if (!level) return 1;
   const fov = level === 1 ? 40 : weapon === 'AWP' ? 10 : 15;
   return /^(AWP|SSG 08|SCAR-20|G3SG1)$/i.test(weapon) ? 1 / Math.tan(fov * Math.PI / 360) : 1;
+}
+
+// Keep each valid eye sample even if its neighbour lacks an eye channel.
+export function eyeAt(a: PlayerFrame, b: PlayerFrame, alpha: number) {
+  function eye(f: PlayerFrame) {
+    return f.hasEyePosition ? [f.eyeX, f.eyeY, f.eyeZ] : [f.x, f.y, f.z + (f.isDucking ? 46 : 64)];
+  }
+  const left = eye(a), right = eye(b);
+  return left.map((v, i) => v + (right[i] - v) * alpha);
 }

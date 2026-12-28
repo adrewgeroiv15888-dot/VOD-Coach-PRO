@@ -25,3 +25,19 @@ test('scope zoom follows the recorded level and resets outside scoped rifles', a
   assert.ok(scopeZoom('AWP', 1) > 2);
   assert.equal(scopeZoom('Knife', 1), 1);
 });
+
+test('a weapon switch, gap or team change cannot start a reload', () => {
+  const reloading = {...frames[3], tick:8};
+  assert.equal(actionAge([frames[0], reloading], 9, 64, 0), Infinity);
+  assert.equal(actionAge([frames[1], {...reloading,tick:25}], 25, 64, 0), Infinity);
+  assert.equal(actionAge([{...frames[1],team:2}, {...reloading,team:3,tick:10}], 11, 64, 0), Infinity);
+});
+
+test('missing eye channel on one side preserves the measured endpoint', async () => {
+  const {eyeAt} = await import('../src/lib/renderer/pov-time.ts');
+  const a = {hasEyePosition:true,eyeX:2,eyeY:4,eyeZ:52};
+  const b = {x:4,y:6,z:0,isDucking:true};
+  assert.deepEqual(eyeAt(a,b,0),[2,4,52]);
+  assert.deepEqual(eyeAt(a,b,.5),[3,5,49]);
+  assert.deepEqual(eyeAt(b,a,1),[2,4,52]);
+});

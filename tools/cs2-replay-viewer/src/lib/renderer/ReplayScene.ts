@@ -1,6 +1,6 @@
 import { isSmokeEffect, smokeActive } from '$lib/replay/smoke';
 import { probeSegment } from './segment';
-import { actionAge, scopeZoom } from './pov-time';
+import { actionAge, eyeAt, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
 import { prepareWorldTransforms } from './static-world';
 import { clipKey, movementClip } from './locomotion';
@@ -1244,10 +1244,7 @@ export class ReplayScene {
       ].sort((left, right) => left.localeCompare(right)));
       visual.inventory.visible = showLabels && visual.inventory.children.length > 0;
 
-      const useEyes = a.hasEyePosition && b.hasEyePosition;
-      const eyeX = useEyes ? a.eyeX + (b.eyeX - a.eyeX) * alpha : x;
-      const eyeY = useEyes ? a.eyeY + (b.eyeY - a.eyeY) * alpha : y;
-      const eyeZ = useEyes ? a.eyeZ + (b.eyeZ - a.eyeZ) * alpha : z + (ducking ? 46 : 64);
+      const [eyeX, eyeY, eyeZ] = eyeAt(a, b, alpha);
       sourceToThree(eyeX, eyeY, eyeZ, visual.eye);
       const interpolatedYaw = lerpAngleDegrees(a.yaw, b.yaw, alpha);
       sourceViewDirection(
@@ -1739,7 +1736,8 @@ export class ReplayScene {
   }
 
   private updateFollowCamera(visual: PlayerVisual): void {
-    const behind = visual.direction.clone().multiplyScalar(-4.2);
+    // Pitch belongs to the POV. Looking up must not drive the chase camera underground.
+    const behind = visual.direction.clone().setY(0).normalize().multiplyScalar(-4.2);
     behind.y += 1.65;
     const ray = this.raycaster;
     const target = visual.eye.clone();
@@ -1782,14 +1780,8 @@ export class ReplayScene {
   }
 
   private updatePlayerCamera(a: PlayerFrame, b: PlayerFrame, alpha: number): void {
-    const useEyes = a.hasEyePosition && b.hasEyePosition;
-    const ax = useEyes ? a.eyeX : a.x;
-    const ay = useEyes ? a.eyeY : a.y;
-    const az = useEyes ? a.eyeZ : a.z + (a.isDucking ? 46 : 64);
-    const bx = useEyes ? b.eyeX : b.x;
-    const by = useEyes ? b.eyeY : b.y;
-    const bz = useEyes ? b.eyeZ : b.z + (b.isDucking ? 46 : 64);
-    sourceToThree(ax + (bx - ax) * alpha, ay + (by - ay) * alpha, az + (bz - az) * alpha, this.camera.position);
+    const [eyeX, eyeY, eyeZ] = eyeAt(a, b, alpha);
+    sourceToThree(eyeX, eyeY, eyeZ, this.camera.position);
     const direction = sourceViewDirection(
       lerpAngleDegrees(a.yaw, b.yaw, alpha),
       lerpAngleDegrees(a.pitch, b.pitch, alpha)
