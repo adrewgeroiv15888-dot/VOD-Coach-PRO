@@ -118,6 +118,7 @@ export class ViewModel {
       root.position.set(.022, -.014, 0);
       const bones = data.names.map(name => arms.getObjectByName(name));
       const warnings = [];
+      if (weapon.toLowerCase() === 'knife') warnings.push('стандартный нож CT · вариант DEM неизвестен');
       if (missing) warnings.push('не загружено ' + missing);
       if (data.missing?.length) warnings.push('нет анимаций ' + data.missing.join(', '));
       const warning = warnings.length ? 'POV · ' + warnings.join(' · ') : '';

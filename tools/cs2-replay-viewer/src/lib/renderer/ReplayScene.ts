@@ -752,6 +752,9 @@ export class ReplayScene {
           !/viewmodel/i.test(c.name) && /idle|stand|walk|run|duck|crouch|death|die/i.test(c.name)
         );
         this.assetReport.push(side+(clips.length?' · клипы: '+clips.length:' · статическая модель'));
+        if (!clips.some(c => /death|die_/i.test(c.name))) {
+          this.assetReport.push(side + ' · нет клипа смерти, поза условная');
+        }
         result.animations = clips;
         return result;
       } catch (error) {
