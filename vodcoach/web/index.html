@@ -610,7 +610,9 @@ async function renderHudRecent(){
  try{
  const history=await api("/api/analyses");
  if(analysis!==current)return;
- const rows=history.filter(r=>String(r.steamid)===String(current.steamid));
+ const rows=current ? history.filter(r=>String(r.steamid)===String(current.steamid)) : history;
+ const label=$("#hudMatches").parentElement?.querySelector("em");
+ if(label)label.textContent=current?"История игрока":"Локальная история";
 $("#hudMatches").textContent=rows.length;const recent=rows.slice(0,4);$("#hudRecentMatches").innerHTML=recent.length?recent.map(r=>'<div class="aim-match-row"><div><b>'+esc(r.map_name||"CS2 match")+'</b><br><small>'+esc(r.player_name||r.steamid||"Локальный игрок")+'</small></div><small>'+esc(Number.isFinite(r.analyzed_at)?"Анализ · "+new Date(r.analyzed_at*1000).toLocaleDateString("ru"):"Сохранённый анализ")+'</small><button class="btn smallbtn" data-hud-match="'+esc(r.match_id)+'" data-hud-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История анализов пока пуста. Загруженные матчи появятся здесь.</div>';$$("[data-hud-match]").forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent="Открываем…";b.setAttribute("aria-busy","true");try{
  const report=await api("/api/analyses/"+encodeURIComponent(b.dataset.hudMatch)+"/"+encodeURIComponent(b.dataset.hudPlayer));
  if(analysis!==current)return;

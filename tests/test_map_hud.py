@@ -213,5 +213,9 @@ let analysis={steamid:'a',players:{a:{name:'Alpha'}},personal_stats:{kd:0.5,kill
  $('#hudRecentMatches').innerHTML='new';
  await late;
  assert.equal($('#hudRecentMatches').innerHTML,'new');
+ analysis=null;
+ await renderHudRecent();
+ assert.equal($('#hudMatches').textContent,2);
+ assert.match($('#hudRecentMatches').innerHTML,/de_mirage/);
 })().catch(err=>{console.error(err);process.exitCode=1});
 """, text=True, check=True, timeout=10)
