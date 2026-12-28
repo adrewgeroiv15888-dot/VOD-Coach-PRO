@@ -1274,6 +1274,7 @@
     mapScope = "",
     roleScope = "";
   const signals = {
+    opening_loss: "Проигранная первая дуэль",
     lead: "Первый фраг в проигранном раунде",
     spacing: "Смерть без размена · союзник от 650 ед.",
     reply: "Ответный фраг",
@@ -1421,7 +1422,7 @@
     const wins = count(complete,r=>r.wins>r.losses), losses=count(complete,r=>r.wins<r.losses);
     return '<div class="archive-summary">'+ring(wins,complete.length)+
       metrics({...totals, Победы:wins,Поражения:losses,Ничьи:complete.length-wins-losses})+'</div>'+
-      note("Победы среди отфильтрованных актуальных отчётов с известным исходом · "+wins+"/"+complete.length);
+      note(complete.length ? "Победы среди отфильтрованных актуальных отчётов с известным исходом · "+wins+"/"+complete.length : "Нет актуальных отчётов с известным исходом.");
   }
   function history(rows) {
     historyRows = archive = rows;

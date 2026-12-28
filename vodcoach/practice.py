@@ -4,6 +4,12 @@ import hashlib
 import json
 
 DRILLS = {
+    "opening_loss": (
+        "Разобрать проигранные первые дуэли",
+        "проигранные первые дуэли / первые дуэли игрока",
+        10,
+        "Отмотай три секунды перед каждым контактом. Отметь укрытие и возможную поддержку. Повтори каждый выход с другим таймингом.",
+    ),
     "lead": (
         "Сохранить преимущество после первого фрага",
         "проигранные раунды после своего первого фрага / такие раунды с известным исходом",
@@ -61,13 +67,24 @@ def prescribe(groups, matches):
                 baseline, proofs = measure(rows, kind, side)
                 if len(proofs) < 2:
                     continue
+                # Re-importing the same observed events refreshes proof links,
+                # but must not create another completion for the same drill.
                 identity = [
+                    rows[0]["steamid"],
                     kind,
                     side,
                     group["map"],
                     group["role"],
                     sorted(
-                        (r["match_id"], r["revision"])
+                        (
+                            r["match_id"],
+                            r["opportunities"][side][kind],
+                            sorted(
+                                (e["round"], e["tick"])
+                                for e in r["evidence"]
+                                if e["side"] == side and e["kind"] == kind
+                            ),
+                        )
                         for r in rows
                         if r["opportunities"][side][kind]
                     ),

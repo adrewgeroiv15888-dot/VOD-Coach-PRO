@@ -395,9 +395,9 @@ class Store:
             """, (match_id,)).fetchall()
         return [r["source_path"] for r in rows]
 
-    def development(self, steamid: str) -> dict:
+    def development(self, steamid: str, *, include_issues=False) -> dict:
         from .coach_evidence import partial
-        from .development import cohorts, project
+        from .development import anchored_issues, cohorts, project
         from .engine import ANALYSIS_VERSION
         from .practice import prescribe, reassess
 
@@ -445,6 +445,7 @@ class Store:
                     opening = stats.get("opening") or {}
                     matches[mid] = {
                         **project(report),
+                        **({"issues": anchored_issues(report)} if include_issues else {}),
                         "revision": self._report_revision(row), "seen": row["seen"],
                         "telemetry": "unverified" if filename else "compact",
                         "match_id": mid, "steamid": steamid,
@@ -588,18 +589,23 @@ class Store:
         self._remove_telemetry_file(filename)
 
     def issue_findings(self, steamid: str, last_n: int = 20) -> tuple[int, list[dict]]:
-        with self._lock:
-            return self._issue_findings(steamid, last_n)
-
-    def _issue_findings(self, steamid: str, last_n: int = 20) -> tuple[int, list[dict]]:
-        ids = [r["match_id"] for r in self.db.execute(
-            "SELECT match_id FROM analyses WHERE steamid=? ORDER BY analyzed_at DESC LIMIT ?", (steamid, last_n))]
-        if not ids:
-            return 0, []
-        q = ",".join("?" * len(ids))
-        rows = self.db.execute(f"SELECT match_id,payload FROM findings WHERE steamid=? AND is_issue=1 AND match_id IN ({q})",
-                               (steamid, *ids)).fetchall()
-        return len(ids), [{"match_id": r["match_id"], **json.loads(r["payload"])} for r in rows]
+        series = self.development(steamid, include_issues=True)
+        rows = list(series["matches"].values())[:max(0,last_n)]
+        issues = []
+        for row in rows:
+            if not row["map_name"] or not row["role_used"] or row["role_used"] in ("unknown","auto"):
+                continue
+            for issue in row["issues"]:
+                side = issue.get("side")
+                if side and side not in ("CT","T"):
+                    continue
+                total = sum(r["map_name"] == row["map_name"] and r["role_used"] == row["role_used"]
+                            and (not side or r["outcomes"][side][1] > 0) for r in rows)
+                if side and not row["outcomes"][side][1]:
+                    continue
+                issues.append({**issue, "map_name":row["map_name"], "role":row["role_used"],
+                               "revision":row["revision"], "cohort_count":total})
+        return len(rows), issues
 
     def export_rows(self) -> list[dict]:
         """Return a consistent export snapshot while holding the connection lock."""

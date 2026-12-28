@@ -162,6 +162,8 @@ def test_training_repeats_and_reassessment(tmp_path, monkeypatch):
         assert c.post(url.replace("/p/", "/q/")).status_code == 409
         assert c.post(url).is_success and c.post(url).is_success
         assert plans()[0]["done"]
+        store.save(match("a"))
+        assert plans()[0]["done"] and plans()[0]["id"] == task["id"]
         assert not c.get("/api/development/q").json()["history"]
     store = Store(path)
     with TestClient(create_app(store)) as c:
@@ -216,4 +218,66 @@ def test_spacing_requires_player_death_and_postplant_unique():
     report["postplants"] = [plant, dict(plant), {**plant, "tick": 300}]
     data = project(report)
     assert [e["kind"] for e in data["evidence"]] == ["lead", "after_plant"]
-    assert data["opportunities"]["CT"] == {"lead": 1, "after_plant": 1, "spacing": 0}
+    assert data["opportunities"]["CT"] == {
+        "lead": 1,
+        "after_plant": 1,
+        "spacing": 0,
+        "opening_loss": 1,
+    }
+
+
+def test_recurring_uses_distinct_anchored_cohorts(tmp_path):
+    from vodcoach.recurring import recurring_patterns
+    from vodcoach.training import build_plan
+
+    store = Store(tmp_path / "training.sqlite")
+    issue = {
+        "key": "opening_duels_weak:CT",
+        "is_issue": True,
+        "side": "CT",
+        "title": "opening",
+        "category": "duels",
+        "summary": "test",
+        "confidence": 0.8,
+        "severity": 0.4,
+        "level": "hypothesis",
+        "evidence": [{"round": 1, "tick": 50}],
+    }
+    store.save(match("one", findings=[issue, issue]))
+    store.save(match("other", "q", findings=[issue]))
+    store.save(match("role", role_used="awper", findings=[issue]))
+    store.save(match("map", map_name="de_else", findings=[issue]))
+    store.save(
+        match("wrong", findings=[dict(issue, evidence=[{"round": 1, "tick": 51}])])
+    )
+    store.save(match("old", analysis_version=1, findings=[issue]))
+    data = recurring_patterns(store, "p", min_matches=1)
+    assert not data["patterns"] and not build_plan(data)["items"]
+    store.save(match("two", findings=[issue]))
+    data = recurring_patterns(store, "p")
+    (pattern,) = data["patterns"]
+    assert pattern["matches_with_issue"] == 2 and pattern["matches_total"] == 3
+    assert {e["match_id"] for e in pattern["occurrences"]} == {"one", "two"}
+    assert all(e["episodes"][0]["player"] == "p" for e in pattern["occurrences"])
+    assert build_plan(data)["items"][0]["occurrences"] == pattern["occurrences"]
+    store.close()
+
+
+def test_real_analyzer_fixture_first_duel_proofs(tmp_path):
+    from test_core import _save_n
+
+    store = Store(tmp_path / "analysis.sqlite")
+    _save_n(store, 2)
+    series = store.development("1")
+    task = next(
+        t for g in series["groups"] for t in g["plans"] if t["kind"] == "opening_loss"
+    )
+    assert task["side"] == "T" and task["baseline"]["affected"] == 2
+    for e in task["proofs"]:
+        report = store.development_proof(
+            "1", e["match_id"], e["revision"], e["kind"], e["round"], e["tick"]
+        )
+        assert any(
+            k["tick"] == e["tick"] and k["victim"] == "1" for k in report["kills"]
+        )
+    store.close()

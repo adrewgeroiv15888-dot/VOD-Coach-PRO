@@ -25,7 +25,8 @@ def project(report: dict) -> dict:
     outcomes = {}
     evidence = []
     opportunities = {
-        side: {"lead": 0, "after_plant": 0, "spacing": 0} for side in ("CT", "T")
+        side: {"lead": 0, "after_plant": 0, "spacing": 0, "opening_loss": 0}
+        for side in ("CT", "T")
     }
     first = {side: [0, 0] for side in opportunities}
     for side in ("CT", "T"):
@@ -56,6 +57,9 @@ def project(report: dict) -> dict:
         if side not in opportunities or side != clip["side"]:
             continue
         if clip["kind"] in ("opening_win", "opening_loss"):
+            opportunities[side]["opening_loss"] += 1
+            if clip["kind"] == "opening_loss":
+                record("opening_loss", clip)
             first[side][1] += 1
             first[side][0] += int(clip["kind"] == "opening_win")
         if clip["kind"] == "opening_win" and type(rd.get("won")) is bool:
@@ -75,7 +79,7 @@ def project(report: dict) -> dict:
             or not rd["start_tick"] <= event["tick"] <= rd["end_tick"]
             or rd["round"] in plants
             or rd.get("player_side") not in (None, side)
-            or rd.get("won") not in (None, event.get("won"))
+            or (rd.get("won") is not None and rd["won"] is not event.get("won"))
             or event.get("player") != sid
             or event.get("alive") is not True
             or side not in postplant
@@ -221,3 +225,48 @@ def cohorts(matches):
             }
         )
     return result
+
+
+def anchored_issues(report):
+    """Legacy recurring API may only cite events involving this player."""
+    sid = report["steamid"]
+    rounds = {r["round"]: r for r in report["rounds"]}
+    sources = {}
+    for source in ("kills", "observations", "postplants"):
+        for event in report.get(source) or []:
+            n, t = event.get("round"), event.get("tick")
+            if type(n) is not int or type(t) is not int or n not in rounds:
+                continue
+            rd = rounds[n]
+            if not rd["start_tick"] <= t <= rd["end_tick"]:
+                continue
+            if source == "kills":
+                if (
+                    sid not in (event.get("attacker"), event.get("victim"))
+                    or event.get("phase", "round") != "round"
+                ):
+                    continue
+            elif event.get("player") != sid:
+                continue
+            sources.setdefault((n, t), source)
+    found = {}
+    for f in report.get("findings") or []:
+        if not f.get("is_issue") or not f.get("key") or f["key"] in found:
+            continue
+        evidence = []
+        for e in f.get("evidence") or []:
+            key = e.get("round"), e.get("tick")
+            if not all(type(v) is int for v in key) or key not in sources:
+                continue
+            if f.get("side") and f["side"] != rounds[key[0]].get("player_side"):
+                continue
+            evidence.append(
+                {"round": key[0], "tick": key[1], "source": sources[key], "player": sid}
+            )
+        if evidence:
+            found[f["key"]] = {
+                **f,
+                "evidence": evidence,
+                "match_id": report["match_id"],
+            }
+    return list(found.values())

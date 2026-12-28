@@ -59,26 +59,19 @@ def build_plan(recurring: dict, role: str = "rifler") -> dict:
             "focus": d["focus"] + (f" ({p['side']})" if p.get("side") else ""),
             "why": (f"Паттерн «{p['title']}» отмечен в {p['matches_with_issue']} из {p['matches_total']} матчей "
                     f"({p['level']}). Это основание для тренировки, а не доказанная причина."),
+            "map_name": p.get("map_name"), "role": p.get("role"), "occurrences": p.get("occurrences", []),
             "drills": d["drills"], "track_metric": d["track"], "source_pattern": p["key"],
         })
-    if recurring["matches_total"] >= 2:
-        role_drills = (
-            ["15 мин AWP: 10 повторов «пик → выстрел → отход» с фиксацией времени до укрытия.",
-             "10 мин: смена угла после каждого выстрела; не повторять один и тот же пик.",
-             "10 мин VOD: отметить 5 моментов, где AWP можно было сохранить."]
-            if role == "awper" else
-            ["12 мин aim: короткие серии по 2–3 цели, контроль первой пули и остановки перед выстрелом.",
-             "10 мин movement: counter-strafe перед каждым контактом, без стрельбы в движении.",
-             "10 мин VOD: пересмотреть 5 первых контактов и записать позицию прицела до появления соперника."]
-        )
+    if items:
+        # Keep the existing API key for clients, but base the warm-up on saved evidence.
+        first = max(items, key=lambda x: x["priority_score"])
         items.append({
-            "priority_score": 0.0, "focus": "Индивидуальная механика и разбор демки",
-            "why": "Личный блок для самостоятельной работы. Приоритетные упражнения выше выбраны по повторяющимся данным твоих матчей.",
-            "drills": role_drills,
-            "track_metric": "точность первой пули, доля выигранных первых дуэлей и качество позиции прицела",
-            "source_pattern": "individual_baseline",
+            "priority_score": 0.0, "focus": "Разминка по эпизодам · " + first["focus"],
+            "why": first["why"], "occurrences": first["occurrences"],
+            "drills": ["5 мин · открой два отмеченных матча, остановись перед событием и назови по одному варианту действия."],
+            "track_metric": first["track_metric"], "source_pattern": "individual_baseline",
         })
     items.sort(key=lambda i: -i["priority_score"])
     return {"role": role, "mode": "individual", "matches_considered": recurring["matches_total"], "items": items,
-            "disclaimer": "Индивидуальная программа: упражнения выполняются самостоятельно. Приоритеты строятся по личным паттернам; базовый блок — общая механическая практика.",
+            "disclaimer": "Индивидуальная программа: упражнения выполняются самостоятельно. Приоритеты строятся по личным паттернам; разминка связана с эпизодами первого приоритета.",
             "empty_reason": None if items else "Для персонального плана проанализируйте минимум 2 матча одного игрока."}
