@@ -149,6 +149,8 @@ class Store:
         self.telemetry_dir.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, check_same_thread=False, timeout=10)
         self.db.row_factory = sqlite3.Row
+        self._proof_cache = {}
+        self._proof_gate = threading.Lock()
         self._lock = threading.RLock()   # one connection shared by server threads: serialize all access
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=5000")
@@ -470,6 +472,8 @@ class Store:
         for group in groups:
             for task in group["plans"]:
                 task["done"] = task["id"] in done
+                task["snapshot"] = hashlib.sha256(json.dumps(task["proofs"], sort_keys=True).encode()).hexdigest()
+                task["pending"] = any(matches[e["match_id"]]["telemetry"] == "unverified" for e in task["proofs"])
         for entry in entries:
             task = json.loads(entry["payload"])
             history.append({**task, "completed": entry["completed"],
@@ -477,17 +481,79 @@ class Store:
         return {"steamid": steamid, "matches": matches, "skipped": skipped, "limit": limit,
                 "truncated": truncated, "scan_limit": scan_limit, "groups": groups, "history": history}
 
-    def complete_practice(self, steamid, task_id):
-        # Never accept baseline counts, match ids or completion dates from the client.
-        series = self.development(steamid)
-        task = next((p for group in series["groups"] for p in group["plans"] if p["id"] == task_id), None)
+    def _proof_row(self, sid, mid):
+        with self._lock:
+            return self.db.execute("SELECT payload, analyzed_at FROM analyses WHERE steamid=? AND match_id=?",
+                                   (sid,mid)).fetchone()
+
+    @staticmethod
+    def _stamp(path):
+        st = path.stat()
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Invalid sidecar")
+        return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+    def _validate_pair(self, sid, task):
+        """Hash only the two selected archives, never hold the DB lock over gzip."""
+        checks = []
+        for e in task["proofs"]:
+            mid = e["match_id"]
+            row = self._proof_row(sid,mid)
+            if not row or self._report_revision(row) != e["revision"]:
+                return None
+            name = json.loads(row["payload"]).get("_telemetry_file")
+            path = self.telemetry_dir / name if name else None
+            stamp = digest = None
+            if path:
+                stamp = self._stamp(path)
+                with path.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").digest()
+            key = (sid, mid, e["revision"], e["kind"], e["round"], e["tick"], stamp, digest)
+            if key not in self._proof_cache:
+                if not self.development_proof(sid, mid, e["revision"], e["kind"], e["round"], e["tick"]):
+                    return None
+                if path and stamp != self._stamp(path):
+                    return None
+                if len(self._proof_cache) >= 32:
+                    self._proof_cache.pop(next(iter(self._proof_cache)))
+                self._proof_cache[key] = True
+            checks.append((mid, e["revision"], path, stamp))
+        return checks if len(checks)==2 and checks[0][0]!=checks[1][0] else None
+
+    def complete_practice(self, steamid, task_id, snapshot=None, verify_only=False):
+        with self._lock:
+            if not verify_only and self.db.execute("SELECT 1 FROM practice_history WHERE steamid=? AND task=?",
+                                                   (steamid, task_id)).fetchone():
+                return True
+        with self._proof_gate:
+            series = self.development(steamid)
+            task = next((p for group in series["groups"] for p in group["plans"] if p["id"] == task_id), None)
+            if not task or ((snapshot is not None or task["pending"]) and snapshot != task["snapshot"]):
+                return False
+            try:
+                checks = self._validate_pair(steamid,task)
+                if not checks:
+                    return False
+                return self._record_practice(steamid,task,series,checks,verify_only)
+            except (OSError,ValueError,TypeError,KeyError):
+                return False
+
+    def _record_practice(self, steamid, task, series, checks, verify_only):
+        task_id = task["id"]
         with self._lock, self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            for mid, rev, path, stamp in checks:
+                row = self._proof_row(steamid,mid)
+                if not row or self._report_revision(row)!=rev or (path and self._stamp(path)!=stamp):
+                    return False
+            if verify_only:
+                return True
             if self.db.execute("SELECT 1 FROM practice_history WHERE steamid=? AND task=?",
                                (steamid, task_id)).fetchone():
                 return True
-            if not task:
-                return False
+            task["steamid"] = steamid
+            task["pending"] = False
+            task["done"] = True
             for mid, report in series["matches"].items():
                 row = self.db.execute("SELECT analyzed_at FROM analyses WHERE steamid=? AND match_id=?",
                                       (steamid,mid)).fetchone()
@@ -607,11 +673,26 @@ class Store:
                                "revision":row["revision"], "cohort_count":total})
         return len(rows), issues
 
-    def export_rows(self) -> list[dict]:
-        """Return a consistent export snapshot while holding the connection lock."""
+    def export_rows(self, steamid=None) -> list[dict]:
+        """Snapshot compact records together, decompress outside the writer lock."""
+        from .coach_evidence import partial
+
         with self._lock:
             rows = self.db.execute(
-                "SELECT payload, source_path FROM analyses ORDER BY analyzed_at, match_id, steamid"
+                "SELECT analyzed_at,payload,source_path,steamid,match_id FROM analyses WHERE (? IS NULL OR steamid=?) ORDER BY analyzed_at, match_id, steamid", (steamid, steamid)
             ).fetchall()
-            return [{"result": self._hydrate(r["payload"]), "source_path": r["source_path"]} for r in rows]
+        results = []
+        for row in rows:
+            result = self._hydrate(row["payload"], telemetry_only=True)
+            if (partial(result) or result.get("match_id") != row["match_id"]
+                    or result.get("steamid") != row["steamid"]):
+                raise ValueError("Экспорт остановлен. Неполный отчёт или повреждённая телеметрия.")
+            results.append({"result": result, "source_path": row["source_path"],
+                            "analyzed_at": row["analyzed_at"], "revision": self._report_revision(row)})
+        return results
 
+    def export_progress(self):
+        with self._lock:
+            seen = [dict(r) for r in self.db.execute("SELECT * FROM development_seen ORDER BY seq")]
+            history = [dict(r) for r in self.db.execute("SELECT * FROM practice_history")]
+            return (self.db.total_changes, self.db.execute("PRAGMA data_version").fetchone()[0]), seen, history

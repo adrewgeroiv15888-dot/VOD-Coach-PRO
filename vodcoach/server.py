@@ -97,6 +97,10 @@ class PathReq(BaseModel):
     match_id: str = ""
 
 
+class BundleReq(PathReq):
+    steamid: str | None = None
+
+
 class Map3DReq(BaseModel):
     map_name: str
     game_path: str = ""
@@ -1364,10 +1368,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         return store.development(steamid)
 
     @app.post("/api/development/{steamid}/complete/{task_id}")
-    def complete_practice(steamid: str, task_id: str):
-        if not store.complete_practice(steamid, task_id):
-            raise HTTPException(409, "Выборка изменилась. Обнови план тренировки.")
-        return {"completed": True}
+    def complete_practice(steamid: str, task_id: str, snapshot: str | None = None, verify_only: bool = False):
+        if not store.complete_practice(steamid, task_id, snapshot, verify_only):
+            raise HTTPException(409, "Эпизоды не подтверждены или отчёт изменился. Обнови план и проверь исходный DEM.")
+        return {"completed": not verify_only, "verified": True}
 
     @app.get("/api/development/{steamid}/proof/{match_id}")
     def development_proof(steamid: str, match_id: str, revision: str, kind: str, round_number: int, tick: int):
@@ -1543,14 +1547,17 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             raise HTTPException(503, "Полный разбор демки не выполнен.")
 
     @app.post("/api/export")
-    def export(req: PathReq):
-        return {"exported": export_bundle(store, req.path)}
+    def export(req: BundleReq):
+        try:
+            return {"exported": export_bundle(store, req.path, req.steamid)}
+        except (ValueError, OSError, TypeError) as e:
+            raise HTTPException(400, str(e)) from e
 
     @app.post("/api/import")
-    def imp(req: PathReq):
+    def imp(req: BundleReq):
         try:
-            return {"imported": import_bundle(store, req.path)}
-        except (ValueError, OSError) as e:
-            raise HTTPException(400, str(e))
+            return {"imported": import_bundle(store, req.path, req.steamid)}
+        except (ValueError, OSError, TypeError) as e:
+            raise HTTPException(400, str(e)) from e
 
     return app

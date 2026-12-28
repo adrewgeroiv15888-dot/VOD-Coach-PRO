@@ -1,32 +1,59 @@
 """Versioned local export/import bundles. No cloud backend is implemented."""
+
 from __future__ import annotations
 
 import json
+import math
 import os
+import re
+import tempfile
+import time
 from pathlib import Path
 
+from .development import project
+from .practice import DRILLS
 from .store import Store
 
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
 MAX_BUNDLE_BYTES = 512 * 1024 * 1024
 MAX_BUNDLE_ANALYSES = 100_000
 
 
-def export_bundle(store: Store, path: str | Path) -> int:
+def export_bundle(store: Store, path: str | Path, steamid: str | None = None) -> int:
     target = Path(path).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
-    rows = store.export_rows()
-    data = {"version": BUNDLE_VERSION, "analyses": rows}
+    marker, seen, history = store.export_progress()
+    rows = store.export_rows(steamid) if steamid else store.export_rows()
+    if marker != store.export_progress()[0]:
+        raise ValueError("История изменилась во время экспорта. Повторите экспорт.")
+    if steamid:
+        rows = [r for r in rows if r["result"]["steamid"] == steamid]
+        seen = [r for r in seen if r["steamid"] == steamid]
+        history = [r for r in history if r["steamid"] == steamid]
+    for row in history:
+        payload = json.loads(row["payload"])
+        payload.setdefault("steamid", row["steamid"])
+        row["payload"] = json.dumps(payload, ensure_ascii=False)
+    data = {
+        "version": BUNDLE_VERSION,
+        "analyses": rows,
+        "seen": seen,
+        "practice": history,
+    }
     temporary = target.with_name(target.name + f".{os.getpid()}.tmp")
     try:
         temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        if temporary.stat().st_size > MAX_BUNDLE_BYTES:
+            raise ValueError(
+                "Бандл больше 512 MiB. Используйте резервную копию профиля."
+            )
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
     return len(rows)
 
 
-def import_bundle(store: Store, path: str | Path) -> int:
+def import_bundle(store: Store, path: str | Path, steamid: str | None = None) -> int:
     source = Path(path).expanduser()
     if not source.is_file():
         raise ValueError("Файл бандла не найден")
@@ -38,11 +65,16 @@ def import_bundle(store: Store, path: str | Path) -> int:
         raise ValueError(f"Файл бандла содержит некорректный JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise TypeError("Корень бандла должен быть JSON-объектом")
-    if data.get("version") != BUNDLE_VERSION:
+    if type(data.get("version")) is not int or data.get("version") not in (
+        1,
+        BUNDLE_VERSION,
+    ):
         raise ValueError(f"Неподдерживаемая версия бандла: {data.get('version')}")
     analyses = data.get("analyses")
     if not isinstance(analyses, list) or len(analyses) > MAX_BUNDLE_ANALYSES:
-        raise ValueError(f"Поле analyses должно быть списком не более {MAX_BUNDLE_ANALYSES} записей")
+        raise ValueError(
+            f"Поле analyses должно быть списком не более {MAX_BUNDLE_ANALYSES} записей"
+        )
     # Validate the entire bundle before writing anything, so malformed input cannot
     # leave a partially imported archive.
     validated = []
@@ -50,18 +82,203 @@ def import_bundle(store: Store, path: str | Path) -> int:
         if not isinstance(row, dict) or not isinstance(row.get("result"), dict):
             raise TypeError(f"Некорректная запись analyses[{index}]")
         result = row["result"]
-        if not all(isinstance(result.get(key), str) and result.get(key) for key in ("match_id", "steamid", "map_name", "player_name", "role_used")):
-            raise ValueError(f"В analyses[{index}].result отсутствуют обязательные строковые поля")
-        if not isinstance(result.get("team_analysis"), bool) or not isinstance(result.get("findings"), list):
-            raise TypeError(f"В analyses[{index}].result некорректны team_analysis/findings")
+        if not all(
+            isinstance(result.get(key), str) and result.get(key)
+            for key in ("match_id", "steamid", "map_name", "player_name", "role_used")
+        ):
+            raise ValueError(
+                f"В analyses[{index}].result отсутствуют обязательные строковые поля"
+            )
+        if not isinstance(result.get("team_analysis"), bool) or not isinstance(
+            result.get("findings"), list
+        ):
+            raise TypeError(
+                f"В analyses[{index}].result некорректны team_analysis/findings"
+            )
         for finding_index, finding in enumerate(result["findings"]):
             required_finding = ("key", "level", "confidence", "is_issue", "severity")
-            if not isinstance(finding, dict) or any(key not in finding for key in required_finding):
-                raise ValueError(f"В analyses[{index}].result.findings[{finding_index}] отсутствуют обязательные поля")
+            if not isinstance(finding, dict) or any(
+                key not in finding for key in required_finding
+            ):
+                raise ValueError(
+                    f"В analyses[{index}].result.findings[{finding_index}] отсутствуют обязательные поля"
+                )
         source_path = row.get("source_path", "")
         if not isinstance(source_path, str):
             raise TypeError(f"В analyses[{index}].source_path должен быть строкой")
-        validated.append((result, source_path))
-    for result, source_path in validated:
-        store.save(result, source_path)
+        if any(k.startswith("_telemetry") for k in result):
+            raise ValueError("Недопустимая внешняя ссылка на телеметрию")
+        if steamid and result["steamid"] != steamid:
+            continue
+        validated.append((result, source_path, row))
+    if not isinstance(store, Store):
+        for result, source_path, _ in validated:
+            store.save(result, source_path)
+        return len(validated)
+    seen, history = (
+        (data.get("seen"), data.get("practice")) if data["version"] == 2 else ([], [])
+    )
+    if not isinstance(seen, list) or not isinstance(history, list):
+        raise TypeError("Повреждён журнал развития")
+    try:
+        _restore(store, validated, seen, history, steamid, data["version"])
+    except (KeyError, AttributeError, IndexError, OverflowError) as exc:
+        raise ValueError("Некорректная запись журнала развития") from exc
     return len(validated)
+
+
+def _restore(store, validated, seen, history, steamid, version):
+    """Stage on the destination volume. Publish rows together, never replace local reports."""
+    ledger = {}
+    last = 0
+    for row in seen:
+        sid, mid, seq = row["steamid"], row["match_id"], row["seq"]
+        if steamid and steamid != sid:
+            continue
+        if (
+            not all(isinstance(v, str) and v for v in (sid, mid))
+            or type(seq) is not int
+            or seq <= last
+            or (sid, mid) in ledger
+        ):
+            raise ValueError("Неверный порядок первого импорта")
+        ledger[sid, mid] = last = seq
+    with tempfile.TemporaryDirectory(dir=store.telemetry_dir) as folder:
+        stage = Store(Path(folder) / "transfer.sqlite")
+        originals = {}
+        try:
+            for result, source_path, record in validated:
+                key = result["steamid"], result["match_id"]
+                if key in originals or (version == 2 and key not in ledger):
+                    raise ValueError("Дубликат или нет записи первого импорта")
+                originals[key] = record
+                stage.save(result, source_path)
+                date = record.get("analyzed_at", time.time())
+                if type(date) not in (float, int) or not math.isfinite(date):
+                    raise ValueError("Нет времени анализа")
+                with stage.db:
+                    stage.db.execute(
+                        "UPDATE analyses SET analyzed_at=? WHERE steamid=? AND match_id=?",
+                        (date, *key),
+                    )
+            rows = stage.db.execute("SELECT * FROM analyses").fetchall()
+            findings = stage.db.execute("SELECT * FROM findings").fetchall()
+            for row in rows:
+                key = row["steamid"], row["match_id"]
+                originals[key]["new_revision"] = store._report_revision(row)
+            entries = []
+            for row in history:
+                if steamid and steamid != row["steamid"]:
+                    continue
+                entries.append(_entry(row, ledger, originals))
+        finally:
+            stage.close()
+        moved = []
+        try:
+            with store._lock, store.db:
+                db = store.db
+                db.execute("BEGIN IMMEDIATE")
+                for key in originals:
+                    if db.execute(
+                        "SELECT 1 FROM analyses WHERE steamid=? AND match_id=?", key
+                    ).fetchone():
+                        raise ValueError(
+                            "Матч уже есть в профиле. Данные не перезаписаны."
+                        )
+                base = db.execute(
+                    "SELECT coalesce(max(seq),0) FROM development_seen"
+                ).fetchone()[0]
+                for key, seq in ledger.items():
+                    if db.execute(
+                        "SELECT 1 FROM development_seen WHERE steamid=? AND match_id=?",
+                        key,
+                    ).fetchone():
+                        raise ValueError("Конфликт истории первого импорта")
+                    db.execute(
+                        "INSERT INTO development_seen VALUES (?,?,?)",
+                        (base + seq, *key),
+                    )
+                for key in originals:
+                    db.execute(
+                        "INSERT OR IGNORE INTO development_seen(steamid,match_id) VALUES(?,?)",
+                        key,
+                    )
+                for sid, task, date, cutoff, payload in entries:
+                    if db.execute(
+                        "SELECT 1 FROM practice_history WHERE steamid=? AND task=?",
+                        (sid, task),
+                    ).fetchone():
+                        raise ValueError("Занятие уже существует")
+                    db.execute(
+                        "INSERT INTO practice_history VALUES (?,?,?,?,?)",
+                        (sid, task, date, base + cutoff, payload),
+                    )
+                db.executemany("INSERT INTO analyses VALUES(?,?,?,?,?,?,?,?,?)", rows)
+                db.executemany("INSERT INTO findings VALUES(?,?,?,?,?,?,?,?)", findings)
+                for path in stage.telemetry_dir.iterdir():
+                    target = store.telemetry_dir / path.name
+                    if target.exists():
+                        raise ValueError("Конфликт архивов телеметрии")
+                    path.rename(target)
+                    moved.append(target)
+        except Exception:
+            for path in moved:
+                path.unlink(missing_ok=True)
+            raise
+
+
+def _entry(row, ledger, originals):
+    sid, task, date, cutoff = (
+        row["steamid"],
+        row["task"],
+        row["completed"],
+        row["cutoff"],
+    )
+    plan = json.loads(row["payload"])
+    counts = plan["baseline"]
+    if (
+        not re.fullmatch("[a-f0-9]{64}", task)
+        or sid != plan["steamid"]
+        or task != plan["id"]
+        or type(cutoff) is not int
+        or type(date) not in (int, float)
+        or not math.isfinite(date)
+        or plan["side"] not in ("CT", "T")
+        or len(plan["proofs"]) != 2
+        or len({e["match_id"] for e in plan["proofs"]}) != 2
+        or not all(
+            type(counts[k]) is int for k in ("hits", "total", "matches", "affected")
+        )
+        or not 2 <= counts["affected"] <= counts["matches"] <= counts["total"]
+        or not counts["affected"] <= counts["hits"] <= counts["total"]
+    ):
+        raise ValueError("Некорректная отметка занятия")
+    goal, metric, minutes, exercise = DRILLS[plan["kind"]]
+    plan.update(goal=goal, metric=metric, minutes=minutes, exercise=exercise, done=True)
+    for e in plan["proofs"]:
+        key = sid, e["match_id"]
+        if (
+            ledger[key] > cutoff
+            or e["kind"] != plan["kind"]
+            or e["side"] != plan["side"]
+        ):
+            raise ValueError("Некорректная привязка занятия к профилю")
+        record = originals.get(key)
+        if not record or record["revision"] != e["revision"]:
+            e["revision"] = None
+            continue
+        result = record["result"]
+        if (
+            result["map_name"] != plan["map"]
+            or result["role_used"] != plan["role"]
+            or not any(
+                all(x[k] == e[k] for k in ("round", "tick", "kind", "side"))
+                for x in project(result)["evidence"]
+            )
+        ):
+            raise ValueError("Нет подтверждающего эпизода")
+        e["revision"] = record["new_revision"]
+    cutoff = max(
+        seq for (owner, _), seq in ledger.items() if owner == sid and seq <= cutoff
+    )
+    return sid, task, date, cutoff, json.dumps(plan, ensure_ascii=False)

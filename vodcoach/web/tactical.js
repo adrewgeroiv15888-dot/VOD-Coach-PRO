@@ -1493,7 +1493,7 @@
       }).join("");
       return box((i+1)+". "+p.goal+" · "+p.side+" · "+p.minutes+" мин",
         note(why)+links+"<p>"+esc(p.exercise)+"</p>"+note("Критерий · снизить долю «"+p.metric+"».")+
-        (p.done ? note("Занятие отмечено в истории.") : row('<button data-complete-drill="'+esc(p.id)+'">Отметить выполнение</button>',"<output></output>")));
+        (p.done ? note("Занятие отмечено в истории.") : row('<button data-complete-drill="'+esc(p.id)+'" data-snapshot="'+esc(p.snapshot)+'" data-pending="'+Number(p.pending)+'">'+(p.pending?"Эпизоды не проверены · проверить оба":"Отметить выполнение")+'</button>',"<output></output>")));
     });
     const history = series.history.map(p=>{
       const verdict = p.after.matches<2 ? "Для оценки нужны два новых сопоставимых матча." :
@@ -1511,7 +1511,16 @@
     const current=analysis,sid=selected;
     button.disabled=true;
     try {
-      await api("/api/development/"+encodeURIComponent(sid)+"/complete/"+button.dataset.completeDrill,{method:"POST"});
+      const verify=button.dataset.pending==="1";
+      const query=new URLSearchParams({snapshot:button.dataset.snapshot,verify_only:verify});
+      await api("/api/development/"+encodeURIComponent(sid)+"/complete/"+button.dataset.completeDrill+"?"+query,{method:"POST"});
+      if(verify){
+        button.dataset.pending="0";
+        button.textContent="Оба эпизода проверены · отметить выполнение";
+        button.parentElement.querySelector("output").textContent="";
+        button.disabled=false;
+        return;
+      }
       if(current===analysis && selected===sid) loadSeries();
     } catch (e) {
       button.disabled=false;
