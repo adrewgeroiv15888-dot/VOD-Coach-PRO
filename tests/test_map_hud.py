@@ -153,7 +153,7 @@ assert.equal(reset,1);
 frame.contentDocument=null;
 returnFromViewer();
 assert.equal(reset,2);
-""", text=True, check=True, timeout=10)
+""", text=True, encoding="utf-8", check=True, timeout=10)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
@@ -171,7 +171,7 @@ const all=[row(7,30),...later,...initial,row(5,40),row(8,40,"spectator")];
 assert.deepEqual(openingRoster(all,35).map(x=>x.steamid),[1,2,3,4,5]);
 assert.deepEqual(frameRoster(later).map(x=>x.steamid),[2,3,4,5,6]);
 assert.equal(frameRoster([...later,row(7,80)]).length,6);
-""", text=True, check=True, timeout=10)
+""", text=True, encoding="utf-8", check=True, timeout=10)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
@@ -218,4 +218,4 @@ let analysis={steamid:'a',players:{a:{name:'Alpha'}},personal_stats:{kd:0.5,kill
  assert.equal($('#hudMatches').textContent,2);
  assert.match($('#hudRecentMatches').innerHTML,/de_mirage/);
 })().catch(err=>{console.error(err);process.exitCode=1});
-""", text=True, check=True, timeout=10)
+""", text=True, encoding="utf-8", check=True, timeout=10)
