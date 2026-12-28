@@ -48,3 +48,20 @@ assert.equal(roundTimeLabel(a,41,4104),"01:01");
 assert.equal(roundTimeLabel(a,42,4104),"—");
 assert.equal(roundTimeLabel(a,41,9001),"—");
 """)
+
+
+def test_coincident_radar_points_keep_anchors_and_separate_labels():
+    run(section("function radarPlacements", "function drawLiveRadar", HTML) + """
+const points=Array.from({length:10},(_,i)=>({id:String(i),x:115,y:115,name:"long-player-name"}));
+const rows=radarPlacements(points,230,230);
+assert.deepEqual(rows,radarPlacements([...points].reverse(),230,230));
+for (const [i,r] of rows.entries()){
+ assert.equal(r.x,115);assert.equal(r.y,115);
+ const a=r.label;
+ assert.ok(a && a.x>=0 && a.y>=0 && a.x+a.w<=230 && a.y+a.h<=230);
+ for(const {label:b} of rows.slice(0,i))
+   assert.ok(a.x+a.w<=b.x || b.x+b.w<=a.x || a.y+a.h<=b.y || b.y+b.h<=a.y);
+}
+""")
+    draw = section("function drawMapSingle", '$("#resetReplayZoom").onclick', HTML)
+    assert draw.index("radar-death") < draw.index("drawLiveRadar(")
