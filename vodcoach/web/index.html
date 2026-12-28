@@ -846,12 +846,12 @@ let nextReviewVersion=0;
 function reviewKey(){
  if(analysis&&!reviewVersions.has(analysis))reviewVersions.set(analysis,++nextReviewVersion);
  const {kills,deaths,assists,kd,adr}=analysis?.personal_stats||{};
- return JSON.stringify([reviewVersions.get(analysis),episodeKey(),analysis?.analysis_version,kills,deaths,assists,kd,adr,analysis?.player_stats?.[selected],analysis?.role_used,analysis?window.tactical?.roundRoles?.():{}]);
+ return JSON.stringify([reviewVersions.get(analysis),episodeKey(),analysis?.analysis_version,kills,deaths,assists,kd,adr,analysis?.player_stats?.[selected],analysis?.role_used,analysis?window.tactical?.roundRoles?.():{},analysis?window.tactical?.weaponRoles?.():{}]);
 }
 function renderCoachEpisodes(){
  const host=$("#coachEpisodes"),results=episodeResults.get(reviewKey());
  if(!host)return;
- host.innerHTML=results?.size?[...results.values()].join(""):'В «Ключевых моментах» выбери эпизод и нажми «Разобрать с AI». Здесь появятся ответы для выбранного игрока.';
+ host.innerHTML=results?.size?[...results.values()].join(""):'Дополнительный разбор отдельных эпизодов доступен в «Ключевых моментах» по запросу.';
  host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>coach3D(b.dataset.round,b.dataset.coachEpisodeTick));
  host.querySelectorAll("[data-coach-flat]").forEach(b=>b.onclick=()=>jump2D({round:b.dataset.round,tick:b.dataset.coachFlat},selected,true));
 }
@@ -890,7 +890,7 @@ async function reviewMoment(item,button){
      active:activeSmoke(analysis,Number(item.round),Number(item.tick)).map(s=>({tick:s.tick,end:s.estimated_end,end_source:s.end_source||"estimate"}))},
     flash_event:flashAt(analysis,Number(item.round),Number(item.tick),sid),
     flash_samples:position_samples.filter(p=>p.flash_active===true).map(p=>p.tick),
-    telemetry_status:analysis.timeline?.status||"unknown",observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||analysis.role_used,player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
+    telemetry_status:analysis.timeline?.status||"unknown",observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||"unknown",weapon_role:window.tactical.weaponRoles()[item.round]||"unknown",round_observations:analysis.local_coach?.rounds?.[item.round]||{},player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
     before_contact:before.filter(s=>s.tick===before.at(-1)?.tick),buy:analysis.item_events?.find(e=>e.round==item.round&&String(e.fields?.steamid)===sid)?.fields},
    grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
    evidence:round_kills.filter(k=>k.tick===Number(item.tick)&&[String(k.attacker),String(k.victim)].includes(sid))
@@ -1299,7 +1299,7 @@ function renderCoachAnswer(r){
  const p=document.createElement("p");const v=r.coverage||{};p.textContent="Урон: "+(v.damage_events??"—")+" · Бомба: "+(v.bomb_events??"—")+" · Ослепления: "+(v.blind_events??"—")+" · Чат: "+(v.chat_events??"—")+" · События: "+(v.raw_events??"—")+" · Предметы: "+(v.item_events??"—")+" · Позиции: "+(v.position_samples??"—")+" · Пакеты: "+(v.batches??"—");meta.append(p);host.append(meta);
 }
 $("#coachBtn").onclick=async()=>{if(!analysis)return $("#coachOutput").textContent="Сначала запусти анализ демки.";$("#coachBtn").disabled=true;$("#coachState").textContent="Анализирует…";$("#coachOutput").textContent="Проверяю события игрока и кэш. Повторные платные запросы автоматически не запускаются; при ошибке будет показана причина.";try{const current=analysis,identity=reviewKey();
- const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{match_id:current.match_id,steamid:String(selected),analysis_version:current.analysis_version,personal_stats:current.personal_stats,kills:current.kills,structured_review:true,round_roles:window.tactical.roundRoles(),question:$("#coachQuery").value.trim()}}});
+ const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{match_id:current.match_id,steamid:String(selected),analysis_version:current.analysis_version,personal_stats:current.personal_stats,kills:current.kills,structured_review:true,round_roles:window.tactical.roundRoles(),weapon_roles:window.tactical.weaponRoles(),question:$("#coachQuery").value.trim()}}});
  if(current!==analysis||identity!==reviewKey()){$("#coachState").textContent="Матч или роль изменились";$("#coachOutput").textContent="Запусти разбор текущего матча.";return}
  renderCoachAnswer(r);
  for(const d of r.episodes||[]){

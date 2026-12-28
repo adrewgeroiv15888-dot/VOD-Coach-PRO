@@ -198,3 +198,51 @@ def test_strict_exercise_pairs():
     assert llm._review_parts(
         '{"text":"review","priorities":["angle","cover"],"references":[1,0]}', 2
     )[1:] == (["angle", "cover"], [1, 0])
+
+
+def test_local_plan_keeps_awp_and_rotation_separate_and_scoped():
+    data = report()
+    data["tick_rate"] = 5
+    data["rounds"][0].update(freeze_end_tick=20, player_side="CT")
+    data["shot_events"] = [
+        {"event": "weapon_fire", "round": 1, "tick": t, "fields": {"weapon": "awp", "steamid": sid}}
+        for t, sid in ((12, "1"), (22, "2"), (35, "1"))
+    ]
+    data["bomb_events"] = [{"event_type": "planted", "round": 1, "tick": 30}]
+    data["map_snapshots"] = [
+        {"round": 1, "tick": t, "is_alive": True, "steamid": "1", "side": "CT", "x": x, "y": 2}
+        for t, x in [(30, 0), (70, 1000)]
+    ]
+    data["kills"][1].update(attacker="1", victim="2", is_duel=True)
+    view = coach_evidence.desktop_report(data)
+    assert "local_coach" not in data
+    plan = view["local_coach"]
+    assert [(e["index"], e["player"], e["tick"]) for e in plan["steps"]] == [(1, "1", 40)]
+    row = plan["rounds"]["1"]
+    assert row["weapon"]["name"] == "awp" and row["weapon"]["index"] == 2
+    assert row["position"]["hypothesis"] == "rotator" and row["position"]["distance"] == 1000
+    data["map_snapshots"][1]["is_alive"] = False
+    assert "position" not in coach_evidence.round_evidence(data)["1"]
+    for weapon in ("ak-47", "galil ar", "m4a4"):
+        data["shot_events"][2]["fields"]["weapon"] = weapon
+        assert coach_evidence.round_evidence(data)["1"]["weapon"]["name"] == weapon
+    data["timeline"] = {"status": "partial"}
+    assert coach_evidence.round_evidence(data) == {}
+    data["kills"][1]["tick"] = 99
+    assert coach_evidence.desktop_report(data)["local_coach"]["steps"] == []
+
+
+def test_opening_local_coach_never_invokes_provider(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    store = Store(tmp_path / "view.db")
+    data = report()
+    store.save(data)
+    monkeypatch.setattr(llm, "_cloud_text", lambda *a: (_ for _ in ()).throw(AssertionError()))
+    with TestClient(server.create_app(store)) as c:
+        result = c.get("/api/analyses/m/1").json()
+        assert result["local_coach"]["steps"][0]["source"] == "kills"
+        assert "local_coach" not in store.get("m", "1")
+        assert c.get("/api/analyses/m/2").status_code == 404
+        payload = {"match_id": "m", "steamid": "1", "structured_review": True,
+                   "weapon_roles": {"1": "rotator"}}
+        assert c.post("/api/explain-demo", json={"analysis": payload}).status_code == 422

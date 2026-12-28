@@ -1347,7 +1347,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             result = store.get(meta.get("match_id", ""), meta.get("steamid", ""))
             if result is None:
                 raise HTTPException(500, "Сохранённый результат анализа не найден в локальном хранилище")
-            return JSONResponse({"result": result})
+            return JSONResponse({"result": coach_evidence.desktop_report(result)})
         return {"result": j["result"]}
 
     @app.post("/api/jobs/{job_id}/cancel")
@@ -1384,7 +1384,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         report = store.development_proof(steamid, match_id, revision, kind, round_number, tick)
         if not report:
             raise HTTPException(409, "Эпизод изменился или телеметрия повреждена. Обнови выборку и проверь DEM.")
-        return JSONResponse(report)
+        return JSONResponse(coach_evidence.desktop_report(report))
 
     @app.get("/api/analyses")
     def analyses():
@@ -1401,7 +1401,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         r = store.get(match_id, steamid)
         if not r:
             raise HTTPException(404, "not found")
-        return JSONResponse(r)
+        return JSONResponse(coach_evidence.desktop_report(r))
 
     @app.post("/api/analyses/{match_id}/{steamid}/tactics")
     def refresh_tactics(match_id: str, steamid: str, cache_key: str):
@@ -1515,7 +1515,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                         raise HTTPException(409, "Отчёт устарел. Открой его заново из истории.")
                 source = {**saved, "structured_review": True,
                           "question": str(source.get("question", ""))[:400],
-                          "round_roles": source.get("round_roles", {})}
+                          "round_roles": source.get("round_roles", {}),
+                          "weapon_roles": source.get("weapon_roles", {}),
+                          "round_observations": coach_evidence.round_evidence(saved)}
             assignments = source.get("round_roles", {})
             valid_rounds = {str(r["round"]) for r in source.get("rounds", []) if isinstance(r, dict) and "round" in r}
             valid_roles = {role.value for role in Role if role != Role.AUTO}
@@ -1524,6 +1526,11 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 for n, role in assignments.items()
             ):
                 raise HTTPException(422, "Проверь номера раундов и роли")
+            weapon_roles = source.get("weapon_roles", {})
+            if not isinstance(weapon_roles, dict) or any(
+                n not in valid_rounds or role not in ("awper", "rifler") for n, role in weapon_roles.items()
+            ):
+                raise HTTPException(422, "Проверь оружейные роли раундов")
             if structured and (coach_evidence.partial(source) or not coach_evidence.events(source)):
                 return coach_evidence.fallback(source, "Недостаточно телеметрии. Проверь исходный DEM.")
             analysis_payload = attach_shared_examples(source, sync=False)

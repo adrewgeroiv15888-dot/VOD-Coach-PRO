@@ -876,7 +876,7 @@
   function roundTimeLabel(a, number, tick) {
     const r=a.rounds.find(x=>x.round===number),rate=a.tick_rate,live=r?.freeze_end_tick;
     if(!Number.isFinite(tick)||!Number.isFinite(rate)||rate<=0||!Number.isFinite(live)||
-       !Number.isFinite(r.start_tick)||live<r.start_tick||tick<r.start_tick||tick>r.end_tick)return "—";
+       !Number.isFinite(r.end_tick)||live>r.end_tick||!Number.isFinite(r.start_tick)||live<r.start_tick||tick<r.start_tick||tick>r.end_tick)return "—";
     const freeze=tick<live, seconds=freeze?Math.ceil((live-tick)/rate):Math.floor((tick-live)/rate);
     return (freeze?"Заморозка −":"")+[Math.floor(seconds/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":");
   }
@@ -1070,7 +1070,7 @@
     try {
       const data = JSON.parse(localStorage.getItem(roleKey()) || "{}");
       return Object.fromEntries(
-        Object.entries(data).filter(([k, v]) => /^(CT|T|R\d+)$/.test(k) && Object.hasOwn(roleNames, v)),
+        Object.entries(data).filter(([k, v]) => /^(CT|T|[RW]\d+)$/.test(k) && Object.hasOwn(roleNames, v)),
       );
     } catch {
       return {};
@@ -1081,26 +1081,59 @@
       result = {};
     for (const rd of analysis.rounds) {
       const value = choices["R" + rd.round] || choices[rd.player_side];
-      if (value) result[rd.round] = value;
+      if (value && !["awper","rifler"].includes(value)) result[rd.round] = value;
     }
     return result;
   }
+  function weaponRoles() {
+    const choices=savedRoles(),result={};
+    for(const rd of analysis.rounds){
+      const value=choices["W"+rd.round]||choices["R"+rd.round]||choices[rd.player_side];
+      if(["awper","rifler"].includes(value))result[rd.round]=value;
+    }
+    return result;
+  }
+  function roundFacts(n) {
+    const {weapon,position}=analysis.local_coach?.rounds?.[n]||{};
+    const time=t=>roundTimeLabel(analysis,n,t);
+    const gun=weapon?`${weapon.name==="awp"?"AWP":"Винтовка"} · выстрел ${weapon.name} в ${time(weapon.tick)}`:"Оружие роли неизвестно";
+    const place=position?`Возможна ротация CT. За ≈8 с после установки смещение по карте ${position.distance} ед. (${time(position.start)}–${time(position.end)}).`:"Позиционная функция неизвестна";
+    return note(gun)+note(place);
+  }
   function roleControls() {
-    const choices = savedRoles();
-    const control = (scope, label, inherited) =>
-      `<label>${esc(label)} <select data-assignment="${esc(scope)}"><option value="">По умолчанию · ${esc(roleNames[inherited] || inherited || "—")}</option>${Object.entries(
-        roleNames,
-      )
-        .map(([v, name]) => `<option value="${v}" ${choices[scope] === v ? "selected" : ""}>${name}</option>`)
-        .join("")}</select></label>`;
-    return box(
-      "Роли для AI-разбора",
-      row(...["CT", "T"].map((side) => control(side, side, analysis.role_used))) +
-        `<details id="round-roles" class="trend-proof"><summary>Роли по раундам · ${analysis.rounds.filter((rd) => choices["R" + rd.round]).length} вручную</summary><div class="role-grid">${analysis.rounds.map((rd) => control("R" + rd.round, "R" + rd.round + " · " + (rd.player_side || "—"), choices[rd.player_side] || analysis.role_used)).join("")}</div></details>` +
-        note(
-          "Роль раунда имеет приоритет над ролью стороны и матча. Выбор сохраняется на этом устройстве. Статистика DEM не меняется.",
-        ),
-    );
+    const choices=savedRoles(),weapons=weaponRoles();
+    const control=(scope,label,inherited,gun=false)=>
+      `<label>${esc(label)} <select data-assignment="${esc(scope)}"><option value="">${esc(roleNames[inherited]||"Авто")}</option>${Object.entries(roleNames)
+        .filter(([v])=>["awper","rifler"].includes(v)===gun)
+        .map(([v,name])=>`<option value="${v}" ${(gun?weapons[scope.slice(1)]:choices[scope])===v?"selected":""}>${name}</option>`).join("")}</select></label>`;
+    return box("Роли по раундам",
+      note("Оружие и позиция независимы. Выстрел подтверждает использование оружия. Перемещение даёт только гипотезу. Ручные поправки сохраняются локально.")+
+      `<details id="round-roles" class="trend-proof"><summary>Основания и поправки · ${analysis.rounds.length} раундов</summary>`+
+      row(...["CT","T"].map(side=>control(side,"Позиция · "+side)))+
+      '<div class="role-grid">'+analysis.rounds.map(rd=>
+        `<section class="evidence"><b>R${rd.round} · ${esc(rd.player_side||"—")}</b>${roundFacts(rd.round)}
+        ${control("W"+rd.round,"Оружие",null,true)}${control("R"+rd.round,"Функция",choices[rd.player_side])}</section>`).join("")+"</div></details>");
+  }
+  function verifiedStep(i) {
+    const step=analysis.local_coach?.steps?.[i],k=analysis.kills?.[step?.index];
+    if(!k||step.source!=="kills"||step.player!==String(selected)||step.player!==String(analysis.steamid)||
+       k.round!==step.round||k.tick!==step.tick||!Number.isInteger(step.tick)||
+       String(step.action==="kill"?k.attacker:k.victim)!==step.player)return null;
+    return analysis.rounds.some(r=>r.round===step.round&&r.start_tick<=step.tick&&step.tick<=r.end_tick)?step:null;
+  }
+  function localSteps(){
+    const plan=analysis.local_coach;
+    const steps=(plan?.steps||[]).map((_,i)=>{
+      const step=verifiedStep(i);
+      if(!step)return "";
+      const action=step.action==="kill"?"Фраг":"Гибель";
+      const effect=step.through_smoke===true?" · через дым по DEM":step.flash===true?" · стрелявший ослеплён по DEM":"";
+      return `<article class="evidence"><b>R${step.round} · ${roundTimeLabel(analysis,step.round,step.tick)} · ${action}${effect}</b>
+        <p>${esc(step.exercise)}</p><button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
+    }).join("");
+    return box("Что тренировать · локально",timelineWarning(analysis)+
+      (steps?grid(steps)+note("Выборка событий DEM без вызова AI. Видимость и намерения не установлены."):
+      note("Нет подтверждённых эпизодов выбранного игрока. Проверь отчёт и телеметрию.")));
   }
   document.addEventListener("change", (e) => {
     const scope = e.target.dataset.assignment;
@@ -1132,7 +1165,7 @@
         count(scored, (r) => r.won),
         scored.length,
       )}<div><small>Доля выигранных раундов · ${esc(analysis.map_name)}</small><strong>${esc(analysis.player_name)}</strong>${go("episodes", "Ключевые эпизоды ↗")}</div></div>` +
-      grid(
+      localSteps() + grid(
         box(
           "Результат игрока",
           metrics({ "K/D": p.kd, ADR: p.adr, "Первые дуэли": p.opening?.wins }) + go("profile"),
@@ -1941,6 +1974,13 @@
         .then(() => (out.textContent = "Сохранено локально"))
         .catch((e) => (out.textContent = e.message));
     }
+    if (b.dataset.localStep !== undefined) {
+      const step=verifiedStep(Number(b.dataset.localStep));
+      if(!step)return;
+      if(b.dataset.spatial)coach3D(step.round,step.tick);
+      else jump2D(step,step.player,true);
+      return;
+    }
     if (b.dataset.tactic !== undefined) {
       const e = analysis.tactical_episodes[Number(b.dataset.tactic)];
       if (!e || String(e.player) !== String(selected)) return;
@@ -2016,6 +2056,6 @@
       }
     }
   });
-  window.tactical = { loadout, radarInventory, roundRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   route("review");
 })();

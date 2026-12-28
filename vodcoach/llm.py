@@ -762,6 +762,16 @@ def prepare_demo(analysis: dict, model: str):
             "разобранных эпизодов из evidence с нуля, пустой при их отсутствии. Используй выбранную роль. "
             "Отделяй факты от гипотез. Не выдумывай видимость, намерения, связь или движение мыши."
         )
+        if analysis.get("weapon_roles") or analysis.get("round_observations"):
+            payload["system"] += (
+                " weapon_roles — ручная оружейная роль, независимая от позиции. "
+                "round_observations — оружие выстрела и гипотезы перемещения. "
+                "Не считай перемещение доказательством назначения или намерения."
+            )
+            payload["prompt"] += "\n" + json.dumps({
+                "weapon_roles": analysis.get("weapon_roles", {}),
+                "round_observations": analysis.get("round_observations", {}),
+            }, ensure_ascii=False)
         if analysis.get("round_roles"):
             payload["system"] += (
                 " В round_roles указаны заданные пользователем роли по номерам раундов. "

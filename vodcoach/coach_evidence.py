@@ -227,3 +227,98 @@ def matches_moment(report, finding):
         for key in ("observations", "postplants", "decisions", "error_timeline")
         for e in report.get(key) or []
     )
+
+
+def round_evidence(report):
+    """Weapon use and positional hypotheses are independent, per live round."""
+    import math
+
+    if partial(report):
+        return {}
+    sid = str(report.get("steamid") or "")
+    if not sid or sid == "0":
+        return {}
+    result = {}
+    rounds = {}
+    for rd in report.get("rounds") or []:
+        if not isinstance(rd, dict):
+            continue
+        n, start, live, end = (rd.get(k) for k in ("round", "start_tick", "freeze_end_tick", "end_tick"))
+        if all(type(x) is int for x in (n, start, live, end)) and n > 0 and 0 <= start <= live < end:
+            rounds[n] = rd if n not in rounds else None
+
+    def valid(event):
+        if not isinstance(event, dict):
+            return False
+        n, t = event.get("round"), event.get("tick")
+        rd = rounds.get(n) if type(n) is int else None
+        return rd and type(t) is int and rd["freeze_end_tick"] <= t <= rd["end_tick"]
+
+    rifles = {"m4a1", "m4a1_silencer", "ak47", "famas", "galilar", "aug", "sg556",
+              "ak-47", "m4a4", "m4a1-s", "galil ar", "sg 553"}
+    for i, shot in enumerate(report.get("shot_events") or []):
+        if not valid(shot) or shot.get("event") != "weapon_fire":
+            continue
+        fields = shot.get("fields")
+        if not isinstance(fields, dict) or str(fields.get("steamid")) != sid:
+            continue
+        weapon = str(fields.get("weapon")).lower().removeprefix("weapon_")
+        if weapon != "awp" and weapon not in rifles:
+            continue
+        row = result.setdefault(str(shot["round"]), {})
+        if not row.get("weapon") or (weapon == "awp" and row["weapon"]["name"] != "awp"):
+            row["weapon"] = {"name": weapon, "tick": shot["tick"], "source": "shot_events", "index": i}
+
+    # A CT moving a long distance after the plant is a candidate for review,
+    # never proof of a role, destination, or intent.
+    rate = report.get("tick_rate")
+    if type(rate) not in (int, float) or not 1 <= rate <= 1024:
+        return result
+    plants = {}
+    for event in report.get("bomb_events") or []:
+        if valid(event) and event.get("event_type") == "planted":
+            n = event["round"]
+            if rounds[n].get("player_side") == "CT":
+                plants[n] = min(plants.get(n, event["tick"]), event["tick"])
+    if not plants:
+        return result
+    samples = {}
+    for snap in report.get("map_snapshots") or []:
+        if not isinstance(snap, dict) or str(snap.get("steamid")) != sid or not valid(snap):
+            continue
+        n, t = snap["round"], snap["tick"]
+        if n not in plants or snap.get("side") != "CT" or snap.get("is_alive") is not True:
+            continue
+        if not all(type(snap.get(k)) in (int, float) and abs(snap[k]) < 100000 for k in ("x", "y")):
+            continue
+        for offset in (0, 8):
+            target = plants[n] + offset * rate
+            if target - rate / 4 <= t <= target and t > samples.get((n, offset), {}).get("tick", -1):
+                samples[n, offset] = snap
+    for n, plant_tick in plants.items():
+        first, last = samples.get((n, 0)), samples.get((n, 8))
+        if first and last:
+            distance = round(math.hypot(first["x"] - last["x"], first["y"] - last["y"]))
+            if distance >= 800:
+                result.setdefault(str(n), {})["position"] = {
+                    "hypothesis": "rotator", "source": "map_snapshots", "distance": distance,
+                    "start": first["tick"], "end": last["tick"], "plant": plant_tick,
+                }
+    return result
+
+
+def desktop_report(report):
+    """View-only local plan. Never save derived links or request a provider."""
+    if not isinstance(report, dict):
+        return report
+    review = fallback(report, "")
+    steps = []
+    for e in review["episodes"]:
+        k = report["kills"][e["index"]]
+        if k.get("is_duel") is False:
+            continue
+        code = ("utility" if e["through_smoke"] is True or e["flash"] is True
+                else "cover" if e["action"] == "death" else "angle")
+        steps.append({**e, "exercise": CHECKS[code]})
+    return {**report, "local_coach": {"steps": steps, "rounds": round_evidence(report),
+                                      "coverage": review["coverage"], "partial": partial(report)}}

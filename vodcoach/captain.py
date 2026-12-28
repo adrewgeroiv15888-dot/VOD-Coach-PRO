@@ -280,4 +280,6 @@ def register(app, store, pro, library):
         report, event, _ = _resolve(
             store, steamid, Contact(**card["contact"]), card["revision"], full=True
         )
-        return {"report": report, "event": event}
+        from .coach_evidence import desktop_report
+
+        return {"report": desktop_report(report), "event": event}
