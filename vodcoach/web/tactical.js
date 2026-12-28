@@ -200,7 +200,8 @@
     deserteagle: "deagle",
     dualberettas: "elite",
     galilar: "galilar",
-    incendiary: "inferno",
+    incendiary: "inferno", incendiarygrenade:"inferno", incgrenade:"inferno",
+    ppbizon:"bizon", sg553:"sg556", zeusx27:"taser", decoygrenade:"decoy",
     molotov: "inferno",
     smoke: "smokegrenade",
     flash: "flashbang",
@@ -214,6 +215,38 @@
   function gun(w) {
     const key = aliases[normalize(w)] || normalize(w);
     return weapons.has(key) ? `<img class="ti-gun" alt="" src="/3d-viewer/equipment-icons/${key}.svg">` : "";
+  }
+  function equipmentIcon(name, label=name) {
+    const key=aliases[normalize(name)]||normalize(name);
+    if(!weapons.has(key)&&!["armor","armorhelmet","defuser"].includes(key))return esc(label);
+    const file=key==="armorhelmet"?"armor_helmet":key;
+    return `<img class="gear-icon" src="/3d-viewer/equipment-icons/${file}.svg" alt="${esc(label)}" title="${esc(label)}">`;
+  }
+  function armorState(armor, helmet) {
+    if(!Number.isFinite(armor)||armor<0)return ["","Броня неизвестна"];
+    if(!armor)return ["","Без брони"];
+    return helmet===true ? ["armorhelmet","Броня и шлем"] :
+      helmet===false ? ["armor","Броня без шлема"] : ["","Броня есть, шлем неизвестен"];
+  }
+  function radarInventory(p) {
+    const items=String(p.inventory||"").split(",").map(x=>x.trim()).filter(Boolean);
+    const helmet=items.includes("Kevlar + Helmet")?true:items.includes("Kevlar Vest")?false:null;
+    const [key,armor]=armorState(p.armor,helmet);
+    const guns=items.filter(w=>!["Kevlar + Helmet","Kevlar Vest"].includes(w));
+    if(p.active_weapon && !guns.includes(p.active_weapon))guns.unshift(p.active_weapon);
+    const icons=guns.map(w=>equipmentIcon(w));
+    if(p.has_defuser)icons.push(equipmentIcon("defuser","Набор для обезвреживания"));
+    if(p.has_bomb)icons.push(equipmentIcon("c4","C4"));
+    return {armor, badge:key?equipmentIcon(key,armor):"", icons:icons.join("")||"—",
+      title:[armor,...guns].join(" · ")};
+  }
+  function loadout(p) {
+    const [key,armor]=armorState(p.armor,p.helmet);
+    const gear=p.weapons.map(w=>`<span>${equipmentIcon(w)} ${weapons.has(aliases[normalize(w)]||normalize(w))?esc(w):""}</span>`);
+    if(!gear.length)gear.push("Оружие не зафиксировано");
+    gear.push(`<span>${key?equipmentIcon(key,armor):""} ${armor}${p.armor>0?" · "+esc(p.armor):""}</span>`);
+    if(p.kit===true)gear.push(equipmentIcon("defuser","Набор для обезвреживания"));
+    return '<span class="gear-list">'+gear.join(" ")+'</span>';
   }
   function arsenal(id) {
     const stats = new Map();
@@ -1912,7 +1945,7 @@
       const e = analysis.tactical_episodes[Number(b.dataset.tactic)];
       if (!e || String(e.player) !== String(selected)) return;
       if (b.dataset.spatial) openRoundReplay(e.tick, e.round, e.player, e);
-      else jump2D(e, e.player);
+      else jump2D(e, e.player, true);
       return;
     }
     if (b.dataset.decision) jump2D(analysis.decisions[b.dataset.decision]);
@@ -1983,6 +2016,6 @@
       }
     }
   });
-  window.tactical = { roundRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { loadout, radarInventory, roundRoles, route, refresh, history, library, versus, preview, catalog };
   route("review");
 })();

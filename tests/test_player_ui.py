@@ -65,3 +65,20 @@ for (const [i,r] of rows.entries()){
 """)
     draw = section("function drawMapSingle", '$("#resetReplayZoom").onclick', HTML)
     assert draw.index("radar-death") < draw.index("drawLiveRadar(")
+
+
+def test_loadout_uses_real_icons_and_distinguishes_armor_states():
+    run(section("const normalize = (w)", "function arsenal") + """
+const esc=String;
+assert.equal(armorState(0,false)[1],"Без брони");
+assert.equal(armorState(100,false)[0],"armor");
+assert.equal(armorState(72,true)[0],"armorhelmet");
+assert.equal(armorState(100,null)[0],"");
+assert.equal(armorState(null,true)[1],"Броня неизвестна");
+assert.match(loadout({armor:90,helmet:true,weapons:["AK-47","Flashbang"]}),/armor_helmet.svg/);
+assert.match(equipmentIcon("Smoke Grenade"),/smokegrenade.svg/);
+assert.equal(equipmentIcon("unknown"),"unknown");
+assert.match(radarInventory({armor:90,inventory:"Kevlar + Helmet, AK-47"}).badge,/armor_helmet.svg/);
+assert.match(radarInventory({armor:90,inventory:"Kevlar Vest"}).badge,/armor.svg/);
+assert.equal(radarInventory({armor:90}).badge,"");
+""")
