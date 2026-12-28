@@ -1,3 +1,4 @@
+import {FrameProfile, renderRatio, type Quality} from './profile';
 import { isSmokeEffect, smokeActive, smokeEnvelope } from '$lib/replay/smoke';
 import { probeSegment } from './segment';
 import { actionAge, eyeAt, scopeZoom } from './pov-time';
@@ -297,6 +298,34 @@ export class ReplayScene {
   private readonly firstPersonFlashOverlay: Mesh<PlaneGeometry, MeshBasicMaterial>;
 
   private readonly software: boolean;
+  readonly profile = new FrameProfile();
+  playback = false;
+  private submitMs = 0;
+
+  setQuality(mode: Quality) {
+    this.profile.reset();
+    this.renderer.setPixelRatio(renderRatio(mode, devicePixelRatio));
+    this.resize();
+  }
+
+  diagnostics() {
+    const gl = this.renderer.getContext();
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    const kind = this.software ? 'Программный' : debug ? 'Вероятно аппаратный' : 'Тип неизвестен';
+    const {render, memory} = this.renderer.info;
+    const time = this.profile.summary();
+    return [
+      kind + ' · ' + name,
+      gl.drawingBufferWidth + ' × ' + gl.drawingBufferHeight + ' · MSAA ' + (gl.getContextAttributes()?.antialias ? 'вкл' : 'выкл'),
+      time ? 'Интервалы кадров (' + time.n + ') · p50 ' + time.p50.toFixed(1) + ' мс · p95 ' + time.p95.toFixed(1) + ' мс'
+        : 'Для замера запустите воспроизведение',
+      'Последний кадр · CPU отправка ' + this.submitMs.toFixed(1) + ' мс',
+      'Вызовы отрисовки ' + render.calls + ' · треугольники ' + render.triangles,
+      'Геометрии ' + memory.geometries + ' · текстуры ' + memory.textures
+    ].join('\n');
+  }
+
   private frameDirty = true;
   private readonly drawnCamera = new Matrix4();
   private readonly drawnProjection = new Matrix4();
@@ -304,6 +333,8 @@ export class ReplayScene {
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
     this.software = softwareRenderer(this.renderer.getContext());
+    // Aggregate world, hands and flash instead of reporting only the last pass.
+    this.renderer.info.autoReset = false;
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
@@ -2481,7 +2512,11 @@ export class ReplayScene {
       if (visual.inventory.visible) visual.inventory.quaternion.copy(this.camera.quaternion);
     }
     this.sky.position.copy(this.camera.position);
+    this.profile.record(now, this.playback);
+    this.renderer.info.reset();
+    const submitted = performance.now();
     this.renderPovLayers();
+    this.submitMs = performance.now() - submitted;
     this.animationFrame = requestAnimationFrame(this.render);
   };
 

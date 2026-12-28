@@ -31,7 +31,7 @@ let playing = false;
 let cancelledStart = false;
 let clip: {start:number;end:number;event:number}|null=null;
 function pausePlayback(){
- playing=false;playbackClock.reset();stopSounds();pauseVoice();$('play').textContent='▶';
+ playing=false;scene.playback=false;scene.profile.record(0,false);playbackClock.reset();stopSounds();pauseVoice();$('play').textContent='▶';
 }
 let frameId = 0;
 let foreground = true;
@@ -766,6 +766,8 @@ $('play').addEventListener('click', () => {
   if (!replay) return;
   if(!playing&&clip&&currentTick>=clip.end)setTick(clip.start);
   playing = !playing;
+  scene.playback = playing;
+  if (!playing) scene.profile.record(0,false);
   audioCursor = currentTick;
   if (!playing) { stopSounds(); pauseVoice(); } else syncVoice(true);
   $('play').textContent = playing ? 'Ⅱ' : '▶';
@@ -839,3 +841,22 @@ $('probe').addEventListener('click', () => {
   }
   lines.showModal();
 });
+
+const graphics = $('graphics-panel') as HTMLDialogElement;
+const quality = $('quality') as HTMLSelectElement;
+function showCounters() {
+  $('graphics-info').textContent = scene.diagnostics();
+}
+$('graphics').onclick = () => {
+  pausePlayback();
+  showCounters();
+  graphics.showModal();
+};
+$('reset-profile').onclick = () => { scene.profile.reset(); showCounters(); };
+quality.onchange = () => {
+  const mode = quality.value;
+  if (mode === 'high' || mode === 'balanced' || mode === 'compact') {
+    scene.setQuality(mode);
+    requestAnimationFrame(showCounters);
+  }
+};

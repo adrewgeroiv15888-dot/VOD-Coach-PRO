@@ -129,7 +129,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
       <button id="crosscheck">Сверить парсеры</button>
       <label><input id="analysis-overlays" type="checkbox"> Метки анализа</label>
       <label><input id="sight" type="checkbox"> Линия взгляда</label>
-      <span class="muted" id="map-name">CS2 map</span>
+      <button id="graphics" title="Качество 3D и локальная диагностика"><span id="map-name">CS2</span> · Графика</button>
     </div>
     <div class="stage">
       <canvas id="scene" tabindex="0"></canvas>
@@ -159,6 +159,18 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
+<dialog id="graphics-panel" style="max-width:min(560px,92vw);color:#e8edf2;background:#11151a;border:1px solid #495463">
+  <form method="dialog"><button style="float:right">Закрыть</button></form>
+  <h3>Графика 3D</h3>
+  <label>Разрешение сцены <select id="quality">
+    <option value="high">Высокое · исходное</option>
+    <option value="balanced">До 1× · для HiDPI</option>
+    <option value="compact">До 0,65× · экономное</option>
+  </select></label>
+  <p>Меняется только разрешение 3D. HUD и данные DEM сохраняются.</p>
+  <pre id="graphics-info" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text"></pre>
+  <button id="reset-profile">Начать новый замер</button>
+</dialog>
 <dialog id="lines">
   <form method="dialog"><button style="float:right">Закрыть</button></form>
   <h3 id="line-title"></h3>
