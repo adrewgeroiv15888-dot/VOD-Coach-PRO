@@ -63,6 +63,8 @@ if mode in ('stdout','stderr','overflow','disk','timeout','shutdown'): time.slee
         ("shutdown", 503, "закрытии"),
         ("disk", 507, "места"),
         ("preflight", 507, "места"),
+        ("late_disk", 507, "места"),
+        ("late_size", 413, "256"),
         ("receipt", 422, "подтвердил"),
         ("empty", 422, "не создал"),
         ("error", 422, "парсер"),
@@ -90,19 +92,30 @@ def test_failure_cleanup_and_retry(local, monkeypatch, mode, code, reason):
         children.append(child)
         return child
 
+    finished = False
+
     def disk(folder, incoming):
         reservations.append(incoming)
-        if mode == "preflight" or (mode == "disk" and incoming == 0):
+        if (
+            mode == "preflight"
+            or (mode == "disk" and incoming == 0)
+            or (mode == "late_disk" and finished)
+        ):
             raise OSError("disk full")
 
     stops = []
 
     def bounded(proc, args, timeout, shutdown, check):
+        nonlocal finished
         assert timeout == 900
         if mode == "shutdown":
             shutdown.set()
             stops.append(shutdown)
-        return collect(proc, args, 0.05 if mode == "timeout" else 3, shutdown, check)
+        result = collect(proc, args, 0.05 if mode == "timeout" else 3, shutdown, check)
+        finished = True
+        if mode == "late_size":
+            Path(args[-1]).write_bytes(bytes(65))
+        return result
 
     monkeypatch.setattr(server.subprocess, "Popen", launch)
     monkeypatch.setattr(server, "require_disk", disk)
