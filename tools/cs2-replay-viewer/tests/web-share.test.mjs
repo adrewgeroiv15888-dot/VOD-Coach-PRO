@@ -1,3 +1,4 @@
+import {validator,validate} from '../share/validate.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -15,8 +16,8 @@ const pb=toBinary(ReplayDataSchema,create(ReplayDataSchema,{
   players:[{steamId:123456n,name:'private-player'}],
   rounds:[{roundNumber:1,startTick:10,endTick:250}],
   frames:[{steamId:123456n,tick:100,team:2,weapon:'private-string'}],
-  kills:[{killerSteamId:123456n,victimSteamId:999n,tick:100}],
-  bombs:[{playerSteamId:123456n,eventType:'planted'}],
+  kills:[{killerSteamId:123456n,victimSteamId:123456n,tick:100}],
+  bombs:[{playerSteamId:123456n,tick:101,eventType:'planted'}],
   noises:[{steamId:123456n}],map:{name:'private-map'}
 }));
 const body=sanitize(pb,'de_fixture');
@@ -28,42 +29,34 @@ test('share removes identities, server, map data, opaque fields and noises, reta
   assert(!Buffer.from(body).includes('private'));
   assert.equal(a.frames[0].tick,100);
   assert.deepEqual([a.players[0].steamId,a.frames[0].steamId,a.kills[0].killerSteamId,
-    a.kills[0].victimSteamId,a.bombs[0].playerSteamId],[1n,1n,1n,0n,1n]);
+    a.kills[0].victimSteamId,a.bombs[0].playerSteamId],[1n,1n,1n,1n,1n]);
   assert.equal(a.noises.length,0);
   assert.throws(()=>sanitize(pb,'de_other'));
 });
 
-function fixture(t){
-  const db=new DatabaseSync(':memory:');
-  t.after(()=>db.close());
-  db.exec(readFileSync(new URL('../share/schema.sql',import.meta.url),'utf8'));
-  db.prepare('INSERT INTO grants VALUES(?,?,?,unixepoch()+60,4,0)').run(sha(token),sha(body),sha('glb'));
-  const keys=[];
-  const env={DB:{prepare(sql){
-    const first=(...args)=>db.prepare(sql).get(...args);
-    return {first,bind:x=>({first:()=>first(x)})};
-  }},PRIVATE:{async get(key){
-    keys.push(key);
-    const bytes=key.includes('/scene/')?Buffer.from('glb'):body;
-    return {body:new Response(bytes).body,size:bytes.length};
-  }}};
+async function fixture(t){
+  const {db,a,id,env,send,calls:keys}=await accountFixture(t);
+  await send(a,id+'/part/0',body);
+  assert.equal((await send(a,id+'/finish')).status,200);
+  db.prepare("INSERT INTO links VALUES(?,?,unixepoch()+60,4,0)").run(sha(token),id);
+  keys.length=0;
   const get=(path='/private/replay',key=token)=>worker.fetch(new Request('https://example.test'+path,
     {headers:{Authorization:'Bearer '+key}}),env);
   return {get,keys,db,env};
 }
 
 test('expired, revoked, wrong and arbitrary paths fail before storage',async t=>{
-  const {get,keys,db}=fixture(t);
+  const {get,keys,db}=await fixture(t);
   assert.equal((await get('/private/replay','b'.repeat(64))).status,404);
   assert.equal((await get('/private/replay?key=another')).status,404);
-  db.exec('UPDATE grants SET revoked=1');
+  db.exec('UPDATE links SET revoked=1');
   assert.equal((await get()).status,404);
-  db.exec('UPDATE grants SET revoked=0,expires=0');
+  db.exec('UPDATE links SET revoked=0,expires=0');
   assert.equal((await get()).status,404);assert.deepEqual(keys,[]);
 });
 
 test('same-origin client reads only bounded, verified bytes and rejects substitution',async t=>{
-  const {get,keys,env}=fixture(t);
+  const {get,keys,env}=await fixture(t);
   t.mock.method(globalThis,'fetch',(url,opts)=>{
     assert.equal(opts.redirect,'error');
     return get(url,opts.headers.Authorization.slice(7));
@@ -71,23 +64,23 @@ test('same-origin client reads only bounded, verified bytes and rejects substitu
   const signal=new AbortController().signal;
   assert.deepEqual(await receive(token,'replay',signal),body);
   await receive(token,'scene',signal);
-  assert.deepEqual(keys,['share-v1/replay/'+sha(body),'share-v1/scene/'+sha('glb')]);
-  env.PRIVATE.get=async()=>({body:new Response('wrong').body,size:5});
+  assert.deepEqual(keys,['get','scene']);
+  env.PRIVATE.get=async()=>({body:new Response(new Uint8Array(body.length)).body,size:body.length});
   await assert.rejects(receive(token,'replay',signal),/целостность/);
   env.PRIVATE.get=async()=>({body:new Response('x').body,size:257*1048576});
-  assert.equal((await get()).status,413);
+  await assert.rejects((await get()).arrayBuffer(),/Incomplete/);
 });
 
 test('concurrent reads cannot exceed grant or monthly budget, failed storage is charged',async t=>{
-  const {get,keys,db,env}=fixture(t);
-  db.exec('UPDATE grants SET remaining=1');
+  const {get,keys,db,env}=await fixture(t);
+  db.exec('UPDATE links SET remaining=1');
   assert.deepEqual((await Promise.all([get(),get()])).map(r=>r.status).sort(),[200,404]);
   assert.equal(keys.length,1);
-  db.exec('UPDATE grants SET remaining=4; UPDATE reads SET used=9999');
+  db.exec("UPDATE links SET remaining=4; UPDATE meters SET used=9999 WHERE kind LIKE 'b%'");
   env.PRIVATE.get=async()=>{throw Error('private-error')};
-  assert.equal((await get()).status,503);
+  await assert.rejects((await get()).arrayBuffer());
   assert.equal((await get()).status,429);
-  assert.equal(db.prepare('SELECT used FROM reads').get().used,10000);
+  assert.equal(db.prepare("SELECT used FROM meters WHERE kind LIKE 'b%'").get().used,10000);
 });
 
 test('reject external scene redirects and malformed GLB',()=>{
@@ -104,7 +97,7 @@ test('reject external scene redirects and malformed GLB',()=>{
 });
 
 test('static bundle entry is private by default and cannot serve stored files',async t=>{
-  const {env,get,keys}=fixture(t);
+  const {env,get,keys}=await fixture(t);
   env.ASSETS={fetch:()=>new Response('page')};
   const page=await get('/');
   assert.equal(page.status,200);
@@ -114,14 +107,14 @@ test('static bundle entry is private by default and cannot serve stored files',a
   for(const path of ['/assets/example.glb','/grant.sql','/private-link.txt','/assets/replay.pb','/api/3d-viewer/voice']){
     assert.equal((await get(path)).status,404);
   }
-  assert.equal((await worker.fetch(new Request('https://example.test/private/replay',{method:'POST'}),env)).status,404);
+  assert.equal((await worker.fetch(new Request('https://example.test/private/replay',{method:'POST'}),env)).status,403);
   assert.deepEqual(keys,[]);
 });
 
 test('grant cannot choose another scene or spend budget after a D1 failure',async t=>{
-  const {get,env,keys,db}=fixture(t);
-  db.exec("UPDATE grants SET scene=replace(hex(zeroblob(32)),'0','/')");
-  assert.equal((await get('/private/scene')).status,503);
+  const {get,env,keys,db}=await fixture(t);
+  db.exec("UPDATE uploads SET scene=replace(hex(zeroblob(32)),'0','/')");
+  assert.equal((await get('/private/scene')).status,404);
   env.DB.prepare=()=>{throw Error('private database failure')};
   const failure=await get();
   assert.equal(failure.status,503);
@@ -149,7 +142,7 @@ test('web entry is explicit, clears fragment and advances a single playback cloc
   const doc={getElementById:el,hidden:false};
   const context={window:{WebGL2RenderingContext:true,addEventListener:(k,fn)=>events[k]=fn},
     document:doc,location:{hash:'#'+token},history:{replaceState(){removed=true}},
-    Option:class{constructor(_,value){this.value=value}},ReplayScene:MockScene,ReplayClock,
+    validate,Option:class{constructor(_,value){this.value=value}},ReplayScene:MockScene,ReplayClock,
     AbortController,AbortSignal,URL,Blob,fromBinary,ReplayDataSchema,checkScene(){},
     performance:{now:()=>1000},requestAnimationFrame:cb=>{next=cb;return 1},
     cancelAnimationFrame:()=>{next=null},
@@ -180,7 +173,7 @@ async function accountFixture(t){
     async put(key,value){calls.push('put');objects.set(key,value);return {size:value.length}},
     async get(key){calls.push('get');const value=objects.get(key);return {size:value.length,body:new Response(value).body}},
     async delete(keys){calls.push('delete');keys.forEach(k=>objects.delete(k))}
-  },SCENES:{async get(key){assert.equal(key,'approved/'+sha('glb'));return {size:3,body:'glb'}}}};
+  },SCENES:{async get(key){calls.push('scene');assert.equal(key,'approved/'+sha('glb'));return {size:3,body:'glb'}}}};
   const previous=crypto.DigestStream;
   crypto.DigestStream=class extends WritableStream{
     constructor(){
@@ -229,13 +222,19 @@ test('owner isolation, resume, digest, scope, revoked and expired grants',async 
   db.exec('UPDATE sessions SET expires=0');
   assert.equal((await send(b,'history')).status,403);
 });
-test('uncertain put, cleanup retry, whole digest mismatch and raw input rejection',async t=>{
-  const {env,send,id,start,objects,a}=await accountFixture(t);
+test('lost PUT acknowledgement retains a fence even after timeout',async t=>{
+  const {env,send,id,start,db,a}=await accountFixture(t);
   const put=env.PRIVATE.put;
   env.PRIVATE.put=async(...args)=>{await put(...args);throw Error()};
   assert.equal((await send(a,id+'/part/0',body)).status,503);
-  assert.equal((await (await start()).json()).done,0);
-  env.PRIVATE.put=put;
+  db.exec('UPDATE uploads SET until=0');
+  assert.equal((await start()).status,409);
+  assert.equal((await send(a,id+'/discard')).status,409);
+  assert.equal((await (await send(a,'history')).json())[0].state,'uncertain');
+});
+test('cleanup retry, whole digest mismatch and raw input rejection',async t=>{
+  const {env,send,id,start,objects,a}=await accountFixture(t);
+  assert.equal((await send(a,id+'/part/0',body)).status,200);
   const remove=env.PRIVATE.delete;
   env.PRIVATE.delete=async()=>{throw Error()};
   assert.equal((await send(a,id+'/discard')).status,503);
@@ -265,4 +264,56 @@ test('monthly reservations fail before R2 and storage includes incomplete upload
   for(let n=0;n<4;n++)assert.equal((await start({size,chunks,sha:sha(String(n))})).status,n===3?429:200);
   cap('request');
   assert.equal((await send(a,'history')).status,429);
+});
+
+test('canonical wire filter survives every split and rejects invalid nested data',()=>{
+  for(let i=0;i<=body.length;i++){
+    const check=validator('de_fixture');
+    check.write(body.subarray(0,i));check.write(body.subarray(i));check.finish();
+  }
+  for(const mutate of [
+    a=>a.header.serverName='secret',a=>a.players[0].name='other',
+    a=>a.frames[0].weapon='private',a=>a.frames[0].x=Infinity,a=>a.frames[0].eyeY=NaN,
+    a=>a.frames[0].steamId=2n,a=>a.kills[0].killerSteamId=999n,
+    a=>a.bombs[0].eventType='other',a=>a.bombs[0].playerSteamId=2n,
+    a=>a.rounds[0].endTick=9,a=>a.rounds=Array(257).fill(a.rounds[0]),
+    a=>a.frames.push(a.frames[0]),a=>a.frames=[],
+  ]){
+    const replay=fromBinary(ReplayDataSchema,body);mutate(replay);
+    assert.throws(()=>validate(toBinary(ReplayDataSchema,replay)));
+  }
+  for(const tail of [[0],[82,255,2],[82,2,8],[82,2,8,128],[82,2,80,1],[82,4,8,1,8,2],[82,3,8,129,0]])
+    assert.throws(()=>validate(Uint8Array.from([...body,...tail])));
+  assert.throws(()=>validator('de_wrong').write(body));
+  assert.throws(()=>validate(body.slice(0,-1)));
+});
+test('correct full hash cannot bless an arbitrary suffix, legacy ready is not verified',async t=>{
+  const {db,a,send,start,env,id}=await accountFixture(t);
+  const bytes=Uint8Array.from([...body,90,2,8,1]);
+  const bad=(await (await start({size:bytes.length,sha:sha(bytes),chunks:[sha(bytes)]})).json()).id;
+  assert.equal((await send(a,bad+'/part/0',bytes)).status,200);
+  assert.equal((await send(a,bad+'/finish')).status,422);
+  assert.equal((await send(a,bad+'/link')).status,409);
+  await send(a,id+'/part/0',body);
+  db.exec("UPDATE uploads SET state='ready'");
+  db.prepare("INSERT INTO links VALUES(?,?,unixepoch()+60,4,0)").run(sha(token),id);
+  assert.equal((await send(token,'private/replay')).status,404);
+  assert.equal((await send(a,id+'/link')).status,409);
+  assert.equal((await send(a,id+'/finish')).status,200);
+  assert.equal((await send(a,id+'/link')).status,200);
+  delete env.SCENES;
+  assert.equal((await send(token,'private/replay')).status,404);
+});
+test('expired lease cannot authorize discard or another writer while PUT is in flight',async t=>{
+  const {db,a,id,env,send,objects}=await accountFixture(t);
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  const put=env.PRIVATE.put;
+  env.PRIVATE.put=async(...args)=>{entered.resolve();await release.promise;return put(...args)};
+  const pending=send(a,id+'/part/0',body);
+  await entered.promise;
+  db.exec('UPDATE uploads SET until=0');
+  for(const op of ['discard','part/0','finish','link'])assert.equal((await send(a,id+'/'+op,body)).status,409);
+  release.resolve();assert.equal((await pending).status,200);
+  assert.equal((await send(a,id+'/discard')).status,200);
+  assert.equal(objects.size,0);
 });

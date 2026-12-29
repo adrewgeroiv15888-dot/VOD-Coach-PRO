@@ -1,3 +1,4 @@
+import {validate} from '../../share/validate.mjs';
 import {preparedCopy} from '../../share/sanitize.mjs';
 
 const get=(id:string)=>document.getElementById(id)!;
@@ -53,6 +54,13 @@ export function owner(){
         line.append('Ссылок · '+row.active+' ');
         action('Создать ссылку','link');
         if(row.active)action('Отозвать все','revoke');
+      }else if(row.state==='writing'||row.state==='uncertain'){
+        line.append(row.state==='writing'?'Идёт запись. Обновите список позже.':
+          'Запись не подтверждена. Требуется проверка оператором. Место зарезервировано.');
+      }else if(row.state==='unchecked'){
+        line.append('Требуется проверка старой версии ');
+        action('Проверить','finish');
+        if(row.active)action('Отозвать все','revoke');
       }else{
         line.append('Незавершённая передача · частей '+row.done+' ');
         action('Удалить незавершённую копию','discard');
@@ -77,6 +85,7 @@ export function owner(){
       throw Error('Выберите .zqr до 256 МиБ и подтвердите право передачи.');
     say('Проверяю локальную копию…');
     const bytes=new Uint8Array(await file.arrayBuffer());
+    validate(bytes);
     const {map,bytes:clean}=preparedCopy(bytes);
     const sha=await hash(bytes);
     if(bytes.length!==clean.length||!bytes.every((x,i)=>x===clean[i]))throw Error('Нужна очищенная копия из desktop.');

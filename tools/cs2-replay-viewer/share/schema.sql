@@ -36,3 +36,12 @@ CREATE TABLE IF NOT EXISTS links (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS links_upload ON links(upload);
 CREATE TABLE IF NOT EXISTS meters (kind TEXT PRIMARY KEY, used INTEGER NOT NULL) STRICT;
+
+-- No grandfathering of ready rows from before full wire validation.
+CREATE TABLE IF NOT EXISTS verified_v1 (
+ upload TEXT PRIMARY KEY REFERENCES uploads(id), sha TEXT NOT NULL, map TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS publish_verified_v1 AFTER INSERT ON verified_v1
+BEGIN
+ UPDATE uploads SET state='ready' WHERE id=NEW.upload AND sha=NEW.sha AND map=NEW.map;
+END;

@@ -1,3 +1,4 @@
+import {validate} from '../../share/validate.mjs';
 import {hudTimeline} from '$lib/replay/hud-clock';
 import {owner} from './owner';
 import {indexFrames,frameAt} from '$lib/replay';
@@ -54,6 +55,7 @@ async function start(onlyFlat=false){
     if(!onlyFlat&&!window.WebGL2RenderingContext)throw Error('Нет WebGL 2. Выберите 2D.');
     status.textContent='Получаю повтор…';
     const pb=await receive(token,'replay',signal);
+    validate(pb);
     const replay=fromBinary(ReplayDataSchema,pb,{readUnknownFields:false});
     signal.throwIfAborted();
     const rate=replay.header?.tickRate;

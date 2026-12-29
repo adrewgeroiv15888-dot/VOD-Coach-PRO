@@ -1,3 +1,4 @@
+import {validator} from './validate.mjs';
 const unit=8*1024*1024;
 const hex=/^[a-f0-9]{64}$/;
 const encode=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
@@ -72,7 +73,7 @@ async function serve(req,env,path){
     const grant=await first(`UPDATE links SET remaining=remaining-1 WHERE digest=? AND
       remaining>0 AND revoked=0 AND expires>unixepoch() RETURNING upload`,digest);
     if(!grant)fail(404);
-    const row=await first(`SELECT u.*,s.bytes FROM uploads u JOIN scenes s ON s.map=u.map AND s.hash=u.scene
+    const row=await first(`SELECT u.*,s.bytes FROM uploads u JOIN verified_v1 v ON v.upload=u.id AND v.sha=u.sha AND v.map=u.map JOIN scenes s ON s.map=u.map AND s.hash=u.scene
       JOIN owners o ON o.uid=u.uid WHERE u.id=? AND u.state='ready' AND s.enabled=1 AND o.enabled=1`,grant.upload);
     if(!row||![row.sha,row.id,row.scene].every(x=>hex.test(x)))fail(404);
     const scene=path.endsWith('scene'),count=scene?1:Math.ceil(row.size/unit);
@@ -121,7 +122,11 @@ async function serve(req,env,path){
     return ok({});
   }
   if(path==='/owner/history'){
-    const rows=await db.prepare(`SELECT id,map,size,state,done,created,
+    const rows=await db.prepare(`SELECT id,map,size,
+      CASE WHEN busy IS NOT NULL AND until<=unixepoch() THEN 'uncertain'
+      WHEN busy IS NOT NULL THEN 'writing'
+      WHEN state='ready' AND NOT EXISTS(SELECT 1 FROM verified_v1 v WHERE v.upload=uploads.id
+        AND v.sha=uploads.sha AND v.map=uploads.map) THEN 'unchecked' ELSE state END state,done,created,
       (SELECT count(*) FROM links WHERE upload=id AND revoked=0 AND remaining>0 AND expires>unixepoch()) active
       FROM uploads WHERE uid=? ORDER BY created DESC LIMIT 100`).bind(uid).all();
     return ok(rows.results);
@@ -145,6 +150,7 @@ async function serve(req,env,path){
       random(),uid,map,asset.hash,sha,size,fields,size,uid,size,uid);
     const row=await first('SELECT * FROM uploads WHERE uid=? AND sha=?',uid,sha);
     if(!row)fail(429);
+    if(row.busy)fail(409);
     if(row.map!==map||row.chunks!==fields||row.size!==size||row.state==='discarding')fail(409);
     return ok({id:row.id,done:row.done,state:row.state});
   }
@@ -164,10 +170,12 @@ async function serve(req,env,path){
     await reserve(db,'a');
     const lock=random();
     if(!await first(`UPDATE uploads SET busy=?,until=unixepoch()+900 WHERE id=? AND uid=? AND
-      state='pending' AND done=? AND until<=unixepoch() RETURNING id`,lock,id,uid,i))fail(409);
+      state='pending' AND done=? AND busy IS NULL AND until<=unixepoch() RETURNING id`,lock,id,uid,i))fail(409);
+    // A rejected PUT can still commit remotely. Only a confirmed completion
+    // permits releasing the fence, even after the diagnostic deadline.
+    const put=await env.PRIVATE.put(key(id,i),bytes);
+    if(!put||put.size!==length)fail(503);
     try{
-      const put=await env.PRIVATE.put(key(id,i),bytes);
-      if(!put||put.size!==length)fail(503);
       const saved=await first(`UPDATE uploads SET done=done+1,busy=NULL,until=0
         WHERE id=? AND busy=? AND state='pending' RETURNING done`,id,lock);
       if(!saved)fail(409);
@@ -178,24 +186,40 @@ async function serve(req,env,path){
     }
   }
   if(op==='finish'){
-    if(row.state==='ready')return ok({id});
-    if(row.state!=='pending'||row.done!==count)fail(409);
+    if(row.state==='ready'&&await first('SELECT upload FROM verified_v1 WHERE upload=? AND sha=? AND map=?',id,row.sha,row.map))return ok({id});
+    if(!['pending','ready'].includes(row.state)||row.done!==count||row.busy)fail(409);
+    const check=validator(row.map);
     await reserve(db,'b',count);
     const stream=new crypto.DigestStream('SHA-256');
     for(let i=0;i<count;i++){
       const obj=await env.PRIVATE.get(key(id,i));
       if(!obj||obj.size!==Math.min(unit,row.size-i*unit))fail(409);
-      await obj.body.pipeTo(stream,{preventClose:true});
+      const reader=obj.body.getReader(),writer=stream.getWriter();
+      let received=0;
+      try{
+        for(;;){
+          const {done,value}=await reader.read();
+          if(done)break;
+          if((received+=value.length)>obj.size)fail(422);
+          try{check.write(value)}catch{fail(422)}
+          await writer.write(value);
+        }
+        if(received!==obj.size)fail(422);
+      }finally{
+        writer.releaseLock();
+        await reader.cancel().catch(()=>{});
+      }
     }
+    try{check.finish()}catch{fail(422)}
     await stream.close();
     if(encode(await stream.digest)!==row.sha)fail(422);
-    if(!await first(`UPDATE uploads SET state='ready' WHERE id=? AND uid=? AND done=? AND
-      state IN ('pending','ready') AND busy IS NULL RETURNING id`,id,uid,count))fail(409);
+    if(!await first(`INSERT OR IGNORE INTO verified_v1 SELECT id,sha,map FROM uploads WHERE id=? AND uid=? AND done=? AND
+      state IN ('pending','ready') AND busy IS NULL RETURNING upload`,id,uid,count))fail(409);
     return ok({id});
   }
   if(op==='discard'){
     if(!await first(`UPDATE uploads SET state='discarding' WHERE id=? AND uid=? AND
-      state IN ('pending','discarding') AND until<=unixepoch() RETURNING id`,id,uid))fail(409);
+      state IN ('pending','discarding') AND busy IS NULL AND until<=unixepoch() RETURNING id`,id,uid))fail(409);
     await reserve(db,'remove',count);
     await env.PRIVATE.delete(Array.from({length:count},(_,i)=>key(id,i)));
     await first("DELETE FROM uploads WHERE id=? AND uid=? AND state='discarding' RETURNING id",id,uid);
@@ -208,6 +232,7 @@ async function serve(req,env,path){
   const link=random();
   if(!await first(`INSERT INTO links(digest,upload,expires) SELECT ?,id,unixepoch()+86400
     FROM uploads WHERE id=? AND uid=? AND state='ready' AND
+    EXISTS(SELECT 1 FROM verified_v1 v WHERE v.upload=uploads.id AND v.sha=uploads.sha AND v.map=uploads.map) AND
     (SELECT count(*) FROM links WHERE upload=? AND revoked=0 AND expires>unixepoch() AND remaining>0)<8
     RETURNING expires`,await hash(link),id,uid,id))fail(409);
   return ok({link});
