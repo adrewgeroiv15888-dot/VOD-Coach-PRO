@@ -426,3 +426,17 @@ test('tactical equipment belongs to selected player and cannot anticipate a late
   assert.deepEqual([...el.children[1].querySelectorAll('img')].map(img=>img.alt),
     ['AWP','Flashbang','Броня и шлем · 90','Набор для обезвреживания']);
 });
+
+test('economy distinguishes selected cash debit from team valuation and free spawn',async t=>{
+  const {w,nav,$}=await coach(t);
+  const a=w.state().analysis;
+  a.rounds[0].own_equipment=850;
+  a.item_events=[{event:'round_buy',round:1,fields:{steamid:'1',side:'CT',spent:650,weapons:['USP-S']}},
+    {event:'round_buy',round:1,fields:{steamid:'9',side:'T',spent:200,weapons:['Glock-18']}}];
+  nav('economy');
+  const cells=$('[data-econ]').cells;
+  assert.equal(cells[3].textContent,'650');
+  assert.equal(cells[4].textContent,'850');
+  for(const entry of a.item_events)assert.match(w.tactical.loadout(entry.fields),/бесплатно \(\$0\)/);
+  assert.doesNotMatch(w.tactical.loadout({side:'CT',weapons:['Glock-18']}),/бесплатно/);
+});

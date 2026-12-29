@@ -196,7 +196,7 @@
     m4a1silencer: "m4a1_silencer",
     usps: "usp_silencer",
     uspsilencer: "usp_silencer",
-    glock18: "glock",
+    glock18: "glock", hkp2000:"p2000", usp:"usp_silencer",
     deserteagle: "deagle",
     dualberettas: "elite",
     galilar: "galilar",
@@ -244,6 +244,13 @@
     const [key,armor]=armorState(p.armor,p.helmet);
     const gear=p.weapons.map(w=>equipmentIcon(w));
     if(!gear.length)gear.push("Оружие не зафиксировано");
+    // A snapshot cannot distinguish a pickup from a spawn or a paid replacement.
+    const starter=p.weapons.map(normalize).find(k=>p.side==="T"?["glock","glock18"].includes(k):
+      p.side==="CT"&&["usp","usps","uspsilencer","p2000","hkp2000"].includes(k));
+    if(starter){
+      const label=p.side==="T"?"Glock-18":starter.includes("2000")?"P2000":"USP-S";
+      gear.push(`<small title="Подбор или повторную покупку нельзя определить по инвентарю">Стартовая выдача ${label} · бесплатно ($0)</small>`);
+    }
     gear.push(key?equipmentIcon(key,armor+" · "+p.armor):esc(armor));
     if(p.kit===true)gear.push(equipmentIcon("defuser","Набор для обезвреживания"));
     if(p.kit==null && p.side==="CT")gear.push("Набор неизвестен");
@@ -1489,11 +1496,16 @@
       const wins = count(sample, (r) => r.won);
       return box(buys[type] ?? type, row(ring(wins, sample.length), note("Побед " + wins + " из " + sample.length)));
     });
+    const paid = new Map();
+    for(const entry of analysis.item_events||[]){
+      if(entry.event!=="round_buy"||String(entry.fields?.steamid)!==String(selected))continue;
+      paid.set(entry.round,paid.has(entry.round)?null:entry.fields.spent);
+    }
     const data = rounds
       .map(
         (r) => `<tr data-econ="${esc(r.player_side)}">
      <td><button data-jump="${Number(r.round)}">R${Number(r.round)}</button><details><summary>Состав</summary>${roundBuyDetailsHtml(r.round, teams)}</details></td>
-     ${[r.player_side, buys[r.own_buy] ?? r.own_buy, r.own_equipment, buys[r.enemy_buy] ?? r.enemy_buy, r.enemy_equipment, r.score?.join(" : "), reasons[r.win_reason] ?? r.win_reason].map((v) => "<td>" + esc(fmt(v)) + "</td>").join("")}</tr>`,
+     ${[r.player_side, buys[r.own_buy] ?? r.own_buy, paid.get(r.round)??null, r.own_equipment, buys[r.enemy_buy] ?? r.enemy_buy, r.enemy_equipment, r.score?.join(" : "), reasons[r.win_reason] ?? r.win_reason].map((v) => "<td>" + esc(fmt(v)) + "</td>").join("")}</tr>`,
       )
       .join("");
     return (
@@ -1502,7 +1514,7 @@
         "Экономика раундов",
         note("Средняя стоимость инвентаря с учётом зафиксированных дозакупок. Выданное оружие входит в стоимость, но не в расход. Оценка по стоимости · до $1500 эко, от $3500 полная. Между ними форс при среднем остатке менее $1000, иначе частичная. R1/R13 до $1500 — пистолетный. Прочерк — нет оценки.") +
           '<select id="buySide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>' +
-          '<div class="table-wrap"><table><thead><tr><th>Раунд</th><th>Сторона</th><th>Закупка</th><th>Инвентарь, $</th><th>Соперник</th><th>Инвентарь, $</th><th>Счёт</th><th>Причина</th></tr></thead><tbody>' +
+          '<div class="table-wrap"><table><thead><tr><th>Раунд</th><th>Сторона</th><th>Закупка</th><th title="Расход игрока по счётчику DEM, без стоимости бесплатной выдачи">Потрачено мной, $</th><th>Инвентарь, $</th><th>Соперник</th><th>Инвентарь, $</th><th>Счёт</th><th>Причина</th></tr></thead><tbody>' +
           data +
           "</tbody></table></div>",
       )

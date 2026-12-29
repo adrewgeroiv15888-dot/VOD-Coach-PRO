@@ -964,7 +964,7 @@ function roundPlayerBuyGroups(roundNumber,ctx){
   if(!sid||seen.has(sid)||!grouped[teamKey])continue;
   seen.add(sid);
   const name=analysis?.players?.[sid]?.name||f.name||"Игрок";
-  grouped[teamKey].push({name,weapons:Array.isArray(f.weapons)?f.weapons:[],money:f.money,spent:f.spent,freeze:f.freeze,equipment:f.equipment_value,armor:f.armor,helmet:f.helmet,kit:f.defuse_kit});
+  grouped[teamKey].push({name,side,weapons:Array.isArray(f.weapons)?f.weapons:[],money:f.money,spent:f.spent,freeze:f.freeze,equipment:f.equipment_value,armor:f.armor,helmet:f.helmet,kit:f.defuse_kit});
  }
  for(const key of ["A","B"])grouped[key].sort((a,b)=>a.name.localeCompare(b.name));
  return grouped;
@@ -977,7 +977,7 @@ function roundBuyTeamHtml(roundNumber,teamKey,grouped,aggregate,ownIsA){
   return '<p class="muted small">Персональный инвентарь не записан в этой демке. Средняя стоимость экипировки на игрока: '+esc(value==null?"—":value+"$")+' · оценка закупа: '+esc(type||"—")+'</p>';
  }
  const summary='<p class="muted small">Игроков: '+rows.length+' · Средняя экипировка: '+esc(value==null?"—":value+"$")+' · '+esc(type||"нет оценки")+'</p>';
- return summary+'<div class="round-player-buy-list">'+rows.map(p=>'<div class="round-player-buy"><b>'+esc(p.name)+'</b>'+window.tactical.loadout(p)+'<small>'+(p.freeze?'После дозакупки (было '+esc(p.freeze.money)+'$) · ':'')+'Стоимость инвентаря: '+esc(p.equipment==null?"—":p.equipment+"$")+' · Потрачено: '+esc(p.spent==null?"—":p.spent+"$")+' · Остаток денег: '+esc(p.money==null?"—":p.money+"$")+'</small></div>').join("")+'</div>';
+ return summary+'<div class="round-player-buy-list">'+rows.map(p=>'<div class="round-player-buy"><b>'+esc(p.name)+'</b>'+window.tactical.loadout(p)+'<small>'+(p.freeze?'После дозакупки (было '+esc(p.freeze.money)+'$) · ':'')+'Потрачено: '+esc(p.spent==null?"—":p.spent+"$")+' · Остаток денег: '+esc(p.money==null?"—":p.money+"$")+'</small><small>Оценка инвентаря с выданным оружием: '+esc(p.equipment==null?"—":p.equipment+"$")+'</small></div>').join("")+'</div>';
 }
 function economyWarning(){
  return analysis?.analysis_version===REPORT_VERSION?"":'<p class="evidence" role="alert">Старый отчёт. Стоимость могла относиться к предыдущему раунду. В истории выбери «Импорт заново» и того же игрока.</p>';

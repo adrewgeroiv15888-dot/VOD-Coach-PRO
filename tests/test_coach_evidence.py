@@ -270,3 +270,13 @@ def test_saved_round_review_and_episode_no_provider(tmp_path, monkeypatch):
         assert "убийств 5" in coach_evidence.fallback(data, "")["facts"]
         f["metrics"]["tick"] = 56
         assert c.post("/api/explain-moment", json={"finding": f}).status_code == 409
+
+
+def test_same_frame_awp_series_does_not_infer_shot_count():
+    data = report()
+    data["tick_rate"] = 64
+    data["kills"] = [dict(round=1, tick=t, attacker="1", victim=str(i+2), weapon="AWP")
+                     for i, t in enumerate([20, 35, 35, 55, 80])]
+    text = coach_evidence.duel_review(data, 1, 35)
+    assert "убийств 5" in text and "№ 2 и № 3 записаны в одном кадре" in text
+    assert "10 выходов с AWP" in text and "пауза" not in text
