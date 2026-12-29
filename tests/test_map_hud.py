@@ -99,7 +99,7 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="coachEpisodes"' in html and "function renderCoachEpisodes()" in html
     assert "function renderDeathReviews()" in html and "function renderCoachEpisodes()" in html
     assert "Как менялась численность" in html and "Численность после контакта не установлена" in html
-    assert "Первый зарегистрированный фраг" in html and "Это начало kill timeline" in html
+    assert "Первый зарегистрированный фраг" in html and "кто первым потерял игрока" in html and "kill timeline" not in html
     assert "data-key-moment-tick" in html and "data-coach-episode-tick" in html
     assert "data-training-tick" in html and "Открыть исходный эпизод" in html
     assert not re.search(r"(?<!\$)\$\([^)]*\)\.forEach", html)

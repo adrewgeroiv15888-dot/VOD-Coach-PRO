@@ -409,3 +409,20 @@ test('round review has a distinct local action and output',async t=>{
   assert.match($('.round-answer').textContent,/round facts/);
   assert.doesNotMatch($('.ti-moment output').textContent,/round facts/);
 });
+
+test('tactical equipment belongs to selected player and cannot anticipate a late buy',async t=>{
+  const {w,nav,$}=await coach(t);
+  const a=w.state().analysis;
+  a.tick_rate=64;
+  a.rounds[0].freeze_end_tick=60;
+  const buy=(steamid,tick,weapon)=>({event:'round_buy',round:1,tick,
+    fields:{steamid,weapons:[weapon,'Flashbang'],armor:90,helmet:true,defuse_kit:true}});
+  a.item_events=[buy('9',65,'Deagle'),buy('1',120,'AWP')];
+  a.tactical_episodes=[100,121].map(tick=>({round:1,tick,kind:'test',context:{},evidence:{},
+    participants:['1'],title:'fixture',side:'CT',conclusion:'ok',hypothesis:'?',start:60,end:150}));
+  nav('tactical');
+  const el=$('#ti-evidence');
+  assert.equal(el.children[0].querySelectorAll('img').length,0);
+  assert.deepEqual([...el.children[1].querySelectorAll('img')].map(img=>img.alt),
+    ['AWP','Flashbang','Броня и шлем · 90','Набор для обезвреживания']);
+});

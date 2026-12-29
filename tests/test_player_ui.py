@@ -128,3 +128,19 @@ def test_score_audit_parser_estimate_uses_participation_without_post_or_extra_fl
     h.capped=null;
     assert.equal(cells()[12],'—');
     """)
+
+
+def test_player_symbol_weapon_displacement_and_trend_choices():
+    assert 'data-trend="kd"' in HTML and 'data-trend="impact"' not in HTML
+    assert 'class="profile-sight"' in JS
+    run(section("function awpMovement", "function utility") + r"""
+const analysis={match_id:"a",observations:[{kind:"awp_shot",distance_xy:210,elapsed:2.12,round:3,tick:55}]};
+const esc=String,roundTimeLabel=()=>"00:10";
+const html=evidenceRows(["awp_shot"]);
+assert.match(html,/Раунд 3 · 00:10/);
+assert.match(html,/другой точке/);
+assert.match(html,/<details>.*210 ед.*<\/details>/);
+assert.match(html,/data-tick="55"/);
+assert.match(awpMovement({distance_xy:0,elapsed:2}),/округления/);
+assert.match(awpMovement({distance_xy:null,elapsed:2}),/Нет двух позиций/);
+""")

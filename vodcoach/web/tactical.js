@@ -242,10 +242,11 @@
   }
   function loadout(p) {
     const [key,armor]=armorState(p.armor,p.helmet);
-    const gear=p.weapons.map(w=>`<span>${equipmentIcon(w)} ${weapons.has(aliases[normalize(w)]||normalize(w))?esc(w):""}</span>`);
+    const gear=p.weapons.map(w=>equipmentIcon(w));
     if(!gear.length)gear.push("Оружие не зафиксировано");
-    gear.push(`<span>${key?equipmentIcon(key,armor):""} ${armor}${p.armor>0?" · "+esc(p.armor):""}</span>`);
+    gear.push(key?equipmentIcon(key,armor+" · "+p.armor):esc(armor));
     if(p.kit===true)gear.push(equipmentIcon("defuser","Набор для обезвреживания"));
+    if(p.kit==null && p.side==="CT")gear.push("Набор неизвестен");
     return '<span class="gear-list">'+gear.join(" ")+'</span>';
   }
   function arsenal(id) {
@@ -641,7 +642,7 @@
         box(
           "Профиль игрока",
           statSource(a) +
-          `<div class="profile-name">${badge(selected, a.player_name)}<div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
+          `<div class="profile-name"><svg class="profile-sight" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3"><path d="M32 4 56 14v20L45 51 32 60 19 51 8 34V14Z" fill="#202630"/><circle cx="32" cy="30" r="13"/><path d="M32 12v10m0 16v10M14 30h10m16 0h10"/><circle cx="32" cy="30" r="2" fill="currentColor"/></svg><div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
             metrics({
               "K/D": p.kd,
               ADR: p.adr,
@@ -735,7 +736,7 @@
         ? box(
             "После выстрела AWP",
             note(
-              "Смещение между двумя снимками по горизонтали. Смена угла и безопасность отхода требуют просмотра.",
+              "Сравниваем позицию в момент выстрела с позицией примерно через две секунды. По этим точкам нельзя определить, видел ли тебя соперник.",
             ) + awp,
           )
         : "") +
@@ -748,17 +749,23 @@
       )
     );
   }
+  function awpMovement(d) {
+    if(!Number.isFinite(d.distance_xy)||d.distance_xy<0||!Number.isFinite(d.elapsed)||d.elapsed<=0)
+      return "Нет двух позиций для сравнения после выстрела.";
+    const elapsed=d.elapsed.toLocaleString("ru-RU",{maximumFractionDigits:2});
+    return "Через "+elapsed+" с "+(d.distance_xy===0
+      ? "позиция на карте совпала с исходной в пределах округления. Проверь, был ли отход между этими моментами."
+      : "ты был в другой точке карты. Проверь, вышел ли ты из линии ответного огня до следующего выстрела.");
+  }
   function evidenceRows(kinds) {
     return (analysis.observations || [])
       .filter((d) => kinds.includes(d.kind))
       .map((d) => {
-        const label =
-          d.kind === "inventory"
-            ? d.grenades.join(", ")
-            : d.distance_xy == null
-              ? "Смещение неизвестно"
-              : d.distance_xy + " ед. за " + d.elapsed + " с";
-        return `<div class="ti-row"><b>R${d.round} · ${esc(label)}</b><button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">2D</button><button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">3D</button><output></output></div>`;
+        const inventory=d.kind==="inventory";
+        const label=inventory?d.grenades.map(g=>equipmentIcon(g)).join(" "):esc(awpMovement(d));
+        const diagnostic=!inventory&&Number.isFinite(d.distance_xy)
+          ? `<details><summary>Диагностика</summary>По прямой между двумя позициями · ${d.distance_xy} ед. карты. Это не длина пройденного пути.</details>`:"";
+        return `<div class="ti-row"><div><b>Раунд ${Number(d.round)} · ${roundTimeLabel(analysis,d.round,d.tick)}</b><p>${label}</p>${diagnostic}</div><button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">2D</button><button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">3D</button><output></output></div>`;
       })
       .join("");
   }
@@ -933,6 +940,12 @@
   }
   function tacticalEvidence() {
     const episodes = analysis.tactical_episodes || [];
+    const equipment=new Map();
+    for(const entry of analysis.item_events||[]){
+      const f=entry.fields;
+      if(entry.event!=="round_buy"||!f||String(f.steamid)!==String(selected)||!Number.isInteger(entry.tick))continue;
+      equipment.set(entry.round, equipment.has(entry.round)?null:entry);
+    }
     if (!episodes.length) return "";
     const names = new Map(), totals = new Map();
     for (const e of episodes) {
@@ -968,19 +981,29 @@
           c.money != null && "$" + c.money,
           f.own_alive != null && f.own_alive + " против " + f.enemy_alive,
           f.trader && "Разменял " + name(f.trader) + " · " + roundTimeLabel(analysis,e.round,f.trade_tick),
-          f.nearest && name(f.nearest) + " в " + f.distance + " ед.",
-          f.spotted != null && (f.spotted ? "Соперник отмечен" : "Нет отметки на снимке"),
-          c.flash_active && "Действовала флешка", f.through_smoke && "Через дым по DEM (kills). Видимость неизвестна",
+          f.nearest && "Ближайший союзник · " + name(f.nearest),
+          f.spotted != null && (f.spotted ? "Соперник отмечен" : "Нет отметки в этот момент"),
+          c.flash_active && "Действовала флешка", f.through_smoke && "Через дым по DEM. Видимость неизвестна",
           f.grenades?.join(", "), f.site && "Плент " + f.site,
           f.offset_s != null && f.offset_s + " с от установки", f.gap_s && "Интервал " + f.gap_s + " с",
         ].filter(Boolean);
-        return `<article data-kind="${esc(e.kind)}"><b>R${Number(e.round)} · ${roundTimeLabel(analysis,e.round,e.tick)} · ${esc(e.side)} · ${esc(e.title)}</b>
-          <p>Факты · ${esc(facts.join(" / "))}</p>
+        const recorded=equipment.get(e.round);
+        const snapshot=recorded && recorded.tick<=e.tick ? recorded.fields : null;
+        const kit=snapshot && Array.isArray(snapshot.weapons)
+          ? `<div>Снаряжение при закупке · ${roundTimeLabel(analysis,e.round,recorded.tick)} ${loadout({...snapshot,kit:snapshot.defuse_kit})}</div>`:"";
+        const technical=/ед\.|снимок|тик\s+\d/i.test(e.conclusion);
+        const takeaway=!technical?e.conclusion:
+          Number.isFinite(f.displacement)&&f.after_tick!=null?awpMovement({distance_xy:f.displacement,elapsed:f.elapsed_s}):
+          Number.isFinite(f.displacement)?"Соперник отмечен повторно. Проверь, менялась ли линия контакта.":
+          Number.isFinite(f.near_allies)&&Number.isFinite(f.near_enemies)?`В зоне вокруг бомбы своих · ${f.near_allies}, соперников · ${f.near_enemies}. Высота и стены могут разделять игроков.`:
+          f.initial_distance!=null?"Ты приблизился к бомбе. Сравни свой маршрут с подходом союзников.":"Проверь позиции по записи.";
+        return `<article data-kind="${esc(e.kind)}"><b>Раунд ${Number(e.round)} · ${roundTimeLabel(analysis,e.round,e.tick)} · ${esc(e.side)} · ${esc(e.title)}</b>
+          <p>Факты · ${esc(facts.join(" / "))}</p>${kit}
           ${trade ? `<details><summary>Линии размена · ${lines.length} · ${roundTimeLabel(analysis,e.round,f.sample_tick)}</summary>
           ${trade}<p>Проверен отрезок между глазами на снимке до фрага. Траектория пули, видимость и безопасность выхода не подтверждены.</p></details>` : ""}
-          <p>Вывод · ${esc(e.conclusion)}</p>
+          <p>Вывод · ${esc(takeaway)}</p>
           <p>Вопрос для проверки · ${esc(e.hypothesis)}</p>
-          <details><summary>Диагностика</summary><small>Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small></details>
+          <details><summary>Диагностика</summary><small>${technical?esc(e.conclusion)+" ":""}${Number.isFinite(f.distance)?"Расстояние по прямой · "+f.distance+" ед. карты. ":""}Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small></details>
           <div><button data-tactic="${i}">2D</button> <button data-tactic="${i}" data-spatial="true">3D</button></div></article>`;
       }).join("") + '</div>');
   }
@@ -1203,7 +1226,7 @@
     const {weapon,position}=analysis.local_coach?.rounds?.[n]||{};
     const time=t=>roundTimeLabel(analysis,n,t);
     const gun=weapon?`${weapon.name==="awp"?"AWP":"Винтовка"} · выстрел ${weapon.name} в ${time(weapon.tick)}`:"Оружие роли неизвестно";
-    const place=position?`Возможна ротация CT. За ≈8 с после установки смещение по карте ${position.distance} ед. (${time(position.start)}–${time(position.end)}).`:"Позиционная функция неизвестна";
+    const place=position?`Возможна ротация CT. Сравни позиции после установки (${time(position.start)}–${time(position.end)}).`:"Позиционная функция неизвестна";
     return note(gun)+note(place);
   }
   function roleControls() {
@@ -1999,7 +2022,7 @@
       host = document.createElement("div");
       host.id = "ti-" + name;
       const parent = q("#page-" + name);
-      const anchor = parent.querySelector(".intro,.aim-main-head");
+      const anchor = name==="coach"?parent.querySelector("#coachBtn")?.closest(".card"):parent.querySelector(".intro,.aim-main-head");
       if (anchor) anchor.after(host);
       else parent.prepend(host);
     }
@@ -2218,6 +2241,6 @@
       }
     }
   });
-  window.tactical = { loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   route("review");
 })();
