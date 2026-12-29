@@ -21,6 +21,7 @@ from .development import project
 from .practice import DRILLS
 from .store import TELEMETRY_FIELDS, Store, _matches_index, _valid_field
 from .timeline import TIMELINE_VERSION, timeline
+from .transfer_recovery import staging
 
 BUNDLE_VERSION = 2
 MAX_BUNDLE_BYTES = 512 * 1024 * 1024
@@ -327,6 +328,10 @@ def _origin(stage, key, revision):
     # Earlier v2 exports retained the revision at completion, even after
     # deletion/reanalysis. Never rebind such a link to a replacement report.
     if not row or row["revision"] != revision.lower():
+        if stage.db.execute(
+            "SELECT 1 FROM origins WHERE revision=?", (revision.lower(),)
+        ).fetchone():
+            raise ValueError("Ревизия принадлежит другому отчёту")
         return None
     return {
         "result": decode(row["payload"]),
@@ -342,6 +347,7 @@ def _prepare(stage, reader, steamid, check, warnings):
     budget = _StageBudget(stage, check)
     db.executescript("""
         CREATE TABLE origins(steamid TEXT,match_id TEXT,revision TEXT,PRIMARY KEY(steamid,match_id));
+        CREATE INDEX by_revision ON origins(revision);
         CREATE TABLE ledger(seq INTEGER PRIMARY KEY,steamid TEXT,match_id TEXT,UNIQUE(steamid,match_id));
         CREATE INDEX by_owner ON ledger(steamid,seq);
         CREATE TABLE pending(kind TEXT,body TEXT);
@@ -521,8 +527,7 @@ def import_bundle(
     if not gate.acquire(False):
         raise ImportBusy("Импорт уже выполняется.")
     try:
-        parent = store.telemetry_dir.parent if real else None
-        with tempfile.TemporaryDirectory(dir=parent, prefix=".transfer-") as folder:
+        with staging(store if real else None) as (folder, marker):
             require_disk(Path(folder), 1 << 20)
             stage = Store(Path(folder) / "transfer.sqlite")
             try:
@@ -548,6 +553,11 @@ def import_bundle(
                 phase = "Перенос"
                 check(Path(stage.path).stat().st_size)
                 if real:
+                    if marker:
+                        probe = next(stage.telemetry_dir.iterdir(), None)
+                        if probe:
+                            marker.write(b"\n" + probe.name.encode("ascii"))
+                            marker.flush()
                     _publish(store, stage, check)
                 else:
                     for row in stage.db.execute(
@@ -591,7 +601,10 @@ def _entry(row, stage, warnings):
     plan = decode(row["payload"])
     counts = plan["baseline"]
     if (
-        not re.fullmatch("[a-f0-9]{64}", task)
+        not isinstance(sid, str)
+        or not sid
+        or not re.fullmatch("[a-f0-9]{64}", task)
+        or not all(isinstance(plan[k], str) and plan[k] for k in ("map", "role"))
         or sid != plan["steamid"]
         or task != plan["id"]
         or type(cutoff) is not int
@@ -614,7 +627,9 @@ def _entry(row, stage, warnings):
     for e in plan["proofs"]:
         key = sid, e["match_id"]
         if (
-            not stage.db.execute(
+            not isinstance(e["match_id"], str)
+            or not e["match_id"]
+            or not stage.db.execute(
                 "SELECT 1 FROM ledger WHERE steamid=? AND match_id=? AND seq<=?",
                 (*key, cutoff),
             ).fetchone()

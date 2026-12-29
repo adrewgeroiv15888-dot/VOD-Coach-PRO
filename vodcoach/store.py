@@ -169,20 +169,29 @@ class Store:
 
     def _cleanup_orphan_telemetry(self) -> None:
         """Remove stale sidecars left behind by a crash, without touching recent writes."""
-        with self._lock:
-            rows = self.db.execute("SELECT payload FROM analyses").fetchall()
+        if self.telemetry_dir.resolve() != self.telemetry_dir:
+            return
+        with self._lock, self.db:
+            # Exclude another process publishing files before committing its rows.
+            try:
+                self.db.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError:
+                return
+            rows = self.db.execute("SELECT payload FROM analyses")
             referenced = set()
             for row in rows:
                 try:
                     filename = json.loads(row["payload"]).get("_telemetry_file")
-                except (AttributeError, TypeError, ValueError):
+                except (AttributeError, TypeError, ValueError, RecursionError):
                     return  # Cannot prove which sidecars are orphaned.
-                if isinstance(filename, str) and Path(filename).name == filename and "/" not in filename and "\\" not in filename:
-                    referenced.add(filename)
+                if filename is not None:
+                    if not isinstance(filename, str) or Path(filename).name != filename or "/" in filename or "\\" in filename:
+                        return
+                    referenced.add(os.path.normcase(filename))
 
             cutoff = time.time() - 24 * 60 * 60
             for path in self.telemetry_dir.iterdir():
-                if not path.is_file() or path.name in referenced:
+                if not path.is_file() or os.path.normcase(path.name) in referenced:
                     continue
                 if path.is_symlink() or not re.fullmatch(r"[a-f0-9]{64}-[a-f0-9]{32}\.json\.gz(?:\.\d+\.tmp)?", path.name):
                     continue

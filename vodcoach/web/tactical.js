@@ -1584,10 +1584,22 @@
       metrics({...totals, Победы:wins,Поражения:losses,Ничьи:complete.length-wins-losses})+'</div>'+
       note(complete.length ? "Победы среди отфильтрованных актуальных отчётов с известным исходом · "+wins+"/"+complete.length : "Нет актуальных отчётов с известным исходом.");
   }
+  document.addEventListener("toggle",async event=>{
+    const panel=event.target;
+    if(panel.id!=="profile-transfer"||!panel.open)return;
+    const hint=panel.querySelector("[data-recovery]");
+    if(!hint)return;
+    try{
+      const {items,parent}=await api("/api/import/recovery");
+      hint.textContent=items.length?"Временные папки в "+parent+" (до 20): "+
+        items.map(x=>x.folder+(x.referenced?" (есть ссылка в истории)":" (результат не установлен)")).join(", ")+
+        ". Проверьте историю и отчёты до повтора. Закройте все экземпляры, сделайте резервную копию. Перемещайте только проверенную временную папку отдельно. Базу и .telemetry не трогайте.":"";
+    }catch{hint.textContent="Не удалось проверить остатки переноса. Сверьте историю перед повтором."}
+  },true);
   let activeTransfer=null;
   function transferPanel(){
     if(activeTransfer)queueMicrotask(()=>activeTransfer?.render());
-    return '<details id="profile-transfer"><summary>Локальный перенос истории · JSON</summary>'+
+    return '<details id="profile-transfer"><summary>Локальный перенос истории · JSON</summary><div data-recovery role="status"></div>'+
       note("При экспорте выбери игрока в фильтре или все профили. В файл входят личная статистика, телеметрия, локальные пути, занятия и карточки. Храни файл приватно. Исходные DEM и отдельная библиотека материалов не включены.")+
       row('<input placeholder="Полный путь к файлу .json" aria-label="Файл переноса">',
         '<button data-bundle="export">Экспорт</button>','<button data-bundle="import">Импорт</button><button data-import-cancel hidden>Отменить импорт</button>',"<output></output>")+"</details>";

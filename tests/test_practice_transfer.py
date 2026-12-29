@@ -129,6 +129,7 @@ def legacy_v2(store):
         "wrong_owner",
         "no_ledger",
         "bad_revision",
+        "swapped_revision",
     ],
 )
 def test_legacy_contacts_and_practice(tmp_path, monkeypatch, change):
@@ -170,6 +171,10 @@ def test_legacy_contacts_and_practice(tmp_path, monkeypatch, change):
     payload = json.loads(data["cards"][0]["payload"])
     if change == "bad_tick":
         payload["contact"]["tick"] += 1
+    if change == "swapped_revision":
+        payload["revision"] = next(
+            a["revision"] for a in data["analyses"] if a["result"]["match_id"] == "a"
+        )
     if change == "bad_revision":
         payload["revision"] = "z" * 64
     data["cards"][0]["payload"] = json.dumps(payload)

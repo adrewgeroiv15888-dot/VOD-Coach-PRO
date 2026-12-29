@@ -1708,6 +1708,13 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     import_status = {}
     cancel_import = threading.Event()
 
+    @app.get("/api/import/recovery")
+    def import_recovery():
+        from .transfer_recovery import inspect_transfers
+
+        items = inspect_transfers(store)
+        return {"items": items, "parent": str(store.telemetry_dir.parent) if items else ""}
+
     @app.get("/api/import/progress")
     def import_progress():
         with import_lock:

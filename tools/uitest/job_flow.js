@@ -43,6 +43,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   check("cancel preserved history",(await (await w.fetch("/api/analyses")).json()).length===0);
   submit();
   await waitFor(()=>d.querySelector('#historyList [data-match="ui"]'),5000,"retry transfer");
+  check("archived proof warning visible",panel().open&&panel().querySelector("output").textContent.includes("эпизоды занятий: 1"));
   check("retry publishes once",(await (await w.fetch("/api/analyses")).json()).length===1);
   check("no unexpected JavaScript errors",errors.length===0,errors.join(" | "));
   console.log(JSON.stringify({scenario,checks}));process.exit(checks.some(x=>!x.ok)?1:0);

@@ -66,12 +66,20 @@ def test_ui_scan_analyze_and_tabs_against_real_worker(tmp_path):
 
 def test_profile_transfer_cancel_and_retry(tmp_path, monkeypatch):
     from test_development_periods import match
+    from test_practice_transfer import legacy_v2
 
     from vodcoach import server
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "profile"))
     path = tmp_path / "transfer.json"
-    path.write_text(json.dumps({"version": 1, "analyses": [{"result": match("ui")}]}))
+    old = Store(tmp_path / "source.db")
+    for mid in ("ui","deleted"):
+        old.save(match(mid))
+    task = old.development("p")["groups"][0]["plans"][0]
+    assert old.complete_practice("p",task["id"],task["snapshot"])
+    old.delete("deleted","p")
+    path.write_text(json.dumps(legacy_v2(old)),encoding="utf-8")
+    old.close()
     original = server.import_bundle
     first = True
 
