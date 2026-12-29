@@ -220,3 +220,66 @@ def test_staging_not_locked_and_concurrent_import_refused(tmp_path, profile):
         with pytest.raises(ValueError, match="уже есть"):
             future.result()
     assert profile.get("a", "p") is None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["revision", "tick", "foreign", "duplicate", "existing", "card", "card_ref"],
+)
+def test_preflight_history_and_cards(tmp_path, profile, failure):
+    from test_practice_transfer import setup
+
+    original, task = setup(tmp_path / "origin")
+    assert original.complete_practice("p", task["id"], task["snapshot"])
+    path = tmp_path / "v2.json"
+    sync.export_bundle(original, path)
+    original.close()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    entry = data["practice"][0]
+    plan = json.loads(entry["payload"])
+    card_id = "c" * 32
+    card = {"steamid": "p", "kind": "observation", "title": "Notes", "category": "map"}
+    if failure == "revision":
+        plan["proofs"][1]["revision"] = "f" * 64
+    elif failure == "tick":
+        plan["proofs"][1]["tick"] += 1
+    elif failure == "foreign":
+        plan["steamid"] = "q"
+    elif failure == "duplicate":
+        data["practice"].append(entry)
+    elif failure == "existing":
+        with profile.db:
+            profile.db.execute(
+                "INSERT INTO practice_history VALUES(?,?,?,?,?)",
+                ("p", entry["task"], 1, 1, entry["payload"]),
+            )
+    elif failure == "card":
+        with profile.db:
+            profile.db.execute(
+                "INSERT INTO captain_cards VALUES(?,?,?,?)", (card_id, "q", 1, "{}")
+            )
+    elif failure == "card_ref":
+        card.update(episode_id="e1", reference={"id": "e2"})
+    entry["payload"] = json.dumps(plan)
+    data["cards"] = [
+        {"owner": "p", "created": 2, "id": card_id, "payload": json.dumps(card)}
+    ]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    before = list(profile.db.iterdump())
+    with pytest.raises(ValueError):
+        sync.import_bundle(profile, path)
+    assert list(profile.db.iterdump()) == before
+
+
+def test_free_space_lost_during_gzip(tmp_path, profile, monkeypatch):
+    original = sync.require_disk
+
+    def disk(folder, n):
+        if n == 256 << 10:
+            raise OSError(errno.ENOSPC, "full")
+        original(folder, n)
+
+    monkeypatch.setattr(sync, "require_disk", disk)
+    with pytest.raises(ValueError, match="места"):
+        sync.import_bundle(profile, write(tmp_path, [record("a")]))
+    assert profile.get("a", "p") is None

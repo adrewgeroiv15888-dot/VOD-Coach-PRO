@@ -177,6 +177,8 @@ def export_bundle(
         else:
             os.link(temporary, target)
         return count
+    except (KeyError, AttributeError, IndexError) as exc:
+        raise ValueError("Некорректная запись истории или карточки") from exc
     except OverflowError as exc:
         raise ValueError(
             f"Превышен лимит экспорта {MAX_BUNDLE_BYTES:,} байт. Выбери один профиль или резервную копию."
@@ -397,9 +399,17 @@ def _prepare(stage, reader, steamid, check):
 
 def _publish(store, stage, check):
     db = store.db
+    with store._lock:
+        if db.in_transaction:
+            raise ImportBusy("Профиль занят. Повтори импорт после завершения записи.")
+        _publish_locked(store, stage, check)
+
+
+def _publish_locked(store, stage, check):
+    db = store.db
     moved = []
     try:
-        with store._lock, db:
+        with db:
             db.execute("BEGIN IMMEDIATE")
             base = db.execute(
                 "SELECT coalesce(max(seq),0) FROM development_seen"
@@ -472,7 +482,7 @@ def _publish(store, stage, check):
                 else:
                     os.link(path, target)
                 moved.append(target)
-            check()
+            check(final=True)
     except BaseException:
         for path in moved:
             path.unlink(missing_ok=True)
@@ -488,6 +498,8 @@ def import_bundle(
     cancelled=None,
 ) -> int:
     source = Path(path).expanduser()
+    if str(source).startswith(("//", "\\\\")):
+        raise ValueError("Для импорта выбери локальную копию файла")
     if not source.is_file():
         raise ValueError("Файл бандла не найден")
     total = source.stat().st_size
@@ -506,17 +518,19 @@ def import_bundle(
                 phase = "Проверка"
                 count = 0
 
-                def check(size=0, done=None):
+                def check(size=0, done=None, final=False):
                     nonlocal count
                     if done is not None:
                         count = done
                     if progress:
-                        progress(phase, count, reader.used, total)
+                        progress(
+                            "Завершение" if final else phase, count, reader.used, total
+                        )
                     if cancelled and cancelled():
                         raise ValueError("Импорт отменён. Профиль не изменён.")
                     require_disk(Path(folder), size)
 
-                with source.open("rb") as stream:
+                with source.open("rb", buffering=0) as stream:
                     reader = Reader(stream, MAX_BUNDLE_BYTES, check)
                     count = _prepare(stage, reader, steamid, check)
                 phase = "Перенос"
@@ -540,6 +554,10 @@ def import_bundle(
     except sqlite3.IntegrityError as exc:
         raise ValueError("Дубликат или конфликт записей профиля") from exc
     except sqlite3.Error as exc:
+        if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+            raise ValueError(
+                "Нет места или превышен лимит временной базы. Выбери один профиль."
+            ) from exc
         raise ValueError(
             "Ошибка базы импорта. Проверьте место на диске и повторите."
         ) from exc
@@ -584,6 +602,10 @@ def _entry(row, stage):
                 "SELECT 1 FROM ledger WHERE steamid=? AND match_id=? AND seq<=?",
                 (*key, cutoff),
             ).fetchone()
+            or type(e["round"]) is not int
+            or e["round"] <= 0
+            or type(e["tick"]) is not int
+            or e["tick"] < 0
             or e["kind"] != plan["kind"]
             or e["side"] != plan["side"]
         ):
@@ -659,7 +681,20 @@ def _restore_card(row, stage):
             if card.kind == "fact":
                 data["title"] = "Фраг" if event["action"] == "kill" else "Гибель"
     elif card.chunk_id:
+        if not re.fullmatch("[a-f0-9]{64}", raw["chunk_hash"]):
+            raise ValueError("Неверная ссылка на фрагмент")
         data["chunk_hash"] = raw["chunk_hash"]
     elif card.episode_id:
-        data["reference"] = raw["reference"]
+        ref = raw["reference"]
+        if (
+            ref["id"] != card.episode_id
+            or ref["map"] != card.map_name
+            or type(ref["round"]) is not int
+            or ref["round"] <= 0
+            or type(ref["tick"]) is not int
+            or ref["tick"] < 0
+            or (ref.get("sha256") and not re.fullmatch("[a-f0-9]{64}", ref["sha256"]))
+        ):
+            raise ValueError("Неверная ссылка на эпизод")
+        data["reference"] = ref
     return row["id"], row["owner"], row["created"], json.dumps(data, ensure_ascii=False)

@@ -1584,13 +1584,16 @@
       metrics({...totals, Победы:wins,Поражения:losses,Ничьи:complete.length-wins-losses})+'</div>'+
       note(complete.length ? "Победы среди отфильтрованных актуальных отчётов с известным исходом · "+wins+"/"+complete.length : "Нет актуальных отчётов с известным исходом.");
   }
+  let activeTransfer=null;
   function transferPanel(){
+    if(activeTransfer)queueMicrotask(()=>activeTransfer?.render());
     return '<details id="profile-transfer"><summary>Локальный перенос истории · JSON</summary>'+
       note("При экспорте выбери игрока в фильтре или все профили. В файл входят личная статистика, телеметрия, локальные пути, занятия и карточки. Храни файл приватно. Исходные DEM и отдельная библиотека материалов не включены.")+
       row('<input placeholder="Полный путь к файлу .json" aria-label="Файл переноса">',
-        '<button data-bundle="export">Экспорт</button>','<button data-bundle="import">Импорт</button>',"<output></output>")+"</details>";
+        '<button data-bundle="export">Экспорт</button>','<button data-bundle="import">Импорт</button><button data-import-cancel hidden>Отменить импорт</button>',"<output></output>")+"</details>";
   }
   async function transfer(button){
+    if(activeTransfer)return;
     const panel=q("#profile-transfer"),output=panel.querySelector("output");
     const path=panel.querySelector("input").value.trim();
     const profile=q('[data-history-filter="steamid"]');
@@ -1599,21 +1602,52 @@
     if(!path.toLowerCase().endsWith(".json")){output.textContent="Укажи путь к JSON.";return}
     const who=steamid ? profile.selectedOptions[0].textContent : "все профили";
     if(!confirm((importing?"Импортировать доверенный локальный файл без замены истории":"Экспортировать приватные данные в новый файл")+" · "+who+"? Другие фильтры не применяются."))return;
-    panel.querySelectorAll("button").forEach(b=>b.disabled=true);
-    output.textContent=importing?"Проверяю файл…":"Подготавливаю экспорт…";
-    let finished=false;
-    const watch=importing?null:setInterval(async()=>{
+    const request=button.dataset.bundle;
+    const token=importing?Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join(""):"";
+    let polling=false,cancelling=false,operation="",message=importing?"Проверяю файл…":"Подготавливаю экспорт…";
+    function render(){
+      const current=q("#profile-transfer");
+      if(!current)return;
+      if(activeTransfer&&current!==panel){current.open=true;current.querySelector("input").value=path}
+      current.querySelectorAll("[data-bundle],input").forEach(b=>b.disabled=!!activeTransfer);
+      const cancel=current.querySelector("[data-import-cancel]");
+      cancel.hidden=!activeTransfer||!operation;
+      cancel.disabled=cancelling;
+      cancel.onclick=async()=>{
+        if(!operation||cancelling||activeTransfer!==state)return;
+        cancelling=true;
+        message="Запрошена отмена…";
+        render();
+        try{await api("/api/import/cancel?operation="+encodeURIComponent(operation),{method:"POST"})}
+        catch(e){if(activeTransfer===state){cancelling=false;message=e.message;render()}}
+      };
+      current.querySelector("output").textContent=message;
+    }
+    const state=activeTransfer={render};
+    render();
+    const watch=setInterval(async()=>{
+      if(polling||cancelling)return;
+      polling=true;
       try{
-        const p=await api("/api/export/progress");
-        if(!finished && Number.isFinite(p.bytes))output.textContent="Экспорт · отчётов "+p.done+"/"+p.total+" · "+(p.bytes/1048576).toFixed(1)+" МиБ";
+        const p=await api("/api/"+request+"/progress");
+        if(activeTransfer!==state||cancelling||!Number.isFinite(p.bytes))return;
+        if(importing){
+          if(p.operation!==token)return;
+          operation=p.phase==="Завершение"?"":p.operation;
+          message=p.phase+" · отчётов "+p.done+" · прочитано "+(p.bytes/1048576).toFixed(1)+" / "+(p.total/1048576).toFixed(1)+" МиБ";
+        }else message="Экспорт · отчётов "+p.done+"/"+p.total+" · "+(p.bytes/1048576).toFixed(1)+" МиБ";
+        render();
       }catch{/* The POST reports final status. */}
+      finally{polling=false}
     },800);
     try{
-      const data=await api("/api/"+button.dataset.bundle,{method:"POST",body:{path,steamid}});
-      if(importing){await loadHistory();if(analysis)loadSeries();status("Импортировано отчётов · "+data.imported)}
-      else output.textContent="Экспортировано отчётов · "+data.exported;
-    }catch(err){output.textContent=err.message}
-    finally{finished=true;clearInterval(watch);panel.querySelectorAll("button").forEach(b=>b.disabled=false)}
+      const data=await api("/api/"+request+(importing?"?operation="+token:""),{method:"POST",body:{path,steamid}});
+      clearInterval(watch);
+      operation="";
+      if(importing){message="Импортировано отчётов · "+data.imported;await loadHistory();if(analysis)loadSeries();status(message)}
+      else message="Экспортировано отчётов · "+data.exported;
+    }catch(err){message=err.message}
+    finally{activeTransfer=null;clearInterval(watch);render()}
   }
   function history(rows) {
     historyRows = archive = rows;

@@ -21,7 +21,10 @@ pytestmark = pytest.mark.skipif(not shutil.which("node") or not (ROOT / "tools/u
 
 
 def run(tmp_path, loader_spec, scenario):
-    demo = tmp_path / "x.dem"; demo.write_bytes(b"x")
+    if scenario == "transfer":
+        demo = tmp_path / "transfer.json"
+    else:
+        demo = tmp_path / "x.dem"; demo.write_bytes(b"x")
     s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
     server = uvicorn.Server(uvicorn.Config(create_app(Store(tmp_path / "ui.sqlite"), loader_spec=loader_spec),
                                            host="127.0.0.1", port=port, log_config=None))
@@ -32,7 +35,7 @@ def run(tmp_path, loader_spec, scenario):
         time.sleep(0.1)
     try:
         p = subprocess.run(["node", str(SCRIPT), f"http://127.0.0.1:{port}/", scenario, str(demo)],
-                           capture_output=True, text=True, encoding="utf-8", timeout=150)
+                           capture_output=True, text=True, encoding="utf-8", timeout=150, check=False)
     finally:
         server.should_exit = True
     if not p.stdout.strip():
@@ -59,3 +62,29 @@ def test_ui_scan_analyze_and_tabs_against_real_worker(tmp_path):
     hud = next(check for check in out["checks"] if check["name"].startswith("HUD counts both teams"))
     assert "оружие неизвестно" in hud["extra"]
     assert len(out["checks"]) >= 8
+
+
+def test_profile_transfer_cancel_and_retry(tmp_path, monkeypatch):
+    from test_development_periods import match
+
+    from vodcoach import server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "profile"))
+    path = tmp_path / "transfer.json"
+    path.write_text(json.dumps({"version": 1, "analyses": [{"result": match("ui")}]}))
+    original = server.import_bundle
+    first = True
+
+    def controlled(*args, progress, cancelled):
+        def pause(phase, done, size, total):
+            nonlocal first
+            progress(phase, done, size, total)
+            if first and done:
+                first = False
+                deadline = time.monotonic() + 8
+                while not cancelled() and time.monotonic() < deadline:
+                    time.sleep(.025)
+        return original(*args, progress=pause, cancelled=cancelled)
+
+    monkeypatch.setattr(server, "import_bundle", controlled)
+    run(tmp_path, "fake_loaders:ok", "transfer")

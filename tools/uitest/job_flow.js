@@ -23,6 +23,30 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  check("2D Replay exposes playback and round clock",!!d.querySelector("#play2d")&&!!d.querySelector("#tickLabel"));
  check("both radar floors belong to the same grid",d.querySelector("#mapUpperPanel")?.parentElement===d.querySelector("#mapFloorPair")&&d.querySelector("#mapLowerPanel")?.parentElement===d.querySelector("#mapFloorPair"));
  check("radar HUD and kill feed belong to replay card",d.querySelector("#mapHud")?.closest(".map-card")===d.querySelector("#mapFloorPair")?.closest(".map-card")&&d.querySelector("#replayKillFeed")?.closest(".map-card")===d.querySelector("#mapFloorPair")?.closest(".map-card"));
+ if(scenario==="transfer"){
+  w.confirm=()=>true;
+  d.querySelector('[data-page="history"]').click();
+  const panel=()=>d.querySelector("#profile-transfer");
+  await waitFor(panel,5000,"transfer panel");
+  panel().open=true;
+  panel().querySelector("input").value=demo;
+  const submit=()=>panel().querySelector('[data-bundle="import"]').click();
+  submit();
+  await waitFor(()=>!panel().querySelector("[data-import-cancel]").hidden,5000,"cancel import");
+  check("import progress",panel().querySelector("output").textContent.includes("прочитано"));
+  const duplicate=await w.fetch("/api/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:demo})});
+  check("concurrent import refused",duplicate.status===409);
+  const stale=await w.fetch("/api/import/cancel?operation=obsolete",{method:"POST"});
+  check("wrong operation refused",stale.status===409);
+  panel().querySelector("[data-import-cancel]").click();
+  await waitFor(()=>panel().querySelector("output").textContent.includes("отменён"),5000,"cancel import result");
+  check("cancel preserved history",(await (await w.fetch("/api/analyses")).json()).length===0);
+  submit();
+  await waitFor(()=>d.querySelector('#historyList [data-match="ui"]'),5000,"retry transfer");
+  check("retry publishes once",(await (await w.fetch("/api/analyses")).json()).length===1);
+  check("no unexpected JavaScript errors",errors.length===0,errors.join(" | "));
+  console.log(JSON.stringify({scenario,checks}));process.exit(checks.some(x=>!x.ok)?1:0);
+ }
  d.querySelector("#demoPath").value=demo;
  const preAnalysisRoutes=[
   ["tactical","#roundStrip"],["episodes","#deathReviews"],["compare","#compareResult"],

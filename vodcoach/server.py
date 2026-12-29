@@ -55,7 +55,7 @@ from .settings import Settings
 from .shared_knowledge import SharedKnowledge
 from .shared_knowledge_api import register_routes as register_shared_knowledge_routes
 from .store import Store
-from .sync import export_bundle, import_bundle
+from .sync import ImportBusy, export_bundle, import_bundle
 from .training import build_plan
 
 
@@ -1704,11 +1704,44 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             export_status.clear()
             export_gate.release()
 
+    import_lock = threading.Lock()
+    import_status = {}
+    cancel_import = threading.Event()
+
+    @app.get("/api/import/progress")
+    def import_progress():
+        with import_lock:
+            return dict(import_status)
+
+    @app.post("/api/import/cancel")
+    def request_import_cancel(operation: str):
+        with import_lock:
+            if import_status.get("operation") != operation or import_status.get("phase") == "Завершение":
+                raise HTTPException(409, "Импорт уже завершён или завершается.")
+            cancel_import.set()
+            return {"requested": True}
+
     @app.post("/api/import")
-    def imp(req: BundleReq):
+    def imp(req: BundleReq, operation: uuid.UUID | None = None):
+        with import_lock:
+            if import_status:
+                raise HTTPException(409, "Импорт уже выполняется.")
+            cancel_import.clear()
+            import_status.update(operation=(operation or uuid.uuid4()).hex, phase="Проверка", done=0, bytes=0, total=0)
+
+        def progress(phase, done, size, total):
+            with import_lock:
+                import_status.update(phase=phase, done=done, bytes=size, total=total)
+
         try:
-            return {"imported": import_bundle(store, req.path, req.steamid)}
+            return {"imported": import_bundle(store, req.path, req.steamid, progress=progress,
+                                              cancelled=cancel_import.is_set)}
+        except ImportBusy as e:
+            raise HTTPException(409, str(e)) from e
         except (ValueError, OSError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
+        finally:
+            with import_lock:
+                import_status.clear()
 
     return app
