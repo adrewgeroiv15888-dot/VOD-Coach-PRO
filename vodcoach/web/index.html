@@ -669,7 +669,45 @@ function setupStoragePanel(){
  return close;
 }
 const closeStoragePanel=setupStoragePanel();
-function page(name,subnav=null){if(name!=="settings")closeStoragePanel();if(name==="3d"&&subnav==="episode"){$("#viewerFrame").classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden")}else if(name==="3d"){const matchId=analysis?.match_id,demo=matchId?replaySource():$("#demoPath").value.trim();if(!demo&&!matchId){const frame=$("#viewerFrame");if(frame){frame.src="about:blank";frame.classList.add("hidden")}$("#viewerEmpty")?.classList.remove("hidden");}else {const frame=$("#viewerFrame"),src=demo?"/3d-viewer/?demo="+encodeURIComponent(demo)+(matchId?"&match_id="+encodeURIComponent(matchId):""):"/3d-viewer/?match_id="+encodeURIComponent(matchId);if(frame){frame.classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden");if(frame.getAttribute("src")!==src)frame.src=src}}}const target=document.getElementById("page-"+name);if(!target)return;const main=document.querySelector("main");if(main)main.scrollTop=0;window.scrollTo(0,0);main?.querySelectorAll(":scope > section[id^=page-]").forEach(x=>{x.classList.toggle("hidden",x!==target);x.hidden=x!==target});document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name&&(subnav?x.dataset.subnav===subnav:!x.dataset.subnav)));if(!analysis)renderPageEmptyState(name);window.tactical?.route(name);
+// One navigation lifetime. Only safe reads receive its AbortSignal.
+let reportIntent=new AbortController(),historySequence=0,recentSequence=0,nameSequence=0,scanPlayer=null;
+function nextIntent(){
+ reportIntent.abort();
+ reportIntent=new AbortController();
+ return reportIntent.signal;
+}
+window.addEventListener("pagehide",nextIntent);
+function busyUntilChange(signal,button,reset){
+ button.disabled=true;
+ const release=()=>{signal.removeEventListener("abort",release);button.disabled=false;reset?.()};
+ signal.addEventListener("abort",release,{once:true});
+ return release;
+}
+function installReport(report,match,sid){
+ if(!match||!sid||!report?.steamid||report.match_id!==match||String(report.steamid)!==String(sid))throw Error("Отчёт изменился. Открой его заново.");
+ analysis=report;
+ selected=String(sid);
+ faceitNames={};
+ nameSequence++;
+}
+async function openSaved(b,match,sid,resolveNames){
+ if(!b.isConnected||b.disabled)return;
+ const signal=nextIntent();
+ const release=busyUntilChange(signal,b,()=>{
+  b.removeAttribute("aria-busy");
+  if(b.textContent==="Открываем…")b.textContent="Открыть";
+ });
+ b.textContent="Открываем…";b.setAttribute("aria-busy","true");
+ try{
+  const report=await api("/api/analyses/"+encodeURIComponent(match)+"/"+encodeURIComponent(sid),{signal});
+  if(signal.aborted||!b.isConnected)return;
+  installReport(report,match,sid);
+  renderAnalysis();page("review");
+  if(resolveNames)resolveFaceitNames(Object.keys(report.players||{}));
+ }catch(e){if(!signal.aborted)b.textContent="Повторить · "+e.message}
+ finally{if(!signal.aborted)release()}
+}
+function page(name,subnav=null){nextIntent();if(name!=="settings")closeStoragePanel();if(name==="3d"&&subnav==="episode"){$("#viewerFrame").classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden")}else if(name==="3d"){const matchId=analysis?.match_id,demo=matchId?replaySource():$("#demoPath").value.trim();if(!demo&&!matchId){const frame=$("#viewerFrame");if(frame){frame.src="about:blank";frame.classList.add("hidden")}$("#viewerEmpty")?.classList.remove("hidden");}else {const frame=$("#viewerFrame"),src=demo?"/3d-viewer/?demo="+encodeURIComponent(demo)+(matchId?"&match_id="+encodeURIComponent(matchId):""):"/3d-viewer/?match_id="+encodeURIComponent(matchId);if(frame){frame.classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden");if(frame.getAttribute("src")!==src)frame.src=src}}}const target=document.getElementById("page-"+name);if(!target)return;const main=document.querySelector("main");if(main)main.scrollTop=0;window.scrollTo(0,0);main?.querySelectorAll(":scope > section[id^=page-]").forEach(x=>{x.classList.toggle("hidden",x!==target);x.hidden=x!==target});document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name&&(subnav?x.dataset.subnav===subnav:!x.dataset.subnav)));if(!analysis)renderPageEmptyState(name);window.tactical?.route(name);
  const renderers={performance:()=>renderPerformancePage(),history:()=>loadHistory(),knowledge:()=>loadKnowledge(),settings:()=>loadSettings(),training:()=>renderTrainingPages(),goals:()=>renderTrainingPages(),compare:()=>renderComparePage(),tactical:()=>renderRounds(),episodes:()=>renderDeathReviews()};
  const hosts={performance:"#performanceMetrics",history:"#historyList",knowledge:"#sharedStatus",settings:"#systemInfo",training:"#trainingPlan",goals:"#goalContent",compare:"#compareResult",tactical:"#roundDetails",episodes:"#deathReviews",coach:"#coachOutput"};
  if(renderers[name])renderPageSafely(name,renderers[name],hosts[name]);if(name==="coach")renderCoachEpisodes();
@@ -680,19 +718,92 @@ $("#workspaceToggle").onclick=()=>{const layout=$("#appLayout"),open=layout.clas
 $$('.tabs button,.demo-subnav button').forEach(b=>b.onclick=()=>{const group=b.closest('.tabs,.demo-subnav');group.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));const root=b.closest('#analysisOverview')||document;root.querySelectorAll('.subpage,.demo-subpage').forEach(x=>x.classList.toggle('hidden',x.id!=="sub-"+b.dataset.sub));if(root.id==="analysisOverview"&&b.dataset.sub==="utility")renderWeaponsPage();if(root.id==="analysisOverview"&&b.dataset.sub==="compare")renderComparePage()});
 function status(msg,kind=""){const el=$("#jobStatus");el.textContent=msg;el.className="status "+kind;if(kind==="running"&&jobId){const b=document.createElement("button");b.id="cancelJob";b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Отменить";b.onclick=cancelCurrentJob;el.appendChild(b)}} 
 async function cancelCurrentJob(){try{const r=await api("/api/jobs/"+jobId+"/cancel",{method:"POST"});status(r.ok?"Запрошена отмена…":"Отмена недоступна. Дождитесь результата.","cancelling")}catch(e){status(e.message,"error")}}
-function addRetry(kind){const el=$("#jobStatus"),b=document.createElement("button");b.id="retryJob";b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Повторить";b.onclick=async()=>{try{const r=await api("/api/jobs/"+jobId+"/retry",{method:"POST"});jobId=r.job_id;$("#scanBtn").disabled=true;status("Повторная обработка…","running");if(kind==="scan")pollJob();else pollAnalysis()}catch(e){status(e.message,"error")}};el.appendChild(b)}
+function addRetry(kind){const el=$("#jobStatus"),b=document.createElement("button");b.id="retryJob";b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Повторить";b.onclick=async()=>{if($("#scanBtn").disabled)return;const signal=nextIntent();$("#scanBtn").disabled=true;b.disabled=true;try{const r=await api("/api/jobs/"+jobId+"/retry",{method:"POST"});if(kind==="analyze")pendingFile={...pendingFile,id:r.job_id,signal};jobId=r.job_id;$("#scanBtn").disabled=true;status("Повторная обработка…","running");if(kind==="scan")pollJob();else pollAnalysis()}catch(e){$("#scanBtn").disabled=false;status(e.message,"error")}};el.appendChild(b)}
 async function openDemoPicker(path=""){const modal=document.createElement("div");modal.className="picker-backdrop";modal.innerHTML='<div class="picker"><div class="picker-head"><b>Выбрать демку CS2</b><button class="btn smallbtn" data-close>Закрыть</button></div><div class="picker-path"></div><div class="picker-drives"></div><div class="picker-list"></div></div>';document.body.appendChild(modal);const close=()=>modal.remove();modal.querySelector("[data-close]").onclick=close;modal.addEventListener("click",e=>{if(e.target===modal)close()});const load=async p=>{try{const data=await api("/api/browse"+(p?"?path="+encodeURIComponent(p):""));const current=data.path;modal.querySelector(".picker-path").textContent=current;modal.querySelector(".picker-drives").innerHTML=(data.drives||[]).map(d=>'<button class="btn smallbtn" data-path="'+esc(d)+'">'+esc(d)+'</button>').join("");const sep=current.includes("\\")?"\\":"/";const parent=data.parent?'<button class="picker-entry" data-path="'+esc(data.parent)+'">↰ ..</button>':"";const entries=(data.entries||[]).map(x=>'<button class="picker-entry" data-type="'+x.type+'" data-path="'+esc(current.replace(/[\\/]$/,"")+sep+x.name)+'"><span>'+(x.type==="dir"?"📁":"🎬")+' '+esc(x.name)+'</span><small>'+x.type+'</small></button>').join("");modal.querySelector(".picker-list").innerHTML=parent+entries||'<div class="empty">В этой папке нет демо-файлов.</div>';modal.querySelectorAll("[data-path]").forEach(b=>b.onclick=()=>{if(b.dataset.type==="file"){$("#demoPath").value=b.dataset.path;close()}else load(b.dataset.path)})}catch(e){modal.querySelector(".picker-list").innerHTML='<div class="empty">'+esc(e.message)+'</div>'}};await load(path)}$("#browseBtn").onclick=()=>openDemoPicker($("#demoPath").value.trim());
-async function startScan(){const path=$("#demoPath").value.trim();if(!path)return status("Сначала укажи путь к демке.","error");$("#scanBtn").disabled=true;try{const r=await api("/api/jobs",{method:"POST",body:{kind:"scan",path}});jobId=r.job_id;status("Задача запущена: парсер читает демку…");pollJob()}catch(e){status(e.message,"error");$("#scanBtn").disabled=false}}
+async function startScan(){const path=$("#demoPath").value.trim();if(!path)return status("Сначала укажи путь к демке.","error");nextIntent();$("#scanBtn").disabled=true;try{const r=await api("/api/jobs",{method:"POST",body:{kind:"scan",path}});jobId=r.job_id;status("Задача запущена: парсер читает демку…");pollJob()}catch(e){status(e.message,"error");$("#scanBtn").disabled=false}}
 $("#scanBtn").onclick=startScan;
-async function pollJob(){clearTimeout(jobTimer);try{const j=await pollApi("/api/jobs/"+jobId);status(j.stage+" · "+j.elapsed_s+" сек.",j.can_cancel?"running":"cancelling");if(j.status==="running"||j.status==="cancelling"){jobTimer=setTimeout(pollJob,900);return}$("#scanBtn").disabled=false;if(j.status!=="done"){status(j.error||"Обработка не завершена","error");if(j.can_retry||j.status==="cancelled"||j.status==="error")addRetry("scan");return}let resultPayload;try{resultPayload=await pollApi("/api/jobs/"+jobId+"/result",120000)}catch(resultError){$("#scanBtn").disabled=false;status("Демка прочитана, но не удалось загрузить результат: "+(resultError?.message||resultError),"error");return}scan=resultPayload.result;renderPlayers();resolveFaceitNames().then(()=>{renderPlayers();if(analysis){applyFaceitNames();renderAnalysis()}});status("Демка прочитана: "+scan.rounds+" раундов · "+scan.players.length+" игроков.","ok")}catch(e){console.warn("Job status polling failed; retrying",e);status("Нет ответа от задачи. Повторная проверка через 2 сек…","running");jobTimer=setTimeout(pollJob,2000)}}
-async function resolveFaceitNames(steamids=null){faceitNames={};const ids=steamids||scan?.players?.map(p=>String(p.steamid))||[];if(!ids.length)return;try{const result=await api("/api/faceit/resolve",{method:"POST",body:{steamids:ids}});faceitNames=result.players||{};if(scan?.players)scan.players=scan.players.map(p=>({...p,name:faceitNames[p.steamid]?.nickname||p.name,faceit_name:faceitNames[p.steamid]?.nickname||null,faceit_url:faceitNames[p.steamid]?.url||null}));}catch(e){console.warn("FACEIT name lookup unavailable:",e.message)}}function applyFaceitNames(){if(!analysis||!faceitNames)return;for(const [sid,profile] of Object.entries(faceitNames)){if(analysis.players?.[sid])analysis.players[sid].name=profile.nickname;if(String(analysis.steamid)===String(sid))analysis.player_name=profile.nickname}if(scan?.players)scan.players=scan.players.map(p=>({...p,name:faceitNames[p.steamid]?.nickname||p.name}))}
-function renderPlayers(){const el=$("#players");el.innerHTML=(scan?.players||[]).map(p=>'<button class="player" data-id="'+esc(p.steamid)+'">'+esc(p.name)+'</button>').join("");$$(".player").forEach(b=>b.onclick=()=>selectPlayer(b.dataset.id));if(scan?.players?.length)el.insertAdjacentHTML("beforeend",'<select id="analysisRole" aria-label="Роль"><option value="auto">Авто</option><option value="awper">AWPER</option><option value="rifler">RIFLER</option><option value="entry">ENTRY</option><option value="support">SUPPORT</option><option value="lurker">LURKER</option><option value="igl">IGL</option><option value="anchor">ANCHOR</option><option value="rotator">ROTATOR</option></select><button class="btn primary" id="analyzeSelected">Анализировать выбранного игрока</button>');$("#analyzeSelected")?.addEventListener("click",startAnalysis)}
-async function selectPlayer(id){selected=id;$$(".player").forEach(b=>b.classList.toggle("active",b.dataset.id===id));}
+async function pollJob(){clearTimeout(jobTimer);try{const j=await pollApi("/api/jobs/"+jobId);status(j.stage+" · "+j.elapsed_s+" сек.",j.can_cancel?"running":"cancelling");if(j.status==="running"||j.status==="cancelling"){jobTimer=setTimeout(pollJob,900);return}if(j.status!=="done"){$("#scanBtn").disabled=false;status(j.error||"Обработка не завершена","error");if(j.can_retry||j.status==="cancelled"||j.status==="error")addRetry("scan");return}let resultPayload;try{resultPayload=await pollApi("/api/jobs/"+jobId+"/result",120000)}catch(resultError){$("#scanBtn").disabled=false;status("Демка прочитана, но не удалось загрузить результат: "+(resultError?.message||resultError),"error");return}$("#scanBtn").disabled=false;scanPlayer=null;faceitNames={};scan=resultPayload.result;renderPlayers();resolveFaceitNames();status("Демка прочитана: "+scan.rounds+" раундов · "+scan.players.length+" игроков.","ok")}catch(e){console.warn("Job status polling failed; retrying",e);status("Нет ответа от задачи. Повторная проверка через 2 сек…","running");jobTimer=setTimeout(pollJob,2000)}}
+async function resolveFaceitNames(steamids=null){
+ const seq=++nameSequence,signal=reportIntent.signal,current=analysis,source=scan;
+ const ids=steamids||source?.players?.map(p=>String(p.steamid))||[];
+ if(!ids.length)return;
+ try{
+  const result=await api("/api/faceit/resolve",{method:"POST",body:{steamids:ids}});
+  if(signal.aborted||seq!==nameSequence||current!==analysis||source!==scan)return;
+  faceitNames=Object.fromEntries(Object.entries(result.players||{}).filter(([id])=>ids.includes(id)));
+  if(!steamids&&source?.players){
+   source.players=source.players.map(p=>({...p,name:faceitNames[p.steamid]?.nickname||p.name,faceit_name:faceitNames[p.steamid]?.nickname||null,faceit_url:faceitNames[p.steamid]?.url||null}));
+   // Do not rebuild the role selector or lose the active player.
+   for(const button of $$("#players .player")){
+    const nickname=faceitNames[button.dataset.id]?.nickname;
+    if(nickname)button.textContent=nickname;
+   }
+  }
+  if(current&&(!source||steamids||current.match_id===source.match_id)){applyFaceitNames();renderAnalysis()}
+ }catch(e){if(!signal.aborted&&seq===nameSequence)console.warn("FACEIT name lookup unavailable:",e.message)}
+}
+function applyFaceitNames(){if(!analysis||!faceitNames)return;for(const [sid,profile] of Object.entries(faceitNames)){if(analysis.players?.[sid])analysis.players[sid].name=profile.nickname;if(String(analysis.steamid)===String(sid))analysis.player_name=profile.nickname}}
+function renderPlayers(){const el=$("#players");el.innerHTML=(scan?.players||[]).map(p=>'<button class="player" data-id="'+esc(p.steamid)+'">'+esc(p.name)+'</button>').join("");$$(".player").forEach(b=>b.onclick=()=>selectPlayer(b.dataset.id));if(scan?.players?.length)el.insertAdjacentHTML("beforeend",'<select id="analysisRole" aria-label="Роль"><option value="auto">Авто</option><option value="awper">AWPER</option><option value="rifler">RIFLER</option><option value="entry">ENTRY</option><option value="support">SUPPORT</option><option value="lurker">LURKER</option><option value="igl">IGL</option><option value="anchor">ANCHOR</option><option value="rotator">ROTATOR</option></select><button class="btn primary" id="analyzeSelected">Анализировать выбранного игрока</button>');$("#analyzeSelected")?.addEventListener("click",startAnalysis);$("#analysisRole")?.addEventListener("change",nextIntent)}
+async function selectPlayer(id){nextIntent();scanPlayer=id;$$(".player").forEach(b=>b.classList.toggle("active",b.dataset.id===id));}
 const analysisFiles=new WeakMap();
 let pendingFile=null;
 function replaySource(){return analysisFiles.get(analysis)||analysis?.source_path||""}
-async function startAnalysis(){if(!scan||!selected)return status("Выбери игрока.","error");analysisPollFailures=0;$("#scanBtn").disabled=true;try{const path=$("#demoPath").value.trim();const r=await api("/api/jobs",{method:"POST",body:{kind:"analyze",path,steamid:selected,role:$("#analysisRole")?.value||"auto",team:false}});pendingFile={id:r.job_id,path};jobId=r.job_id;status("Анализ игрока и раундов…");pollAnalysis()}catch(e){status(e.message,"error");$("#scanBtn").disabled=false}}
-async function pollAnalysis(){clearTimeout(jobTimer);try{const j=await pollApi("/api/jobs/"+jobId);status(j.stage+" · "+j.elapsed_s+" сек.",j.can_cancel?"running":"cancelling");if(j.status==="running"||j.status==="cancelling"){jobTimer=setTimeout(pollAnalysis,900);return}$("#scanBtn").disabled=false;if(j.status!=="done"){status(j.error||"Анализ не завершён","error");if(j.can_retry||j.status==="cancelled"||j.status==="error")addRetry("analyze");return}let resultPayload;try{resultPayload=await pollApi("/api/jobs/"+jobId+"/result",120000)}catch(resultError){$("#scanBtn").disabled=false;status("Анализ готов, но не удалось загрузить результат: "+(resultError?.message||resultError),"error");return}analysis=resultPayload.result;selected=String(analysis.steamid);if(pendingFile?.id===jobId)analysisFiles.set(analysis,pendingFile.path);applyFaceitNames();page("demo");$("#analysisOverview").classList.remove("hidden");$("#noAnalysis").classList.add("hidden");try{renderAnalysis();status("Анализ завершён и сохранён локально.","ok")}catch(renderError){console.error("Analysis rendering failed",renderError);status("Анализ готов, но часть визуализации не загрузилась: "+(renderError?.message||renderError),"error")}$("#matchBadge").textContent=analysis.map_name+" · "+(analysis.rounds||[]).length+" раундов";$("#demoReviewBadge").textContent=analysis.map_name+" · "+(analysis.rounds||[]).length+" раундов";}catch(e){console.warn("Analysis status polling failed",e);if(e?.name==="AbortError"||e instanceof TypeError){analysisPollFailures++;if(analysisPollFailures<8){status("Локальный сервер временно не отвечает. Проверка "+analysisPollFailures+"/8…","running");jobTimer=setTimeout(pollAnalysis,2000);return}$("#scanBtn").disabled=false;status("Сервер не отвечает уже 16 секунд. Автопроверка остановлена, чтобы не зацикливаться. Перезапусти zequant; если повторится — пришли vodcoach.log.","error");const b=document.createElement("button");b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Проверить снова";b.onclick=()=>{analysisPollFailures=0;$("#scanBtn").disabled=true;pollAnalysis()};$("#jobStatus").appendChild(b);return}$("#scanBtn").disabled=false;status("Ошибка получения статуса анализа: "+(e?.message||e)+" · Проверь журнал vodcoach.log","error")}}
+async function startAnalysis(){
+ if(!scan||!scanPlayer)return status("Выбери игрока.","error");
+ if($("#scanBtn").disabled)return;
+ const signal=nextIntent(),sid=scanPlayer,match=scan.match_id;
+ signal.addEventListener("abort",()=>{
+  if($("#scanBtn").disabled)status("Выбор изменился. Сохранённые результаты доступны в истории.");
+ },{once:true});
+ analysisPollFailures=0;
+ $("#scanBtn").disabled=true;
+ try{
+  const path=$("#demoPath").value.trim();
+  const r=await api("/api/jobs",{method:"POST",body:{
+   kind:"analyze",path,steamid:sid,role:$("#analysisRole")?.value||"auto",team:false
+  }});
+  pendingFile={id:r.job_id,path,signal,sid,match};
+  jobId=r.job_id;
+  if(!signal.aborted)status("Анализ игрока и раундов…");
+  pollAnalysis();
+ }catch(e){
+  if(!signal.aborted)status(e.message,"error");
+  $("#scanBtn").disabled=false;
+ }
+}
+async function pollAnalysis(){
+ clearTimeout(jobTimer);
+ const request=pendingFile;
+ try{
+  // Keep tracking the worker independently of whether it may still open a report.
+  const j=await pollApi("/api/jobs/"+request.id);
+  if(request!==pendingFile||request.id!==jobId)return;
+  if(!request.signal.aborted)status(j.stage+" · "+j.elapsed_s+" сек.",j.can_cancel?"running":"cancelling");
+  if(j.status==="running"||j.status==="cancelling"){jobTimer=setTimeout(pollAnalysis,900);return}
+  if(request.signal.aborted){$("#scanBtn").disabled=false;return}
+  if(j.status!=="done"){
+   $("#scanBtn").disabled=false;
+   status(j.error||"Анализ не завершён","error");
+   if(j.can_retry||j.status==="cancelled"||j.status==="error")addRetry("analyze");
+   return;
+  }
+  let resultPayload;
+  try{resultPayload=await pollApi("/api/jobs/"+request.id+"/result",120000)}
+  catch(resultError){
+   if(request!==pendingFile||request.id!==jobId)return;
+   $("#scanBtn").disabled=false;
+   if(!request.signal.aborted)status("Анализ готов, но не удалось загрузить результат: "+(resultError?.message||resultError),"error");
+   return;
+  }
+  if(request!==pendingFile||request.id!==jobId)return;
+  $("#scanBtn").disabled=false;
+  if(request.signal.aborted)return;
+  installReport(resultPayload.result,request.match,request.sid);
+  analysisFiles.set(analysis,request.path);
+  faceitNames=Object.fromEntries((scan?.players||[]).filter(p=>p.faceit_name).map(p=>[p.steamid,{nickname:p.faceit_name}]));
+  applyFaceitNames();
+  page("demo");
+  $("#analysisOverview").classList.remove("hidden");$("#noAnalysis").classList.add("hidden");try{renderAnalysis();status("Анализ завершён и сохранён локально.","ok")}catch(renderError){console.error("Analysis rendering failed",renderError);status("Анализ готов, но часть визуализации не загрузилась: "+(renderError?.message||renderError),"error")}$("#matchBadge").textContent=analysis.map_name+" · "+(analysis.rounds||[]).length+" раундов";$("#demoReviewBadge").textContent=analysis.map_name+" · "+(analysis.rounds||[]).length+" раундов";}catch(e){if(request!==pendingFile||request.id!==jobId)return;if(request.signal.aborted){$("#scanBtn").disabled=false;return}console.warn("Analysis status polling failed",e);if(e?.name==="AbortError"||e instanceof TypeError){analysisPollFailures++;if(analysisPollFailures<8){status("Локальный сервер временно не отвечает. Проверка "+analysisPollFailures+"/8…","running");jobTimer=setTimeout(pollAnalysis,2000);return}$("#scanBtn").disabled=false;status("Сервер не отвечает уже 16 секунд. Автопроверка остановлена, чтобы не зацикливаться. Перезапусти zequant; если повторится — пришли vodcoach.log.","error");const b=document.createElement("button");b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Проверить снова";b.onclick=()=>{if($("#scanBtn").disabled||pendingFile!==request)return;pendingFile={...request,signal:nextIntent()};analysisPollFailures=0;$("#scanBtn").disabled=true;pollAnalysis()};$("#jobStatus").appendChild(b);return}$("#scanBtn").disabled=false;status("Ошибка получения статуса анализа: "+(e?.message||e)+" · Проверь журнал vodcoach.log","error")}}
 function hudFmt(v,suffix=""){return v===null||v===undefined||v===""?"—":String(v)+suffix}
 function fmtOneDecimal(v){if(v===null||v===undefined||v==="")return "—";const n=Number(v);return Number.isFinite(n)?n.toFixed(1):String(v)}
 function renderHudRadar(metrics){const labels=["HS RATE","K/D","OPENING","TRADES","UTILITY"],vals=[metrics.aim,metrics.positioning,metrics.gameSense,metrics.teamwork,metrics.decision];if(vals.filter(v=>v!=null).length<3){$("#hudRadar").innerHTML='<div class="empty">Для профиля нужно минимум три доступные метрики. Отсутствующие данные не считаются нулём.</div>';return}const w=340,h=290,cx=170,cy=143,r=94,pts=arr=>arr.map((v,i)=>{const a=-Math.PI/2+i*2*Math.PI/5;return (cx+Math.cos(a)*r*v/100)+","+(cy+Math.sin(a)*r*v/100)}).join(" ");let grid="";for(let k=1;k<=4;k++){const a=labels.map((_,i)=>{const t=-Math.PI/2+i*2*Math.PI/5;return (cx+Math.cos(t)*r*k/4)+","+(cy+Math.sin(t)*r*k/4)}).join(" ");grid+='<polygon points="'+a+'" fill="none" stroke="#29342a" stroke-width="1"/>'}const actual=vals.map(v=>v==null?null:Math.max(0,Math.min(100,v))),complete=actual.every(v=>v!=null),polygon=complete?'<polygon points="'+pts(actual)+'" fill="#70c944" fill-opacity=".22" stroke="#83d84e" stroke-width="2.5"/>':"",names=labels.map((l,i)=>'<text x="'+(cx+Math.cos(-Math.PI/2+i*2*Math.PI/5)*(r+23))+'" y="'+(cy+Math.sin(-Math.PI/2+i*2*Math.PI/5)*(r+23))+'" fill="#aab5a8" font-size="9" text-anchor="middle">'+l+'</text>').join(""),dots=actual.map((v,i)=>{if(v==null)return "";const t=-Math.PI/2+i*2*Math.PI/5;return '<circle cx="'+(cx+Math.cos(t)*r*v/100)+'" cy="'+(cy+Math.sin(t)*r*v/100)+'" r="5" fill="#9be66b" stroke="#0b100d" stroke-width="2"><title>'+labels[i]+': '+Number(v).toFixed(1)+' / 100</title></circle>'}).join("");$("#hudRadar").innerHTML='<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Measured player metrics">'+grid+polygon+dots+names+'</svg>'}
@@ -714,20 +825,15 @@ function attributedDamage(f,sid,players){
 function renderHudTrend(rounds,roundSides){const buttons=$$(".aim-trend-tabs button"),report=analysis,selected=String(report.steamid);const draw=mode=>{if(analysis!==report)return;buttons.forEach(b=>b.classList.toggle("active",b.dataset.trend===mode));const ks=analysis?.kills||[],damage=analysis?.damage_events||[],data=[];let cumulativeKills=0,cumulativeDeaths=0;for(const r of rounds||[]){const n=Number(r.round),mine=ks.filter(k=>Number(k.round)===n&&String(k.attacker)===String(selected)&&k.is_duel!==false).length,lost=ks.filter(k=>Number(k.round)===n&&String(k.victim)===String(selected)&&k.is_duel!==false).length;if(mode==="win"){const won=hudRoundResult(r,roundSides);if(won===null)continue;data.push({label:n,value:won?1:0})}else if(mode==="kd"){if(!mine&&!lost)continue;cumulativeKills+=mine;cumulativeDeaths+=lost;if(cumulativeDeaths)data.push({label:n,value:cumulativeKills/cumulativeDeaths})}else if(mode==="impact"){if(!mine&&!lost)continue;data.push({label:n,value:mine-lost})}else if(mode==="adr"){let sum=0,count=0;for(const e of damage.filter(x=>Number(x.round)===n)){const amount=attributedDamage(e.fields||e,selected,analysis?.players);if(amount!==null){sum+=amount;count++}}if(count)data.push({label:n,value:sum})}}if(mode==="win"){let wins=0;data.forEach((x,i)=>{wins+=x.value;x.value=100*wins/(i+1)})}if(!data.length){$("#hudTrend").innerHTML='<div class="empty">'+(mode==="adr"?"Для ADR нужны атрибутированные события урона.":mode==="win"?"Нет раундов с подтверждённой стороной игрока и победителем.":"Для этого графика недостаточно событий выбранного игрока.")+'</div>';return}const values=data.map(x=>x.value),min=Math.min(0,...values),max=Math.max(1,...values),span=Math.max(1,max-min),w=460,hh=160,p=24,points=values.map((v,i)=>[p+i*(w-2*p)/Math.max(1,values.length-1),hh-p-(v-min)/span*(hh-2*p)]),line=points.map(q=>q.join(",")).join(" "),title={kd:"Накопительный K/D по дуэлям",adr:"Урон по событиям · раунды с попаданиями",win:"Накопительный win rate",impact:"Разница убийств и смертей (K−D)"}[mode];$("#hudTrend").innerHTML='<svg viewBox="0 0 '+w+' '+hh+'"><path d="M '+p+' '+(hh-p)+' H '+(w-p)+'" stroke="#29352a" fill="none"/><polyline points="'+line+'" fill="none" stroke="#81d44c" stroke-width="2.5"/>'+points.map((q,i)=>'<circle cx="'+q[0]+'" cy="'+q[1]+'" r="5" fill="#9be66b" stroke="#0b100d" stroke-width="2"><title>Раунд '+data[i].label+' · '+title+': '+Number(data[i].value).toFixed(mode==="kd"?2:1)+(mode==="win"?"%":"")+'</title></circle>').join("")+'<text x="'+p+'" y="'+(hh-5)+'" fill="#899588" font-size="9">'+title+' · '+data.length+' раундов</text></svg>';const tooltip=document.createElement("div");tooltip.className="hud-chart-tooltip";$("#hudTrend").appendChild(tooltip);$("#hudTrend").querySelectorAll("circle").forEach((node,i)=>{const point=data[i];if(!point)return;const detail=title+"\nРаунд "+point.label+"\n"+Number(point.value).toFixed(2)+(mode==="win"?"%":"");node.setAttribute("tabindex","0");node.setAttribute("aria-label",detail.replaceAll("\n",", "));node.addEventListener("mouseenter",event=>{tooltip.textContent=detail;tooltip.style.display="block";const host=$("#hudTrend").getBoundingClientRect();tooltip.style.left=Math.max(0,Math.min(host.width-235,event.clientX-host.left+10))+"px";tooltip.style.top=Math.max(0,event.clientY-host.top-55)+"px"});node.addEventListener("mousemove",event=>{const host=$("#hudTrend").getBoundingClientRect();tooltip.style.left=Math.max(0,Math.min(host.width-235,event.clientX-host.left+10))+"px";tooltip.style.top=Math.max(0,event.clientY-host.top-55)+"px"});node.addEventListener("mouseleave",()=>tooltip.style.display="none");node.addEventListener("focus",()=>{tooltip.textContent=detail;tooltip.style.display="block";tooltip.style.left="8px";tooltip.style.top="8px"});node.addEventListener("blur",()=>tooltip.style.display="none")})};buttons.forEach(b=>b.onclick=()=>draw(b.dataset.trend));draw("kd")}
 function renderHudRecommendations(ps){const rec=[],opening=ps.opening||{},situ=ps.situations||{};if(ps.kd!=null&&Number(ps.kd)<1)rec.push(["K/D и выживаемость","K/D ниже 1. Проверь смерти до размена и повторные пики после контакта.","На основе K/D"]);if(opening.attempts&&Number(opening.wins)/Number(opening.attempts)<.45)rec.push(["Первые дуэли","Проверь поддержку, utility и выбор момента для первого контакта.","На основе первых дуэлей"]);if(situ.untraded_deaths>0)rec.push(["Размены","Есть смерти без зарегистрированного ответного фрага. Пересмотри расстояние, угол и тайминг союзников.","На основе kill timeline"]);if(!rec.length)rec.push(["Нет подтверждённого сигнала","По доступным метрикам нет основания выделять проблему. Можно проверить эпизоды вручную.","Локальная проверка"]);$("#hudRecommendations").innerHTML=rec.slice(0,3).map(r=>'<div class="aim-recommendation"><div class="aim-rec-title"><span>'+esc(r[0])+'</span><span class="aim-rec-impact">'+esc(r[2])+'</span></div><p>'+esc(r[1])+'</p><div class="aim-focus">Основание: статистика этой демки</div></div>').join("");$("#hudPlanText").textContent=rec[0][1]}
 async function renderHudRecent(){
- const current=analysis;
+ const current=analysis,seq=++recentSequence;
  $("#hudRecentMatches").textContent="Загружаю историю…";
  try{
  const history=await api("/api/analyses");
- if(analysis!==current)return;
+ if(seq!==recentSequence||analysis!==current)return;
  const rows=current ? history.filter(r=>String(r.steamid)===String(current.steamid)) : history;
  const label=$("#hudMatches").parentElement?.querySelector("em");
  if(label)label.textContent=current?"История игрока":"Локальная история";
-$("#hudMatches").textContent=rows.length;const recent=rows.slice(0,4);$("#hudRecentMatches").innerHTML=recent.length?recent.map(r=>'<div class="aim-match-row"><div><b>'+esc(r.map_name||"CS2 match")+'</b><br><small>'+esc(r.player_name||r.steamid||"Локальный игрок")+'</small></div><small>'+esc(Number.isFinite(r.analyzed_at)?"Анализ · "+new Date(r.analyzed_at*1000).toLocaleDateString("ru"):"Сохранённый анализ")+'</small><button class="btn smallbtn" data-hud-match="'+esc(r.match_id)+'" data-hud-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История анализов пока пуста. Загруженные матчи появятся здесь.</div>';$$("[data-hud-match]").forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent="Открываем…";b.setAttribute("aria-busy","true");try{
- const report=await api("/api/analyses/"+encodeURIComponent(b.dataset.hudMatch)+"/"+encodeURIComponent(b.dataset.hudPlayer));
- if(analysis!==current)return;
- if(report.match_id!==b.dataset.hudMatch||String(report.steamid)!==b.dataset.hudPlayer)throw Error("Отчёт изменился");
- analysis=report;selected=String(report.steamid);renderAnalysis();page("review");
-}catch(e){b.disabled=false;b.removeAttribute("aria-busy");b.textContent="Повторить · "+e.message}})}catch(e){if(analysis!==current)return;$("#hudMatches").textContent="—";$("#hudRecentMatches").innerHTML='<div class="empty">История пока недоступна.</div>'}}
+$("#hudMatches").textContent=rows.length;const recent=rows.slice(0,4);$("#hudRecentMatches").innerHTML=recent.length?recent.map(r=>'<div class="aim-match-row"><div><b>'+esc(r.map_name||"CS2 match")+'</b><br><small>'+esc(r.player_name||r.steamid||"Локальный игрок")+'</small></div><small>'+esc(Number.isFinite(r.analyzed_at)?"Анализ · "+new Date(r.analyzed_at*1000).toLocaleDateString("ru"):"Сохранённый анализ")+'</small><button class="btn smallbtn" data-hud-match="'+esc(r.match_id)+'" data-hud-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История анализов пока пуста. Загруженные матчи появятся здесь.</div>';$$("[data-hud-match]").forEach(b=>b.onclick=()=>openSaved(b,b.dataset.hudMatch,b.dataset.hudPlayer,false))}catch(e){if(seq!==recentSequence||analysis!==current)return;$("#hudMatches").textContent="—";$("#hudRecentMatches").innerHTML='<div class="empty">История пока недоступна.</div>'}}
 function hudRoundResult(r,sides){
  if(typeof r.won==="boolean")return r.won;
  const winner=normMatchSide(r.winner_side),side=sides.get(Number(r.round));
@@ -955,14 +1061,48 @@ let nextReviewVersion=0;
 function reviewKey(){
  if(analysis&&!reviewVersions.has(analysis))reviewVersions.set(analysis,++nextReviewVersion);
  const {kills,deaths,assists,kd,adr}=analysis?.personal_stats||{};
- return JSON.stringify([reviewVersions.get(analysis),episodeKey(),analysis?.analysis_version,kills,deaths,assists,kd,adr,analysis?.player_stats?.[selected],analysis?.role_used,analysis?window.tactical?.roundRoles?.():{},analysis?window.tactical?.weaponRoles?.():{}]);
+ return JSON.stringify([reviewVersions.get(analysis),episodeKey(),analysis?.revision,analysis?.analysis_version,kills,deaths,assists,kd,adr,analysis?.player_stats?.[selected],analysis?.role_used,analysis?window.tactical?.roundRoles?.():{},analysis?window.tactical?.weaponRoles?.():{}]);
+}
+// Do not abort or automatically replay a provider call. A new visit can
+// retry explicitly once the previous request for that context has settled.
+const coachPending=new Set();
+function coachRequest(button,episode,onLeave){
+ if(button.disabled||!button.isConnected||!analysis||String(analysis.steamid)!==String(selected))return;
+ const report=analysis,signal=reportIntent.signal,key=reviewKey();
+ const id=JSON.stringify([episodeKey(),report.analysis_version,report.revision,report.role_used,
+   window.tactical.roundRoles(),window.tactical.weaponRoles(),episode]);
+ if(coachPending.has(id)){
+  onLeave("Предыдущий запрос ещё выполняется. Повтори позже.");
+  return;
+ }
+ coachPending.add(id);
+ const release=busyUntilChange(signal,button,()=>{
+  if(signal.aborted)onLeave("Контекст изменился. При необходимости повтори запрос.");
+ });
+ return {
+  valid:()=>!signal.aborted&&button.isConnected&&report===analysis&&key===reviewKey(),
+  finish(){
+   coachPending.delete(id);
+   if(!signal.aborted){
+    release();
+    if(button.isConnected&&report===analysis&&key!==reviewKey())onLeave("Отчёт изменился. Повтори запрос.");
+   }
+  }
+ };
+}
+function checkCoachAnswer(r){
+ if(typeof r?.text!=="string"||!r.text.trim())throw Error("Провайдер вернул пустой ответ");
+ if((r.match_id!=null&&r.match_id!==analysis.match_id)||(r.steamid!=null&&String(r.steamid)!==String(selected))||
+    (r.analysis_version!=null&&r.analysis_version!==analysis.analysis_version)||
+    (r.revision!=null&&analysis.revision!=null&&r.revision!==analysis.revision))
+  throw Error("Ответ относится к другому отчёту.");
 }
 function renderCoachEpisodes(){
- const host=$("#coachEpisodes"),results=episodeResults.get(reviewKey());
+ const host=$("#coachEpisodes"),key=reviewKey(),results=episodeResults.get(key);
  if(!host)return;
  host.innerHTML=results?.size?[...results.values()].join(""):'Дополнительный разбор отдельных эпизодов доступен в «Ключевых моментах» по запросу.';
- host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>coach3D(b.dataset.round,b.dataset.coachEpisodeTick));
- host.querySelectorAll("[data-coach-flat]").forEach(b=>b.onclick=()=>jump2D({round:b.dataset.round,tick:b.dataset.coachFlat},selected,true));
+ host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>b.isConnected&&key===reviewKey()&&coach3D(b.dataset.round,b.dataset.coachEpisodeTick));
+ host.querySelectorAll("[data-coach-flat]").forEach(b=>b.onclick=()=>b.isConnected&&key===reviewKey()&&jump2D({round:b.dataset.round,tick:b.dataset.coachFlat},selected,true));
 }
 function coach3D(round,tick){
  const q=new URLSearchParams({match_id:analysis.match_id,round,focus:String(selected),tick,speed:replay2dSpeed,resume:"0"});
@@ -972,13 +1112,15 @@ function coach3D(round,tick){
 }
 async function jump2D(item,focus=selected,exact=false){
  const current=analysis;
- stopReplay2D();roundNum=Number(item.round);replaySelected=String(focus);page("replay","seek");await setupReplay();
- if(current!==analysis||roundNum!==Number(item.round)||$("#page-replay").classList.contains("hidden"))return;
+ stopReplay2D();roundNum=Number(item.round);replaySelected=String(focus);page("replay","seek");const signal=reportIntent.signal;await setupReplay();
+ if(signal.aborted||current!==analysis||roundNum!==Number(item.round)||$("#page-replay").classList.contains("hidden"))return;
  setReplayElapsed(((exact?Number(item.tick):episodeWindow(item).start)-replayRoundStart)/replayTickRate);
 }
 async function reviewMoment(item,button){
  const key=reviewKey(),sid=String(selected),out=button.closest(".ti-moment").querySelector("output");
- button.disabled=true;button.textContent="Анализируем…";out.textContent="";
+ const request=coachRequest(button,[item.round,item.tick],msg=>{button.textContent="Повторить";out.textContent=msg});
+ if(!request)return;
+ button.textContent="Анализируем…";out.textContent="";
  try{
   const rate=analysis.tick_rate||64,rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
   const windowTicks=episodeWindow(item);
@@ -1006,13 +1148,13 @@ async function reviewMoment(item,button){
     .map(k=>({...k,source:"kills",player:sid})),alternatives:[]};
   if(!position_samples.length&&!finding.evidence.length&&!shots.length&&!hits.length)throw Error("Недостаточно данных для разбора этого эпизода");
   const result=await api("/api/explain-moment",{method:"POST",body:{finding}});
-  if(reviewKey()!==key)return;
-  if(!result.text?.trim())throw Error("Провайдер вернул пустой ответ");
+  if(!request.valid())return;
+  checkCoachAnswer(result);
   if(!episodeResults.has(key))episodeResults.set(key,new Map());
   episodeResults.get(key).set(item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>'+(finding.evidence.length?'Подтверждённые факты DEM':'Контекст раунда')+' · R'+Number(item.round)+' · тик '+Number(item.tick)+' · '+esc(finding.evidence.map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon+(k.thrusmoke?" · через дым по DEM, видимость неизвестна":"")).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+esc(result.local?'Локально · ':result.cache_hit?'Упражнение AI из кэша · ':'Упражнение AI · ')+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
   renderCoachEpisodes();button.textContent="Разобрать снова";out.innerHTML='<button class="secondary">Открыть разбор у тренера</button>';
-  out.insertAdjacentHTML("beforeend",'<p style="white-space:pre-wrap">'+esc(result.local?'Локально · ':result.cache_hit?'Упражнение AI из кэша · ':'Упражнение AI · ')+esc(result.text)+'</p>');out.firstChild.onclick=()=>{page("coach");$("#coachEpisodes").scrollIntoView()};
- }catch(e){button.textContent="Повторить";out.textContent=e.message}finally{button.disabled=false}
+  out.insertAdjacentHTML("beforeend",'<p style="white-space:pre-wrap">'+esc(result.local?'Локально · ':result.cache_hit?'Упражнение AI из кэша · ':'Упражнение AI · ')+esc(result.text)+'</p>');out.firstChild.onclick=()=>{if(!button.isConnected||key!==reviewKey())return;page("coach");$("#coachEpisodes").scrollIntoView()};
+ }catch(e){if(request.valid()){button.textContent="Повторить";out.textContent=e.message}}finally{request.finish()}
 }
 function renderDeathReviews(){
  const host=$("#deathReviews");if(!host)return;
@@ -1062,7 +1204,8 @@ function renderDeathReviews(){
  return `<div class="evidence ti-moment" data-kind="${esc(item.title)}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><div class="moment-actions"><button class="btn" aria-label="Разобрать эпизод" data-review="${i}" data-label="${esc(label)}">AI-разбор</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}" data-round="${esc(item.round)}">Смотреть в 3D</button></div><output aria-live="polite"></output></div>`
  }).join("")||"Нет подтверждённых эпизодов.";
  window.tactical?.catalog(host);
- host.querySelectorAll("[data-review]").forEach(b=>b.onclick=()=>reviewMoment(rows[b.dataset.review],b));
+ const owner=reviewKey();
+ host.querySelectorAll("[data-review]").forEach(b=>b.onclick=()=>b.isConnected&&owner===reviewKey()&&reviewMoment(rows[b.dataset.review],b));
  host.querySelectorAll("[data-flat]").forEach(b=>b.onclick=()=>jump2D(rows[b.dataset.flat]));
  host.querySelectorAll("[data-key-moment-tick]").forEach(button=>button.addEventListener("click",()=>openRoundReplay(button.dataset.keyMomentTick,button.dataset.round)));
 }
@@ -1100,10 +1243,10 @@ renderReplayBuys();replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound
   snapshotsByTick.set(tick,[...unique.values()]);
  }
  frameTicks=[...snapshotsByTick.keys()].sort((a,b)=>a-b);configureReplayTimeline(roundNum);
- const request=++replayMapRequest,mapName=analysis.map_name;
+ const request=++replayMapRequest,mapName=analysis.map_name,signal=reportIntent.signal;
  if(!mapInfoUpper||mapInfoUpper.map!==mapName||(mapInfoUpper.has_lower_level&&!mapInfoLower)){
   const {upper,lower}=await loadReplayLayers(mapName);
-  if(request!==replayMapRequest||analysis?.map_name!==mapName)return;
+  if(signal.aborted||request!==replayMapRequest||analysis?.map_name!==mapName)return;
   mapInfoUpper=upper;mapInfoLower=lower;
  }
  mapInfo=mapInfoUpper||mapInfoLower;
@@ -1441,20 +1584,33 @@ function renderCoachAnswer(r){
  const summary=document.createElement("summary");summary.textContent="Данные анализа"+(r.cache_hit?" · из кэша":"");meta.append(summary);
  const p=document.createElement("p");const v=r.coverage||{};p.textContent="Урон: "+(v.damage_events??"—")+" · Бомба: "+(v.bomb_events??"—")+" · Ослепления: "+(v.blind_events??"—")+" · Чат: "+(v.chat_events??"—")+" · События: "+(v.raw_events??"—")+" · Предметы: "+(v.item_events??"—")+" · Позиции: "+(v.position_samples??"—")+" · Пакеты: "+(v.batches??"—");meta.append(p);host.append(meta);
 }
-$("#coachBtn").onclick=async()=>{if(!analysis)return $("#coachOutput").textContent="Сначала запусти анализ демки.";$("#coachBtn").disabled=true;$("#coachState").textContent="Анализирует…";$("#coachOutput").textContent="Проверяю события игрока и кэш. Повторные платные запросы автоматически не запускаются; при ошибке будет показана причина.";try{const current=analysis,identity=reviewKey();
+$("#coachBtn").onclick=async()=>{
+ if(!analysis)return $("#coachOutput").textContent="Сначала запусти анализ демки.";
+ const request=coachRequest($("#coachBtn"),"demo",msg=>{
+ $("#coachState").textContent="Повторить";$("#coachOutput").textContent=msg;
+});
+if(!request)return;
+$("#coachState").textContent="Анализирует…";$("#coachOutput").textContent="Проверяю события игрока и кэш. Повторные платные запросы автоматически не запускаются; при ошибке будет показана причина.";try{const current=analysis,identity=reviewKey();
  const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{match_id:current.match_id,steamid:String(selected),analysis_version:current.analysis_version,personal_stats:current.personal_stats,kills:current.kills,structured_review:true,round_roles:window.tactical.roundRoles(),weapon_roles:window.tactical.weaponRoles(),question:$("#coachQuery").value.trim()}}});
- if(current!==analysis||identity!==reviewKey()){$("#coachState").textContent="Матч или роль изменились";$("#coachOutput").textContent="Запусти разбор текущего матча.";return}
+ if(!request.valid())return;
+ checkCoachAnswer(r);
  renderCoachAnswer(r);
  for(const d of r.episodes||[]){
   const k=current.kills?.[d.index];
   if(d.source!=="kills"||d.player!==String(selected)||!k||k.round!==d.round||k.tick!==d.tick||![k.attacker,k.victim].map(String).includes(d.player))continue;
   const line=document.createElement("p");line.textContent="R"+d.round+" · кадр "+d.tick+" ";
   for(const [text,fn] of [["2D",()=>jump2D(d,d.player,true)],["3D",()=>coach3D(d.round,d.tick)]]){
-    const button=document.createElement("button");button.textContent=text;button.onclick=()=>{if(current===analysis)fn()};line.append(button)
+    const button=document.createElement("button");button.textContent=text;button.onclick=()=>{if(button.isConnected&&current===analysis&&identity===reviewKey())fn()};line.append(button)
   }
   $("#coachOutput").append(line);
- }$("#coachState").textContent=r.local?"Локально · без ответа AI":r.cache_hit?"AI · кэш":"AI · выбор эпизодов"}catch(e){$("#coachOutput").textContent="AI-разбор не выполнен: "+e.message;$("#coachState").textContent="Ошибка"}finally{$("#coachBtn").disabled=false}}
-async function loadHistory(){try{const rows=await api("/api/analyses");$("#historyList").innerHTML=window.tactical?window.tactical.history(rows):rows.length?rows.map(r=>'<div class="evidence"><b>'+esc(r.map_name||r.match_id||"Матч")+'</b><p class="muted small">'+esc(r.player_name||r.steamid||"Игрок")+'</p><button class="btn smallbtn" data-match="'+esc(r.match_id)+'" data-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История пока пуста.</div>';$$("[data-match]").forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent="Открываем…";b.setAttribute("aria-busy","true");try{analysis=await api("/api/analyses/"+encodeURIComponent(b.dataset.match)+"/"+encodeURIComponent(b.dataset.player));selected=b.dataset.player;renderAnalysis();page("review");const opened=analysis;resolveFaceitNames(Object.keys(opened.players||{})).then(()=>{if(analysis===opened&&String(selected)===String(opened.steamid)){applyFaceitNames();renderAnalysis()}})}catch(e){b.textContent="Повторить · "+e.message}finally{b.disabled=false;b.removeAttribute("aria-busy");if(b.textContent==="Открываем…")b.textContent="Открыть"}})}catch(e){$("#historyList").textContent=e.message}}
+ }$("#coachState").textContent=r.local?"Локально · без ответа AI":r.cache_hit?"AI · кэш":"AI · выбор эпизодов"}catch(e){if(!request.valid())return;$("#coachOutput").textContent="AI-разбор не выполнен: "+e.message;$("#coachState").textContent="Ошибка · нажми «Подобрать эпизоды» для повтора"}finally{request.finish()}}
+async function loadHistory(){
+ const seq=++historySequence,signal=reportIntent.signal;
+ try{
+ const rows=await api("/api/analyses",{signal});
+ if(signal.aborted||seq!==historySequence)return;
+ $("#historyList").innerHTML=window.tactical?window.tactical.history(rows):rows.length?rows.map(r=>'<div class="evidence"><b>'+esc(r.map_name||r.match_id||"Матч")+'</b><p class="muted small">'+esc(r.player_name||r.steamid||"Игрок")+'</p><button class="btn smallbtn" data-match="'+esc(r.match_id)+'" data-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История пока пуста.</div>';$$("[data-match]").forEach(b=>b.onclick=()=>openSaved(b,b.dataset.match,b.dataset.player,true))
+ }catch(e){if(!signal.aborted&&seq===historySequence)$("#historyList").textContent=e.message}}
 $("#refreshHistory").onclick=loadHistory;
 async function loadKnowledge(){try{const [shared,episodes]=await Promise.all([api("/api/shared-knowledge"),api("/api/pro-knowledge/episodes?limit=100")]);$("#sharedStatus").innerHTML='<div class="kpi"><label>Матчей в общей базе</label><strong>'+esc(shared.matches??0)+'</strong></div><p class="muted small">Состояние синхронизации: '+esc(shared.remote_sync?.status||"ожидает")+'</p><p class="muted small">Локальные демки не отправляются автоматически.</p>'+(Number(shared.matches||0)===0?'<p class="muted small">Публичный корпус пока пуст: неподтверждённые матчи не добавляются.</p>':'');const rows=Array.isArray(episodes)?episodes:episodes.episodes||[];window.tactical?.library(rows);$("#localKnowledge").innerHTML='<div class="kpi"><label>Локальные эпизоды в выборке</label><strong>'+rows.length+'</strong></div>'+(rows.length?'<div class="local-episodes">'+rows.slice(0,12).map(ep=>'<div class="evidence"><b>'+esc(ep.map||"Карта неизвестна")+' · раунд '+esc(ep.round??"—")+'</b><p>'+esc(ep.kind||"Эпизод")+' · '+esc(ep.duration_seconds??"—")+' сек.</p></div>').join("")+'</div>':'<p class="muted small">Пока нет локальных эпизодов. Импортируй проверенные демки в локальную базу.</p>')}catch(e){$("#sharedStatus").textContent=e.message;$("#localKnowledge").textContent=e.message}}
 $("#refreshKnowledge").onclick=()=>loadKnowledge();
@@ -1467,6 +1623,6 @@ $("#detectCs2").onclick=async()=>{try{const r=await api("/api/cs2/installations"
 $("#saveCs2Path").onclick=async()=>{try{const r=await api("/api/cs2/installation",{method:"POST",body:{path:$("#cs2GamePath").value}});$("#cs2Status").className="status ok";$("#cs2Status").textContent="Путь сохранён. Engine: "+r.engine+" · gameinfo.gi: "+r.gameinfo+" · VPK: "+(r.base_vpk||"не найден")+" · Workshop Tools: "+(r.workshop_tools_installed?"есть":"нет")}catch(e){$("#cs2Status").className="status error";$("#cs2Status").textContent=e.message}};
 $("#saveTrainingExample").onclick=async()=>{try{const evidence=JSON.parse($("#trainingEvidence").value||"{}");const rating=$("#trainingRating").value;await api("/api/local-training/examples",{method:"POST",body:{example:{category:$("#trainingCategory").value,evidence,coach_output:$("#trainingOutput").value,reviewer_label:$("#trainingLabel").value,rating:rating?Number(rating):null}}});$("#trainingStatus").className="status ok";$("#trainingStatus").textContent="Пример сохранён локально.";await loadLocalTrainingStatus()}catch(e){$("#trainingStatus").className="status error";$("#trainingStatus").textContent=e.message}};
 $("#provider").onchange=syncModelField;
-$("#saveSettings").onclick=async()=>{try{const local=$("#provider").value==="ollama",body={coach_context_enabled:$("#coachConsent").checked,ai_provider:$("#provider").value,ollama_url:$("#ollamaUrl").value,database_mode:"local",cloud_database_url:"",cs2_game_path:$("#cs2GamePath").value};body[local?"ollama_model":"ai_model"]=$("#model").value;if($("#apiKey").value)body.ai_api_key=$("#apiKey").value;if($("#faceitApiKey").value)body.faceit_api_key=$("#faceitApiKey").value;settingsSnapshot=await api("/api/settings",{method:"PUT",body});if(scan?.players?.length)resolveFaceitNames().then(()=>{renderPlayers();if(analysis){applyFaceitNames();renderAnalysis()}});$("#settingsStatus").className="status ok";$("#settingsStatus").textContent="Настройки сохранены локально."}catch(e){$("#settingsStatus").className="status error";$("#settingsStatus").textContent=e.message}};
+$("#saveSettings").onclick=async()=>{try{const local=$("#provider").value==="ollama",body={coach_context_enabled:$("#coachConsent").checked,ai_provider:$("#provider").value,ollama_url:$("#ollamaUrl").value,database_mode:"local",cloud_database_url:"",cs2_game_path:$("#cs2GamePath").value};body[local?"ollama_model":"ai_model"]=$("#model").value;if($("#apiKey").value)body.ai_api_key=$("#apiKey").value;if($("#faceitApiKey").value)body.faceit_api_key=$("#faceitApiKey").value;settingsSnapshot=await api("/api/settings",{method:"PUT",body});if(scan?.players?.length)resolveFaceitNames();$("#settingsStatus").className="status ok";$("#settingsStatus").textContent="Настройки сохранены локально."}catch(e){$("#settingsStatus").className="status error";$("#settingsStatus").textContent=e.message}};
 $("#hudLoadDemo").onclick=()=>$("#demoPath").focus();$("#hudViewMatches").onclick=()=>page("history");$("#hudOpenCoach").onclick=()=>page("coach");api("/api/system").then(s=>$("#systemState").textContent="v"+s.version+" · "+(s.gpu?.detail||"CPU")).catch(()=>$("#systemState").textContent="Локальный сервер");renderHudRecent();
 </script><script src="/tactical.js"></script></body></html>

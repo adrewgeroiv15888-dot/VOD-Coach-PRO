@@ -1200,6 +1200,7 @@
       route("coach");
       return;
     }
+    nextIntent();
     q("#coachState").textContent = "Роли обновлены";
     q("#coachOutput").textContent = "Запусти новый разбор с выбранными ролями.";
     route("coach");
@@ -1529,25 +1530,24 @@
         refresh();
       });
   }
-  let pendingProof = 0;
   async function replayProof(b) {
-    const seq = ++pendingProof,
+    const signal = nextIntent(),
       current = analysis,
       sid = selected,
       origin = active;
     const item = { round: Number(b.dataset.round), tick: Number(b.dataset.tick) };
     const out = b.parentElement.querySelector("output");
-    b.disabled = true;
+    const release = busyUntilChange(signal,b,()=>{if(out.textContent==="Открываю…")out.textContent=""});
     out.textContent = "Открываю…";
     try {
       const id = b.dataset.reportId;
       const proof = b.dataset.revision;
       const query = new URLSearchParams({revision:proof,kind:b.dataset.signal,round_number:item.round,tick:item.tick});
-      const report = proof ? await api("/api/development/"+encodeURIComponent(sid)+"/proof/"+encodeURIComponent(id)+"?"+query) :
+      const report = proof ? await api("/api/development/"+encodeURIComponent(sid)+"/proof/"+encodeURIComponent(id)+"?"+query,{signal}) :
         id === current.match_id
           ? current
-          : await api("/api/analyses/" + encodeURIComponent(id) + "/" + encodeURIComponent(sid));
-      if (seq !== pendingProof || analysis !== current || active !== origin || !b.isConnected) return;
+          : await api("/api/analyses/" + encodeURIComponent(id) + "/" + encodeURIComponent(sid),{signal});
+      if (signal.aborted || analysis !== current || active !== origin || !b.isConnected) return;
       if (
         report.match_id !== id ||
         report.steamid !== sid ||
@@ -1557,7 +1557,7 @@
       )
         throw Error("Отчёт изменился. Обнови историю.");
       if (report !== current) {
-        analysis = report;
+        installReport(report,id,sid);
         renderAnalysis();
       }
       out.textContent = "";
@@ -1566,10 +1566,11 @@
       else if (proof) coach3D(item.round,item.tick);
       else openRoundReplay(item.tick, item.round, focus);
     } catch (err) {
+      if(signal.aborted||!b.isConnected)return;
       out.textContent = err.message;
       status(err.message, "error");
     } finally {
-      b.disabled = false;
+      if(!signal.aborted)release();
     }
   }
   let historyRows = [];
@@ -1740,7 +1741,7 @@
         out.innerHTML=note("Найдено · "+total)+grid(...items.map(c=>{
           const e=c.event;
           const source=c.status==="stale"?note("Отчёт изменился. Связь требует повторной проверки."):
-            e?row("<b>R"+e.round+" · кадр "+e.tick+"</b>",...["2D","3D"].map(mode=>`<button data-card="${esc(c.id)}" data-mode="${mode}">Проверить · ${mode}</button>`),"<output></output>"):
+            e?row("<b>R"+e.round+" · кадр "+e.tick+"</b>",...["2D","3D"].map(mode=>`<button data-card="${esc(c.id)}" data-match-id="${esc(c.contact.match_id)}" data-round="${e.round}" data-tick="${e.tick}" data-mode="${mode}">Проверить · ${mode}</button>`),"<output></output>"):
             c.chunk_id?row(`<button data-card="${esc(c.id)}">Показать исходный фрагмент</button>`,"<output></output>"):
             c.reference?row(`<button data-card="${esc(c.id)}">Сверить эпизод каталога</button>`,"<output></output>"):"";
           return box(c.title,note([c.status==="stale"&&c.kind==="fact"?"Контакт не подтверждён":kinds[c.kind],topics[c.category],c.map_name,c.role,c.position,c.situation].filter(Boolean).join(" · "))+
@@ -1780,10 +1781,10 @@
       if(btn.hasAttribute("data-offset"))return search(Number(btn.dataset.offset));
       if(!btn.dataset.card)return;
       const message=btn.parentElement.querySelector("output");
-      btn.disabled=true;
+      const signal=nextIntent(),release=busyUntilChange(signal,btn);
       try{
-        const data=await api("/api/captain/"+encodeURIComponent(btn.dataset.card)+"/source?steamid="+encodeURIComponent(sid));
-        if(!btn.isConnected||current!==analysis||active!=="knowledge")return;
+        const data=await api("/api/captain/"+encodeURIComponent(btn.dataset.card)+"/source?steamid="+encodeURIComponent(sid),{signal});
+        if(signal.aborted||!btn.isConnected||current!==analysis||active!=="knowledge")return;
         if(data.chunk){
           const c=data.chunk;
           message.textContent=c.title+" · "+(c.end_seconds>c.start_seconds?c.start_seconds+"–"+c.end_seconds+" с":"без метки времени")+" · "+c.text;
@@ -1795,11 +1796,12 @@
         }
         const {report,event:e}=data;
         if(String(selected)!==sid||e.player!==sid)throw Error("Игрок изменился");
+        if(e.round!==Number(btn.dataset.round)||e.tick!==Number(btn.dataset.tick))throw Error("Эпизод изменился");
         const file=analysisFiles.get(current);
         if(file&&current.match_id===report.match_id)analysisFiles.set(report,file);
-        analysis=report;renderAnalysis();
+        installReport(report,btn.dataset.matchId,sid);renderAnalysis();
         if(btn.dataset.mode==="2D")await jump2D(e,sid,true);else coach3D(e.round,e.tick);
-      }catch(err){message.textContent=err.message}finally{btn.disabled=false}
+      }catch(err){if(!signal.aborted&&btn.isConnected)message.textContent=err.message}finally{if(!signal.aborted)release()}
     };
     search();
   }

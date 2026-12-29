@@ -96,3 +96,8 @@ def test_profile_transfer_cancel_and_retry(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server, "import_bundle", controlled)
     run(tmp_path, "fake_loaders:ok", "transfer")
+
+
+def test_report_context_with_deferred_responses():
+    subprocess.run(["node", "--test", str(SCRIPT.with_name("report-context.test.mjs"))],
+                   check=True, timeout=60)
