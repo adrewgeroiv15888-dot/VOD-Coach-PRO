@@ -216,9 +216,25 @@ def shared_vpk_identity(folder: Path) -> str:
     return digest.hexdigest()
 
 
+def _steam_registry_root() -> Path | None:
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            path, kind = winreg.QueryValueEx(key, "SteamPath")
+        if kind == winreg.REG_SZ and isinstance(path, str) and Path(path).is_absolute():
+            return Path(path)
+    except (ImportError, OSError, ValueError):
+        pass
+    return None
+
+
 def steam_cs2_candidates() -> list[Path]:
     roots: list[Path] = []
     if sys.platform == "win32":
+        steam = _steam_registry_root()
+        if steam:
+            roots.append(steam)
         for env_name in ("PROGRAMFILES(X86)", "PROGRAMFILES"):
             value = os.environ.get(env_name)
             if value:
@@ -230,6 +246,8 @@ def steam_cs2_candidates() -> list[Path]:
     roots.append(Path.home() / ".local" / "share" / "Steam")
     libraries: list[Path] = []
     for root in roots:
+        if str(root).startswith(("//", "\\\\")):
+            continue
         if root not in libraries:
             libraries.append(root)
         vdf = root / "steamapps" / "libraryfolders.vdf"
@@ -237,7 +255,8 @@ def steam_cs2_candidates() -> list[Path]:
             raw = vdf.read_text(encoding="utf-8", errors="ignore")
             for value in re.findall(r'"path"\s+"([^"]+)"', raw):
                 candidate = Path(value.replace("\\\\", "\\"))
-                if candidate not in libraries:
+                if (candidate.is_absolute() and not str(candidate).startswith(("//", "\\\\"))
+                        and candidate not in libraries):
                     libraries.append(candidate)
         except OSError:
             continue

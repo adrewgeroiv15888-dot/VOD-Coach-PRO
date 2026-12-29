@@ -10,7 +10,7 @@ try {
   const detached = [], loads = [];
   const rig = name => ({weapon:name, root:name, warning:'notice '+name});
   const vm = Object.assign(Object.create(ViewModel.prototype), {
-    generation:0, wanted:'A', rig:rig('A'), previous:rig('B'), message:{},
+    generation:0, pending:0, wanted:'A', rig:rig('A'), previous:rig('B'), message:{},
     scene:{add(){},remove(){}}, invalidate(){}, release(root){detached.push(root);},
     async load(weapon){loads.push(weapon);}, fetchRig(){}
   });
@@ -27,6 +27,13 @@ try {
     assert.deepEqual(loads, ['C']);
     assert.equal(vm.rig.weapon, 'B');
     assert.equal(vm.previous, undefined);
+    await new Promise(resolve=>setImmediate(resolve));
+    vm.retryMissing();
+    assert.deepEqual(loads,['C']);
+    vm.update('X',3,Infinity);
+    await new Promise(resolve=>setImmediate(resolve));
+    vm.retryMissing();
+    assert.deepEqual(loads,['C','X','X']);
   } finally { globalThis.document = doc; }
   // Exercise camera geometry without constructing a WebGL context.
   const scene = Object.assign(Object.create(ReplayScene.prototype), {
@@ -78,6 +85,13 @@ try {
     scene.updateFollowCamera({eye, direction:new Vector3(0, pitch, -0.02).normalize()});
     assert.ok(scene.camera.position.distanceTo(new Vector3(0, 3.25, 16.1)) < 1e-6);
   }
+  const region = scene.cameraRegion;
+  scene.updateFollowCamera({eye, direction:new Vector3(0,1,0),body:{rotation:{y:Math.PI}}});
+  assert.ok(scene.camera.position.distanceTo(new Vector3(0, 3.25, 16.1)) < 1e-6);
+  assert.equal(region,scene.cameraRegion);
+  scene.updateFollowCamera({...player,eye:new Vector3(90,1.6,90)});
+  assert.notEqual(region,scene.cameraRegion);
+  scene.updateFollowCamera(player);
   // Wall lies in the next 12 m grid cell. Camera travel is shorter than one grid step.
   const wall = new Mesh(new BoxGeometry(20, 6, 0.1));
   wall.position.set(0, 2, 12.5);
@@ -98,6 +112,25 @@ try {
   scene.updateFollowCamera(player);
   assert.ok(scene.camera.position.z < 14 && scene.camera.position.z > 13);
   assert.equal(scene.raycastCandidatesFor(eye, player.direction).length, 0);
+  const fx = Object.assign(Object.create(ReplayScene.prototype),{
+    replay:{rounds:[{startTick:1,endTick:199},{startTick:200,endTick:400}],header:{tickRate:64},kills:[],bombs:[]},
+    utilityEffectTexture:()=>null
+  });
+  fx.utilityVisuals=['smoke','molotov'].map(nadeType=>{
+    const nade={nadeType,tick:100,detonationTick:100,fadeTick:300,trajectory:[],trajectory3d:[],
+      effectRadius:150,endX:1,endY:2,endZ:3};
+    return {nade, effect:fx.createUtilityEffect(nade)};
+  });
+  const [cloud,fire]=fx.utilityVisuals.map(v=>v.effect);
+  assert.equal(cloud.children.length,1);
+  assert.equal(fire.children.length,2);
+  assert.notEqual(fire.material,fire.children[0].material);
+  const at=t=>{fx.tick=t;fx.updateUtilities();return [cloud.visible,fire.visible,fire.children[0].scale.y]};
+  const shown=at(130);
+  assert.deepEqual(shown.slice(0,2),[true,true]);
+  assert.notEqual(at(145)[2],shown[2]);
+  assert.deepEqual(at(200).slice(0,2),[false,false]);
+  assert.deepEqual(at(130),shown);
   console.log('Follow camera: free space and adjacent wall passed');
 } finally {
   await vite.close();

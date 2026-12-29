@@ -251,6 +251,7 @@ export class ReplayScene {
   private readonly raycastHits: ReturnType<Raycaster['intersectObjects']> = [];
   private readonly lookEuler = new Euler(0, 0, 0, 'YXZ');
   private readonly mapCenter = new Vector3();
+  private cameraRegion?: { center: Vector3; count: number; fragments: {mesh:Mesh; bounds:Box3}[] };
   private readonly cameraFragments: { mesh: Mesh; bounds: Box3 }[] = [];
   private readonly mapColliders: Object3D[] = [];
   private readonly colliderGrid = new Map<string, Object3D[]>();
@@ -1036,6 +1037,7 @@ export class ReplayScene {
     this.applyMapMaterialMode();
 
     this.mapColliders.length = 0;
+    this.cameraRegion = undefined;
     this.cameraFragments.length = 0;
     prepareWorldTransforms(gltf.scene, gltf.animations.length > 0);
     gltf.scene.traverse((object) => {
@@ -1776,7 +1778,10 @@ export class ReplayScene {
 
   private updateFollowCamera(visual: PlayerVisual): void {
     // Pitch belongs to the POV. Looking up must not drive the chase camera underground.
-    const behind = visual.direction.clone().setY(0).normalize().multiplyScalar(-4.2);
+    const yaw = visual.body?.rotation.y;
+    const horizontal = yaw === undefined ? visual.direction.clone().setY(0).normalize()
+      : new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+    const behind = horizontal.multiplyScalar(-4.2);
     behind.y += 1.65;
     const ray = this.raycaster;
     const target = visual.eye.clone();
@@ -1784,7 +1789,14 @@ export class ReplayScene {
     const direction = behind.normalize();
     let clearance = 0;
     const up = new Vector3(0, 1, 0);
-    const nearby = this.cameraFragments.filter(({bounds}) => bounds.distanceToPoint(visual.eye) <= length);
+    // A conservative 2 m margin keeps all possible ray hits until we leave this region.
+    const margin = 2;
+    if (!this.cameraRegion || this.cameraRegion.count !== this.cameraFragments.length ||
+        this.cameraRegion.center.distanceToSquared(visual.eye) > margin * margin) {
+      this.cameraRegion = {center: visual.eye.clone(), count: this.cameraFragments.length,
+        fragments: this.cameraFragments.filter(({bounds}) => bounds.distanceToPoint(visual.eye) <= length + margin)};
+    }
+    const nearby = this.cameraRegion.fragments;
     // Look over a shoulder when the player is backed against a wall.
     for (const angle of [0, Math.PI / 3, -Math.PI / 3, Math.PI]) {
       const offset = direction.clone().applyAxisAngle(up, angle);
@@ -1949,7 +1961,7 @@ export class ReplayScene {
       if (effect) {
         const endTick = this.utilityEffectEndTick(nade, tickRate);
         const active = nade.nadeType === 'smoke' ? smokeActive(nade, this.tick, roundStart)
-          : this.tick >= nade.detonationTick && this.tick <= endTick;
+          : nade.detonationTick >= roundStart && this.tick >= nade.detonationTick && this.tick < endTick;
         effect.visible = active;
         if (active && nade.nadeType === 'smoke') this.activeSmoke = true;
         if (active) {
@@ -1961,8 +1973,15 @@ export class ReplayScene {
             effect.scale.setScalar(cloud.scale);
             effect.rotation.y = age * 0.22;
           } else if (nade.nadeType === 'molotov' || nade.nadeType === 'incendiary') {
-            effect.material.opacity = 0.92 * (1 - age * 0.35);
-            effect.scale.set(1 + Math.sin(age * Math.PI * 12) * 0.035, 1, 1 + Math.cos(age * Math.PI * 9) * 0.035);
+            const seconds = (this.tick - nade.detonationTick) / tickRate;
+            const fade = Math.min(1, (endTick - this.tick) / (tickRate * .45));
+            effect.material.opacity = .68 * fade;
+            effect.children.forEach((sheet, i) => {
+              const pulse = 1 + .18 * Math.sin(seconds * 17 + i * 2) + .09 * Math.cos(seconds * 29 - i);
+              sheet.scale.y = pulse;
+              sheet.position.z = sheet.userData.height * pulse / 2;
+              (sheet as Mesh<PlaneGeometry,MeshBasicMaterial>).material.opacity = .94 * fade;
+            });
           } else {
             effect.material.opacity = Math.max(0.04, 0.72 * (1 - age));
             effect.scale.setScalar(0.35 + age * 0.8);
@@ -1999,7 +2018,7 @@ export class ReplayScene {
     );
   }
 
-  private utilityEffectTexture(kind: 'smoke' | 'fire'): CanvasTexture {
+  private utilityEffectTexture(kind: 'smoke' | 'fire' | 'flame'): CanvasTexture {
     const cached = this.effectTextures.get(kind);
     if (cached) return cached;
     const canvas = document.createElement('canvas');
@@ -2027,7 +2046,7 @@ export class ReplayScene {
         context.arc(x, y, blob, 0, Math.PI * 2);
         context.fill();
       }
-    } else {
+    } else if (kind === 'fire') {
       const glow = context.createRadialGradient(128, 128, 8, 128, 128, 124);
       glow.addColorStop(0, 'rgba(255,244,190,0.98)');
       glow.addColorStop(0.28, 'rgba(255,151,46,0.92)');
@@ -2035,9 +2054,10 @@ export class ReplayScene {
       glow.addColorStop(1, 'rgba(150,25,12,0)');
       context.fillStyle = glow;
       context.fillRect(0, 0, 256, 256);
+    } else {
       for (let index = 0; index < 9; index++) {
         const x = 28 + index * 25;
-        const height = 70 + ((index * 37) % 80);
+        const height = 95 + ((index * 53) % 146);
         const flame = context.createLinearGradient(0, 256, 0, 256 - height);
         flame.addColorStop(0, 'rgba(255,225,120,0.92)');
         flame.addColorStop(0.48, 'rgba(255,112,25,0.72)');
@@ -2082,12 +2102,23 @@ export class ReplayScene {
       : new CircleGeometry(radius, 64);
     const effect = new Mesh(geometry, material);
     if (!isSmoke) effect.rotation.x = -Math.PI / 2;
+    if (isSmoke) {
+      // Same observed centre and envelope, with a denser core. No LOS inference.
+      const core = new Mesh(new SphereGeometry(radius * .78, 20, 14), material);
+      core.rotation.y = Math.PI;
+      core.renderOrder = 2;
+      effect.add(core);
+    }
     if (isFire) {
       // Only a detonation centre is known. Crossed sheets suggest height,
       // not a reconstruction of burning cells or a damage boundary.
-      const sheet = new PlaneGeometry(radius * 1.4, radius * .55);
+      const height = radius * .55;
+      const sheet = new PlaneGeometry(radius * 1.4, height);
+      const flames = material.clone();
+      flames.map = this.utilityEffectTexture('flame');
       for (const angle of [0, Math.PI/2]) {
-        const flame = new Mesh(sheet,material);
+        const flame = new Mesh(sheet,flames);
+        flame.userData.height = height;
         flame.rotation.set(Math.PI/2,angle,0);
         flame.position.z=radius*.275;
         flame.renderOrder=3;

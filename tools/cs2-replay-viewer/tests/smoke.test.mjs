@@ -19,3 +19,17 @@ test('smoke visual growth and fade are reversible and bounded by the event', asy
   assert.ok(smokeEnvelope(.98).opacity < smokeEnvelope(.95).opacity);
   assert.ok(smokeEnvelope(.03).scale < smokeEnvelope(.1).scale);
 });
+
+test('radar interpolates camera yaw and floor without borrowing future HP or crossing gaps',async()=>{
+  const {radarFrameAt}=await import('../src/lib/replay/index.ts');
+  const {lowerFloor}=await import('../src/lib/replay/radar.ts');
+  const a={tick:100,team:3,isAlive:true,x:1,y:0,z:-497,yaw:359,health:100};
+  const b={...a,tick:108,x:9,z:-493,yaw:1,health:30};
+  const at=t=>radarFrameAt([a,b],t,100,200);
+  assert.deepEqual([104,108,102,104].map(t=>[at(t).x,at(t).health,lowerFloor('de_nuke',at(t).z)]),
+    [[5,100,false],[9,30,false],[3,100,true],[5,100,false]]);
+  assert.equal(at(104).yaw%360,0);
+  for(const patch of [{team:2},{tick:150},{isAlive:false},{x:2000}])
+    assert.equal(radarFrameAt([a,{...b,...patch}],104,100,200),a);
+  assert.equal(at(99),null);
+});

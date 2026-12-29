@@ -128,3 +128,22 @@ def test_auto_steam_plan_pins_agents_without_export(tmp_path, monkeypatch):
         pak.write_bytes(b"changed installation")
         r = c.post("/api/3d-viewer/agents", json=dict(req, identity=identity, extract=True))
         assert r.status_code == 409
+
+
+def test_custom_steam_drive_and_separate_library(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from vodcoach import replay_cache
+
+    steam = tmp_path / "custom-steam"
+    (steam / "steamapps").mkdir(parents=True)
+    library = tmp_path / "games"
+    (steam / "steamapps/libraryfolders.vdf").write_text(
+        f'"path" "{library.as_posix()}"\n"path" "//remote/share"\n"path" "relative"',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(replay_cache, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(replay_cache, "_steam_registry_root", lambda: steam)
+    roots = replay_cache.steam_cs2_candidates()
+    assert library / "steamapps/common/Counter-Strike Global Offensive" in roots
+    assert not any("remote/share" in p.as_posix() or not p.is_absolute() for p in roots)

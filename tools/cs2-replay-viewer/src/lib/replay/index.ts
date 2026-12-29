@@ -46,6 +46,16 @@ export function lerpAngleDegrees(a: number, b: number, alpha: number): number {
   return a + delta * alpha;
 }
 
+/** Match the camera pose while keeping inventory, HP and life state at the last observation. */
+export function radarFrameAt(frames: PlayerFrame[], tick: number, start: number, end: number, tickRate = 64): PlayerFrame | null {
+  const match = frameAt(frames, tick, tickRate, start, end);
+  if (!match) return null;
+  const [a,b,t] = match;
+  if (!t) return a;
+  return {...a, x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, z:a.z+(b.z-a.z)*t,
+    yaw:lerpAngleDegrees(a.yaw,b.yaw,t)};
+}
+
 /** HUD values must not outlive their actor or disclose a future sample. */
 export function hudFrameAt(frames: PlayerFrame[], tick: number, start: number, end: number, tickRate = 64): PlayerFrame | null {
   return frameAt(frames, tick, tickRate, start, end)?.[0] ?? null;

@@ -30,3 +30,13 @@
 #radar-label{display:block;width:fit-content;max-width:28%;margin:-1% 0 0 1.6%;background:#0b0d10dd;padding:4px 7px;border-radius:4px;font:600 12px/1.35 Arial,sans-serif;overflow-wrap:anywhere}
 .stage[data-pov=game] #hud-killfeed{display:flex;top:2%;right:1.5%;width:min(32%,340px);align-items:flex-end;pointer-events:none}
 .stage[data-pov=game] .hud-kill{max-width:100%;overflow:hidden}
+
+/* Reserve the corner above the T roster, including in chase camera. */
+#hud-killfeed .hud-kill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@media(min-width:1000px){
+  .stage:not([data-pov=game]) #hud-killfeed{top:12px;right:12px;width:min(310px,calc(50% - 302px));align-items:flex-end}
+  #hud-killfeed .hud-kill{height:24px;box-sizing:border-box;max-width:100%;padding:3px 6px}
+  .stage:has(#hud-killfeed>:nth-child(3)) #hud-t-roster{top:100px;max-height:calc(100% - 108px)}
+  .stage:has(#hud-killfeed>:nth-child(4)) #hud-t-roster{top:128px;max-height:calc(100% - 136px)}
+  .stage:has(#hud-killfeed>:nth-child(5)) #hud-t-roster{top:156px;max-height:calc(100% - 164px)}
+}

@@ -12,7 +12,7 @@ import { voiceSession } from '$lib/replay/voice-session';
 import { replayBody } from '$lib/replay/replay-body';
 import { matchClock, paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
-import { hudFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
+import { hudFrameAt, radarFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
 import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
 import { ReplayScene } from '$lib/renderer/ReplayScene';
@@ -193,7 +193,7 @@ function updateBroadcastHud(force = false) {
   if (!force && activeRound === round.roundNumber && currentTick <= Number(tickInput.max)
       && now - lastHudUpdate < 80) {
     if(selectedPlayer && $('pov').classList.contains('active') && !$('pov-game').hidden){
-      const sample=(id:bigint)=>hudFrameAt(framesByPlayer.get(id)??[],currentTick,round.startTick,round.endTick,tickRate);
+      const sample=(id:bigint)=>radarFrameAt(framesByPlayer.get(id)??[],currentTick,round.startTick,round.endTick,tickRate);
       const focus=sample(selectedPlayer);
       if(focus?.isAlive)paintRadar(replay.header?.mapName??'',focus,replay.players.map(p=>sample(p.steamId)),
         playerNames.get(selectedPlayer),()=>updateBroadcastHud(true));
@@ -210,7 +210,7 @@ function updateBroadcastHud(force = false) {
   tickInput.value=String(Math.floor(currentTick));
   $('round-time').textContent=(clip?'Эпизод · событие '+roundTime(clip.event-clip.start)+' · ':'')+roundTime(currentTick-Number(tickInput.min))+' / '+roundTime(Number(tickInput.max)-Number(tickInput.min));
   const hudFrames = new Map(replay.players.map(player => [
-    player.steamId, hudFrameAt(framesByPlayer.get(player.steamId) ?? [], currentTick, round.startTick, round.endTick, tickRate)
+    player.steamId, radarFrameAt(framesByPlayer.get(player.steamId) ?? [], currentTick, round.startTick, round.endTick, tickRate)
   ]));
   for(const opt of Array.from(playerSelect.options)){
     if(!opt.value)continue;
@@ -476,7 +476,7 @@ function setTick(value: number, fromClock = false) {
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   clockLabel.textContent = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
-  updateBroadcastHud(!playing);
+  updateBroadcastHud(!playing || !fromClock);
 }
 
 function setCamera(mode: 'free' | 'follow' | 'player') {
@@ -527,6 +527,7 @@ async function loadReplay(demoPath: string, matchId = '') {
   plan.reset();
   controls.disabled = true;
   assetInfo.textContent = assetStatus = '';
+  planCheck=undefined;
   assetPath = undefined;
   indexedReplay = null;
   $<HTMLButtonElement>('share-copy').disabled=true;
@@ -967,9 +968,12 @@ localAction('asset-sound','Проверка и распаковка эффект
 
 const graphics = $('graphics-panel') as HTMLDialogElement;
 const plan = assetPanel(document,postJson,w=>scene.viewModel.retry(w));
+let planCheck:Promise<void>|undefined;
 function refreshPlan(){
   if(!replay||controls.disabled)return;
-  return readPlan(actions.signal);
+  const check=readPlan(actions.signal);
+  planCheck=check;
+  return check.finally(()=>{if(planCheck===check)planCheck=undefined});
 }
 function readPlan(signal:AbortSignal){
   assetChoices();
@@ -988,7 +992,7 @@ localAction('plan-auto','Подготовка CS2',async signal=>{
   if(!replay)throw Error('Сначала откройте повтор');
   const body=assetBody();
   let agents='';
-  await readPlan(signal);
+  await (planCheck??readPlan(signal));
   signal.throwIfAborted();
   await plan.run(body,signal,true,async identity=>{
     try { agents=await prepareAgents(signal,identity); }

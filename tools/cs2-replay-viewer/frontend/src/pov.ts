@@ -61,7 +61,8 @@ export function paintRadar(name:string, player:PlayerFrame, frames:Iterable<Play
   if(!focused || mode.value!=='game')return;
   const lower = lowerFloor(name, player.z);
   const floor = name === 'de_nuke' ? (lower ? ' · Нижний' : ' · Верхний') : '';
-  el('radar-label').textContent = (nickname || 'Без имени') + floor + ' · ↑ взгляд';
+  const label = el('radar-label'), text = (nickname || 'Без имени') + floor + ' · ↑ взгляд';
+  if(label.textContent !== text) label.textContent = text;
   const key = name + lower;
   if (current !== key) el('radar-error').textContent = '';
   current = key;
