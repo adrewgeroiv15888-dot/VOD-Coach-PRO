@@ -1,21 +1,16 @@
 """Validate committed replay artifacts before advertising them to clients."""
 import hashlib
 import json
-import logging
 import os
 import re
 import stat
 import sys
 import threading
-import wave
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 
 from . import asset_limits
-
-log = logging.getLogger(__name__)
-
 
 # Match the viewer's replay-body.ts budget. No inference about protobuf validity.
 REPLAY_BYTES = 256 << 20
@@ -39,33 +34,6 @@ def replay_size(path: Path) -> int | None:
             getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise ValueError("Недопустимый файл или ссылка 3D Replay")
     return info.st_size
-
-
-def check_audio(path: Path) -> None:
-    with wave.open(str(path), "rb") as stream:
-        if not stream.getnframes():
-            raise ValueError("empty track")
-        stream.setpos(stream.getnframes() - 1)
-        if len(stream.readframes(1)) != stream.getsampwidth() * stream.getnchannels():
-            raise ValueError("truncated track")
-
-
-def voice_ids(root: Path) -> list[str] | None:
-    marker = root / "complete.json"
-    if not marker.is_file():
-        return None
-    try:
-        ids = json.loads(marker.read_text(encoding="utf-8"))
-        if not isinstance(ids, list) or not all(
-            isinstance(s, str) and re.fullmatch(r"[0-9]{17}", s) for s in ids
-        ) or len(set(ids)) != len(ids):
-            raise ValueError("invalid track list")
-        for sid in ids:
-            check_audio(root / f"{sid}.wav")
-        return sorted(ids)
-    except (OSError, EOFError, ValueError, wave.Error, RecursionError) as exc:
-        log.warning("Invalid voice cache %s (%s)", root.name, type(exc).__name__)
-        return None
 
 
 def _map_has_color_texture(doc: dict) -> bool:

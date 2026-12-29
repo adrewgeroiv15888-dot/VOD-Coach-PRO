@@ -369,6 +369,7 @@ def test_3d_voice_cache_reopens_without_source_or_extractor(tmp_path, monkeypatc
 
     assert response.status_code == 200
     assert response.json() == {
+        "match_id": match_id,
         "status": "ready",
         "tracks": [{"steam_id": steam_id, "url": f"/api/3d-viewer/voice/{match_id}/{steam_id}"}],
     }
@@ -392,7 +393,7 @@ def test_3d_voice_cache_reports_empty_completed_extraction_without_source(tmp_pa
     response = TestClient(app).post("/api/3d-viewer/voice", json={"match_id": match_id})
 
     assert response.status_code == 200
-    assert response.json() == {"status": "no_voice", "tracks": []}
+    assert response.json() == {"match_id": match_id, "status": "no_voice", "tracks": []}
 
 
 def test_3d_voice_without_cache_requires_source_demo(tmp_path, monkeypatch):
@@ -406,7 +407,7 @@ def test_3d_voice_without_cache_requires_source_demo(tmp_path, monkeypatch):
     )
 
     assert response.status_code == 200
-    assert response.json() == {"status": "source_missing", "tracks": []}
+    assert response.json() == {"match_id": "0123456789abcdef", "status": "source_missing", "tracks": []}
 
 
 
@@ -423,7 +424,7 @@ def test_voice_rejects_uncommitted_and_corrupt_generations(tmp_path, monkeypatch
         for marker in (None, "", "[", "{}", "[1]", '["bad"]', f'["{sid}"]'):
             if marker is not None:
                 (root / "complete.json").write_text(marker, encoding="utf-8")
-            assert client.post("/api/3d-viewer/voice", json={"match_id": mid}).json()["status"] == "source_missing"
+            assert client.post("/api/3d-viewer/voice", json={"match_id": mid}).status_code == 409
             assert client.get(f"/api/3d-viewer/voice/{mid}/{sid}").status_code == 404
 
 
@@ -443,8 +444,7 @@ def test_voice_publication_barrier_and_retry(tmp_path, monkeypatch):
     sid = "76561198000000000"
     data = server.ensure_dirs()["data"]
     root = data / "3d_voice" / mid
-    root.mkdir(parents=True)
-    (root / "complete.json").write_text("[")
+
     extractor = data / "voice-extractor" / "csgove.exe"
     extractor.parent.mkdir()
     extractor.touch()
@@ -457,22 +457,22 @@ def test_voice_publication_barrier_and_retry(tmp_path, monkeypatch):
             stream.writeframes(b"0" * 64)
 
 
-    original = Path.replace
+    original = Path.rename
 
     def publish(path, dest):
-        if dest == root / "complete.json":
+        if dest == root:
+            assert (path / "complete.json").exists()
             publishing.set()
             assert resume.wait(10)
         return original(path, dest)
 
-    monkeypatch.setattr(Path, "replace", publish)
+    monkeypatch.setattr(Path, "rename", publish)
     class Process:
         def __init__(self, args, **kwargs):
+            import io
+            self.stdout, self.stderr = io.BytesIO(), io.BytesIO()
             extract(args)
             self.returncode = 0
-
-        def communicate(self, timeout=None):
-            return "", ""
 
         def poll(self):
             return self.returncode

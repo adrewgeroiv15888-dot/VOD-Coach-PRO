@@ -23,11 +23,12 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, HTTPException
+from fastapi import Request as LocalRequest
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, StrictBool
 
-from . import __version__, asset_limits, coach_evidence, llm, replay_cache
+from . import __version__, asset_limits, coach_evidence, llm, replay_cache, voice_cache
 from .ai_cache import AICache
 from .ai_cache import review_identity as _demo_ai_cache_identity
 from .captain import register as register_captain
@@ -40,7 +41,6 @@ from .perf import machine_info
 from .pro_knowledge import ProKnowledge
 from .recurring import recurring_patterns
 from .replay_cache import (
-    check_audio,
     export_cache_key,
     installed_map_root,
     map_complete,
@@ -51,7 +51,6 @@ from .replay_cache import (
     scene_valid,
     source2viewer_executable,
     steam_cs2_candidates,
-    voice_ids,
 )
 from .replay_crosscheck import diagnose_demo
 from .report import save_report
@@ -620,109 +619,116 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 if reserved:
                     replay_parse_lock.release()
 
+    def _voice_access(request: LocalRequest):
+        if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+            raise HTTPException(403, "Голос доступен только в локальном просмотрщике.")
+
+    voice_errors = (OSError, ValueError, struct.error, RecursionError, asset_limits.AssetLimit)
+
+    def _cached_voice(root):
+        try:
+            replay_cache.check_replay_folder(root.parent)
+            return voice_cache.voice_ids(root)
+        except voice_errors as exc:
+            raise HTTPException(409, "Кэш голосов не прошёл проверку. Закройте приложение, перенесите папку "
+                                "этого матча из data/3d_voice в безопасное место и повторите.") from exc
+
     @app.post("/api/3d-viewer/voice")
-    def extract_replay_voice(req: PathReq):
-        """Return cached local voice tracks, or extract them from a verified source demo."""
+    def extract_replay_voice(req: PathReq, request: LocalRequest, response: Response):
+        _voice_access(request)
+        response.headers["Cache-Control"] = "no-store"
         if not re.fullmatch(r"[0-9a-f]{16}", req.match_id):
             raise HTTPException(400, "Сначала открой 3D Replay")
-
         root = dirs["data"] / "3d_voice" / req.match_id
-        marker = root / "complete.json"
 
-        def response_for(ids: list[str]):
-            return {"status": "ready" if ids else "no_voice", "tracks": [
+        def response_for(ids):
+            return {"match_id": req.match_id, "status": "ready" if ids else "no_voice", "tracks": [
                 {"steam_id": sid, "url": f"/api/3d-viewer/voice/{req.match_id}/{sid}"}
                 for sid in ids
             ]}
 
-        root.mkdir(parents=True, exist_ok=True)
-        existing = voice_ids(root)
+        try:
+            root.parent.mkdir(exist_ok=True)
+        except OSError as exc:
+            raise HTTPException(409, "Проверьте доступ к локальному каталогу голосов.") from exc
+        existing = _cached_voice(root)
         if existing is not None:
             return response_for(existing)
-
         if not req.path:
-            return {"status": "source_missing", "tracks": []}
+            return {"match_id": req.match_id, "status": "source_missing", "tracks": []}
         source = Path(req.path).expanduser().resolve()
         if not source.is_file() or not source.name.lower().endswith(DEMO_SUFFIXES):
-            raise HTTPException(400, "Укажи исходную демку для извлечения голосов")
+            raise HTTPException(400, "Укажите исходную демку для извлечения голосов")
 
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
-        extractor = base / "tools" / "voice-extractor" / "csgove.exe"
-        if not extractor.is_file():
-            extractor = dirs["data"] / "voice-extractor" / "csgove.exe"
-        if not extractor.is_file():
-            configured = os.environ.get("VODCOACH_CSGOVE")
-            if configured:
-                extractor = Path(configured)
-            if not extractor.is_file() or extractor.name.lower() != "csgove.exe":
-                return {"status": "extractor_missing", "tracks": [], "install_path": str(dirs["data"] / "voice-extractor" / "csgove.exe")}
+        install = dirs["data"] / "voice-extractor" / "csgove.exe"
+        candidates = [base / "tools" / "voice-extractor" / "csgove.exe", install]
+        if configured := os.environ.get("VODCOACH_CSGOVE"):
+            candidates.append(Path(configured))
+        extractor = next((p for p in candidates if p.name.lower() == "csgove.exe" and p.is_file()
+                          and not p.is_symlink() and p.resolve() == p.absolute()), None)
+        if not extractor:
+            return {"match_id": req.match_id, "status": "extractor_missing", "tracks": [],
+                    "install_path": str(install)}
 
         if not replay_parse_lock.acquire(blocking=False):
-            raise HTTPException(409, "Дождись завершения текущего разбора")
-        unpacked = root / f"source-{uuid.uuid4().hex}.dem"
-        staging = root / f"tmp-{uuid.uuid4().hex}"
+            raise HTTPException(409, "Дождитесь завершения текущего разбора и повторите.")
         try:
-            # Another request may have populated the cache while this request
-            # waited to acquire the shared parser/extractor lock.
-            existing = voice_ids(root)
+            existing = _cached_voice(root)
             if existing is not None:
                 return response_for(existing)
-
-            demo = prepare_demo_file(source, unpacked)
-            digest = hashlib.sha1()
-            with demo.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
-            if digest.hexdigest()[:16] != req.match_id:
-                raise HTTPException(409, "Демка не соответствует матчу")
-
-            staging.mkdir()
-            completed = _run_external_process(
-                [str(extractor), "-mode", "split-full", "-output", str(staging), str(demo)],
-                cwd=extractor.parent, timeout=900,
-            )
-            if completed.returncode != 0:
-                log.warning("Voice extractor exit code %s", completed.returncode)
-                raise HTTPException(422, "Не удалось извлечь голоса из демки")
-            tracks = {}
-            for wav in staging.glob("*.wav"):
-                match = re.search(r"(?<![0-9])([0-9]{17})(?![0-9])", wav.stem)
-                if not match or match.group(1) in tracks:
-                    raise HTTPException(422, "Не удалось однозначно определить игрока для дорожки")
-                try:
-                    check_audio(wav)
-                except (EOFError, OSError, ValueError, wave.Error) as exc:
-                    raise HTTPException(422, "Повреждена звуковая дорожка") from exc
-                tracks[match.group(1)] = wav
-
-            # Readers only accept a complete manifest, never uncommitted WAVs.
-            marker_tmp = staging / "complete.json"
-            marker_tmp.write_text(json.dumps(sorted(tracks)), encoding="utf-8")
-            marker.unlink(missing_ok=True)
-            for sid, wav in tracks.items():
-                wav.replace(root / (sid + ".wav"))
-            marker_tmp.replace(marker)
-            return response_for(sorted(tracks))
+            stop = external_process_shutdown_event
+            with tempfile.TemporaryDirectory(prefix=".voice-", dir=root.parent) as tmp:
+                stage = Path(tmp) / "tracks"
+                stage.mkdir()
+                voice_cache.check_stage(stage, stop, 128 << 20)
+                demo = prepare_demo_file(source, Path(tmp) / "source.dem")
+                digest = hashlib.sha1()
+                with demo.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        if stop.is_set():
+                            raise HTTPException(503, "Приложение завершает работу.")
+                        digest.update(chunk)
+                if digest.hexdigest()[:16] != req.match_id:
+                    raise HTTPException(409, "Демка не соответствует матчу")
+                completed = _run_external_process(
+                    [str(extractor.absolute()), "-mode", "split-full", "-output", str(stage), str(demo)],
+                    cwd=extractor.parent, timeout=900, asset=True,
+                    check=partial(voice_cache.check_stage, stage, stop),
+                )
+                if completed.returncode != 0:
+                    raise HTTPException(422, "Не удалось извлечь голоса из демки.")
+                return response_for(voice_cache.publish(stage, root, stop))
         except DemoSizeLimitError as exc:
             raise HTTPException(413, str(exc)) from exc
-        except subprocess.TimeoutExpired as e:
-            raise HTTPException(504, "Извлечение голосов превысило лимит времени") from e
+        except (asset_limits.ProcessDeadline, subprocess.TimeoutExpired) as exc:
+            raise HTTPException(504, "Извлечение голосов превысило лимит времени.") from exc
+        except asset_limits.AssetLimit as exc:
+            raise HTTPException(503 if external_process_shutdown_event.is_set() else 413, str(exc)) from exc
+        except FileExistsError as exc:
+            raise HTTPException(409, "Каталог голосов занят. Повторите запрос.") from exc
+        except OSError as exc:
+            raise HTTPException(507, "Проверьте место на диске и доступ к файлам голосов.") from exc
+        except (ValueError, EOFError, struct.error, RecursionError) as exc:
+            raise HTTPException(422, "Проверьте исходную демку, формат WAV и идентификаторы дорожек.") from exc
         finally:
-            try:
-                import shutil
-                shutil.rmtree(staging, ignore_errors=True)
-                unpacked.unlink(missing_ok=True)
-            finally:
-                replay_parse_lock.release()
+            replay_parse_lock.release()
 
     @app.get("/api/3d-viewer/voice/{match_id}/{steam_id}")
-    def replay_voice_track(match_id: str, steam_id: str):
-        if not re.fullmatch(r"[0-9a-f]{16}", match_id) or not re.fullmatch(r"[0-9]{17}", steam_id):
+    def replay_voice_track(match_id: str, steam_id: str, request: LocalRequest):
+        _voice_access(request)
+        if not re.fullmatch(r"[0-9a-f]{16}", match_id) or not voice_cache.valid_id(steam_id):
             raise HTTPException(400, "Некорректный идентификатор")
         track = dirs["data"] / "3d_voice" / match_id / (steam_id + ".wav")
-        if steam_id not in (voice_ids(track.parent) or []):
-            raise HTTPException(404, "Голосовая дорожка не найдена")
-        return FileResponse(track, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+        try:
+            replay_cache.check_replay_folder(track.parent.parent)
+            if steam_id not in (voice_cache.voice_ids(track.parent) or []):
+                raise ValueError("unpublished")
+        except voice_errors as exc:
+            raise HTTPException(404, "Голосовая дорожка не найдена") from exc
+        return FileResponse(track, media_type="audio/wav", headers={
+            "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff"})
 
     @app.post("/api/3d-viewer/diagnostics")
     def diagnose_3d_demo(req: PathReq):
