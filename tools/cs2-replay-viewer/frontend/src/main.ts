@@ -1,3 +1,4 @@
+import { replayTarget } from './replay-command';
 import { version as viewerVersion } from '../package.json';
 import { heading, copyReport } from './measurement';
 import {assetPanel} from './asset-plan';
@@ -28,7 +29,13 @@ const clockLabel = $('clock');
 const scene = new ReplayScene(canvas);
 window.addEventListener('pagehide', (event) => {
   setVisible(false);
-  if (!event.persisted) scene.dispose();
+  if (!event.persisted) {
+    actions.reset();
+    voice.reset();
+    muteEffects();
+    void audio?.close();
+    scene.dispose();
+  }
 });
 
 let replay: ReplayData | null = null;
@@ -42,7 +49,9 @@ function pausePlayback(){
  playing=false;scene.playback=false;scene.profile.record(0,false);playbackClock.reset();stopSounds();pauseVoice();$('play').textContent='▶';
 }
 let frameId = 0;
-let foreground = true;
+const params = new URLSearchParams(window.location.search);
+const session = window.parent!==window ? params.get('session') : null;
+let foreground = !session, lastCommand = 0, bridgeReady = false;
 let loadFailed = false;
 function setVisible(visible: boolean){
   const active = visible && !document.hidden && !loadFailed;
@@ -60,9 +69,36 @@ function setVisible(visible: boolean){
 }
 window.addEventListener('message',e=>{
   if(e.origin!==location.origin || e.source!==window.parent)return;
-  if(e.data!=='pause-replay' && e.data!=='show-replay')return;
-  foreground=e.data==='show-replay';
-  setVisible(foreground);
+  const d=e.data;
+  if(!session || d?.session!==session)return;
+  if(d.type==='replay-visible'){
+    foreground=d.visible===true;
+    setVisible(foreground);
+    return;
+  }
+  if(d.type!=='replay-seek'||!bridgeReady||!foreground||d.matchId!==matchId||
+     !Number.isSafeInteger(d.seq)||d.seq<=lastCommand||!replay)return;
+  lastCommand=d.seq;
+  let ok=false;
+  try {
+    const target=replayTarget(d.target,replay.rounds,framesByPlayer);
+    pausePlayback();
+    clip=target?.clip??null;
+    span=null;
+    if(target){
+      speed=target.rate;
+      $<HTMLSelectElement>('speed').value=String(speed);
+      audioCursor=target.tick;
+      setTick(target.tick);
+      selectPlayer(target.player);
+      if(target.resume&&!document.hidden)$('play').click();
+    }
+    updateBroadcastHud(true);
+    ok=true;
+  } catch(error) {
+    status.textContent=error instanceof Error?error.message:'Не удалось перейти к эпизоду';
+  }
+  window.parent.postMessage({type:'replay-ack',session,matchId,seq:lastCommand,ok},location.origin);
 });
 document.addEventListener('visibilitychange',()=>setVisible(foreground));
 window.addEventListener('pageshow',()=>setVisible(foreground));
@@ -545,6 +581,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       throw new Error('В демке не найдены полные данные игроков и карты.');
     }
     const resolvedMatchId = response.headers.get('X-VOD-Match-ID') || matchId;
+    if(matchId && resolvedMatchId!==matchId)throw Error('Загружен другой матч');
     if (resolvedMatchId) {
       const url = new URL(window.location.href);
       url.searchParams.set('match_id', resolvedMatchId);
@@ -580,7 +617,7 @@ async function loadReplay(demoPath: string, matchId = '') {
         escapeHtml(p.name) + '</option>').join('');
     roundSelect.value = String(firstRound?.roundNumber || 1);
     $('map-name').textContent = replay.header.mapName.toUpperCase();
-    const params=new URLSearchParams(location.search);
+    const params=new URLSearchParams(session ? "" : location.search);
     const requestedTick=Number(params.get('tick'));
     const rate=Number(params.get('speed'));
     if([0.5,1,1.5,2,4,8].includes(rate)){speed=rate;($('speed') as HTMLSelectElement).value=String(rate)}
@@ -660,7 +697,11 @@ async function loadReplay(demoPath: string, matchId = '') {
     const voiceMatch=response.headers.get('X-VOD-Match-ID');
     if(voiceMatch && (!matchId || matchId===voiceMatch))voice.bind(voiceMatch,demoPath,lifetime);
     if(((clip && params.get('anchor')!=='1') || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
-    canvas.focus();
+    if(session){
+      bridgeReady=true;
+      window.parent.postMessage({type:'replay-ready',session,matchId},location.origin);
+    }
+    if(foreground)canvas.focus();
 
     assetPath = mapGamePath;
     soundButton.disabled = false;
@@ -800,13 +841,12 @@ scene.setPlayerSelectHandler(selectPlayer);
 setVisible(foreground);
 
 
-const params = new URLSearchParams(window.location.search);
 const demoPath = params.get('demo') || '';
 const matchId = params.get('match_id') || '';
 if(window.parent!==window && matchId){
  $('return2d').hidden=false;
  $('return2d').onclick=()=>{
-   window.parent.postMessage({type:'return-2d',matchId,round:activeRound,tick:currentTick,
+   window.parent.postMessage({type:'return-2d',matchId,session,seq:lastCommand,round:activeRound,tick:currentTick,
      player:selectedPlayer?.toString(),speed,playing},location.origin);
    voice.stop();
    pausePlayback();

@@ -136,7 +136,7 @@ test('episode role A B A discards stale result and allows explicit retry',async 
   click('[data-review]');latest('explain-moment').resolve({text:'valid response'});await flush();
   assert.match($('#coachEpisodes').textContent,/valid response/);
   nav('coach');click('[data-coach-episode-tick]');
-  assert.match($('#viewerFrame').getAttribute('src'),/match_id=A.*focus=1.*tick=100/);
+  assert.equal(readyViewer(w,'A').at(-1).target.focus,'1');
 });
 
 test('proof and history compete for a single opening, stale proof failure stays silent',async t=>{
@@ -156,7 +156,7 @@ test('proof and history compete for a single opening, stale proof failure stays 
   assert.doesNotMatch($('#jobStatus').textContent,/obsolete proof/);
   assert.equal(proof.disabled,false);
   proof.click();latest('/proof/').resolve(report('P'));await flush();
-  assert.match($('#viewerFrame').getAttribute('src'),/match_id=P.*tick=100/);
+  assert.equal(readyViewer(w,'P').at(-1).target.tick,'100');
   latest('analyses/A').resolve(report('A'));await flush();
   assert.equal(w.rendered,'P');
 });
@@ -198,7 +198,7 @@ test('Captain source cannot open after navigation or redirect to another report'
   click(selector);
   latest('captain/').resolve({report:report('P'),event:{player:'1',round:1,tick:100}});await flush();
   assert.equal(w.rendered,'P');
-  assert.match($('#viewerFrame').getAttribute('src'),/match_id=P.*tick=100/);
+  assert.equal(readyViewer(w,'P').at(-1).target.tick,'100');
 });
 
 test('general role change while pending and valid 2D link use current report',async t=>{
@@ -330,4 +330,72 @@ test('tactical polling also stops by count if the monotonic clock does not advan
   assert.equal(requests('/tactics?').length,0);
   assert.match(label(),/Лимит проверок/);
   assert.equal(busy(),false);
+});
+
+function fromViewer(w,matchId,message,origin=w.location.origin){
+  const frame=w.document.querySelector('#viewerFrame');
+  w.dispatchEvent(new w.MessageEvent('message',{source:frame.contentWindow,origin,
+    data:{matchId,session:new URL(frame.src).searchParams.get('session'),...message}}));
+}
+function readyViewer(w,matchId){
+  const frame=w.document.querySelector('#viewerFrame'),commands=[];
+  assert.equal(new URL(frame.src).searchParams.get('match_id'),matchId);
+  frame.contentWindow.postMessage=(d,origin)=>{
+    assert.equal(origin,w.location.origin);
+    if(d.type==='replay-seek')commands.push(d);
+  };
+  fromViewer(w,matchId,{type:'replay-ready'});
+  return commands;
+}
+
+test('normal, episodes, Coach and sidebar reuse one document with last intent and ack',async t=>{
+  const {w,$,nav,click,latest}=await coach(t);
+  const frame=$('#viewerFrame'), changes=[];
+  new w.MutationObserver(records=>changes.push(...records)).observe(frame,{attributes:true,attributeFilter:['src']});
+  nav('3d');
+  const first=frame.contentWindow;
+  nav('episodes');click('[data-key-moment-tick]');
+  const commands=readyViewer(w,'A');
+  assert.equal(commands.length,1);
+  const episode=commands[0];
+  assert.equal(episode.target.tick,'100');
+  assert.equal(episode.target.player,'1');
+  nav('review');nav('3d');
+  assert.equal(commands.at(-1).target,null);
+  nav('coach');click('#coachBtn');latest('explain-demo').resolve(answer('ok'));await flush();
+  $('#coachOutput').querySelectorAll('button')[1].click();
+  const focus=commands.at(-1);
+  assert.equal(focus.target.focus,'1');
+  assert.equal(focus.target.resume,'0');
+  assert.equal(frame.contentWindow,first);
+  assert.equal(changes.length,1);
+  const back={type:'return-2d',round:1,tick:100,player:'1',speed:2,seq:focus.seq};
+  fromViewer(w,'A',back);
+  assert.equal($('#page-3d').hidden,false);
+  fromViewer(w,'A',{type:'replay-ack',seq:focus.seq,ok:true});
+  fromViewer(w,'A',back,'https://wrong.invalid');
+  fromViewer(w,'A',{...back,seq:episode.seq});
+  assert.equal($('#page-3d').hidden,false);
+  fromViewer(w,'A',back);await flush();
+  assert.equal($('#page-replay').hidden,false);
+});
+
+test('different report revision and A B A require new sessions, old ready cannot seek',async t=>{
+  const {w,$,nav,open,latest}=await coach(t);
+  nav('3d');
+  const frame=$('#viewerFrame');
+  const old=readyViewer(w,'A')[0];
+  w.state().analysis.revision='updated';
+  nav('3d');
+  assert.notEqual(new URL(frame.src).searchParams.get('session'),old.session);
+  for(const [id,sid] of [['B','2'],['A','1']]){
+    nav('history');await flush();open(id);latest('analyses/'+id).resolve(report(id,sid));await flush();
+    nav('3d');
+    assert.equal(new URL(frame.src).searchParams.get('match_id'),id);
+  }
+  const sent=[];
+  frame.contentWindow.postMessage=d=>sent.push(d);
+  fromViewer(w,'A',{type:'replay-ready',session:old.session});
+  assert.equal(sent.length,0);
+  assert.equal(readyViewer(w,'A').length,1);
 });

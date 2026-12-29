@@ -494,6 +494,7 @@ export class ReplayScene {
     this.effectTextures.forEach((texture) => texture.dispose());
     this.effectTextures.clear();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 
   hudAt = hudTimeline<ReplayData['rounds'][number]>([], [], 0);

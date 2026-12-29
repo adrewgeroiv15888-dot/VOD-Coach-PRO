@@ -687,6 +687,10 @@ function installReport(report,match,sid){
  if(!match||!sid||!report?.steamid||report.match_id!==match||String(report.steamid)!==String(sid))throw Error("Отчёт изменился. Открой его заново.");
  analysis=report;
  selected=String(sid);
+ if(viewerSession && viewerSession.identity!==viewerIdentity()){
+  viewerSession=null;
+  $("#viewerFrame").src="about:blank";
+ }
  faceitNames={};
  nameSequence++;
 }
@@ -707,11 +711,62 @@ async function openSaved(b,match,sid,resolveNames){
  }catch(e){if(!signal.aborted)b.textContent="Повторить · "+e.message}
  finally{if(!signal.aborted)release()}
 }
-function page(name,subnav=null){nextIntent();if(name!=="settings")closeStoragePanel();if(name==="3d"&&subnav==="episode"){$("#viewerFrame").classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden")}else if(name==="3d"){const matchId=analysis?.match_id,demo=matchId?replaySource():$("#demoPath").value.trim();if(!demo&&!matchId){const frame=$("#viewerFrame");if(frame){frame.src="about:blank";frame.classList.add("hidden")}$("#viewerEmpty")?.classList.remove("hidden");}else {const frame=$("#viewerFrame"),src=demo?"/3d-viewer/?demo="+encodeURIComponent(demo)+(matchId?"&match_id="+encodeURIComponent(matchId):""):"/3d-viewer/?match_id="+encodeURIComponent(matchId);if(frame){frame.classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden");if(frame.getAttribute("src")!==src)frame.src=src}}}const target=document.getElementById("page-"+name);if(!target)return;const main=document.querySelector("main");if(main)main.scrollTop=0;window.scrollTo(0,0);main?.querySelectorAll(":scope > section[id^=page-]").forEach(x=>{x.classList.toggle("hidden",x!==target);x.hidden=x!==target});document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name&&(subnav?x.dataset.subnav===subnav:!x.dataset.subnav)));if(!analysis)renderPageEmptyState(name);window.tactical?.route(name);
+// The match ID hashes the DEM. Player, camera and clip are commands, not cache keys.
+let viewerSession=null, viewerGeneration=0;
+function viewerIdentity(){
+ const id=analysis?.match_id;
+ return id?JSON.stringify([id,analysis.replay_revision??analysis.revision??analysis.analysis_version]):
+   "file:"+$("#demoPath").value.trim();
+}
+function sendViewerCommand(){
+ const s=viewerSession;
+ if(!s?.ready || $("#page-3d").hidden || s.identity!==viewerIdentity() || s.sent===s.seq)return;
+ s.sent=s.seq;
+ $("#viewerFrame").contentWindow?.postMessage({type:"replay-seek",session:s.session,matchId:s.matchId,
+   seq:s.seq,target:s.target},location.origin);
+}
+function openViewer(query=null){
+ const frame=$("#viewerFrame"),matchId=analysis?.match_id||"",identity=viewerIdentity();
+ const demo=matchId?replaySource():$("#demoPath").value.trim();
+ frame.classList.toggle("hidden",!demo&&!matchId);
+ $("#viewerEmpty").classList.toggle("hidden",!!(demo||matchId));
+ if(!demo&&!matchId){
+  viewerSession=null;
+  if(frame.getAttribute("src")!=="about:blank")frame.src="about:blank";
+  return;
+ }
+ $("#page-3d .intro p").textContent="Просмотр демки внутри zequant.";
+ const fresh=viewerSession?.identity!==identity;
+ if(fresh){
+  viewerSession={identity,matchId,session:String(++viewerGeneration),seq:0,sent:0,ack:0,ready:false};
+ }
+ const s=viewerSession;
+ s.seq++;
+ frame.dataset.command=s.session+":"+s.seq;
+ s.target=query?Object.fromEntries(["round","tick","player","focus","speed","start","end","anchor","resume"]
+   .filter(key=>query.has(key)).map(key=>[key,query.get(key)])):null;
+ if(fresh){
+  const base=demo?"/3d-viewer/?demo="+encodeURIComponent(demo)+(matchId?"&match_id="+encodeURIComponent(matchId):""):
+    "/3d-viewer/?match_id="+encodeURIComponent(matchId);
+  frame.src=base+"&session="+s.session;
+ }
+}
+function viewerVisibility(){
+ const s=viewerSession;
+ if(!s)return;
+ $("#viewerFrame").contentWindow?.postMessage({type:"replay-visible",session:s.session,
+   visible:!$("#page-3d").hidden&&s.identity===viewerIdentity()},location.origin);
+ sendViewerCommand();
+}
+function page(name,subnav=null,command=null){
+ nextIntent();
+ if(name==="3d")openViewer(command);
+ if(name!=="settings")closeStoragePanel();
+ const target=document.getElementById("page-"+name);if(!target)return;const main=document.querySelector("main");if(main)main.scrollTop=0;window.scrollTo(0,0);main?.querySelectorAll(":scope > section[id^=page-]").forEach(x=>{x.classList.toggle("hidden",x!==target);x.hidden=x!==target});document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name&&(subnav?x.dataset.subnav===subnav:!x.dataset.subnav)));if(!analysis)renderPageEmptyState(name);window.tactical?.route(name);
  const renderers={performance:()=>renderPerformancePage(),history:()=>loadHistory(),knowledge:()=>loadKnowledge(),settings:()=>loadSettings(),training:()=>renderTrainingPages(),goals:()=>renderTrainingPages(),compare:()=>renderComparePage(),tactical:()=>renderRounds(),episodes:()=>renderDeathReviews()};
  const hosts={performance:"#performanceMetrics",history:"#historyList",knowledge:"#sharedStatus",settings:"#systemInfo",training:"#trainingPlan",goals:"#goalContent",compare:"#compareResult",tactical:"#roundDetails",episodes:"#deathReviews",coach:"#coachOutput"};
  if(renderers[name])renderPageSafely(name,renderers[name],hosts[name]);if(name==="coach")renderCoachEpisodes();
- stopReplay2D();$("#viewerFrame")?.contentWindow?.postMessage(name==="3d"?"show-replay":"pause-replay",location.origin);if(name==="replay"&&analysis&&subnav!=="seek")renderPageSafely(name,()=>setupReplay(),"#mapInner");if(name==="demo"){const wanted=subnav||"summary";const tab=$('#analysisOverview [data-sub="'+wanted+'"]');if(tab)tab.click();else if(wanted!=="summary"){const summary=$('#analysisOverview [data-sub="summary"]');if(summary)summary.click()}}}
+ stopReplay2D();viewerVisibility();if(name==="replay"&&analysis&&subnav!=="seek")renderPageSafely(name,()=>setupReplay(),"#mapInner");if(name==="demo"){const wanted=subnav||"summary";const tab=$('#analysisOverview [data-sub="'+wanted+'"]');if(tab)tab.click();else if(wanted!=="summary"){const summary=$('#analysisOverview [data-sub="summary"]');if(summary)summary.click()}}}
 document.querySelectorAll("#nav button").forEach(b=>b.addEventListener("click",()=>{page(b.dataset.page,b.dataset.subnav||null);document.getElementById("appLayout")?.classList.remove("sidebar-open");document.getElementById("workspaceToggle")?.setAttribute("aria-expanded","false")}));
 $("#workspaceToggle").onclick=()=>{const layout=$("#appLayout"),open=layout.classList.toggle("sidebar-open");$("#workspaceToggle").setAttribute("aria-expanded",String(open))};$("#sidebarBackdrop").onclick=()=>{$("#appLayout").classList.remove("sidebar-open");$("#workspaceToggle").setAttribute("aria-expanded","false")};
 
@@ -1050,10 +1105,7 @@ function openRoundReplay(tick,round,focus=selected,interval=null){
   query.set("start",String(bounds.start));query.set("end",String(bounds.end));
  }
  if(focus!=null)query.set("player",String(focus));
- const demo=replaySource();
- if(demo)query.set("demo",demo);
- page("3d","episode");
- $("#viewerFrame").src="/3d-viewer/?"+query;
+ page("3d","episode",query);
 }
 const episodeResults=new Map();
 function episodeKey(){return JSON.stringify([analysis?.match_id,String(selected)])}
@@ -1107,9 +1159,7 @@ function renderCoachEpisodes(){
 }
 function coach3D(round,tick){
  const q=new URLSearchParams({match_id:analysis.match_id,round,focus:String(selected),tick,speed:replay2dSpeed,resume:"0"});
- if(replaySource())q.set("demo",replaySource());
- page("3d","episode");
- $("#viewerFrame").src="/3d-viewer/?"+q;
+ page("3d","episode",q);
 }
 async function jump2D(item,focus=selected,exact=false){
  const current=analysis;
@@ -1275,28 +1325,37 @@ function currentFrame(){if(!frameTicks.length)return[];const idx=Math.max(0,Math
  if(!y||!alpha||t1-t0>replayTickRate*.5||x.side!==y.side||
     Math.hypot(y.x-x.x,y.y-x.y)>64+400*(t1-t0)/replayTickRate)return x;const row={...x};if(!snapshotAlive(x)||!snapshotAlive(y))return row;for(const k of ["x","y","z","radar_x","radar_y"])if(x[k]!=null&&y[k]!=null&&Number.isFinite(Number(x[k]))&&Number.isFinite(Number(y[k])))row[k]=Number(x[k])+(Number(y[k])-Number(x[k]))*alpha;if(x.yaw!=null&&y.yaw!=null&&Number.isFinite(Number(x.yaw))&&Number.isFinite(Number(y.yaw)))row.yaw=Number(x.yaw)+(((Number(y.yaw)-Number(x.yaw)+540)%360)-180)*alpha;return row})}
 function snapshotAlive(p){if(p.is_alive!=null)return p.is_alive===true||p.is_alive===1;if(p.health!=null)return Number(p.health)>0;return true}
-$("#viewerFrame").addEventListener("load",()=>{
- $("#viewerFrame").contentWindow?.postMessage($("#page-3d").hidden?"pause-replay":"show-replay",location.origin);
-});
+$("#viewerFrame").addEventListener("load",viewerVisibility);
 $("#resume3d").onclick=()=>{
  if(!analysis?.match_id||!frameTicks.length)return;
  const q=new URLSearchParams({match_id:analysis.match_id,round:roundNum,focus:replaySelected||selected,
  tick:Math.round(replayRoundStart+replaySeconds*replayTickRate),speed:replay2dSpeed,resume:replay2dTimer?"1":"0"});
- if(replaySource())q.set("demo",replaySource());
- page("3d","episode");
- $("#viewerFrame").src="/3d-viewer/?"+q;
+ page("3d","episode",q);
 };
 window.addEventListener("message",async event=>{
  const d=event.data;
  if(event.origin!==location.origin||event.source!==$("#viewerFrame").contentWindow||
- d?.type!=="return-2d"||!analysis||analysis.match_id!==d.matchId||$("#page-3d").hidden)return;
+ !viewerSession||d?.session!==viewerSession.session||viewerSession.identity!==viewerIdentity()||
+ d.matchId!==viewerSession.matchId)return;
+ const s=viewerSession;
+ if(d.type==="replay-ready"){
+  s.ready=true;viewerVisibility();return;
+ }
+ if(d.seq!==s.seq||d.seq!==s.sent||$("#page-3d").hidden)return;
+ if(d.type==="replay-ack"){
+  if(d.ok===true)s.ack=d.seq;
+  else $("#page-3d .intro p").textContent="Не удалось перейти к моменту. Проверьте игрока и границы раунда.";
+  return;
+ }
+ if(d.type!=="return-2d"||!analysis||analysis.match_id!==d.matchId||s.ack!==d.seq)return;
  const rd=analysis.rounds.find(x=>x.round===d.round);
- if(!rd||!Number.isFinite(d.tick))return;
+ if(!rd||!Number.isFinite(d.tick)||d.tick<rd.start_tick||d.tick>rd.end_tick)return;
  roundNum=d.round;
  if(analysis.players[d.player])replaySelected=d.player;
  page("replay","seek");
+ const signal=reportIntent.signal;
  await setupReplay();
- if($("#page-replay").hidden||analysis?.match_id!==d.matchId)return;
+ if(signal.aborted||$("#page-replay").hidden||analysis?.match_id!==d.matchId)return;
  setReplayElapsed((d.tick-replayRoundStart)/replayTickRate);
  $$(".replay-speed").find(b=>Number(b.dataset.speed)===d.speed)?.click();
  if(d.playing)startReplay2D();
@@ -1552,7 +1611,7 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopReplay2
 window.addEventListener("pagehide",stopReplay2D);
 $("#play2d").onclick=()=>{if(replay2dTimer)stopReplay2D();else startReplay2D()};$$(".replay-speed").forEach(b=>b.onclick=()=>{replay2dSpeed=Number(b.dataset.speed)||1;$$(".replay-speed").forEach(x=>x.classList.toggle("active",x===b))});$("#prevTick").onclick=()=>{stopReplay2D();setReplayElapsed(Number($("#tickSlider").value)-1)};$("#nextTick").onclick=()=>{stopReplay2D();setReplayElapsed(Number($("#tickSlider").value)+1)};$("#close3d").onclick=returnFromViewer;
 function returnFromViewer(){
- const frame=$("#viewerFrame"),fromMatch=analysis?.match_id;
+ const frame=$("#viewerFrame"),fromMatch=analysis?.match_id,command=frame.dataset?.command;
  const control=frame.contentDocument?.getElementById("return2d");
  // Use the viewer's live tick and focus, including seeks made inside 3D.
  if(fromMatch && control && !control.hidden && !control.disabled){
@@ -1560,7 +1619,7 @@ function returnFromViewer(){
    // An unloaded round or stale frame cannot send a valid return-2d.
    setTimeout(()=>{
      if(!$("#page-3d").hidden && analysis?.match_id===fromMatch &&
-        frame.contentDocument===control.ownerDocument) page("replay");
+        frame.dataset?.command===command && frame.contentDocument===control.ownerDocument) page("replay");
    },500);
  }else page("replay");
 }
