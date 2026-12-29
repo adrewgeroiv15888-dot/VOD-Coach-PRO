@@ -160,3 +160,30 @@ def test_explicit_one_at_a_time_and_retry(tmp_path, monkeypatch):
         assert response.headers["cache-control"] == "no-store"
         assert response.json()["groups"]["history"]["bytes"] > 0
         assert client.post(url).status_code == 200
+
+
+def test_changed_directory_and_missing_free_space_are_not_complete(
+    tmp_path, monkeypatch
+):
+    from contextlib import contextmanager
+
+    data = tree(tmp_path)
+    root = data / "3d_voice"
+    root.mkdir()
+    (root / "present").write_bytes(b"aaa")
+    original = storage._entries
+
+    @contextmanager
+    def changed(path, info):
+        with original(path, info) as entries:
+            yield entries
+        if path == root:
+            os.utime(path, (info.st_mtime - 10, info.st_mtime - 10))
+
+    def unavailable(path):
+        raise OSError("private reason")
+
+    monkeypatch.setattr(storage, "_entries", changed)
+    monkeypatch.setattr(storage.shutil, "disk_usage", unavailable)
+    result = storage.snapshot(tmp_path, data, ":memory:")["groups"]["voice"]
+    assert result == {"state": "partial", "bytes": 3, "free": None}

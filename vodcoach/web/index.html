@@ -371,6 +371,15 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
  #page-replay #mapHud .map-hud-player{grid-column:1!important}
  #replayKillFeed{grid-row:6}
 }
+
+#localStoragePanel .storageHeader{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#localStoragePanel h2{margin:0 auto 0 0}
+#localStoragePanel p{margin:8px 0 0;font-size:13px;line-height:1.4;color:var(--muted,#adbaca)}
+#localStoragePanel .storageTable{overflow-x:auto;margin-top:8px}
+#localStoragePanel table{width:100%;min-width:680px;font-variant-numeric:tabular-nums}
+#ti #localStoragePanel :is(td,th){font-size:13px;text-align:left;padding:4px 9px;white-space:normal;line-height:1.3}
+#localStoragePanel .storageWarn{color:#ffaa55}
+#localStoragePanel [hidden]{display:none}
 </style>
 <link rel="stylesheet" href="/tactical.css"></head>
 <body id="ti">
@@ -460,7 +469,17 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 
 <section id="page-history" class="hidden"><div class="intro"><div><div class="eyebrow">LOCAL ARCHIVE</div><h1>История анализов</h1><p>Сохранённые результаты на этом компьютере.</p></div><button class="btn" id="refreshHistory">Обновить</button></div><div class="card"><div id="historyList" class="empty">Загрузка истории…</div></div></section>
 <section id="page-knowledge" class="hidden"><div class="intro"><div><div class="eyebrow">CAPTAIN KNOWLEDGE</div><h1>База знаний</h1><p>Локальные материалы, личные заметки и события DEM.</p></div><button class="btn" id="refreshKnowledge">Обновить</button></div><div class="grid"><div class="card span-6"><h2>Общая база</h2><div id="sharedStatus" class="empty">Загрузка…</div></div><div class="card span-6"><h2>Локальные демки</h2><div id="localKnowledge" class="empty">Загрузка…</div></div></div><div class="card"><h2>Что означает обучение</h2><p>Корпус хранит извлечённые игровые факты из доступных демок HLTV. Он используется для retrieval-сопоставления; это не автоматическое изменение весов LLM. Топ-30 определяется снимком HLTV ranking на момент сбора. Недоступные демки не считаются обработанными.</p></div></section>
-<section id="page-settings" class="hidden"><div class="intro"><div><div class="eyebrow">CONFIGURATION</div><h1>Настройки</h1><p>Провайдер AI и параметры локального анализа.</p></div></div><div class="card"><p class="muted small">DeepSeek API — основной AI-провайдер; запросы оплачиваются по тарифам DeepSeek. Также доступна локальная Ollama. API-ключ хранится на локальном компьютере, а не в браузере.</p><div class="row"><div class="field"><label>AI-провайдер</label><select id="provider"><option value="deepseek">DeepSeek API (основной)</option><option value="ollama">Ollama локально (без оплаты API)</option><option value="openai">OpenAI API (совместимость старых настроек)</option></select></div><div class="field"><label>Модель</label><input id="model" placeholder="deepseek-flash"></div><div class="field"><label>Ollama URL</label><input id="ollamaUrl" placeholder="http://127.0.0.1:11434"></div></div><div class="row" style="margin-top:12px"><div class="field"><label><input id="coachConsent" type="checkbox"> При запросе AI разрешаю передавать выбранному провайдеру найденные фрагменты Captain Knowledge и ссылки на источники</label><label id="apiKeyLabel">DeepSeek API key (шифруется Windows DPAPI)</label><input id="apiKey" type="password" placeholder="Не отображается повторно"></div><div class="field"><label>FACEIT Data API key (шифруется Windows DPAPI)</label><input id="faceitApiKey" type="password" placeholder="Для FACEIT-ников игроков"></div><button class="btn primary" id="saveSettings">Сохранить</button></div><p class="muted small">FACEIT-ники будут подставлены только для SteamID, у которых есть привязанный публичный профиль. Остальные останутся с именем из демки.</p><div id="settingsStatus" class="status hidden"></div></div><div class="card"><h2>Хранилище данных</h2>
+<section id="page-settings" class="hidden"><div class="intro"><div><div class="eyebrow">CONFIGURATION</div><h1>Настройки</h1><p>Провайдер AI и параметры локального анализа.</p></div></div><article class="card" id="localStoragePanel">
+<div class="storageHeader"><h2>Локальное хранилище</h2><span id="storageStatus" class="muted small" role="status">Проверка только по кнопке</span><button type="button" class="btn" id="storageRefresh">Обновить</button></div>
+<div id="storageResult" hidden>
+<p>Оценка логических размеров, включая временные файлы внутри этих каталогов. Занятое место на диске может отличаться. Свободное место на одном томе повторяется, складывать его нельзя.</p>
+<div class="storageTable"><table><thead><tr><th>Данные</th><th>Размер</th><th>Свободно на томе</th><th>Лимиты и назначение</th></tr></thead><tbody id="storageRows"></tbody></table></div>
+<p id="storageIncomplete" class="storageWarn" hidden>Часть данных недоступна или пропущена из-за ссылок, изменений или предела проверки. Для уточнения повторите после завершения записи.</p>
+<p id="storageLimits"></p>
+<p>507 — проверьте свободное место и резерв. 413 — размер файла или набора. 409 — дождитесь завершения операции или проверьте сообщение о конфликте. Карты и модели можно подготовить повторно только при наличии ресурсов CS2.</p>
+<p><strong>Сначала проверьте резервную копию.</strong> Сохраните базу вместе с телеметрией, отдельно защитите исходные DEM, повторы и голоса. Без DEM кэш может быть единственной копией. Освобождайте место вручную за счёт проверенных дубликатов вне профиля.</p>
+</div></article>
+<div class="card"><p class="muted small">DeepSeek API — основной AI-провайдер; запросы оплачиваются по тарифам DeepSeek. Также доступна локальная Ollama. API-ключ хранится на локальном компьютере, а не в браузере.</p><div class="row"><div class="field"><label>AI-провайдер</label><select id="provider"><option value="deepseek">DeepSeek API (основной)</option><option value="ollama">Ollama локально (без оплаты API)</option><option value="openai">OpenAI API (совместимость старых настроек)</option></select></div><div class="field"><label>Модель</label><input id="model" placeholder="deepseek-flash"></div><div class="field"><label>Ollama URL</label><input id="ollamaUrl" placeholder="http://127.0.0.1:11434"></div></div><div class="row" style="margin-top:12px"><div class="field"><label><input id="coachConsent" type="checkbox"> При запросе AI разрешаю передавать выбранному провайдеру найденные фрагменты Captain Knowledge и ссылки на источники</label><label id="apiKeyLabel">DeepSeek API key (шифруется Windows DPAPI)</label><input id="apiKey" type="password" placeholder="Не отображается повторно"></div><div class="field"><label>FACEIT Data API key (шифруется Windows DPAPI)</label><input id="faceitApiKey" type="password" placeholder="Для FACEIT-ников игроков"></div><button class="btn primary" id="saveSettings">Сохранить</button></div><p class="muted small">FACEIT-ники будут подставлены только для SteamID, у которых есть привязанный публичный профиль. Остальные останутся с именем из демки.</p><div id="settingsStatus" class="status hidden"></div></div><div class="card"><h2>Хранилище данных</h2>
 <div class="row"><div class="field"><label>Режим базы данных</label><select id="databaseMode"><option value="local">Локальная SQLite — активна</option><option value="cloud" disabled>Облачная БД — пока не реализована</option></select></div><div class="field"><label>Облачная БД</label><input id="cloudDatabaseUrl" placeholder="Функция пока недоступна" disabled></div></div><p class="muted">Сейчас все данные хранятся локально в SQLite. Выбор облачного режима не поддерживается.</p>
 <p class="muted small">Сейчас рабочее хранилище матчей остаётся локальным. Переключатель сохраняет выбранный режим, но облачный адаптер ещё не подключён — приложение не будет молча отправлять демки или данные в интернет. Для локальной работы оставь SQLite.</p>
 <div class="row" style="margin-top:12px"><div class="field"><label>Папка локальной базы матчей</label><input id="databaseFolder" readonly placeholder="Выбери папку на компьютере"></div><button class="btn" id="browseDatabaseFolder" type="button">Выбрать папку</button><button class="btn primary" id="saveDatabaseFolder" type="button">Сохранить расположение</button></div><p class="muted small">База SQLite и связанные файлы телеметрии будут скопированы в выбранную папку. После сохранения потребуется перезапустить приложение. Старую копию автоматически не удаляем.</p>
@@ -564,7 +583,93 @@ function renderPageSafely(name,fn,selector){
  try{const result=fn();if(result&&typeof result.then==="function")result.catch(error=>renderPageFailure(name,error,selector))}
  catch(error){renderPageFailure(name,error,selector)}
 }
-function page(name,subnav=null){if(name==="3d"&&subnav==="episode"){$("#viewerFrame").classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden")}else if(name==="3d"){const matchId=analysis?.match_id,demo=matchId?replaySource():$("#demoPath").value.trim();if(!demo&&!matchId){const frame=$("#viewerFrame");if(frame){frame.src="about:blank";frame.classList.add("hidden")}$("#viewerEmpty")?.classList.remove("hidden");}else {const frame=$("#viewerFrame"),src=demo?"/3d-viewer/?demo="+encodeURIComponent(demo)+(matchId?"&match_id="+encodeURIComponent(matchId):""):"/3d-viewer/?match_id="+encodeURIComponent(matchId);if(frame){frame.classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden");if(frame.getAttribute("src")!==src)frame.src=src}}}const target=document.getElementById("page-"+name);if(!target)return;const main=document.querySelector("main");if(main)main.scrollTop=0;window.scrollTo(0,0);main?.querySelectorAll(":scope > section[id^=page-]").forEach(x=>{x.classList.toggle("hidden",x!==target);x.hidden=x!==target});document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name&&(subnav?x.dataset.subnav===subnav:!x.dataset.subnav)));if(!analysis)renderPageEmptyState(name);window.tactical?.route(name);
+function setupStoragePanel(){
+ const button=$("#storageRefresh"), message=$("#storageStatus"), result=$("#storageResult");
+ let pending=null, ageTimer=0;
+ const units=["Б","КиБ","МиБ","ГиБ","ТиБ"];
+ function size(n){
+   if(!Number.isSafeInteger(n)||n<0)return "Неизвестно";
+   let i=0;
+   while(n>=1024&&i<units.length-1){n/=1024;i++}
+   return n.toLocaleString("ru-RU",{maximumFractionDigits:2})+" "+units[i];
+ }
+ function describe({groups,limits:l}){
+   const lines=[
+    ["history","История и заметки","SQLite и журналы"],
+    ["telemetry","Телеметрия","Хранить вместе с историей"],
+    ["aux","Другие базы","Знания, тренировки, кэш AI"],
+    ["replay","Повторы 3D (PB)",size(l.replay)+" на повтор"],
+    ["maps","Карты 3D",size(l.maps)+" всего · "+size(l.map)+" на экспорт"],
+    ["agents","Агенты, POV и эффекты",size(l.agents)+" всего · "+size(l.model)+" на модель · "+size(l.effect)+" на эффект"],
+    ["voice","Голоса DEM",size(l.voice)+" на матч · до "+Number(l.tracks)+" по "+size(l.track)],
+    ["backups","Копии обновлений","Могут содержать прежние версии профиля"]
+   ];
+   const rows=document.createDocumentFragment();
+   let incomplete=false;
+   for(const [key,name,hint] of lines){
+     const {state,bytes,free}=groups[key];
+     const amount=state==="ok"?size(bytes):state==="partial"?size(bytes)+" · частично":state==="missing"?"Отсутствует":"Неизвестно";
+     incomplete ||= !["ok","missing"].includes(state)||free==null;
+     const row=document.createElement("tr");
+     for(const value of [name,amount,size(free),hint]){
+       const cell=document.createElement("td");
+       cell.textContent=value;
+       row.append(cell);
+     }
+     if(state==="partial"||state==="unknown")row.cells[1].className="storageWarn";
+     if(free!=null && free<l.reserve)row.cells[2].className="storageWarn";
+     rows.append(row);
+   }
+   $("#storageRows").replaceChildren(rows);
+   $("#storageLimits").textContent="Запас при записи "+size(l.reserve)+". Для подготовки PB нужно ещё "+size(l.replay)+", для старта карты — "+size(l.mapStart)+". DEM после распаковки до "+size(l.demo)+".";
+   $("#storageIncomplete").hidden=!incomplete;
+   result.hidden=false;
+   $("#localStoragePanel").scrollIntoView?.({block:"nearest"});
+ }
+ function close(){
+   pending?.abort();
+   pending=null;
+   clearInterval(ageTimer);
+   button.disabled=false;
+   button.textContent="Обновить";
+   result.hidden=true;
+   message.textContent="Проверка только по кнопке";
+ }
+ button.onclick=async()=>{
+   if(pending)return;
+   const request=pending=new AbortController();
+   clearInterval(ageTimer);
+   button.disabled=true;
+   result.hidden=true;
+   message.textContent="Проверяем размеры…";
+   const timeout=setTimeout(()=>request.abort(),8000);
+   try{
+     const data=await api("/api/settings/storage",{method:"POST",signal:request.signal});
+     if(pending!==request)return;
+     request.signal.throwIfAborted();
+     describe(data);
+     const received=Date.now();
+     const age=()=>{
+       const minutes=Math.floor((Date.now()-received)/60000);
+       message.textContent=minutes>0?"Обновлено "+minutes+" мин назад":"Обновлено менее минуты назад";
+     };
+     age();
+     ageTimer=setInterval(age,15000);
+     button.textContent="Обновить";
+   }catch{
+     if(pending!==request)return;
+     message.textContent="Проверка занята или недоступна. Повторите позже.";
+     button.textContent="Повторить";
+   }finally{
+     clearTimeout(timeout);
+     if(pending===request){pending=null;button.disabled=false}
+   }
+ };
+ window.addEventListener("pagehide",close);
+ return close;
+}
+const closeStoragePanel=setupStoragePanel();
+function page(name,subnav=null){if(name!=="settings")closeStoragePanel();if(name==="3d"&&subnav==="episode"){$("#viewerFrame").classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden")}else if(name==="3d"){const matchId=analysis?.match_id,demo=matchId?replaySource():$("#demoPath").value.trim();if(!demo&&!matchId){const frame=$("#viewerFrame");if(frame){frame.src="about:blank";frame.classList.add("hidden")}$("#viewerEmpty")?.classList.remove("hidden");}else {const frame=$("#viewerFrame"),src=demo?"/3d-viewer/?demo="+encodeURIComponent(demo)+(matchId?"&match_id="+encodeURIComponent(matchId):""):"/3d-viewer/?match_id="+encodeURIComponent(matchId);if(frame){frame.classList.remove("hidden");$("#viewerEmpty")?.classList.add("hidden");if(frame.getAttribute("src")!==src)frame.src=src}}}const target=document.getElementById("page-"+name);if(!target)return;const main=document.querySelector("main");if(main)main.scrollTop=0;window.scrollTo(0,0);main?.querySelectorAll(":scope > section[id^=page-]").forEach(x=>{x.classList.toggle("hidden",x!==target);x.hidden=x!==target});document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name&&(subnav?x.dataset.subnav===subnav:!x.dataset.subnav)));if(!analysis)renderPageEmptyState(name);window.tactical?.route(name);
  const renderers={performance:()=>renderPerformancePage(),history:()=>loadHistory(),knowledge:()=>loadKnowledge(),settings:()=>loadSettings(),training:()=>renderTrainingPages(),goals:()=>renderTrainingPages(),compare:()=>renderComparePage(),tactical:()=>renderRounds(),episodes:()=>renderDeathReviews()};
  const hosts={performance:"#performanceMetrics",history:"#historyList",knowledge:"#sharedStatus",settings:"#systemInfo",training:"#trainingPlan",goals:"#goalContent",compare:"#compareResult",tactical:"#roundDetails",episodes:"#deathReviews",coach:"#coachOutput"};
  if(renderers[name])renderPageSafely(name,renderers[name],hosts[name]);if(name==="coach")renderCoachEpisodes();
