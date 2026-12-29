@@ -155,6 +155,7 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self._proof_cache = {}
         self._proof_gate = threading.Lock()
+        self._import_gate = threading.Lock()
         self._lock = threading.RLock()   # one connection shared by server threads: serialize all access
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=5000")
@@ -253,7 +254,7 @@ class Store:
         except OSError:
             log.warning("Не удалось удалить файл телеметрии %s", filename, exc_info=True)
 
-    def _save(self, result: dict, source_path: str = "") -> None:
+    def _save(self, result: dict, source_path: str = "", *, open_telemetry=None) -> None:
         mid, sid = result["match_id"], result["steamid"]
         existing = self.db.execute(
             "SELECT payload FROM analyses WHERE match_id=? AND steamid=?", (mid, sid)
@@ -276,7 +277,7 @@ class Store:
             tmp = new_path.with_suffix(new_path.suffix + f".{os.getpid()}.tmp")
             try:
                 # Stream JSON directly into gzip: do not create a second giant string in RAM.
-                with tmp.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6) as zipped:
+                with (open_telemetry(tmp) if open_telemetry else tmp.open("wb")) as raw, gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6) as zipped:
                     compact["_telemetry_manifest"] = _write_fields(zipped, telemetry)
                 os.replace(tmp, new_path)
             finally:

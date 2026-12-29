@@ -7,14 +7,20 @@ import json
 import math
 import os
 import re
+import sqlite3
 import tempfile
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
+from .bundle_reader import Reader, decode
+from .coach_evidence import partial
 from .demo_files import require_disk
 from .development import project
 from .practice import DRILLS
-from .store import Store
+from .store import TELEMETRY_FIELDS, Store, _matches_index, _valid_field
+from .timeline import TIMELINE_VERSION, timeline
 
 BUNDLE_VERSION = 2
 MAX_BUNDLE_BYTES = 512 * 1024 * 1024
@@ -98,9 +104,25 @@ def _records(reader, table, steamid):
         (steamid, steamid),
     ):
         row = dict(record)
-        if table == "practice_history":
-            payload = json.loads(row["payload"])
-            payload.setdefault("steamid", row["steamid"])
+        if table in ("practice_history", "captain_cards"):
+            payload = decode(row["payload"])
+            if table == "practice_history":
+                payload.setdefault("steamid", row["steamid"])
+                refs = [(p, p["match_id"]) for p in payload["proofs"]]
+            else:
+                refs = (
+                    [(payload, payload["contact"]["match_id"])]
+                    if payload.get("contact")
+                    else []
+                )
+            # Preserve the completion/note even when a report has since been replaced.
+            for ref, mid in refs:
+                origin = reader.execute(
+                    "SELECT analyzed_at,payload FROM analyses WHERE steamid=? AND match_id=?",
+                    (row[owner], mid),
+                ).fetchone()
+                if not origin or ref.get("revision") != Store._report_revision(origin):
+                    ref["revision"] = None
             row["payload"] = json.dumps(payload, ensure_ascii=False)
         yield row
 
@@ -172,204 +194,369 @@ def export_bundle(
             temporary.unlink(missing_ok=True)
 
 
-def import_bundle(store: Store, path: str | Path, steamid: str | None = None) -> int:
+MAX_SEEN = 200_000
+MAX_PRACTICE = 20_000
+MAX_CARDS = 20_000
+MAX_FINDINGS = 250_000
+MAX_STAGE_BYTES = 1 << 30
+
+
+class ImportBusy(ValueError):
+    pass
+
+
+class _StageBudget:
+    """Bound disposable SQLite pages plus all compressed sidecars on this volume."""
+
+    def __init__(self, stage, check):
+        self.db = stage.db
+        self.check = check
+        self.page = self.db.execute("PRAGMA page_size").fetchone()[0]
+        self.used = 0
+        self.reserve_pages()
+
+    def reserve_pages(self):
+        pages = (MAX_STAGE_BYTES - self.used) // self.page
+        if pages < self.db.execute("PRAGMA page_count").fetchone()[0]:
+            raise ValueError("Превышен лимит временной базы импорта")
+        self.db.execute(f"PRAGMA max_page_count={pages}")
+
+    @contextmanager
+    def open(self, path):
+        pages = self.db.execute("PRAGMA page_count").fetchone()[0]
+        remaining = MAX_STAGE_BYTES - self.used - pages * self.page
+        checked = 0
+        with path.open("xb") as file:
+
+            class Sink:
+                def write(_, chunk):
+                    nonlocal remaining, checked
+                    if len(chunk) > remaining:
+                        raise ValueError("Превышен лимит временной телеметрии")
+                    if len(chunk) > checked:
+                        checked = max(256 << 10, len(chunk))
+                        self.check(checked)
+                    remaining -= len(chunk)
+                    checked -= len(chunk)
+                    return file.write(chunk)
+
+            yield Sink()
+            self.used += file.tell()
+        self.reserve_pages()
+
+
+def _stage_analysis(stage, row, index, steamid, budget):
+    result = row.get("result")
+    if not isinstance(result, dict):
+        raise TypeError(f"Некорректная запись analyses[{index}]")
+    if not all(
+        isinstance(result.get(k), str) and result[k]
+        for k in ("match_id", "steamid", "map_name", "player_name", "role_used")
+    ):
+        raise ValueError(
+            f"В analyses[{index}].result отсутствуют обязательные строковые поля"
+        )
+    if not isinstance(result.get("team_analysis"), bool) or not isinstance(
+        result.get("findings"), list
+    ):
+        raise TypeError(
+            f"В analyses[{index}].result некорректны team_analysis/findings"
+        )
+    if len(result["findings"]) > 10_000:
+        raise ValueError("Слишком много выводов в отчёте")
+    for finding in result["findings"]:
+        if (
+            not isinstance(finding, dict)
+            or not {"key", "level", "confidence", "is_issue", "severity"}
+            <= finding.keys()
+        ):
+            raise ValueError(f"Некорректная запись analyses[{index}].result.findings")
+    source_path = row.get("source_path", "")
+    if not isinstance(source_path, str):
+        raise TypeError(f"В analyses[{index}].source_path должен быть строкой")
+    if any(k.startswith("_telemetry") for k in result):
+        raise ValueError("Недопустимая внешняя ссылка на телеметрию")
+    if steamid and result["steamid"] != steamid:
+        return 0
+    key = result["steamid"], result["match_id"]
+    if max(map(len, key)) > 256:
+        raise ValueError("Слишком длинный идентификатор отчёта")
+    date = row.get("analyzed_at", time.time())
+    if type(date) not in (float, int) or not math.isfinite(date):
+        raise ValueError("Нет времени анализа")
+    revision = row.get("revision")
+    if revision is not None and not re.fullmatch("[a-f0-9]{64}", revision):
+        raise ValueError("Неверная ревизия отчёта")
+    if partial(result) or any(
+        not _valid_field(k, result[k]) for k in TELEMETRY_FIELDS if k in result
+    ):
+        raise ValueError("Повреждённая или неполная телеметрия")
+    idx = result.get("timeline", {})
+    if idx.get("version") == TIMELINE_VERSION and not _matches_index(
+        idx, timeline(result)
+    ):
+        raise ValueError("Неверная ссылка индекса событий")
+    db = stage.db
+    db.execute("INSERT INTO origins VALUES(?,?,?)", (*key, revision))
+    stage._save(result, source_path, open_telemetry=budget.open)
+    db.execute(
+        "UPDATE analyses SET analyzed_at=? WHERE steamid=? AND match_id=?", (date, *key)
+    )
+    return 1
+
+
+def _origin(stage, key, revision):
+    # Both project() and _verified() use only compact report fields.
+    if revision is None:
+        return None
+    row = stage.db.execute(
+        """SELECT revision,analyzed_at,payload FROM origins JOIN analyses
+        USING(steamid,match_id) WHERE steamid=? AND match_id=?""",
+        key,
+    ).fetchone()
+    if not row or not row["revision"] or row["revision"] != revision:
+        raise ValueError("Нет отчёта с указанной ревизией")
+    return {
+        "result": decode(row["payload"]),
+        "new_revision": stage._report_revision(row),
+    }
+
+
+def _prepare(stage, reader, steamid, check):
+    db = stage.db
+    # Disposable database only. No WAL growth or rollback journal in staging.
+    db.execute("PRAGMA journal_mode=OFF")
+    db.execute("PRAGMA synchronous=OFF")
+    budget = _StageBudget(stage, check)
+    db.executescript("""
+        CREATE TABLE origins(steamid TEXT,match_id TEXT,revision TEXT,PRIMARY KEY(steamid,match_id));
+        CREATE TABLE ledger(seq INTEGER PRIMARY KEY,steamid TEXT,match_id TEXT,UNIQUE(steamid,match_id));
+        CREATE INDEX by_owner ON ledger(steamid,seq);
+        CREATE TABLE pending(kind TEXT,body TEXT);
+    """)
+    limits = {
+        "analyses": MAX_BUNDLE_ANALYSES,
+        "seen": MAX_SEEN,
+        "practice": MAX_PRACTICE,
+        "cards": MAX_CARDS,
+    }
+    last = count = findings = 0
+    for name, index, (text, size) in reader.records(limits):
+        check(size)
+        row = decode(text)
+        if name == "analyses":
+            text = None
+            if isinstance(row.get("result"), dict) and isinstance(
+                row["result"].get("findings"), list
+            ):
+                findings += len(row["result"]["findings"])
+            if findings > MAX_FINDINGS:
+                raise ValueError("Слишком много выводов")
+            count += _stage_analysis(stage, row, index, steamid, budget)
+        elif name == "seen":
+            sid, mid, seq = row["steamid"], row["match_id"], row["seq"]
+            if not steamid or sid == steamid:
+                if (
+                    not all(
+                        isinstance(v, str) and 0 < len(v) <= 256 for v in (sid, mid)
+                    )
+                    or type(seq) is not int
+                    or seq <= last
+                ):
+                    raise ValueError("Неверный порядок первого импорта")
+                db.execute("INSERT INTO ledger VALUES(?,?,?)", (seq, sid, mid))
+                last = seq
+        elif not steamid or row["owner" if name == "cards" else "steamid"] == steamid:
+            db.execute("INSERT INTO pending VALUES(?,?)", (name, text))
+        del row, text
+        check(done=count)
+    if reader.version == b"1":
+        if reader.fields != {"analyses", "version"}:
+            raise ValueError("Для журнала развития нужна версия 2")
+        db.execute("INSERT INTO ledger SELECT * FROM development_seen ORDER BY seq")
+    else:
+        if db.execute("""SELECT 1 FROM origins LEFT JOIN ledger USING(steamid,match_id)
+                         WHERE ledger.seq IS NULL LIMIT 1""").fetchone():
+            raise ValueError("Нет записи первого импорта")
+        for kind, body in db.execute("SELECT kind,body FROM pending"):
+            check(len(body.encode("utf-8")))
+            if kind == "cards":
+                db.execute(
+                    "INSERT INTO captain_cards VALUES(?,?,?,?)",
+                    _restore_card(decode(body), stage),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO practice_history VALUES(?,?,?,?,?)",
+                    _entry(decode(body), stage),
+                )
+    db.commit()
+    check()
+    return count
+
+
+def _publish(store, stage, check):
+    db = store.db
+    moved = []
+    try:
+        with store._lock, db:
+            db.execute("BEGIN IMMEDIATE")
+            base = db.execute(
+                "SELECT coalesce(max(seq),0) FROM development_seen"
+            ).fetchone()[0]
+            for table, columns, where, message in (
+                (
+                    "analyses",
+                    "steamid,match_id",
+                    "steamid=? AND match_id=?",
+                    "Матч уже есть в профиле. Данные не перезаписаны.",
+                ),
+                (
+                    "ledger",
+                    "steamid,match_id",
+                    "steamid=? AND match_id=?",
+                    "Конфликт истории первого импорта",
+                ),
+                ("captain_cards", "id", "id=?", "Карточка уже существует"),
+                (
+                    "practice_history",
+                    "steamid,task",
+                    "steamid=? AND task=?",
+                    "Занятие уже существует",
+                ),
+            ):
+                target = "development_seen" if table == "ledger" else table
+                for i, key in enumerate(
+                    stage.db.execute(f"SELECT {columns} FROM {table}")
+                ):
+                    if i % 128 == 0:
+                        check()
+                    if db.execute(
+                        f"SELECT 1 FROM {target} WHERE {where}", key
+                    ).fetchone():
+                        raise ValueError(message)
+            if (
+                stage.db.execute("SELECT coalesce(max(seq),0) FROM ledger").fetchone()[
+                    0
+                ]
+                > (1 << 63) - 2 - base
+            ):
+                raise ValueError("Переполнение порядка первого импорта")
+            for table, query, args, marks in (
+                (
+                    "development_seen",
+                    "SELECT seq+?,steamid,match_id FROM ledger ORDER BY seq",
+                    (base,),
+                    "?,?,?",
+                ),
+                ("analyses", "SELECT * FROM analyses", (), "?,?,?,?,?,?,?,?,?"),
+                ("findings", "SELECT * FROM findings", (), "?,?,?,?,?,?,?,?"),
+                ("captain_cards", "SELECT * FROM captain_cards", (), "?,?,?,?"),
+                (
+                    "practice_history",
+                    "SELECT steamid,task,completed,cutoff+?,payload FROM practice_history",
+                    (base,),
+                    "?,?,?,?,?",
+                ),
+            ):
+                for i, row in enumerate(stage.db.execute(query, args)):
+                    if i % 64 == 0 or table == "analyses":
+                        check()
+                    db.execute(f"INSERT INTO {table} VALUES({marks})", row)
+            for path in stage.telemetry_dir.iterdir():
+                check()
+                target = store.telemetry_dir / path.name
+                # Both operations fail on existing destinations, including dangling links.
+                if os.name == "nt":
+                    path.rename(target)
+                else:
+                    os.link(path, target)
+                moved.append(target)
+            check()
+    except BaseException:
+        for path in moved:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def import_bundle(
+    store: Store,
+    path: str | Path,
+    steamid: str | None = None,
+    *,
+    progress=None,
+    cancelled=None,
+) -> int:
     source = Path(path).expanduser()
     if not source.is_file():
         raise ValueError("Файл бандла не найден")
-    if source.stat().st_size > MAX_BUNDLE_BYTES:
-        raise ValueError("Файл бандла превышает лимит 512 MiB")
+    total = source.stat().st_size
+    if total > MAX_BUNDLE_BYTES:
+        raise ValueError(f"Файл бандла превышает лимит {MAX_BUNDLE_BYTES:,} байт")
+    real = isinstance(store, Store)
+    gate = store._import_gate if real else threading.Lock()
+    if not gate.acquire(False):
+        raise ImportBusy("Импорт уже выполняется.")
     try:
-        data = json.loads(source.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Файл бандла содержит некорректный JSON: {exc}") from exc
-    if not isinstance(data, dict):
-        raise TypeError("Корень бандла должен быть JSON-объектом")
-    if type(data.get("version")) is not int or data.get("version") not in (
-        1,
-        BUNDLE_VERSION,
-    ):
-        raise ValueError(f"Неподдерживаемая версия бандла: {data.get('version')}")
-    analyses = data.get("analyses")
-    if not isinstance(analyses, list) or len(analyses) > MAX_BUNDLE_ANALYSES:
-        raise ValueError(
-            f"Поле analyses должно быть списком не более {MAX_BUNDLE_ANALYSES} записей"
-        )
-    # Validate the entire bundle before writing anything, so malformed input cannot
-    # leave a partially imported archive.
-    validated = []
-    for index, row in enumerate(analyses):
-        if not isinstance(row, dict) or not isinstance(row.get("result"), dict):
-            raise TypeError(f"Некорректная запись analyses[{index}]")
-        result = row["result"]
-        if not all(
-            isinstance(result.get(key), str) and result.get(key)
-            for key in ("match_id", "steamid", "map_name", "player_name", "role_used")
-        ):
+        parent = store.telemetry_dir.parent if real else None
+        with tempfile.TemporaryDirectory(dir=parent, prefix=".transfer-") as folder:
+            require_disk(Path(folder), 1 << 20)
+            stage = Store(Path(folder) / "transfer.sqlite")
+            try:
+                phase = "Проверка"
+                count = 0
+
+                def check(size=0, done=None):
+                    nonlocal count
+                    if done is not None:
+                        count = done
+                    if progress:
+                        progress(phase, count, reader.used, total)
+                    if cancelled and cancelled():
+                        raise ValueError("Импорт отменён. Профиль не изменён.")
+                    require_disk(Path(folder), size)
+
+                with source.open("rb") as stream:
+                    reader = Reader(stream, MAX_BUNDLE_BYTES, check)
+                    count = _prepare(stage, reader, steamid, check)
+                phase = "Перенос"
+                check(Path(stage.path).stat().st_size)
+                if real:
+                    _publish(store, stage, check)
+                else:
+                    for row in stage.db.execute(
+                        "SELECT payload,source_path FROM analyses"
+                    ):
+                        store.save(stage._hydrate(row[0], telemetry_only=True), row[1])
+                return count
+            finally:
+                stage.close()
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
             raise ValueError(
-                f"В analyses[{index}].result отсутствуют обязательные строковые поля"
-            )
-        if not isinstance(result.get("team_analysis"), bool) or not isinstance(
-            result.get("findings"), list
-        ):
-            raise TypeError(
-                f"В analyses[{index}].result некорректны team_analysis/findings"
-            )
-        for finding_index, finding in enumerate(result["findings"]):
-            required_finding = ("key", "level", "confidence", "is_issue", "severity")
-            if not isinstance(finding, dict) or any(
-                key not in finding for key in required_finding
-            ):
-                raise ValueError(
-                    f"В analyses[{index}].result.findings[{finding_index}] отсутствуют обязательные поля"
-                )
-        source_path = row.get("source_path", "")
-        if not isinstance(source_path, str):
-            raise TypeError(f"В analyses[{index}].source_path должен быть строкой")
-        if any(k.startswith("_telemetry") for k in result):
-            raise ValueError("Недопустимая внешняя ссылка на телеметрию")
-        if steamid and result["steamid"] != steamid:
-            continue
-        validated.append((result, source_path, row))
-    if not isinstance(store, Store):
-        for result, source_path, _ in validated:
-            store.save(result, source_path)
-        return len(validated)
-    seen, history = (
-        (data.get("seen"), data.get("practice")) if data["version"] == 2 else ([], [])
-    )
-    if not isinstance(seen, list) or not isinstance(history, list):
-        raise TypeError("Повреждён журнал развития")
-    try:
-        cards = data.get("cards", []) if data["version"] == 2 else []
-        if not isinstance(cards, list):
-            raise TypeError("Некорректный список карточек")
-        _restore(store, validated, seen, history, steamid, data["version"], cards)
-    except (KeyError, AttributeError, IndexError, OverflowError) as exc:
-        raise ValueError("Некорректная запись журнала развития") from exc
-    return len(validated)
+                "Недостаточно места для импорта. Освободи место и повтори."
+            ) from exc
+        raise
+    except sqlite3.IntegrityError as exc:
+        raise ValueError("Дубликат или конфликт записей профиля") from exc
+    except sqlite3.Error as exc:
+        raise ValueError(
+            "Ошибка базы импорта. Проверьте место на диске и повторите."
+        ) from exc
+    except (KeyError, AttributeError, IndexError, OverflowError, RecursionError) as exc:
+        raise ValueError("Некорректная запись бандла") from exc
+    finally:
+        gate.release()
 
 
-def _restore(store, validated, seen, history, steamid, version, cards):
-    """Stage on the destination volume. Publish rows together, never replace local reports."""
-    ledger = {}
-    last = 0
-    for row in seen:
-        sid, mid, seq = row["steamid"], row["match_id"], row["seq"]
-        if steamid and steamid != sid:
-            continue
-        if (
-            not all(isinstance(v, str) and v for v in (sid, mid))
-            or type(seq) is not int
-            or seq <= last
-            or (sid, mid) in ledger
-        ):
-            raise ValueError("Неверный порядок первого импорта")
-        ledger[sid, mid] = last = seq
-    with tempfile.TemporaryDirectory(dir=store.telemetry_dir) as folder:
-        stage = Store(Path(folder) / "transfer.sqlite")
-        originals = {}
-        try:
-            for result, source_path, record in validated:
-                key = result["steamid"], result["match_id"]
-                if key in originals or (version == 2 and key not in ledger):
-                    raise ValueError("Дубликат или нет записи первого импорта")
-                originals[key] = record
-                stage.save(result, source_path)
-                date = record.get("analyzed_at", time.time())
-                if type(date) not in (float, int) or not math.isfinite(date):
-                    raise ValueError("Нет времени анализа")
-                with stage.db:
-                    stage.db.execute(
-                        "UPDATE analyses SET analyzed_at=? WHERE steamid=? AND match_id=?",
-                        (date, *key),
-                    )
-            rows = stage.db.execute("SELECT * FROM analyses").fetchall()
-            findings = stage.db.execute("SELECT * FROM findings").fetchall()
-            for row in rows:
-                key = row["steamid"], row["match_id"]
-                originals[key]["new_revision"] = store._report_revision(row)
-            card_rows = [
-                _restore_card(c, originals)
-                for c in cards
-                if not steamid or c["owner"] == steamid
-            ]
-            if len({c[0] for c in card_rows}) != len(card_rows):
-                raise ValueError("Дубликат карточки")
-            entries = []
-            for row in history:
-                if steamid and steamid != row["steamid"]:
-                    continue
-                entries.append(_entry(row, ledger, originals))
-        finally:
-            stage.close()
-        moved = []
-        try:
-            with store._lock, store.db:
-                db = store.db
-                db.execute("BEGIN IMMEDIATE")
-                for card in card_rows:
-                    if db.execute(
-                        "SELECT 1 FROM captain_cards WHERE id=?", (card[0],)
-                    ).fetchone():
-                        raise ValueError("Карточка уже существует")
-                    db.execute("INSERT INTO captain_cards VALUES(?,?,?,?)", card)
-                for key in originals:
-                    if db.execute(
-                        "SELECT 1 FROM analyses WHERE steamid=? AND match_id=?", key
-                    ).fetchone():
-                        raise ValueError(
-                            "Матч уже есть в профиле. Данные не перезаписаны."
-                        )
-                base = db.execute(
-                    "SELECT coalesce(max(seq),0) FROM development_seen"
-                ).fetchone()[0]
-                for key, seq in ledger.items():
-                    if db.execute(
-                        "SELECT 1 FROM development_seen WHERE steamid=? AND match_id=?",
-                        key,
-                    ).fetchone():
-                        raise ValueError("Конфликт истории первого импорта")
-                    db.execute(
-                        "INSERT INTO development_seen VALUES (?,?,?)",
-                        (base + seq, *key),
-                    )
-                for key in originals:
-                    db.execute(
-                        "INSERT OR IGNORE INTO development_seen(steamid,match_id) VALUES(?,?)",
-                        key,
-                    )
-                for sid, task, date, cutoff, payload in entries:
-                    if db.execute(
-                        "SELECT 1 FROM practice_history WHERE steamid=? AND task=?",
-                        (sid, task),
-                    ).fetchone():
-                        raise ValueError("Занятие уже существует")
-                    db.execute(
-                        "INSERT INTO practice_history VALUES (?,?,?,?,?)",
-                        (sid, task, date, base + cutoff, payload),
-                    )
-                db.executemany("INSERT INTO analyses VALUES(?,?,?,?,?,?,?,?,?)", rows)
-                db.executemany("INSERT INTO findings VALUES(?,?,?,?,?,?,?,?)", findings)
-                for path in stage.telemetry_dir.iterdir():
-                    target = store.telemetry_dir / path.name
-                    if target.exists():
-                        raise ValueError("Конфликт архивов телеметрии")
-                    path.rename(target)
-                    moved.append(target)
-        except Exception:
-            for path in moved:
-                path.unlink(missing_ok=True)
-            raise
-
-
-def _entry(row, ledger, originals):
+def _entry(row, stage):
     sid, task, date, cutoff = (
         row["steamid"],
         row["task"],
         row["completed"],
         row["cutoff"],
     )
-    plan = json.loads(row["payload"])
+    plan = decode(row["payload"])
     counts = plan["baseline"]
     if (
         not re.fullmatch("[a-f0-9]{64}", task)
@@ -393,13 +580,16 @@ def _entry(row, ledger, originals):
     for e in plan["proofs"]:
         key = sid, e["match_id"]
         if (
-            ledger[key] > cutoff
+            not stage.db.execute(
+                "SELECT 1 FROM ledger WHERE steamid=? AND match_id=? AND seq<=?",
+                (*key, cutoff),
+            ).fetchone()
             or e["kind"] != plan["kind"]
             or e["side"] != plan["side"]
         ):
             raise ValueError("Некорректная привязка занятия к профилю")
-        record = originals.get(key)
-        if not record or record["revision"] != e["revision"]:
+        record = _origin(stage, key, e["revision"])
+        if not record:
             e["revision"] = None
             continue
         result = record["result"]
@@ -413,17 +603,17 @@ def _entry(row, ledger, originals):
         ):
             raise ValueError("Нет подтверждающего эпизода")
         e["revision"] = record["new_revision"]
-    cutoff = max(
-        seq for (owner, _), seq in ledger.items() if owner == sid and seq <= cutoff
-    )
+    cutoff = stage.db.execute(
+        "SELECT max(seq) FROM ledger WHERE steamid=? AND seq<=?", (sid, cutoff)
+    ).fetchone()[0]
     return sid, task, date, cutoff, json.dumps(plan, ensure_ascii=False)
 
 
-def _restore_card(row, originals):
+def _restore_card(row, stage):
     from .captain import Card
     from .coach_evidence import _verified
 
-    raw = json.loads(row["payload"])
+    raw = decode(row["payload"])
     card = Card(**{k: raw[k] for k in Card.model_fields if k in raw})
     data = card.model_dump()
     if (
@@ -438,7 +628,7 @@ def _restore_card(row, originals):
         raise ValueError("Неверная карточка или профиль")
     if card.contact:
         a = card.contact
-        origin = originals.get((card.steamid, a.match_id))
+        origin = _origin(stage, (card.steamid, a.match_id), raw["revision"])
         data.update(revision=None, source=f"kills[{a.index}]")
         if card.kind == "fact":
             data.update(
@@ -448,7 +638,7 @@ def _restore_card(row, originals):
                 position="",
                 situation="",
             )
-        if origin and raw["revision"] == origin["revision"]:
+        if origin:
             report = origin["result"]
             event = next(
                 (
