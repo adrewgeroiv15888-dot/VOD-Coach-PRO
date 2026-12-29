@@ -3,7 +3,7 @@ import { AmbientLight, DirectionalLight, Group, LoadingManager, Mesh, Object3D, 
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 type Clip = { duration: number; frames: number[][] };
-type Manifest = { missing?: string[]; base: string; model: string; names: string[]; clips: { idle: Clip; shoot1?: Clip; reload?: Clip; draw?: Clip } };
+type Manifest = { limitation?:string; missing?: string[]; base: string; model: string; names: string[]; clips: { idle: Clip; shoot1?: Clip; reload?: Clip; draw?: Clip } };
 type Rig = { warning: string; weapon: string; root: Group; bones: (Object3D | undefined)[]; data: Manifest };
 
 export class ViewModel {
@@ -146,8 +146,7 @@ export class ViewModel {
       root.position.set(.022, -.014, 0);
       const bones = data.names.map(name => arms.getObjectByName(name));
       const warnings = [];
-      if (weapon.toLowerCase() === 'knife') warnings.push('стандартный нож CT · вариант DEM неизвестен');
-      if (/^(usp-s|m4a1|m4a1-s)$/i.test(weapon)) warnings.push('совместимые клипы семейства · точный вариант не подтверждён');
+      if (data.limitation) warnings.push(data.limitation);
       if (missing) warnings.push('не загружено ' + missing);
       if (data.missing?.length) warnings.push('нет анимаций ' + data.missing.join(', '));
       const warning = warnings.length ? 'POV · ' + warnings.join(' · ') : '';

@@ -1,0 +1,114 @@
+import subprocess
+import wave
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from test_viewmodel import _game, _model
+
+from vodcoach import viewmodel as vm
+from vodcoach.replay_cache import export_cache_key
+from vodcoach.server import create_app
+from vodcoach.store import Store
+
+
+def test_catalogue_actions_and_paths():
+    assert vm.canonical("weapon_taser") == vm.canonical("Zeus x27") == "zeus x27"
+    assert vm.canonical("Elite") == vm.canonical("Dual Berettas") == "dual berettas"
+    assert vm.actions("dual berettas") == ("idle", "draw", "reload")
+    assert vm.actions("zeus x27") == ("idle", "draw", "shoot1")
+    assert vm.clip_path("g3sg1", "idle").endswith("/idle1_g3sg1.vnmclip_c")
+    for item in [
+        "c4",
+        "he grenade",
+        "incendiary grenade",
+        "flashbang",
+        "molotov",
+        "smoke grenade",
+        "knife",
+    ]:
+        assert vm.actions(item) == ("idle", "draw")
+    assert (
+        vm.clip_path("c4", "draw")
+        == "animation/anims/viewmodel/equipment/c4/draw_c4.vnmclip_c"
+    )
+    assert vm.clip_path("dual berettas", "reload").endswith(
+        "/pistol_elite/reload_elite.vnmclip_c"
+    )
+    assert vm.clip_path("zeus x27", "shoot1").endswith(
+        "/pistol_taser/shoot1_taser.vnmclip_c"
+    )
+
+
+def test_read_only_plan_and_pinned_cache(tmp_path, monkeypatch):
+    body = _game(tmp_path, monkeypatch)
+    pak = Path(body["game_path"]) / "game/csgo/pak01_dir.vpk"
+    identity = export_cache_key(pak)
+    root = tmp_path / "home/data"
+    cache = vm.asset_folder(root, identity)
+    req = {
+        **body,
+        "weapons": [
+            "AWP",
+            "weapon_awp",
+            "Zeus x27",
+            "taser",
+            "C4",
+            "AUG",
+            "elite",
+            "unknown",
+        ],
+        "effects": ["step", "bomb", "ak47"],
+    }
+    url = "/api/3d-viewer/asset-plan"
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected extraction")
+
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
+    monkeypatch.setattr(vm, "prepare", forbidden)
+    with TestClient(create_app(Store(tmp_path / "db"))) as c:
+
+        def plan():
+            r = c.post(url, json=req).json()
+            assert r["identity"] == identity and len(r["items"]) == 9
+            return {i["key"]: i["status"] for i in r["items"]}
+
+        assert plan()["awp"] == "missing" and not cache.exists()
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        _model(cache, False)
+        assert plan()["awp"] == "partial"
+        revision = tmp_path / "next"
+        _model(revision, True)
+        current = vm.publish(cache, revision, "snip_awp")
+        with wave.open(str(cache / "step.wav"), "wb") as w:
+            w.setparams((1, 2, 8000, 0, "NONE", ""))
+            w.writeframes(bytes(32))
+        (cache / "ak47.wav").write_bytes(b"bad")
+        assert plan() == {
+            "awp": "ready",
+            "zeus x27": "missing",
+            "dual berettas": "missing",
+            "c4": "unsupported",
+            "aug": "unsupported",
+            "unknown": "unsupported",
+            "step": "ready",
+            "bomb": "unsupported",
+            "ak47": "invalid",
+        }
+        for route, key in [("effect", "step"), ("viewmodel", "awp")]:
+            payload = {**body, "weapon": key, "extract": True, "identity": identity}
+            endpoint = "/api/3d-viewer/" + route
+            assert c.post(endpoint, json=payload).json()["status"] == "ready"
+            assert (
+                c.post(endpoint, json={**payload, "identity": "obsolete"}).status_code
+                == 409
+            )
+        assert c.post(url, json={**req, "effects": ["step"] * 97}).status_code == 400
+        assert c.post(url, json={**req, "weapons": ["../awp"]}).status_code == 400
+        assert vm.revision(root, cache, "snip_awp") == current
+        assert vm.read_manifest(cache, "awp")["missing"] == ["reload"]
+        pak.write_bytes(b"new game build")
+        assert c.post(endpoint, json=payload).status_code == 409
+        pak.unlink()
+        assert c.post(url, json=req).json()["items"][0]["status"] == "unknown"
