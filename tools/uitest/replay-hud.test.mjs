@@ -35,3 +35,29 @@ test('3D HUD preserves focus, icons and Steam IDs when a teammate dies or discon
   assert.equal(panel.firstElementChild.dataset.steamid,b.id);
   observer.disconnect();
 });
+
+import {readFileSync} from 'node:fs';
+import {hudTimeline, paintHudClock} from '../cs2-replay-viewer/src/lib/replay/hud-clock.ts';
+
+test('actual HUD markup shows C4 phase in game POV and clears it on a new replay', t=>{
+  const frontend=new URL('../cs2-replay-viewer/frontend/',import.meta.url);
+  const dom=new JSDOM(readFileSync(new URL('index.html',frontend),'utf8'));
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document;
+  const css=doc.createElement('style');
+  css.textContent=readFileSync(new URL('src/pov.css',frontend),'utf8');
+  doc.head.append(css);
+  const clock=doc.getElementById('hud-clock'), label=doc.getElementById('hud-phase');
+  clock.closest('.stage').dataset.pov='game';
+  const at=hudTimeline([{startTick:10,endTick:900,freezetimeEndTick:50}],
+    [{tick:100,eventType:'planted'},{tick:555,eventType:'exploded'}],128);
+  paintHudClock(clock,label,at(555).clock);
+  assert.equal(label.textContent,'Взрыв');
+  paintHudClock(clock,label,at(356).clock);
+  assert.equal(clock.textContent,'+00:02');
+  assert.match(label.textContent,/C4/);
+  assert.notEqual(dom.window.getComputedStyle(label).display,'none');
+  paintHudClock(clock,label,hudTimeline([],[],0)(356).clock);
+  assert.equal(clock.textContent,'--:--');
+  assert.doesNotMatch(clock.getAttribute('aria-label')+label.textContent,/C4/);
+});

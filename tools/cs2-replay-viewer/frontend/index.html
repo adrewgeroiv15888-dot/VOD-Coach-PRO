@@ -109,6 +109,10 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
 .hud-side.ct{border-top:2px solid var(--ct);background:linear-gradient(90deg,#203957,#141d28)}
 .hud-side.t{border-top:2px solid var(--t);background:linear-gradient(270deg,#483020,#231c19)}
 .hud-match-center{background:#0b0d10}
+#hud-phase{display:block;color:#cad3df;font-size:10px;letter-spacing:0;line-height:1.15}
+#hud-clock[data-phase="planted"],#hud-clock[data-phase="defusing"]{color:#ffaa55}
+#hud-clock[data-phase="defused"]+#hud-phase{color:#69dca6}
+#hud-clock[data-phase="exploded"]+#hud-phase{color:#ff8585}
 .hud-clock,.round-label{color:#f3f5fa;font-variant-numeric:tabular-nums}
 .hud-roster h4{color:var(--ct)}.hud-roster.right h4{color:var(--t);text-align:right}
 .right .hud-player{border-left:1px solid var(--line);border-right:3px solid var(--t)}
@@ -141,7 +145,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
         <div class="pov-strip"><span id="pov-armor" title="Броня"></span><b id="pov-hp"></b><i></i><span id="pov-side"></span><i></i><b id="pov-mag"></b><span id="pov-stock" title="Резерв"></span></div>
         <div class="pov-loadout"><div id="pov-kit"></div><span id="pov-weapon"></span></div>
       </div>
-      <div class="hud-top"><div class="hud-side ct"><span class="hud-team-label" id="hud-ct-name">COUNTER-TERRORISTS</span><b class="hud-score" id="hud-ct-score">0</b></div><div class="hud-match-center"><span class="hud-round" id="hud-round">ROUND —</span><b class="hud-clock" id="hud-clock">--:--</b><span class="hud-event">zequant · MATCH FEED</span></div><div class="hud-side t"><b class="hud-score" id="hud-t-score">0</b><span class="hud-team-label" id="hud-t-name">TERRORISTS</span></div></div>
+      <div class="hud-top"><div class="hud-side ct"><span class="hud-team-label" id="hud-ct-name">COUNTER-TERRORISTS</span><b class="hud-score" id="hud-ct-score">0</b></div><div class="hud-match-center"><span class="hud-round" id="hud-round">ROUND —</span><b class="hud-clock" id="hud-clock">--:--</b><span class="hud-event" id="hud-phase">Нет времени</span></div><div class="hud-side t"><b class="hud-score" id="hud-t-score">0</b><span class="hud-team-label" id="hud-t-name">TERRORISTS</span></div></div>
       <div class="hud-roster" id="hud-ct-roster"><h4>COUNTER-TERRORISTS</h4><div id="hud-ct-list"></div></div>
       <div class="hud-roster right" id="hud-t-roster"><h4>TERRORISTS</h4><div id="hud-t-list"></div></div>
       <div class="hud-killfeed" id="hud-killfeed"></div>

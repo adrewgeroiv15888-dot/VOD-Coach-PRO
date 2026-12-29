@@ -1,7 +1,7 @@
 #pov-game {display:none;pointer-events:none;position:absolute;inset:0;color:#ffdd9b;font:700 clamp(16px,2.1vw,34px)/1 Arial,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 1px 5px #000}
 #pov-game[data-side=CT]{color:#bfe7ff}
 .stage[data-pov=game] #pov-game:not([hidden]){display:block;background:linear-gradient(transparent 78%,#070b123d)}
-.stage[data-pov=game] :is(.hud-roster,.hud-team-label,.hud-event,.hud-round),
+.stage[data-pov=game] :is(.hud-roster,.hud-team-label,.hud-round),
 .stage[data-pov=clean] :is(.hud-roster,.hud-top,.hud-killfeed,#pov-aim){display:none!important}
 .stage[data-pov=game] .hud-top{width:auto!important;min-width:0!important;top:2%;gap:3px;padding:0!important;border:0;background:none;box-shadow:none}
 .stage[data-pov=game] :is(.hud-side,.hud-match-center){min-width:0!important;padding:4px 10px!important;border-radius:2px;background:#0a0c11af}
