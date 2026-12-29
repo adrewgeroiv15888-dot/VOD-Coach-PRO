@@ -529,6 +529,8 @@ async function loadReplay(demoPath: string, matchId = '') {
   assetInfo.textContent = assetStatus = '';
   assetPath = undefined;
   indexedReplay = null;
+  $<HTMLButtonElement>('share-copy').disabled=true;
+  $('share-note').textContent='Локальный файл .zqr без имён, SteamID, карты и голосов. Движения и счёт могут раскрыть матч. Передавайте только с разрешения.';
   scene.viewModel.resetReplay();
   muteEffects(); samples.clear(); files.value = ""; soundButton.disabled = true;
   // Switching during export would strip PBR texture slots in the analysis loader.
@@ -611,6 +613,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     indexSides(replay);
     audioCues = eventCues(replay);
     scene.setReplay(replay, framesByPlayer);
+    $<HTMLButtonElement>('share-copy').disabled=false;
     scene.setAnalysisMode(false);
     analysisView = false;
     renderModeButton.classList.add('active');
@@ -1092,3 +1095,20 @@ quality.onchange = () => {
 if (matchId) void loadReplay(demoPath, matchId);
 else if (demoPath) void loadReplay(demoPath);
 else showError('Сначала открой матч в zequant, затем выбери «3D Replay».');
+
+// A local download only. Never send profile data or deployment credentials from desktop.
+$('share-copy').onclick=async()=>{
+  const current=replay,signal=actions.signal;
+  if(!current?.header)return;
+  const note=$('share-note');
+  try{
+    const [{sanitize},{toBinary}]=await Promise.all([import('../../share/sanitize.mjs'),import('@bufbuild/protobuf')]);
+    if(signal.aborted||replay!==current)return;
+    const bytes=sanitize(toBinary(ReplayDataSchema,current,{writeUnknownFields:false}),current.header.mapName);
+    const url=URL.createObjectURL(new Blob([bytes.slice().buffer],{type:'application/octet-stream'}));
+    const a=document.createElement('a');
+    a.href=url;a.download='zequant.zqr';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    note.textContent='Запрошено сохранение .zqr. Проверьте загрузки. Ничего не отправлено. В кабинете Web выберите файл и подтвердите передачу.';
+  }catch{if(!signal.aborted)note.textContent='Копия не создана. Проверьте состав и версию повтора.'}
+};

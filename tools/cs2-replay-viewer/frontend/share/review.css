@@ -17,3 +17,12 @@ button:disabled{opacity:.6}
 #controls{margin-bottom:10px}
 input{flex:1;min-width:160px;accent-color:#ff782e}
 output{min-width:82px;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+#owner{position:relative;width:min(760px,95%);margin:3vh auto}
+fieldset{border:0;padding:0;min-width:0}
+#owner input:not([type=checkbox]){background:#11151a;color:#fff;padding:10px;border:1px solid #576373;border-radius:6px;max-width:100%}
+#consent{min-width:0}
+#link{width:100%}
+article{border-top:1px solid #343b45;padding:10px 0}
+#owner button{margin:4px;font-size:14px}
+#logout,#stop,article button+button{background:#303845;color:white}

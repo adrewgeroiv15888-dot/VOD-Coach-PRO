@@ -1,0 +1,223 @@
+const unit=8*1024*1024;
+const hex=/^[a-f0-9]{64}$/;
+const encode=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+const random=()=>encode(crypto.getRandomValues(new Uint8Array(32)));
+const hash=async b=>encode(await crypto.subtle.digest('SHA-256',typeof b==='string'?new TextEncoder().encode(b):b));
+const fail=status=>{throw new Response(null,{status})};
+const key=(id,i)=>'review-v2/'+id+'/'+i;
+const limits={request:100000,login:500,a:10000,b:10000,remove:10000};
+
+// Every update is conditional in SQLite, before I/O. Uncertain attempts remain charged.
+async function reserve(db,kind,n=1){
+  const max=limits[kind];
+  if(n>max||!await db.prepare(`INSERT INTO meters VALUES(?||strftime('%Y-%m','now'),?)
+    ON CONFLICT(kind) DO UPDATE SET used=used+excluded.used WHERE used+excluded.used<=? RETURNING used`)
+    .bind(kind,n,max).first())fail(429);
+}
+async function read(req,limit){
+  const reader=req.body?.getReader();
+  if(!reader)fail(400);
+  const bytes=new Uint8Array(limit);
+  let length=0;
+  try{
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      if(value.length>limit-length)fail(413);
+      bytes.set(value,length);length+=value.length;
+    }
+  }finally{await reader.cancel().catch(()=>{})}
+  return bytes.subarray(0,length);
+}
+
+// Cheap envelope gate before R2. Never accept a raw DEM, RIFF or arbitrary map name.
+// Canonical full PB validation remains client-side, after checking the digest.
+function envelope(bytes,map){
+  const prefix=new TextEncoder().encode(map);
+  if(bytes[0]!==10||bytes[1]>64||bytes[2]!==10||bytes[3]!==prefix.length||
+    !prefix.every((v,i)=>bytes[4+i]===v))fail(422);
+  let p=4+prefix.length;
+  const end=2+bytes[1];
+  if(end>bytes.length||bytes[p]!==16)fail(422);
+  while(p<end){
+    const tag=bytes[p++];
+    if(tag===45||tag===53)p+=4;
+    else if(tag===16||tag===24){
+      while(p<end&&bytes[p++]>=128)if(p===end)fail(422);
+    }else fail(422);
+  }
+  if(p!==end||bytes[p]!==18)fail(422);
+  let players=0;
+  while(bytes[p]===18){
+    const next=p+2+bytes[p+1];
+    if(++players>64||bytes[p+1]>127||next>bytes.length||
+       bytes[p+2]!==8||bytes[p+3]!==players||bytes[p+4]!==18)fail(422);
+    const name=new TextEncoder().encode('Игрок '+players);
+    if(bytes[p+5]!==name.length||!name.every((v,i)=>bytes[p+6+i]===v))fail(422);
+    p=next;
+  }
+  if(bytes[p]!==26)fail(422);
+}
+
+async function serve(req,env,path){
+  const db=env.DB;
+  const first=(sql,...args)=>db.prepare(sql).bind(...args).first();
+  const ok=value=>Response.json(value);
+  if((req.headers.has('origin')&&req.headers.get('origin')!==new URL(req.url).origin)||req.headers.get('sec-fetch-site')==='cross-site')fail(403);
+  const token=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('authorization')||'')?.[1];
+  if(!token)fail(403);
+  await reserve(db,'request');
+  const digest=await hash(token);
+  if(req.method==='GET'&&['/private/replay','/private/scene'].includes(path)){
+    const grant=await first(`UPDATE links SET remaining=remaining-1 WHERE digest=? AND
+      remaining>0 AND revoked=0 AND expires>unixepoch() RETURNING upload`,digest);
+    if(!grant)fail(404);
+    const row=await first(`SELECT u.*,s.bytes FROM uploads u JOIN scenes s ON s.map=u.map AND s.hash=u.scene
+      JOIN owners o ON o.uid=u.uid WHERE u.id=? AND u.state='ready' AND s.enabled=1 AND o.enabled=1`,grant.upload);
+    if(!row||![row.sha,row.id,row.scene].every(x=>hex.test(x)))fail(404);
+    const scene=path.endsWith('scene'),count=scene?1:Math.ceil(row.size/unit);
+    await reserve(db,'b',count);
+    const headers={'Content-Type':'application/octet-stream','X-Content-SHA256':scene?row.scene:row.sha,
+      'Content-Length':String(scene?row.bytes:row.size)};
+    if(scene){
+      const obj=await env.SCENES.get('approved/'+row.scene);
+      if(!obj||obj.size!==row.bytes)fail(404);
+      return new Response(obj.body,{headers});
+    }
+    let i=0,reader;
+    const stream=new ReadableStream({
+      async pull(control){
+        for(;;){
+        if(!reader){
+          if(i===count)return control.close();
+          const obj=await env.PRIVATE.get(key(row.id,i));
+          if(!obj||obj.size!==Math.min(unit,row.size-i*unit))throw Error('Incomplete replay');
+          reader=obj.body.getReader();i++;
+        }
+        const part=await reader.read();
+        if(part.done){reader.releaseLock();reader=null}
+        else return control.enqueue(part.value);
+        }
+      },
+      cancel(){return reader?.cancel()}
+    });
+    return new Response(stream,{headers});
+  }
+  if(req.method!=='POST')fail(404);
+  if(path==='/owner/login'){
+    await reserve(db,'login');
+    const session=random();
+    const account=await first(`INSERT INTO sessions SELECT ?,uid,unixepoch()+3600 FROM owners
+      WHERE login=? AND enabled=1 RETURNING expires`,await hash(session),digest);
+    if(!account)fail(403);
+    return ok({session,expires:account.expires});
+  }
+  const who=await first(`SELECT uid FROM sessions JOIN owners USING(uid)
+    WHERE digest=? AND expires>unixepoch() AND enabled=1`,digest);
+  if(!who)fail(403);
+  const uid=who.uid;
+  if(path==='/owner/logout'){
+    await first('DELETE FROM sessions WHERE digest=? RETURNING uid',digest);
+    return ok({});
+  }
+  if(path==='/owner/history'){
+    const rows=await db.prepare(`SELECT id,map,size,state,done,created,
+      (SELECT count(*) FROM links WHERE upload=id AND revoked=0 AND remaining>0 AND expires>unixepoch()) active
+      FROM uploads WHERE uid=? ORDER BY created DESC LIMIT 100`).bind(uid).all();
+    return ok(rows.results);
+  }
+  if(path==='/owner/start'){
+    let data;
+    const raw=await read(req,4096);
+    try{data=JSON.parse(new TextDecoder().decode(raw))}catch{fail(400)}
+    const {size,sha,map,chunks}=data||{};
+    if(!Number.isSafeInteger(size)||size<=0||size>32*unit)fail(413);
+    if(typeof sha!=='string'||typeof map!=='string'||!hex.test(sha)||!/^de_[a-z0-9_]{2,40}$/.test(map)||!Array.isArray(chunks)||
+       chunks.length!==Math.ceil(size/unit)||!chunks.every(x=>typeof x==='string'&&hex.test(x)))fail(400);
+    const fields=JSON.stringify(chunks);
+    const asset=await first('SELECT hash FROM scenes WHERE map=? AND enabled=1',map);
+    if(!asset||!hex.test(asset.hash))fail(422);
+    await first(`INSERT OR IGNORE INTO uploads(id,uid,map,scene,sha,size,chunks)
+      SELECT ?,?,?,?,?,?,? WHERE
+      (SELECT coalesce(sum(size),0) FROM uploads)+(SELECT coalesce(sum(bytes),0) FROM scenes)+?<=8589934592 AND
+      (SELECT coalesce(sum(size),0) FROM uploads WHERE uid=?)+?<=1073741824 AND
+      (SELECT count(*) FROM uploads WHERE uid=?)<100 RETURNING id`,
+      random(),uid,map,asset.hash,sha,size,fields,size,uid,size,uid);
+    const row=await first('SELECT * FROM uploads WHERE uid=? AND sha=?',uid,sha);
+    if(!row)fail(429);
+    if(row.map!==map||row.chunks!==fields||row.size!==size||row.state==='discarding')fail(409);
+    return ok({id:row.id,done:row.done,state:row.state});
+  }
+  const match=/^\/owner\/([a-f0-9]{64})\/(part|finish|discard|link|revoke)(?:\/(\d{1,2}))?$/.exec(path);
+  if(!match)fail(404);
+  const [,id,op,number]=match;
+  const row=await first('SELECT * FROM uploads WHERE id=? AND uid=?',id,uid);
+  if(!row)fail(404);
+  const count=Math.ceil(row.size/unit);
+  if(op==='part'){
+    const i=Number(number);
+    if(!Number.isInteger(i)||i>=count||row.state!=='pending'||row.done!==i)fail(409);
+    const length=Math.min(unit,row.size-i*unit);
+    const bytes=await read(req,length);
+    if(bytes.length!==length||await hash(bytes)!==JSON.parse(row.chunks)[i])fail(422);
+    if(i===0)envelope(bytes,row.map);
+    await reserve(db,'a');
+    const lock=random();
+    if(!await first(`UPDATE uploads SET busy=?,until=unixepoch()+900 WHERE id=? AND uid=? AND
+      state='pending' AND done=? AND until<=unixepoch() RETURNING id`,lock,id,uid,i))fail(409);
+    try{
+      const put=await env.PRIVATE.put(key(id,i),bytes);
+      if(!put||put.size!==length)fail(503);
+      const saved=await first(`UPDATE uploads SET done=done+1,busy=NULL,until=0
+        WHERE id=? AND busy=? AND state='pending' RETURNING done`,id,lock);
+      if(!saved)fail(409);
+      return ok(saved);
+    }catch(error){
+      await first('UPDATE uploads SET busy=NULL,until=0 WHERE id=? AND busy=? RETURNING id',id,lock);
+      throw error;
+    }
+  }
+  if(op==='finish'){
+    if(row.state==='ready')return ok({id});
+    if(row.state!=='pending'||row.done!==count)fail(409);
+    await reserve(db,'b',count);
+    const stream=new crypto.DigestStream('SHA-256');
+    for(let i=0;i<count;i++){
+      const obj=await env.PRIVATE.get(key(id,i));
+      if(!obj||obj.size!==Math.min(unit,row.size-i*unit))fail(409);
+      await obj.body.pipeTo(stream,{preventClose:true});
+    }
+    await stream.close();
+    if(encode(await stream.digest)!==row.sha)fail(422);
+    if(!await first(`UPDATE uploads SET state='ready' WHERE id=? AND uid=? AND done=? AND
+      state IN ('pending','ready') AND busy IS NULL RETURNING id`,id,uid,count))fail(409);
+    return ok({id});
+  }
+  if(op==='discard'){
+    if(!await first(`UPDATE uploads SET state='discarding' WHERE id=? AND uid=? AND
+      state IN ('pending','discarding') AND until<=unixepoch() RETURNING id`,id,uid))fail(409);
+    await reserve(db,'remove',count);
+    await env.PRIVATE.delete(Array.from({length:count},(_,i)=>key(id,i)));
+    await first("DELETE FROM uploads WHERE id=? AND uid=? AND state='discarding' RETURNING id",id,uid);
+    return ok({});
+  }
+  if(op==='revoke'){
+    await db.prepare('UPDATE links SET revoked=1 WHERE upload=?').bind(id).run();
+    return ok({});
+  }
+  const link=random();
+  if(!await first(`INSERT INTO links(digest,upload,expires) SELECT ?,id,unixepoch()+86400
+    FROM uploads WHERE id=? AND uid=? AND state='ready' AND
+    (SELECT count(*) FROM links WHERE upload=? AND revoked=0 AND expires>unixepoch() AND remaining>0)<8
+    RETURNING expires`,await hash(link),id,uid,id))fail(409);
+  return ok({link});
+}
+
+export async function access(req,env,path,headers){
+  let reply;
+  try{reply=await serve(req,env,path)}
+  catch(e){reply=e instanceof Response?e:new Response(null,{status:503})}
+  const out=new Response(reply.body,reply);
+  for(const [k,v] of Object.entries(headers))out.headers.set(k,v);
+  return out;
+}

@@ -1,3 +1,6 @@
+import {hudTimeline} from '$lib/replay/hud-clock';
+import {owner} from './owner';
+import {indexFrames,frameAt} from '$lib/replay';
 import {fromBinary} from '@bufbuild/protobuf';
 import {ReplayDataSchema} from '$lib/types/replay/replay_pb';
 import {ReplayScene} from '$lib/renderer/ReplayScene';
@@ -5,6 +8,12 @@ import {ReplayClock} from '$lib/replay/clock';
 import {receive} from './transfer';
 import {checkScene} from './format';
 
+window.addEventListener('hashchange',()=>{if(location.hash)location.reload()});
+if(!location.hash){
+  document.getElementById('gate')!.hidden=true;
+  document.getElementById('owner')!.hidden=false;
+  owner();
+}
 const token=location.hash.slice(1);
 history.replaceState(null,'','/');
 const el=(id:string)=>document.getElementById(id)!;
@@ -13,19 +22,26 @@ const open=el('open') as HTMLButtonElement;
 const status=el('status');
 let dispose=()=>{};
 window.addEventListener('pagehide',()=>{
+  if(!token)return;
   dispose();
   el('controls').hidden=true;el('gate').hidden=false;
-  open.disabled=false;status.textContent='Повтор закрыт.';
+  open.disabled=false;(el('open-flat') as HTMLButtonElement).disabled=false;status.textContent='Повтор закрыт.';
 });
 
-async function start(){
+async function start(onlyFlat=false){
   if(open.disabled)return;
   open.disabled=true;
+  const alternate=el('open-flat') as HTMLButtonElement;
+  alternate.disabled=true;
   const controller=new AbortController();
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(240000)]);
   let scene:ReplayScene|undefined, raf=0;
   dispose=()=>{
     controller.abort();cancelAnimationFrame(raf);document.onvisibilitychange=null;
+    for(const id of ['play','mode','player','camera','round','tick']){
+      const node=el(id);node.onclick=node.oninput=node.onchange=null;
+    }
+    el('flat').hidden=true;
     if(scene){
       scene.dispose();scene=undefined;
       const canvas=el('scene');
@@ -35,35 +51,78 @@ async function start(){
   try{
     if(!/^[a-f0-9]{64}$/.test(token))throw Error('Откройте полную ссылку от владельца матча.');
     const canvas=el('scene') as HTMLCanvasElement;
-    if(!window.WebGL2RenderingContext)throw Error('Нужен браузер с WebGL 2.');
+    if(!onlyFlat&&!window.WebGL2RenderingContext)throw Error('Нет WebGL 2. Выберите 2D.');
     status.textContent='Получаю повтор…';
-    const replay=fromBinary(ReplayDataSchema,await receive(token,'replay',signal),{readUnknownFields:false});
+    const pb=await receive(token,'replay',signal);
+    const replay=fromBinary(ReplayDataSchema,pb,{readUnknownFields:false});
     signal.throwIfAborted();
     const rate=replay.header?.tickRate;
-    if(!rate||rate<=0||rate>512||!replay.frames.length||!replay.players.length||!replay.rounds.length||
+    if(!rate||!Number.isFinite(rate)||rate<=0||rate>512||!replay.frames.length||!replay.players.length||replay.players.length>64||replay.players.some((p,i)=>p.steamId!==BigInt(i+1))||!/^de_[a-z0-9_]{2,40}$/.test(replay.header?.mapName||'')||!replay.rounds.length||
        replay.rounds.some(r=>r.endTick<=r.startTick))throw Error('Неполный повтор.');
-    status.textContent='Загружаю сцену…';
-    const bytes=await receive(token,'scene',signal);
-    signal.throwIfAborted();
-    checkScene(bytes);
-    const viewer=scene=new ReplayScene(canvas);
-    viewer.setPlayerEquipmentSettings(false,false,false);
-    viewer.setReplay(replay);
-    const url=URL.createObjectURL(new Blob([bytes],{type:'model/gltf-binary'}));
-    try{await viewer.loadMap(url,signal)}finally{URL.revokeObjectURL(url)}
-    signal.throwIfAborted();
+    const flat=el('flat') as HTMLCanvasElement;
+    const ctx=flat.getContext?.('2d');
+    const frames=ctx?indexFrames(replay):undefined;
+    if(!onlyFlat){
+      status.textContent='Загружаю сцену…';
+      const bytes=await receive(token,'scene',signal);
+      signal.throwIfAborted();
+      checkScene(bytes);
+      scene=new ReplayScene(canvas);
+      scene.setPlayerEquipmentSettings(false,false,false);
+      scene.setReplay(replay,frames);
+      const url=URL.createObjectURL(new Blob([bytes],{type:'model/gltf-binary'}));
+      try{await scene.loadMap(url,signal)}finally{URL.revokeObjectURL(url)}
+      signal.throwIfAborted();
+    }
+    const viewer=scene;
+    const hud=viewer?viewer.hudAt:hudTimeline(replay.rounds,replay.bombs,rate);
+    flat.hidden=!!viewer;canvas.hidden=!viewer;
+    el('mode').hidden=!viewer;el('mode').textContent='2D · XY';
+    select('camera').disabled=!viewer;
+    let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+    for(const f of replay.frames){
+      if(!f.isAlive||!Number.isFinite(f.x+f.y))continue;
+      left=Math.min(left,f.x);right=Math.max(right,f.x);
+      bottom=Math.min(bottom,f.y);top=Math.max(top,f.y);
+    }
     const rounds=select('round'),player=select('player'),camera=select('camera'),speed=select('speed');
     const slider=el('tick') as HTMLInputElement;
     const play=el('play'), clock=new ReplayClock();
     let tick=0,limit=0,playing=false;
     rounds.replaceChildren(...replay.rounds.map((r,i)=>new Option('Раунд '+r.roundNumber,String(i))));
     player.replaceChildren(...replay.players.map((p,i)=>new Option('Игрок '+(i+1),String(p.steamId))));
-    const focus=()=>viewer.setCamera(camera.value==='free'?'free':camera.value==='player'?'player':'follow',
+    const focus=()=>viewer?.setCamera(camera.value==='free'?'free':camera.value==='player'?'player':'follow',
       camera.value==='free'?null:BigInt(player.value));
-    const pause=()=>{viewer.playback=playing=false;play.textContent='Играть';cancelAnimationFrame(raf);clock.reset()};
+    const pause=()=>{playing=false;if(viewer)viewer.playback=false;play.textContent='Играть';cancelAnimationFrame(raf);clock.reset()};
+    function draw(){
+      if(!ctx||!frames||flat.hidden)return;
+      if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
+      if(flat.height!==flat.clientHeight)flat.height=flat.clientHeight;
+      ctx.clearRect(0,0,flat.width,flat.height);
+      const scale=Math.min((flat.width-50)/Math.max(1,right-left),(flat.height-50)/Math.max(1,top-bottom));
+      const r=replay.rounds[Number(rounds.value)];
+      for(const [id,samples] of frames){
+        const pair=frameAt(samples,tick,rate,r.startTick,r.endTick);
+        if(!pair?.[0].isAlive)continue;
+        const [a,b,t]=pair;
+        const x=flat.width/2+(a.x+(b.x-a.x)*t-(left+right)/2)*scale;
+        const y=flat.height/2-(a.y+(b.y-a.y)*t-(bottom+top)/2)*scale;
+        ctx.fillStyle=a.team===2?'#ffaa55':a.team===3?'#5eaaff':'#aaa';
+        ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.fill();
+        if(String(id)===player.value){ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke()}
+        ctx.fillStyle='#11151a';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(String(id),x,y+4);
+      }
+    }
+    el('mode').onclick=()=>{
+      flat.hidden=!flat.hidden;canvas.hidden=!flat.hidden;
+      camera.disabled=!flat.hidden;
+      el('mode').textContent=flat.hidden?'2D · XY':'3D';
+      viewer?.setRendering(flat.hidden&&!document.hidden);draw();
+    };
+    window.addEventListener('resize',draw,{signal:controller.signal});
     const seek=(n:number)=>{
-      tick=n;slider.value=String(Math.floor(n));viewer.setTick(n);
-      const c=viewer.hudAt(n).clock;
+      tick=n;slider.value=String(Math.floor(n));viewer?.setTick(n);draw();
+      const c=hud(n).clock;
       el('time').textContent=c.label+' '+c.time;
     };
     const jump=()=>{
@@ -80,13 +139,13 @@ async function start(){
     play.onclick=()=>{
       if(playing)return pause();
       if(tick>=limit)jump();
-      clock.reset(performance.now());viewer.playback=playing=true;play.textContent='Пауза';raf=requestAnimationFrame(advance);
+      clock.reset(performance.now());playing=true;if(viewer)viewer.playback=true;play.textContent='Пауза';raf=requestAnimationFrame(advance);
     };
     slider.oninput=()=>{pause();seek(Number(slider.value))};
-    player.onchange=camera.onchange=focus;rounds.onchange=jump;
-    document.onvisibilitychange=()=>{pause();viewer.setRendering(!document.hidden)};
-    viewer.setPlayerSelectHandler(id=>{if(id){player.value=String(id);focus()}});
-    jump();focus();viewer.setRendering(!document.hidden);
+    player.onchange=camera.onchange=()=>{focus();draw()};rounds.onchange=jump;
+    document.onvisibilitychange=()=>{pause();viewer?.setRendering(flat.hidden&&!document.hidden)};
+    viewer?.setPlayerSelectHandler(id=>{if(id){player.value=String(id);focus()}});
+    jump();focus();viewer?.setRendering(!document.hidden);
     el('map').textContent=replay.header!.mapName;
     el('controls').hidden=false;el('gate').hidden=true;
   }catch(e){
@@ -94,7 +153,10 @@ async function start(){
     dispose();
     status.textContent=signal.reason?.name==='TimeoutError'?'Загрузка заняла слишком много времени.':
       e instanceof Error?e.message:'Повтор недоступен.';
-    open.disabled=false;open.textContent='Повторить';
+    open.disabled=false;(el('open-flat') as HTMLButtonElement).disabled=false;open.textContent='Повторить';
   }
 }
-open.onclick=start;
+open.onclick=()=>start();
+el('open-flat').onclick=()=>start(true);
+open.disabled=false;
+(el('open-flat') as HTMLButtonElement).disabled=false;

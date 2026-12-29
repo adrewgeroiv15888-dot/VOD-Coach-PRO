@@ -1,0 +1,19 @@
+name = "zequant-offline-test"
+main = "worker.mjs"
+compatibility_date = "2025-10-01"
+workers_dev = false
+preview_urls = false
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = true
+[[d1_databases]]
+binding = "DB"
+database_name = "zequant-review"
+database_id = "00000000-0000-4000-8000-000000000001"
+[[r2_buckets]]
+binding = "PRIVATE"
+bucket_name = "zequant-local-only"
+[[r2_buckets]]
+binding = "SCENES"
+bucket_name = "zequant-local-scenes"

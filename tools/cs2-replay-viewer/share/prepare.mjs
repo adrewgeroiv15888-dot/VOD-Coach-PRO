@@ -1,6 +1,6 @@
 // Offline only. Never copy a DEM, raw PB, external material or voice into static hosting.
-import {fromBinary,toBinary} from '@bufbuild/protobuf';
-import {ReplayDataSchema} from '../src/lib/types/replay/replay_pb.ts';
+import {sanitize} from './sanitize.mjs';
+export {sanitize};
 import {checkScene} from '../frontend/share/format.ts';
 import {createHash,randomBytes} from 'node:crypto';
 import {openSync,readSync,writeFileSync,fstatSync,closeSync,mkdirSync,realpathSync,lstatSync} from 'node:fs';
@@ -8,37 +8,6 @@ import {resolve,dirname,join,relative,isAbsolute} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const sha=data=>createHash('sha256').update(data).digest('hex');
-export function sanitize(bytes,map){
-  const a=fromBinary(ReplayDataSchema,bytes,{readUnknownFields:false});
-  if(!/^de_[a-z0-9_]{2,40}$/.test(map)||a.header?.mapName!==map||!a.rounds.length||
-    !a.frames.length||a.players.length<1||a.players.length>64)throw Error('Проверьте карту и PB');
-  const ids=new Map();
-  const slot=id=>ids.get(id)??0n;
-  a.header.serverName='';
-  delete a.map;
-  for(const [i,p] of a.players.entries()){
-    if(!p.steamId||ids.has(p.steamId))throw Error('Неоднозначный состав');
-    ids.set(p.steamId,BigInt(i+1));
-    p.steamId=BigInt(i+1);p.name='Игрок '+(i+1);
-  }
-  for(const f of a.frames){
-    f.steamId=slot(f.steamId);
-    if(!f.steamId)throw Error('Неизвестный участник');
-    f.weapon='';f.utilities=[];f.money=0;
-  }
-  for(const r of a.rounds)r.winReason='';
-  for(const k of a.kills){
-    k.killerSteamId=slot(k.killerSteamId);k.victimSteamId=slot(k.victimSteamId);
-    k.assisterSteamId=slot(k.assisterSteamId);k.weapon='';
-  }
-  for(const b of a.bombs){
-    b.playerSteamId=slot(b.playerSteamId);b.site='';
-    if(!['plant_begin','plant_aborted','planted','defuse_start','defuse_aborted','defused','exploded'].includes(b.eventType))b.eventType='';
-  }
-  a.noises=[];a.flashes=[];a.droppedEquipment=[];a.nades=[];
-  return toBinary(ReplayDataSchema,a,{writeUnknownFields:false});
-}
-
 function read(path,limit){
   if(!lstatSync(path).isFile())throw Error('Нужен обычный файл');
   const fd=openSync(path,'r');

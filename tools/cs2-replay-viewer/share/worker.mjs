@@ -1,4 +1,4 @@
-// No upload, listing, arbitrary path or DEM parsing route. Fragment never enters the URL sent here.
+import {access} from "./access.mjs";
 const headers={
   'Cache-Control':'private, no-store',
   'Referrer-Policy':'no-referrer',
@@ -7,15 +7,17 @@ const headers={
   'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' blob:; img-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 };
 const error=status=>new Response(null,{status,headers});
-export const grantSQL=`UPDATE grants SET remaining=remaining-1
+const grantSQL=`UPDATE grants SET remaining=remaining-1
  WHERE digest=? AND expires>unixepoch() AND revoked=0 AND remaining>0 RETURNING replay,scene`;
-export const budgetSQL=`INSERT INTO reads(month,used) VALUES(strftime('%Y-%m','now'),1)
+const budgetSQL=`INSERT INTO reads(month,used) VALUES(strftime('%Y-%m','now'),1)
  ON CONFLICT(month) DO UPDATE SET used=used+1 WHERE used<10000 RETURNING used`;
 export default {
   async fetch(req,env){
     try{
       const url=new URL(req.url);
-      if(req.method!=='GET'||url.search)return error(404);
+      if(url.search)return error(404);
+      if(env.SCENES&&/^\/(private|owner)\//.test(url.pathname))return access(req,env,url.pathname,headers);
+      if(req.method!=='GET')return error(404);
       if(url.pathname==='/'||/^\/assets\/[\w.-]+\.(js|css)$/.test(url.pathname)){
         const asset=await env.ASSETS.fetch(req);
         if(!asset.ok)return error(404);
