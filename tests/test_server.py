@@ -483,6 +483,7 @@ def test_voice_publication_barrier_and_retry(tmp_path, monkeypatch):
         request = pool.submit(client.post, url, json={"match_id": mid, "path": str(demo)})
         try:
             assert publishing.wait(5)
+            assert client.post(url, json={"match_id": mid, "path": str(demo)}).status_code == 409
             assert client.get(f"{url}/{mid}/{sid}").status_code == 404
             assert client.post(url, json={"match_id": mid}).json()["status"] == "source_missing"
         finally:

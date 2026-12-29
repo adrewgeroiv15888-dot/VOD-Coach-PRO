@@ -5,6 +5,7 @@ import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
+import { voiceSession } from '$lib/replay/voice-session';
 import { replayBody } from '$lib/replay/replay-body';
 import { paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
@@ -45,6 +46,7 @@ function setVisible(visible: boolean){
   const active = visible && !document.hidden && !loadFailed;
   scene.setRendering(active);
   if (!active) {
+    voice.stop();
     cancelledStart = true;
     pausePlayback();
     cancelAnimationFrame(frameId);
@@ -385,9 +387,6 @@ function advanceAudio(tick: number) {
 }
 
 // Voice tracks use demo-relative timestamps from the local extractor.
-type VoiceTrack = { steam_id: string; url: string; audio: HTMLAudioElement };
-let voiceTracks: VoiceTrack[] = [];
-let voiceEnabled = false;
 const voiceButton = document.createElement('button');
 voiceButton.type = 'button';
 voiceButton.textContent = 'Загрузить голоса';
@@ -400,77 +399,18 @@ const voiceVolume = document.createElement('input');
 voiceVolume.type = 'range'; voiceVolume.min = '0'; voiceVolume.max = '100'; voiceVolume.value = '75';
 voiceVolume.title = 'Громкость голосов'; voiceVolume.style.width = '75px';
 $('play').parentElement!.appendChild(voiceVolume);
-function pauseVoice() { for (const track of voiceTracks) track.audio.pause(); }
-function voiceFailure(operation: string) {
-  if (!voiceEnabled) return;
-  voiceEnabled = false;
-  pauseVoice();
-  voiceTracks = [];
-  console.warn('Replay voice:', operation);
-  voiceButton.textContent = 'Ошибка голоса: ' + operation + ' · повторить';
-  voiceButton.title = 'Проверь доступность дорожек и разрешение воспроизведения';
-}
-function syncVoice(force = false) {
-  if (!voiceEnabled) return;
-  const seconds = currentTick / Math.max(1, tickRate);
-  const selectedTeam = currentSide(selectedPlayer);
-  for (const track of voiceTracks) {
-    const id = BigInt(track.steam_id);
-    const allowed = voiceMode.value === 'all' ||
-      (voiceMode.value === 'selected' && id === selectedPlayer) ||
-      (voiceMode.value === 'team' && selectedTeam !== undefined &&
-       currentSide(id) === selectedTeam);
-    const a = track.audio;
-    try {
-      a.volume = Number(voiceVolume.value) / 100;
-      a.playbackRate = Math.max(0.5, Math.min(8, speed));
-      if (!playing || !allowed || (Number.isFinite(a.duration) && seconds >= a.duration)) { a.pause(); continue; }
-      if (force || Math.abs(a.currentTime - seconds) > 0.18) {
-        a.currentTime = seconds;
-      }
-      if (a.paused) void a.play().catch(error => {
-        if (voiceTracks.includes(track) && error?.name !== 'AbortError') voiceFailure('воспроизведение');
-      });
-    } catch {
-      voiceFailure('синхронизация');
-      return;
-    }
-  }
-}
-voiceButton.addEventListener('click', async () => {
-  if (voiceTracks.length) {
-    voiceEnabled = !voiceEnabled;
-    voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Голоса: выкл';
-    if (!voiceEnabled) pauseVoice(); else syncVoice(true);
-    return;
-  }
-  const id = new URLSearchParams(window.location.search).get('match_id');
-  if (!id) { voiceButton.textContent = 'Сначала открой 3D Replay'; return; }
-  voiceButton.disabled = true; voiceButton.textContent = 'Извлекаю голоса…';
-  try {
-    const result = await postJson<{status: string; install_path?:string; tracks: {steam_id: string; url: string}[]}>(
-      '/api/3d-viewer/voice', { ...(activeDemoPath ? { path: activeDemoPath } : {}), match_id: id });
-    if (result.status !== 'ready') {
-      if(result.install_path) status.textContent=voiceButton.title='Помести csgove.exe в '+result.install_path+' и нажми повторно. Только голос из DEM.';
-      voiceButton.textContent = result.status === 'extractor_missing' ? 'Нет модуля голосов · повторить' :
-        result.status === 'no_voice' ? 'Модуль не нашёл дорожек' : 'Нужна исходная демка';
-      return;
-    }
-    voiceTracks = result.tracks.filter(t => /^[0-9]{17}$/.test(t.steam_id)).map(t => {
-      const a = new Audio(t.url); a.preload = 'metadata';
-      a.addEventListener('error', () => {
-        if (voiceTracks.some(track => track.audio === a)) voiceFailure('загрузка или декодирование');
-      });
-      return {...t, audio: a};
-    });
-    voiceEnabled = voiceTracks.length > 0;
-    voiceButton.textContent = voiceEnabled ? 'Голоса: вкл' : 'Нет привязанных дорожек';
-    syncVoice(true);
-  } catch (e) {
-    voiceButton.textContent = 'Ошибка голосов — повторить';
-    voiceButton.title = 'Не удалось извлечь дорожки из демки';
-  } finally { voiceButton.disabled = false; }
+const voice = voiceSession(voiceButton, () => {
+  const team=currentSide(selectedPlayer);
+  return {
+    seconds:currentTick/Math.max(1,tickRate), playing, speed, volume:Number(voiceVolume.value)/100,
+    allowed:id=>voiceMode.value==='all' || (voiceMode.value==='selected' && id===selectedPlayer) ||
+      (voiceMode.value==='team' && (team===2 || team===3) && currentSide(id)===team),
+  };
 });
+const pauseVoice=voice.pause, syncVoice=voice.sync;
+voiceMode.addEventListener('change',()=>syncVoice(true));
+voiceVolume.addEventListener('input',()=>syncVoice());
+window.addEventListener('popstate',voice.reset);
 
 function setTick(value: number, fromClock = false) {
   if (!fromClock && playing) playbackClock.reset(performance.now());
@@ -522,6 +462,7 @@ function setRound(roundNumber: number) {
 }
 
 async function loadReplay(demoPath: string, matchId = '') {
+  voice.reset();
   const lifetime = actions.reset();
   scene.resetHudTimeline();
   clip=null; span=null;
@@ -707,6 +648,8 @@ async function loadReplay(demoPath: string, matchId = '') {
       throw new Error('Карта ' + replay.header.mapName + ' · ' + (error instanceof Error ? error.message : 'ошибка чтения ресурсов'));
     }
     loading.hidden = true;
+    const voiceMatch=response.headers.get('X-VOD-Match-ID');
+    if(voiceMatch && (!matchId || matchId===voiceMatch))voice.bind(voiceMatch,demoPath,lifetime);
     if(((clip && params.get('anchor')!=='1') || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
     canvas.focus();
 
@@ -855,6 +798,7 @@ if(window.parent!==window && matchId){
  $('return2d').onclick=()=>{
    window.parent.postMessage({type:'return-2d',matchId,round:activeRound,tick:currentTick,
      player:selectedPlayer?.toString(),speed,playing},location.origin);
+   voice.stop();
    pausePlayback();
  };
 }

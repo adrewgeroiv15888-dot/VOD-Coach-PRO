@@ -208,3 +208,21 @@ def test_no_implicit_download_or_remote_access(local, monkeypatch):
     (root.parents[1] / "voice-extractor/csgove.exe").unlink()
     assert client.post(API, json=body).json()["status"] == "extractor_missing"
     assert not root.exists()
+
+
+def test_empty_result_is_committed_once(local, monkeypatch):
+    client, root, body = local
+    popen = subprocess.Popen
+    calls = []
+
+    def launch(args, **kw):
+        calls.append(args[2])
+        return popen([sys.executable, "-c", "pass"], **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    result = client.post(API, json=body)
+    assert result.json() == {"match_id": MID, "status": "no_voice", "tracks": []}
+    assert result.headers["cache-control"] == "no-store"
+    assert (root / "complete.json").read_bytes() == b"[]"
+    assert client.post(API, json=body).json() == result.json()
+    assert calls == ["split-full"]
