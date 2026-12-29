@@ -39,6 +39,7 @@ from .local_training import LocalTrainingData
 from .paths import ensure_dirs, is_portable
 from .perf import machine_info
 from .pro_knowledge import ProKnowledge
+from .profile_storage import snapshot as storage_snapshot
 from .recurring import recurring_patterns
 from .replay_cache import (
     export_cache_key,
@@ -1518,6 +1519,18 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             raise HTTPException(409, str(exc)) from exc
         except OSError as exc:
             raise HTTPException(400, f"Не удалось использовать выбранную папку: {exc}") from exc
+
+    storage_gate = threading.Lock()
+
+    @app.post("/api/settings/storage")
+    def local_storage(response: Response):
+        if not storage_gate.acquire(blocking=False):
+            raise HTTPException(409, "Проверка хранилища уже выполняется. Повторите позже.")
+        try:
+            response.headers["Cache-Control"] = "no-store"
+            return storage_snapshot(dirs["home"], dirs["data"], store.path)
+        finally:
+            storage_gate.release()
 
     @app.get("/api/settings")
     def get_settings():
