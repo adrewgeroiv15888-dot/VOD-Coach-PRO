@@ -5,6 +5,7 @@ import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
+import { replayBody } from '$lib/replay/replay-body';
 import { paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
 import { hudFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
@@ -570,16 +571,29 @@ async function loadReplay(demoPath: string, matchId = '') {
       window.clearTimeout(parseTimeout);
       window.clearInterval(parseStatusTimer);
     }
-    if (!response.ok) {
-      let detail = response.statusText;
-      try { detail = (await response.json()).detail || detail; } catch {}
-      throw new Error(detail);
+    if (lifetime.aborted) {
+      void response.body?.cancel().catch(() => {});
+      return;
     }
     const cacheHit = response.headers.get('X-VOD-Replay-Cache') === 'HIT';
     const version = response.headers.get('X-VOD-Replay-Version');
     const stale = response.headers.get('X-VOD-Replay-Stale') === 'true';
     const cacheInfo = stale ? 'Устаревший кэш ' + version + ' · DEM недоступна, часть данных может отсутствовать' :
       version ? (cacheHit ? 'Кэш ' : 'Новый разбор ') + version : '';
+    loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' :
+      'Разбор завершён. Загружаю данные игроков…';
+    status.textContent = 'Получение 3D Replay…';
+    const bytes = await replayBody(response, lifetime);
+    if (lifetime.aborted) return;
+
+    try {
+      replay = fromBinary(ReplayDataSchema, bytes);
+    } catch {
+      throw new Error('Не удалось прочитать данные 3D Replay. Повторите загрузку или откройте 2D Replay.');
+    }
+    if (!replay.header?.mapName || !replay.players.length || !replay.frames.length) {
+      throw new Error('В демке не найдены полные данные игроков и карты.');
+    }
     const resolvedMatchId = response.headers.get('X-VOD-Match-ID') || matchId;
     if (resolvedMatchId) {
       const url = new URL(window.location.href);
@@ -587,15 +601,6 @@ async function loadReplay(demoPath: string, matchId = '') {
       if (demoPath) url.searchParams.set('demo', demoPath);
       window.history.replaceState({}, '', url.toString());
     }
-    loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' :
-      'Разбор завершён. Загружаю данные игроков…';
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (lifetime.aborted) return;
-    replay = fromBinary(ReplayDataSchema, bytes);
-    if (!replay.header?.mapName || !replay.players.length || !replay.frames.length) {
-      throw new Error('В демке не найдены полные данные игроков и карты.');
-    }
-
     tickRate = replay.header.tickRate || 64;
     maxTick = Math.max(replay.header.totalTicks || 0, replay.rounds.at(-1)?.endTick || 0, 1);
     tickInput.max = String(maxTick);
