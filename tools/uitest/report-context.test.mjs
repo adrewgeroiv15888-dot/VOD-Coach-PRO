@@ -399,3 +399,13 @@ test('different report revision and A B A require new sessions, old ready cannot
   assert.equal(sent.length,0);
   assert.equal(readyViewer(w,'A').length,1);
 });
+
+test('round review has a distinct local action and output',async t=>{
+  const {nav,click,latest,$}=await coach(t);
+  nav('episodes');click('[data-round-review]');
+  const req=latest('explain-moment');
+  assert.equal(req.body.finding.scope,'round');
+  req.resolve({local:true,text:'round facts'});await flush();
+  assert.match($('.round-answer').textContent,/round facts/);
+  assert.doesNotMatch($('.ti-moment output').textContent,/round facts/);
+});

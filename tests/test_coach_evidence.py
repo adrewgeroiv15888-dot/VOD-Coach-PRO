@@ -246,3 +246,27 @@ def test_opening_local_coach_never_invokes_provider(tmp_path, monkeypatch):
         payload = {"match_id": "m", "steamid": "1", "structured_review": True,
                    "weapon_roles": {"1": "rotator"}}
         assert c.post("/api/explain-demo", json={"analysis": payload}).status_code == 422
+
+
+def test_saved_round_review_and_episode_no_provider(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    store = Store(tmp_path / "local.db")
+    data = report()
+    data["tick_rate"] = 10
+    data["kills"].pop(1)
+    data["kills"].extend(dict(round=1, tick=t, attacker="1", victim=str(i + 2))
+                         for i, t in enumerate((20, 30, 50, 55, 80)))
+    data["kills"].append(dict(round=1, tick=81, attacker="1", victim="9", phase="post"))
+    store.save(data)
+    monkeypatch.setattr(llm, "explain_moment", lambda *a, **k: (_ for _ in ()).throw(AssertionError()))
+    ep = dict(round=1, tick=55, player="1")
+    f = dict(match_id="m", steamid="1", scope="round", round=1,
+             metrics=dict(episode=ep, tick=55, steamid="1"))
+    with TestClient(server.create_app(store)) as c:
+        result = c.post("/api/explain-moment", json={"finding": f}).json()
+        assert result["local"] and "убийств 5, смертей 0" in result["text"]
+        assert "№ 3 и № 4 — 0.50 с" in result["text"]
+        assert "№ 4 из 5" in coach_evidence.duel_review(data, 1, 55)
+        assert "убийств 5" in coach_evidence.fallback(data, "")["facts"]
+        f["metrics"]["tick"] = 56
+        assert c.post("/api/explain-moment", json={"finding": f}).status_code == 409

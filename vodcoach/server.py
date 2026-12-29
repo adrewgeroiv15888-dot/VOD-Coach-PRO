@@ -1845,6 +1845,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         try:
             cfg = settings.get()
             f = req.finding
+            facts = ""
             if f.get("match_id"):
                 sid = str(f.get("steamid", ""))
                 saved = store.get(str(f["match_id"]), sid)
@@ -1852,6 +1853,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                     raise HTTPException(409, "Нет полного отчёта игрока. Проверь исходный DEM.")
                 if not coach_evidence.matches_moment(saved, f):
                     raise HTTPException(409, "Эпизод не подтверждён. Открой актуальный отчёт из истории.")
+                round_only = f.get("scope") == "round"
+                facts = coach_evidence.duel_review(saved, f["round"], None if round_only else f["metrics"]["tick"])
+                if round_only:
+                    return {"local": True, "cache_hit": False, "text": facts}
             payload = {"finding": attach_shared_examples(f, sync=False), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             payload["geometry_guidance"] = llm.GEOMETRY_GUIDANCE
             payload["prompt_revision"] = "moment-2"
@@ -1866,9 +1871,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             except (RuntimeError, OSError, ValueError, TypeError, TimeoutError):
                 if not f.get("match_id"):
                     raise
-                return {"local": True, "cache_hit": False, "text": "AI недоступен или ответ не проверен. "
+                return {"local": True, "cache_hit": False, "text": facts + "\nAI недоступен или ответ не проверен. "
                         "Сверь кадр и позиции с Replay. Видимость и намерения неизвестны."}
-            result["cache_hit"] = cached
+            result = {**result, "facts": facts, "cache_hit": cached}
             result["context_sources"] = [ref["source_title"] for ref in payload["finding"]["coach_method_references"][:4]]
             return result
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError):
@@ -1926,6 +1931,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 result, cached = compute(), False
             else:
                 result, cached = ai_cache.get_or_compute("demo", identity, compute)
+            if structured:
+                result = {**result, "facts": coach_evidence.duel_review(saved)}
             return {**result, "cache_hit": cached}
         except llm.InvalidReview as exc:
             return coach_evidence.fallback(source, str(exc))

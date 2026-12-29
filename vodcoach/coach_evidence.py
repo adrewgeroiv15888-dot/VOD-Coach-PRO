@@ -1,5 +1,7 @@
 """Coach links and factual captions come from the selected report, never model prose."""
 
+from itertools import pairwise
+
 CHECKS = {
     "cover": "До контакта останови запись и назови ближайшее укрытие. Проверь маршрут отхода.",
     "trade": "На кадре перед контактом проверь позиции союзников и возможность размена.",
@@ -140,7 +142,7 @@ def summary(evidence, refs, checks=(), *, coverage, local=False, reason=""):
             code = checks[j]
         lines.extend(
             [
-                f"R{e['round']} · кадр {e['tick']} · kills[{e['index']}] · {action}{smoke}{flash}",
+                f"Раунд {e['round']} · {action}{smoke}{flash}",
                 "Проверка · " + CHECKS[code],
             ]
         )
@@ -172,17 +174,27 @@ def fallback(report, reason):
         e = evidence[i]
         return {e["action"]} | {k for k in ("through_smoke", "flash") if e[k] is True}
 
+    series = {}
+    for i, event in enumerate(evidence):
+        if event["action"] == "kill":
+            series.setdefault(event["round"], []).append(i)
+    best = max(series.values(), key=len, default=[])
+
+
     while remaining and len(refs) < 3:
         i = (
             max(remaining, key=lambda i: (len(features(i) - seen), i))
             if refs
             else remaining[-1]
         )
+        if not partial(report) and len(refs) == 1 and len(best) >= 2 and best[-1] in remaining:
+            i = best[-1]
         refs.append(i)
         remaining.remove(i)
         seen.update(features(i))
     return {
         **summary(evidence, refs, coverage=coverage, local=True, reason=reason),
+        "facts": duel_review(report),
         "coverage": coverage,
     }
 
@@ -322,3 +334,53 @@ def desktop_report(report):
         steps.append({**e, "exercise": CHECKS[code]})
     return {**report, "local_coach": {"steps": steps, "rounds": round_evidence(report),
                                       "coverage": review["coverage"], "partial": partial(report)}}
+
+
+def duel_review(report, n=None, tick=None):
+    """Describe only saved live duels. A kill is not proof of first contact or visibility."""
+    groups = {}
+    for e in _verified(report):
+        k = report["kills"][e["index"]]
+        if (n is not None and e["round"] != n) or k.get("phase") not in (None, "round"):
+            continue
+        if k.get("is_duel") is False or k.get("teamkill"):
+            continue
+        groups.setdefault(e["round"], []).append(e)
+    if not groups or partial(report):
+        return "Недостаточно данных для вывода о серии дуэлей."
+    counts = {r: sum(e["action"] == "kill" for e in rows) for r, rows in groups.items()}
+    lines = []
+    if n is None:
+        multi = sum(k >= 2 for k in counts.values())
+        lines.append(f"По событиям DEM · раундов с убийством или смертью игрока — {len(groups)}, "
+                     f"с двумя и более убийствами — {multi}.")
+        n = max(counts, key=counts.get)
+    rows = groups[n]
+    kills = [e for e in rows if e["action"] == "kill"]
+    deaths = [e for e in rows if e["action"] == "death"]
+    lines.append(f"Раунд {n} · убийств {len(kills)}, смертей {len(deaths)}.")
+    if tick is not None:
+        for i, e in enumerate(rows):
+            if e["tick"] == tick:
+                action = "убийство" if e["action"] == "kill" else "смерть"
+                lines.append(f"Выбранное событие — {action}, № {i+1} из {len(rows)} в этой серии.")
+                if e["through_smoke"] is True:
+                    lines.append("DEM отмечает выстрел через дым. Видимость неизвестна.")
+    rate = report.get("tick_rate")
+    if len(kills) >= 2:
+        lines.append("Сильная сторона этого раунда — серия результативных дуэлей.")
+        if type(rate) in (float, int) and rate > 0:
+            gaps = [(b["tick"] - a["tick"]) / rate for a, b in pairwise(kills)]
+            i = gaps.index(min(gaps))
+            lines.append(f"Самая короткая пауза между убийствами № {i+1} и № {i+2} — {gaps[i]:.2f} с. "
+                         "На повторе проверь, пришлось ли переносить прицел или соперники вышли в один угол.")
+        lines.append("Тренировка · повтори смену двух целей 10 раз. Отметь, сколько раз остановился перед обоими выстрелами.")
+    if deaths:
+        if kills and deaths[0]["tick"] > kills[-1]["tick"]:
+            lines.append("После последнего убийства ты погиб. Проверь, был ли путь в укрытие до следующего контакта.")
+        else:
+            lines.append("Перед гибелью проверь, мог ли союзник выйти на тот же угол. Если нет, найди точку для совместного выхода.")
+        lines.append("Смерть сама по себе не доказывает ошибку.")
+    elif len(kills) == 1:
+        lines.append("После фрага проверь, какая линия открылась команде. На стоп-кадре назови безопасный отход и следующий угол.")
+    return "\n".join(lines)

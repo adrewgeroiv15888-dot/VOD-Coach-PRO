@@ -1280,7 +1280,7 @@
         box("Сильные стороны", note(q("#hudStrength").textContent) + go("episodes", "К доказательствам")),
         box(
           "Фокус тренировки",
-          note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training") + captainLink(),
+          note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
         ),
       ) +
       roleControls()
@@ -1911,7 +1911,7 @@
       return "<details><summary>"+esc(new Date(p.completed*1000).toLocaleString("ru")+" · "+p.map+" · "+p.role+" · "+p.side+" · "+p.goal)+"</summary>"+
         note(p.verified_pair?"Два эпизода сверены при отметке.":"Архивная отметка без подтверждения пары эпизодов.")+note(p.exercise+" · "+p.minutes+" мин")+note(p.metric)+note("До · "+rate(p.baseline)+". После · "+rate(p.after)+". "+verdict)+"</details>";
     }).join("");
-    return row(group ? groupSelect(group) : "",go("performance"),captainLink(),"<button data-reload-series>Обновить</button>")+
+    return row(group ? groupSelect(group) : "",go("performance"),"<button data-reload-series>Обновить</button>")+
       note("Порядок по числу разных матчей. Повтор события даёт тему для проверки, но не доказывает ошибку. Эпизоды из сводок проверяются при открытии.")+
       (tasks.length ? grid(...tasks) : note("Для плана нужны одинаковые наблюдения в двух матчах на одной карте, роли и стороне."))+
       box("История занятий игрока",note("До 50 последних отметок. После занятия учитываются впервые добавленные матчи из текущей выборки динамики. Это дата импорта, а не игры. Повторный импорт исключён. Изменение доли не доказывает эффект тренировки.")+(history||note("Пока нет отметок.")))+
