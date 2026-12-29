@@ -105,6 +105,8 @@ type RoundData struct {
 }
 
 type PlayerBuy struct {
+	Tick           int
+	AfterFreeze    *PlayerBuy `json:",omitempty"`
 	SteamID        uint64
 	Name           string
 	Team           int
@@ -950,6 +952,53 @@ func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 	r.captureBuys(p)
 }
 
+func (r *frameRecorder) inventoryAt(player *common.Player, tick int, spent *int) PlayerBuy {
+	buy := PlayerBuy{Tick: tick,
+		SteamID: r.playerID(player), Name: player.Name, Team: int(player.Team),
+		Money: player.Money(), Spent: spent, EquipmentValue: player.EquipmentValueCurrent(),
+		Armor: player.Armor(), Helmet: player.HasHelmet(), DefuseKit: player.HasDefuseKit(),
+		Weapons: make([]string, 0, 8),
+	}
+	for _, equipment := range player.Weapons() {
+		if carriedItem(equipment) {
+			buy.Weapons = append(buy.Weapons, equipment.String())
+		}
+	}
+	buy.Weapons = completeFlashes(buy.Weapons, player.FlashbangCount())
+	sort.Strings(buy.Weapons)
+	return buy
+}
+
+// Inventory transfers and spawn weapons alone are not purchases. Use only a
+// matching cash debit and increase of the round's spend counter in buy zone.
+func (b *PlayerBuy) confirmsDebit(team, money, spent int) bool {
+	last := b
+	if b.AfterFreeze != nil {
+		last = b.AfterFreeze
+	}
+	return b.Team == team && last.Spent != nil && *last.Spent >= 0 && money >= 0 &&
+		last.Money > money && spent-*last.Spent == last.Money-money
+}
+
+func (r *frameRecorder) observeDebit(player *common.Player, id uint64, tick int) {
+	rd := r.currentRound
+	if rd.FreezetimeEndTick <= 0 || tick <= rd.FreezetimeEndTick || player.Entity == nil || !player.IsInBuyZone() {
+		return
+	}
+	for i := range rd.PlayerBuys {
+		b := &rd.PlayerBuys[i]
+		if b.SteamID != id {
+			continue
+		}
+		spent := player.MoneySpentThisRound()
+		if b.confirmsDebit(int(player.Team), player.Money(), spent) {
+			after := r.inventoryAt(player, tick, &spent)
+			b.AfterFreeze = &after
+		}
+		return
+	}
+}
+
 func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 	r.observeInitialRoundInventory(p)
 	var tValue, ctValue, tPlayers, ctPlayers int
@@ -987,19 +1036,7 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 				r.health[player] = player.Health()
 			}
 		}
-		buy := PlayerBuy{
-			SteamID: r.playerID(player), Name: player.Name, Team: team,
-			Money: player.Money(), Spent: spent, EquipmentValue: value,
-			Armor: player.Armor(), Helmet: player.HasHelmet(), DefuseKit: player.HasDefuseKit(),
-			Weapons: make([]string, 0, 8),
-		}
-		for _, equipment := range player.Weapons() {
-			if carriedItem(equipment) {
-				buy.Weapons = append(buy.Weapons, equipment.String())
-			}
-		}
-		buy.Weapons = completeFlashes(buy.Weapons, player.FlashbangCount())
-		sort.Strings(buy.Weapons)
+		buy := r.inventoryAt(player, p.CurrentFrame(), spent)
 		r.currentRound.PlayerBuys = append(r.currentRound.PlayerBuys, buy)
 	}
 	if tPlayers > 0 && ctPlayers > 0 && tValue+ctValue > 0 {
@@ -1756,6 +1793,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			continue
 		}
 		if r.currentRound != nil && player.IsAlive() {
+			r.observeDebit(player, id, tick)
 			if r.participants == nil {
 				r.participants = make(map[uint64]PlayerInfo)
 			}

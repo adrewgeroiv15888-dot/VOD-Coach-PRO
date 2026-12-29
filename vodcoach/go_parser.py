@@ -206,6 +206,22 @@ def _damage_coverage(data, stats, events, invalid, round_count):
             row["utility_damage"] = None
 
 
+def _buy_snapshot(rd, original):
+    """Keep the freeze snapshot unless the same player has a confirmed later debit."""
+    later = original.get("AfterFreeze")
+    if not isinstance(later, dict) or not original.get("SteamID") or any(
+        later.get(key) != original.get(key) for key in ("SteamID", "Team")
+    ):
+        return original
+    freeze, tick, end = (_metric(v) for v in (rd.get("FreezetimeEndTick"), later.get("Tick"), rd.get("EndTick")))
+    if not freeze or not tick or not end or not freeze < tick <= end:
+        return original
+    cash, spent, balance, total = (_metric(row.get(k)) for row in (original, later) for k in ("Money", "Spent"))
+    if None in (cash, spent, balance, total) or not cash > balance or cash - balance != total - spent:
+        return original
+    return later
+
+
 def _to_match(data: dict, source: Path, match_id: str) -> Match:
     header = data.get("Header") or {}
     tick_rate = float(header.get("TickRate") or 64)
@@ -258,7 +274,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             count = int(raw.get(count_key) or 0)
             # Current exports include Spent (nullable). Never infer a team
             # economy from an incomplete snapshot or a previous freeze.
-            buys = raw.get("PlayerBuys") or []
+            buys = [_buy_snapshot(raw, b) for b in raw.get("PlayerBuys") or []]
             cash = None
             if any("Spent" in b for b in buys):
                 team = [b for b in buys if _side(b.get("Team")) == side]
@@ -281,17 +297,24 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     for raw_round in data.get("Rounds") or []:
         round_num = int(raw_round.get("RoundNumber") or 0)
         freeze_tick = int(raw_round.get("FreezetimeEndTick") or 0)
-        for buy in raw_round.get("PlayerBuys") or []:
+        for original in raw_round.get("PlayerBuys") or []:
+            buy = _buy_snapshot(raw_round, original)
             sid = str(buy.get("SteamID") or "")
             if not sid or sid == "0" or not round_num or not freeze_tick:
                 continue
             item_events.append({
-                "event": "round_buy", "tick": freeze_tick, "round": round_num,
+                "event": "round_buy", "tick": freeze_tick if buy is original else buy["Tick"], "round": round_num,
                 "fields": {
                     "steamid": sid, "name": str(buy.get("Name") or ""),
                     "side": _side(buy.get("Team")), "money": _metric(buy.get("Money")),
                     "equipment_value": _metric(buy.get("EquipmentValue")) or None,
                     "spent": _metric(buy.get("Spent")),
+                    **({"freeze": {
+                        "money": original.get("Money"), "spent": original.get("Spent"),
+                        "equipment_value": original.get("EquipmentValue"), "armor": original.get("Armor"),
+                        "helmet": original.get("Helmet"), "defuse_kit": original.get("DefuseKit"),
+                        "weapons": original.get("Weapons") or [],
+                    }} if buy is not original else {}),
                     "armor": _metric(buy.get("Armor")), "helmet": buy.get("Helmet"),
                     "defuse_kit": buy.get("DefuseKit"),
                     "weapons": [str(item) for item in (buy.get("Weapons") or []) if item],

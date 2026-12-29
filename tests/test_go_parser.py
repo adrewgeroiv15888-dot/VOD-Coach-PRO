@@ -560,3 +560,30 @@ def test_mismatched_board_keeps_observed_go_without_deriving_full_adr():
     audit = row["damage_audit"]
     assert row["adr"] == 55 and audit["observed_go"] == 35
     assert audit["coverage"] == "partial" and audit["event_adr"] is None and audit["capped"] is None
+
+
+def test_buy_debit_keeps_freeze_and_separates_inventory_from_spending(tmp_path):
+    for number in (1, 3, 25):
+        raw = _sample()
+        rd = raw["Rounds"][0]
+        rd.update(RoundNumber=number, PlayerBuys=[
+            {"SteamID": i, "Team": 3, "Money": 800, "Spent": 0, "Armor": 0, "Helmet": False,
+             "EquipmentValue": 200, "Weapons": ["USP-S"]} for i in range(1, 6)
+        ])
+        first = rd["PlayerBuys"][0]
+        later = dict(first, Tick=195, Spent=650, Money=150, Armor=100, EquipmentValue=850)
+        first["AfterFreeze"] = later
+        match = _to_match(raw, tmp_path / "late.dem", "m")
+        assert match.econ[number, "CT"].equipment_value == 330
+        event = match.item_events[0]
+        assert event["tick"] == 195
+        f = event["fields"]
+        assert (f["money"], f["spent"], f["armor"], f["helmet"]) == (150, 650, 100, False)
+        assert f["freeze"]["money"] == 800 and f["freeze"]["armor"] == 0
+        assert match.item_events[1]["fields"]["spent"] == 0
+        for change in ({"Tick": 120}, {"Tick": 201}, {"Team": 2}, {"SteamID": 8},
+                       {"Spent": None}, {"Money": 800}, {"Spent": 200}):
+            first["AfterFreeze"] = {**later, **change}
+            match = _to_match(raw, tmp_path / "invalid.dem", "m")
+            assert match.econ[number, "CT"].equipment_value == 200
+            assert match.item_events[0]["tick"] == 120

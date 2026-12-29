@@ -909,7 +909,7 @@ function roundPlayerBuyGroups(roundNumber,ctx){
   if(!sid||seen.has(sid)||!grouped[teamKey])continue;
   seen.add(sid);
   const name=analysis?.players?.[sid]?.name||f.name||"Игрок";
-  grouped[teamKey].push({name,weapons:Array.isArray(f.weapons)?f.weapons:[],money:f.money,spent:f.spent,equipment:f.equipment_value,armor:f.armor,helmet:f.helmet,kit:f.defuse_kit});
+  grouped[teamKey].push({name,weapons:Array.isArray(f.weapons)?f.weapons:[],money:f.money,spent:f.spent,freeze:f.freeze,equipment:f.equipment_value,armor:f.armor,helmet:f.helmet,kit:f.defuse_kit});
  }
  for(const key of ["A","B"])grouped[key].sort((a,b)=>a.name.localeCompare(b.name));
  return grouped;
@@ -922,14 +922,14 @@ function roundBuyTeamHtml(roundNumber,teamKey,grouped,aggregate,ownIsA){
   return '<p class="muted small">Персональный инвентарь не записан в этой демке. Средняя стоимость экипировки на игрока: '+esc(value==null?"—":value+"$")+' · оценка закупа: '+esc(type||"—")+'</p>';
  }
  const summary='<p class="muted small">Игроков: '+rows.length+' · Средняя экипировка: '+esc(value==null?"—":value+"$")+' · '+esc(type||"нет оценки")+'</p>';
- return summary+'<div class="round-player-buy-list">'+rows.map(p=>'<div class="round-player-buy"><b>'+esc(p.name)+'</b>'+window.tactical.loadout(p)+'<small>Экипировка: '+esc(p.equipment==null?"—":p.equipment+"$")+' · Потрачено: '+esc(p.spent==null?"—":p.spent+"$")+' · Остаток денег: '+esc(p.money==null?"—":p.money+"$")+'</small></div>').join("")+'</div>';
+ return summary+'<div class="round-player-buy-list">'+rows.map(p=>'<div class="round-player-buy"><b>'+esc(p.name)+'</b>'+window.tactical.loadout(p)+'<small>'+(p.freeze?'После дозакупки (было '+esc(p.freeze.money)+'$) · ':'')+'Стоимость инвентаря: '+esc(p.equipment==null?"—":p.equipment+"$")+' · Потрачено: '+esc(p.spent==null?"—":p.spent+"$")+' · Остаток денег: '+esc(p.money==null?"—":p.money+"$")+'</small></div>').join("")+'</div>';
 }
 function economyWarning(){
  return analysis?.analysis_version===REPORT_VERSION?"":'<p class="evidence" role="alert">Старый отчёт. Стоимость могла относиться к предыдущему раунду. В истории выбери «Импорт заново» и того же игрока.</p>';
 }
 function roundBuyDetailsHtml(roundNumber,ctx){
  const grouped=roundPlayerBuyGroups(roundNumber,ctx),aggregate=(analysis?.rounds||[]).find(r=>Number(r.round)===Number(roundNumber))||{},sideA=ctx.sideAByRound.get(Number(roundNumber)),playerSide=normMatchSide(aggregate.player_side),ownIsA=sideA&&playerSide?playerSide===sideA:null;
- return economyWarning()+'<p class="muted small">Тип закупки — оценка по стоимости инвентаря в конце заморозки. Сохранённое или переданное оружие не обязательно куплено этим игроком.</p><div class="round-buy-grid"><div><b>'+esc(ctx.labelA)+'</b>'+roundBuyTeamHtml(roundNumber,"A",grouped,aggregate,ownIsA)+'</div><div><b>'+esc(ctx.labelB)+'</b>'+roundBuyTeamHtml(roundNumber,"B",grouped,aggregate,ownIsA)+'</div></div>';
+ return economyWarning()+'<p class="muted small">Оценка по инвентарю в конце заморозки с учётом зафиксированных дозакупок. Стоимость включает выданное, сохранённое и переданное оружие. Расход показан отдельно.</p><div class="round-buy-grid"><div><b>'+esc(ctx.labelA)+'</b>'+roundBuyTeamHtml(roundNumber,"A",grouped,aggregate,ownIsA)+'</div><div><b>'+esc(ctx.labelB)+'</b>'+roundBuyTeamHtml(roundNumber,"B",grouped,aggregate,ownIsA)+'</div></div>';
 }
 
 function renderMatchCenter(){
@@ -1135,6 +1135,7 @@ async function reviewMoment(item,button){
   const before=recent.filter(s=>s.tick<item.tick);
   const focus=before.filter(s=>String(s.steamid)===sid).at(-1),start=rd?.freeze_end_tick??rd?.start_tick;
   const round_kills=analysis.kills.filter(k=>Number(k.round)===Number(item.round)&&(!k.phase||k.phase==="round")&&k.tick>=rd.start_tick&&k.tick<=windowTicks.end);
+  const buy=analysis.item_events?.find(e=>e.event==="round_buy"&&e.round==item.round&&String(e.fields?.steamid)===sid);
   const finding={match_id:analysis.match_id,steamid:sid,analysis_version:analysis.analysis_version,title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
    time_in_round:start==null?null:(item.tick-start)/rate,position_samples,round_kills,
    metrics:{episode:windowTicks,postplant,
@@ -1143,7 +1144,7 @@ async function reviewMoment(item,button){
     flash_event:flashAt(analysis,Number(item.round),Number(item.tick),sid),
     flash_samples:position_samples.filter(p=>p.flash_active===true).map(p=>p.tick),
     telemetry_status:analysis.timeline?.status||"unknown",observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||"unknown",weapon_role:window.tactical.weaponRoles()[item.round]||"unknown",round_observations:analysis.local_coach?.rounds?.[item.round]||{},player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
-    before_contact:before.filter(s=>s.tick===before.at(-1)?.tick),buy:analysis.item_events?.find(e=>e.round==item.round&&String(e.fields?.steamid)===sid)?.fields},
+    before_contact:before.filter(s=>s.tick===before.at(-1)?.tick),buy:buy?.tick>item.tick?buy.fields.freeze:buy?.fields},
    grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
    evidence:round_kills.filter(k=>k.tick===Number(item.tick)&&[String(k.attacker),String(k.victim)].includes(sid))
     .map(k=>({...k,source:"kills",player:sid})),alternatives:[]};
@@ -1224,7 +1225,7 @@ function renderReplayBuys(){
    if(e.event!=="round_buy"||e.round!==roundNum)continue;
    const f=e.fields||{},side=normMatchSide(f.side);
    if(!side)continue;
-   groups[side].push('<div class="round-player-buy"><b>'+esc(f.name||"Игрок")+'</b>'+window.tactical.loadout({...f, weapons:Array.isArray(f.weapons)?f.weapons:[]})+'</div>');
+   groups[side].push('<div class="round-player-buy"><b>'+esc(f.name||"Игрок")+'</b>'+window.tactical.loadout({...f,...f.freeze,kit:(f.freeze||f).defuse_kit,weapons:(f.freeze||f).weapons||[]})+'</div>');
  }
  panel.innerHTML='<div class="round-buy-grid">'+["CT","T"].map(side=>'<div><b>R'+Number(roundNum)+' · '+side+'</b>'+(groups[side].join("")||" · Нет данных")+'</div>').join("")+'</div>';
 }
