@@ -1,3 +1,4 @@
+declare const __SYNTHETIC__:boolean;
 import {validate} from '../../share/validate.mjs';
 import {preparedCopy} from '../../share/sanitize.mjs';
 
@@ -9,6 +10,7 @@ async function hash(data:Uint8Array<ArrayBuffer>){
   return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
 }
 export function owner(){
+  if(__SYNTHETIC__)get('account').querySelector('p')!.textContent='Изолированный стенд. Выберите только синтетический fixture.zqr.';
   const controls=get('owner-actions') as HTMLFieldSetElement;
   const status=get('owner-status');
   let session='',current:AbortController|undefined;
@@ -22,7 +24,7 @@ export function owner(){
   async function post(path:string,body?:BodyInit,key=session){
     const signal=AbortSignal.any([current!.signal,AbortSignal.timeout(90000)]);
     const response=await fetch('/owner/'+path,{method:'POST',body,signal,redirect:'error',mode:'same-origin',
-      credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+key}});
+      credentials:typeof __SYNTHETIC__!=='undefined'&&__SYNTHETIC__?'same-origin':'omit',cache:'no-store',headers:{Authorization:'Bearer '+key}});
     if(response.status===403){clear();throw Error('Проверьте доступ или войдите снова.')}
     if(!response.ok)throw Error(({429:'Лимит исчерпан.',409:'Проверьте состояние операции и повторите.',
       422:'Проверьте разрешённую карту или содержимое файла.',413:'Превышен размер файла.'} as Record<number,string>)[response.status]||
@@ -88,6 +90,8 @@ export function owner(){
     validate(bytes);
     const {map,bytes:clean}=preparedCopy(bytes);
     const sha=await hash(bytes);
+    if(__SYNTHETIC__&&sha!=='328b40a9d3e65c02554765cd9193c40b2b893545a38ba28ba1980a70891271ce')
+      throw Error('На этом стенде разрешён только fixture.zqr.');
     if(bytes.length!==clean.length||!bytes.every((x,i)=>x===clean[i]))throw Error('Нужна очищенная копия из desktop.');
     const chunks=[];
     for(let i=0;i<bytes.length;i+=unit)chunks.push(await hash(bytes.subarray(i,i+unit)));

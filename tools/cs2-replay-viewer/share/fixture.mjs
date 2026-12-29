@@ -30,7 +30,7 @@ write('fixture.zqr',sanitize(toBinary(ReplayDataSchema,create(ReplayDataSchema,{
  rounds:[{roundNumber:1,startTick:1,endTick:192},{roundNumber:2,startTick:193,endTick:385}]
 })),map));
 let sql="INSERT INTO scenes(map,hash,bytes) VALUES('de_fixture','"+hash(scene)+"',"+scene.length+");\n";
-for(const uid of ['one','two']){
+for(const uid of process.argv.includes('--assets-only')?[]:['one','two']){
  const code=randomBytes(32).toString('hex');
  write(uid,code);
  sql+="INSERT INTO owners(uid,login) VALUES('"+uid+"','"+hash(code)+"');\n";

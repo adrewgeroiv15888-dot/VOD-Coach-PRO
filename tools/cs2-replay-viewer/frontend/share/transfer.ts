@@ -1,7 +1,8 @@
+declare const __SYNTHETIC__:boolean;
 import {replayBody} from '../../src/lib/replay/replay-body.ts';
 
 export async function receive(token:string,kind:'replay'|'scene',signal:AbortSignal){
-  const res=await fetch('/private/'+kind,{credentials:'omit',cache:'no-store',redirect:'error',
+  const res=await fetch('/private/'+kind,{credentials:typeof __SYNTHETIC__!=='undefined'&&__SYNTHETIC__?'same-origin':'omit',cache:'no-store',redirect:'error',
     mode:'same-origin',headers:{Authorization:'Bearer '+token},signal});
   if(!res.ok){
     await res.body?.cancel();

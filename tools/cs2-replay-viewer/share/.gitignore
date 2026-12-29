@@ -2,3 +2,4 @@ dist/
 .wrangler/
 wrangler.toml
 .dev.vars*
+stage-dist/
