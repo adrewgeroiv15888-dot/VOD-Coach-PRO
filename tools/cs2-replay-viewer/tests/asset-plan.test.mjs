@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {assetPanel} from '../frontend/src/asset-plan.ts';
+import {eventCues,replayEffects} from '../src/lib/replay/effects.ts';
+import {AssetActions} from '../src/lib/replay/asset-actions.ts';
+
+test('only observed footsteps, weapon shots and detonations become candidates',()=>{
+  const noisy=['running','footstep','shooting','shooting','shooting','weapon_reload'];
+  const cues=eventCues({noises:noisy.map((noiseType,tick)=>({noiseType,tick,steamId:1n})),
+    bombs:[{tick:7}],nades:[{nadeType:'hegrenade',detonationTick:8,effectRadius:0},
+      {nadeType:'flashbang',detonationTick:9,effectRadius:250}]});
+  const effects=replayEffects(cues,e=>e.tick===2?'': 'Dual Berettas');
+  assert.deepEqual([...effects.keys()],['step','elite','flashbang']);
+  assert.equal(replayEffects(cues.filter(e=>e.kind==='shot'),()=> '').size,0);
+});
+
+function element(){
+  return {children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]}};
+}
+function setup(exportOne){
+  const nodes={}, calls=[], retry=[], actions=new AssetActions();
+  const doc={createElement:element,getElementById:id=>nodes[id]??=element()};
+  const panel=assetPanel(doc,async(url,body)=>{
+    if(url.endsWith('/asset-plan'))return {identity:'v4-A',items:body.weapons.map(key=>({
+      names:[key],kind:key==='step'?'effect':'pov',key,detail:'',
+      status:key==='cached'?'ready':'missing',selectable:key!=='cached'}))};
+    calls.push(body);
+    return exportOne(body);
+  },w=>retry.push(w));
+  const refresh=keys=>panel.refresh({},keys,new Map(),actions.signal);
+  const run=()=>panel.run({},actions.signal);
+  const check=i=>nodes['plan-list'].children[i].children[0];
+  const select=i=>{check(i).checked=true;check(i).onchange()};
+  return {nodes,actions,refresh,run,check,select,calls,retry,panel};
+}
+const success=body=>({kind:body.weapon==='step'?'effect':'pov',key:body.weapon,status:'ready',selectable:false,detail:''});
+
+test('one serial queue, cache skipped, six maximum, failures retried explicitly',async()=>{
+  let failed=false,busy=0,max=0;
+  const ui=setup(async body=>{
+    busy++;max=Math.max(max,busy);
+    await Promise.resolve();
+    busy--;
+    if(!failed&&body.weapon==='b'){failed=true;throw Error('disk')}
+    return success(body);
+  });
+  await ui.refresh(['cached','a','b','c','d','e','step','g']);
+  assert.equal(ui.calls.length,0);
+  assert.ok(ui.check(0).disabled);
+  for(let i=1;i<=6;i++)ui.select(i);
+  assert.ok(ui.check(7).disabled);
+  ui.select(7);
+  await assert.rejects(ui.run(),/6/);
+  ui.check(7).checked=false;
+  assert.equal((await ui.run()).sound,true);
+  assert.equal(max,1);
+  assert.deepEqual(ui.calls.map(c=>c.weapon),['a','b','c','d','e','step']);
+  assert.ok(ui.calls.every(c=>c.identity==='v4-A'&&c.extract===true));
+  assert.deepEqual(ui.retry,['a','c','d','e']);
+  assert.equal(ui.check(2).checked,true);
+  await ui.run();
+  assert.equal(ui.calls.length,7);
+  assert.equal(ui.retry.at(-1),'b');
+});
+
+test('stop waits for current export, then a changed identity blocks remaining items',async()=>{
+  const pending=Promise.withResolvers();
+  let first=true;
+  const ui=setup(async b=>{
+    if(first){first=false;await pending.promise;return success(b)}
+    throw Object.assign(Error('identity'),{status:409});
+  });
+  await ui.refresh(['a','b','c']);
+  [0,1,2].forEach(ui.select);
+  const task=ui.run();
+  ui.nodes['plan-stop'].onclick();
+  pending.resolve();
+  await task;
+  assert.deepEqual(ui.retry,['a']);
+  await ui.run();
+  assert.equal(ui.calls.length,2);
+  assert.equal(ui.nodes['plan-start'].disabled,true);
+});
+
+test('A → B → A discards a late result without starting more exports or disabling retry',async()=>{
+  const pending=Promise.withResolvers();
+  const ui=setup(()=>pending.promise);
+  await ui.refresh(['a','b']);
+  ui.select(0);ui.select(1);
+  const task=ui.run();
+  for(const name of ['b','a']){
+    ui.actions.reset();ui.panel.reset();
+    await ui.refresh([name]);
+  }
+  ui.select(0);
+  pending.resolve(success({weapon:'a'}));
+  await task;
+  assert.deepEqual(ui.retry,[]);
+  assert.equal(ui.calls.length,1);
+  assert.ok(!ui.nodes['plan-start'].disabled);
+});

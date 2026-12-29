@@ -88,3 +88,18 @@ export class EffectCache {
 export function resetSoundCursor(fromClock:boolean, playing:boolean, previous:number, tick:number, rate:number) {
   return !fromClock || !playing || tick < previous || tick - previous > rate * 0.5;
 }
+
+// Use the same observed shots/steps/detonations for planning and playback.
+// A bomb marker or reload has no generic automatic sample.
+export function replayEffects(cues:AudioCue[], weapon:(cue:AudioCue)=>string) {
+  const result=new Map<string,string>();
+  for (const e of cues) {
+    if (e.kind==='step') result.set('step','Шаг · поверхность неизвестна');
+    if (e.kind==='nade' && e.effect) result.set(e.effect,'Граната · '+e.effect);
+    if (e.kind==='shot' && e.player) {
+      const w=weapon(e);
+      if (w && effectKey(w)) result.set(effectKey(w),'Выстрел · '+w);
+    }
+  }
+  return result;
+}

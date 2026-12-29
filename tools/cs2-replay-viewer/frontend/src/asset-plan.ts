@@ -1,0 +1,114 @@
+type Resource = {
+  kind:'pov'|'effect'; key:string; names:string[]; detail:string; selectable:boolean;
+  status:'ready'|'partial'|'invalid'|'missing'|'unknown'|'unsupported';
+};
+type Plan = {identity:string|null; items:Resource[]};
+type Entry = {item:Resource; check:HTMLInputElement; text:HTMLElement; label:string};
+type Post = <T>(url:string, body:unknown, signal:AbortSignal)=>Promise<T>;
+
+const states = {ready:'В кэше',partial:'Частично',invalid:'Ошибка кэша',missing:'Нет в кэше',
+  unknown:'Не проверено',unsupported:'Не поддерживается'};
+const limit=6;
+
+export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void) {
+  const list=doc.getElementById('plan-list')!;
+  const summary=doc.getElementById('plan-summary')!;
+  const start=doc.getElementById('plan-start') as HTMLButtonElement;
+  const stop=doc.getElementById('plan-stop') as HTMLButtonElement;
+  let generation=0, stopping=false;
+  let entries:Entry[]=[], identity:string|null=null;
+  const selected=()=>entries.filter(e=>e.item.selectable && e.check.checked);
+  function preview(){
+    const choices=selected();
+    start.disabled=!identity||!choices.length||choices.length>limit;
+    summary.textContent=choices.length
+      ? 'Выбрано '+choices.length+' / '+limit+' · '+choices.map(e=>e.label).join(', ')
+      : 'Позиции: '+entries.length+' · выберите до '+limit;
+    for(const e of entries)e.check.disabled=!e.item.selectable||!identity||(!e.check.checked&&choices.length>=limit);
+  }
+  function reset(){
+    generation++;
+    entries=[]; identity=null;
+    stop.hidden=true;
+    start.disabled=true;
+    list.replaceChildren();
+    summary.textContent='';
+  }
+  function describe(e:Entry){
+    e.text.textContent=states[e.item.status]+(e.item.detail?' · '+e.item.detail:'');
+  }
+  async function refresh(body:object, weapons:string[], effects:Map<string,string>, signal:AbortSignal){
+    reset();
+    const id=generation;
+    summary.textContent='Проверяю локальный кэш…';
+    try {
+      const plan=await post<Plan>('/api/3d-viewer/asset-plan',{...body,weapons,effects:[...effects.keys()]},signal);
+      if(signal.aborted||id!==generation)return;
+      identity=plan.identity;
+      for(const item of plan.items){
+        const label=item.kind==='pov'?'POV · '+item.names.join(' / '):'Звук · '+(effects.get(item.key)||item.key);
+        const row=doc.createElement('label'),check=doc.createElement('input'),text=doc.createElement('small');
+        check.type='checkbox';
+        check.onchange=preview;
+        row.append(check,label,text);
+        list.append(row);
+        const e={item,check,text,label};
+        entries.push(e);
+        describe(e);
+      }
+      preview();
+    } catch(error) {
+      if(!signal.aborted&&id===generation)summary.textContent='Кэш не проверен · '+String(error);
+    }
+  }
+  stop.onclick=()=>{
+    stopping=true;
+    stop.disabled=true;
+    summary.textContent='Остановка после текущей позиции…';
+  };
+  async function run(body:object, signal:AbortSignal){
+    const id=generation, key=identity, tasks=selected();
+    if(!key||!tasks.length||tasks.length>limit)throw Error('Выберите от 1 до 6 позиций');
+    stopping=false;
+    stop.hidden=false;stop.disabled=false;
+    let done=0, failed=0, sound=false;
+    const stale=()=>signal.aborted||id!==generation;
+    try {
+      for(const e of tasks){
+        if(stale()||stopping)break;
+        const {item}=e;
+        summary.textContent=(done+failed+1)+' / '+tasks.length+' · '+e.label;
+        e.text.textContent='Подготовка…';
+        try{
+          const endpoint=item.kind==='pov'?'viewmodel':'effect';
+          const result=await post<Resource>('/api/3d-viewer/'+endpoint,
+            {...body,weapon:item.key,extract:true,identity:key},signal);
+          if(stale())break;
+          if(result.key!==item.key||result.kind!==item.kind||!['ready','partial'].includes(result.status))
+            throw Error('Кэш не прошёл проверку');
+          e.item={...result,names:item.names};
+          e.check.checked=false;
+          describe(e);
+          if(item.kind==='pov')item.names.forEach(retry);
+          else sound=true;
+          done++;
+        }catch(error){
+          if(stale())break;
+          failed++;
+          e.text.textContent='Ошибка · '+(error instanceof Error?error.message:String(error));
+          if((error as {status?:number}).status===409){identity=null;stopping=true}
+        }
+      }
+    } finally {
+      if(!stale()){
+        stop.hidden=true;
+        preview();
+        summary.textContent=(identity?(stopping?'Остановлено. ':''):'Обновите план. ')+
+          'Подготовлено: '+done+' · ошибок: '+failed+' · осталось: '+(tasks.length-done-failed)+
+          (selected().length?' · выбрано: '+selected().map(e=>e.label).join(', '):'');
+      }
+    }
+    return {sound:!stale()&&!!identity&&sound};
+  }
+  return {reset,refresh,run};
+}

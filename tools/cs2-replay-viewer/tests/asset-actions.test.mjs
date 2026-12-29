@@ -17,7 +17,7 @@ function viewer(){
     requests.push(request);
     return request.promise; // intentionally ignores abort
   };
-  const ctx={AssetActions,$,AbortSignal,postJson:defer,fetch:defer,
+  const ctx={AssetActions,graphics:{open:false},$,AbortSignal,postJson:defer,fetch:defer,
     weaponChoice:{value:'AWP'},effectChoice:{value:'awp'},audio:{},audioEnabled:true,
     assetInfo:{},assetStatus:'',status:{},restoreEffects:key=>calls.push(key),
     showCounters:()=>calls.push('HUD'),scene:{agentCoverage:()=>'coverage',

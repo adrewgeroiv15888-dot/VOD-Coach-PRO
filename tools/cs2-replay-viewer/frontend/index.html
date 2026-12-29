@@ -170,7 +170,21 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
   </select></label>
   <p>Меняется только разрешение 3D. HUD и данные DEM сохраняются.</p>
   <pre id="graphics-info" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text"></pre>
+  <style>
+    #plan-list{max-height:min(28vh,245px);overflow:auto;background:#0b0d10}
+    #plan-list label{display:block;padding:6px;border-bottom:1px solid #293745;cursor:pointer}
+    #plan-list small{display:block;color:#bbc8da;margin-left:24px}
+    #plan-list input{accent-color:#ff782e;vertical-align:middle;margin-right:8px}
+    #plan-summary{display:block;margin:8px 0;color:#ffaa55;overflow-wrap:anywhere}
+    #plan-start:disabled{opacity:.55}
+    #plan-stop{position:sticky;bottom:0;background:#743415}
+  </style>
   <fieldset id="asset-controls" style="min-width:0"><legend>Ресурсы CS2 · только локально</legend>
+    <b>План повтора · POV и звуки</b>
+    <p>Проверяется только кэш. До 6 позиций по очереди. Модель до 256 МиБ, эффект до 8 МиБ временно. Общий кэш 4 ГиБ. Файлы игры проверяются при извлечении.</p>
+    <div id="plan-list"></div>
+    <output id="plan-summary" aria-live="polite"></output>
+    <button id="plan-start" disabled>Подготовить выбранные</button> <button id="plan-refresh">Обновить план</button>
     <p>Выберите ресурс этой DEM. Экспорт из установленной игры запускается кнопкой. Повторите после проверки файлов Steam.</p>
     <select id="asset-weapon" aria-label="Оружие DEM"></select>
     <button id="asset-check">Проверить VPK</button> <button id="asset-pov">Извлечь POV</button>
@@ -179,6 +193,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     <small>Звук по событиям DEM. Вариант записи, поверхность и акустика неизвестны. В старых повторах шаги неотличимы от прочих шумов.</small>
     <div id="asset-info" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#ffaa55"></div>
   </fieldset>
+  <button id="plan-stop" hidden>Остановить после текущей позиции</button>
   <button id="reset-profile">Начать новый замер</button>
 </dialog>
 <dialog id="lines">

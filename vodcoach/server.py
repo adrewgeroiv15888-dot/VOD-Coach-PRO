@@ -925,9 +925,14 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     def _plan_item(cache, kind, key):
         item = {"kind": kind, "key": key, "status": "unsupported", "selectable": False, "detail": ""}
         if kind == "pov" and key not in vm.WEAPONS:
-            item["detail"] = ("Клипы есть в индексе, путь модели неизвестен" if key in vm.CLIP_ONLY
-                              else "Нет подтверждённого комплекта POV")
+            item["detail"] = (
+                "Клипы есть в индексе, путь модели неизвестен"
+                if key in vm.CLIP_ONLY
+                else "Нет подтверждённого комплекта POV"
+            )
             return item
+        if kind == "effect" and key == "unknownshot":
+            return {**item, "status": "unknown", "detail": "Нет подтверждённого оружия в момент выстрела"}
         if kind == "effect" and key not in vm.EFFECTS:
             item["detail"] = "Нет подходящего эффекта в каталоге"
             return item
@@ -941,41 +946,68 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             current = vm.revision(dirs["data"], cache, tag)
             manifest = vm.read_manifest(current, key)
             missing = manifest["missing"]
-            return {**item, "status": "partial" if missing or key in vm.LIMITS else "ready",
-                    "selectable": bool(missing) and key != "aug",
-                    "detail": " · ".join(filter(None, [", ".join(manifest["clips"]),
-                               "нет " + ", ".join(missing) if missing else "", vm.LIMITS.get(key)]))}
+            return {
+                **item,
+                "status": "partial" if missing or key in vm.LIMITS else "ready",
+                "selectable": bool(missing) and key != "aug",
+                "detail": " · ".join(
+                    filter(
+                        None,
+                        [
+                            ", ".join(manifest["clips"]),
+                            "нет " + ", ".join(missing) if missing else "",
+                            vm.LIMITS.get(key),
+                        ],
+                    )
+                ),
+            }
         except ASSET_ERRORS:
             if kind == "pov" and key == "aug":
                 return {**item, "detail": "AUG · путь основной модели не подтверждён"}
-            files = [tag+".current", tag+".v2.json"] if tag else [key+".wav"]
+            files = [tag + ".current", tag + ".v2.json"] if tag else [key + ".wav"]
             invalid = any((cache / f).exists() or (cache / f).is_symlink() for f in files)
-            detail = vm.LIMITS.get(key,"") if tag else ""
-            return {**item, "status": "invalid" if invalid else "missing", "selectable": True,
-                    "detail": (" · ".join(filter(None,[", ".join(vm.actions(key)),detail])) if tag else "PCM WAV")}
+            detail = vm.LIMITS.get(key, "") if tag else ""
+            return {
+                **item,
+                "status": "invalid" if invalid else "missing",
+                "selectable": True,
+                "detail": (
+                    " · ".join(filter(None, [", ".join(vm.actions(key)), detail])) if tag else "PCM WAV"
+                ),
+            }
+
+    plan_gate = threading.Lock()
 
     @app.post("/api/3d-viewer/asset-plan")
     def asset_plan(req: PlanReq):
-        if len(req.weapons)+len(req.effects)>96 or any(not re.fullmatch(r"[a-zA-Z0-9 ._+-]{1,64}",v)
-                                                       for v in req.weapons+req.effects):
-            raise HTTPException(400,"Недопустимый список ресурсов")
+        if len(req.weapons) + len(req.effects) > 96 or any(
+            not re.fullmatch(r"[a-zA-Z0-9 ._+-]{1,64}", v) for v in req.weapons + req.effects
+        ):
+            raise HTTPException(400, "Недопустимый список ресурсов")
         try:
             _, cache, _ = _local_assets(req, readonly=True)
-        except (HTTPException,OSError):
+        except (HTTPException, OSError):
             cache = None
-        items = []
-        for kind, group in (("pov",req.weapons), ("effect",req.effects)):
-            unique = {}
-            for value in group:
-                key = vm.canonical(value) if kind == "pov" else value
-                unique.setdefault(key, []).append(value)
-            for key, names in unique.items():
-                items.append({**_plan_item(cache, kind, key), "names": names})
-        return {"identity": cache.name if cache else None, "items": items}
+        if not plan_gate.acquire(False):
+            raise HTTPException(409, "Проверка кэша уже выполняется. Обновите план.")
+        try:
+            items = []
+            for kind, group in (("pov", req.weapons), ("effect", req.effects)):
+                unique = {}
+                for value in group:
+                    key = vm.canonical(value) if kind == "pov" else value
+                    unique.setdefault(key, []).append(value)
+                for key, names in unique.items():
+                    items.append({**_plan_item(cache, kind, key), "names": names})
+            return {"identity": cache.name if cache else None, "items": items}
+        finally:
+            plan_gate.release()
 
     def _check_plan(req, pak, cache):
-        if req.identity is not None and (cache.name != req.identity or _export_cache_key(pak) != req.identity):
-            raise HTTPException(409,"Установка CS2 изменилась. Обновите план.")
+        if req.identity is not None and (
+            cache.name != req.identity or _export_cache_key(pak) != req.identity
+        ):
+            raise HTTPException(409, "Установка CS2 изменилась. Обновите план.")
 
     @app.post("/api/3d-viewer/viewmodel")
     def prepare_viewmodel(req: ViewModelReq, inspect_only: bool = False):
@@ -986,37 +1018,45 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         tag = vm.WEAPONS[weapon][1] if weapon in vm.WEAPONS else None
         with source2viewer_lock:
             _check_plan(req, pak, cache)
-            if tag is None:
-                return {"source": vm.inventory(cli,pak,weapon,run_asset), "cached": []}
-            try:
-                current = vm.revision(dirs["data"], cache, tag)
-                result = vm.read_manifest(current, weapon)
-            except ASSET_ERRORS:
-                result = None
-                current = cache
+            current = cache
+            result = None
+            if tag:
+                try:
+                    current = vm.revision(dirs["data"], cache, tag)
+                    result = vm.read_manifest(current, weapon)
+                except ASSET_ERRORS:
+                    pass
             try:
                 if inspect_only:
-                    return {"source": vm.inventory(cli, pak, weapon, run_asset),
-                            "cached": list(result["clips"]) if result else []}
-                if weapon=="aug" and not result:
-                    raise HTTPException(400,"Путь модели AUG не подтверждён")
-                if req.extract and weapon!="aug" and (not result or result["missing"]):
+                    return {
+                        "source": vm.inventory(cli, pak, weapon, run_asset),
+                        "cached": list(result["clips"]) if result else [],
+                    }
+                if weapon == "aug" and not result:
+                    raise HTTPException(400, "Путь модели AUG не подтверждён")
+                if req.extract and weapon != "aug" and (not result or result["missing"]):
                     cache.mkdir(parents=True, exist_ok=True)
                     with tempfile.TemporaryDirectory(dir=cache) as tmp:
                         stage = Path(tmp) / "export"
-                        budget = asset_limits.ExportBudget(cache, Path(tmp), asset_limits.MODEL_BYTES, external_process_shutdown_event)
+                        budget = asset_limits.ExportBudget(
+                            cache, Path(tmp), asset_limits.MODEL_BYTES, external_process_shutdown_event
+                        )
                         fresh = vm.prepare(weapon, pak, stage, cli, partial(run_asset, check=budget.check))
                         budget.finish()
                         if result and not set(fresh["clips"]) > set(result["clips"]):
                             raise ValueError("Нет новых совместимых клипов. Прежняя модель сохранена")
-                        _check_plan(req,pak,cache)
+                        _check_plan(req, pak, cache)
                         current = vm.publish(cache, stage, tag)
                         result = fresh
                 if not result:
                     raise HTTPException(404, "Нет проверенного кэша. Откройте настройки 3D → Ресурсы CS2")
                 if req.identity is not None:
-                    return _plan_item(cache,"pov",weapon)
-                return {**result, "limitation": vm.LIMITS.get(weapon,""), "base": f"/api/3d-viewer/agents/{current.name}/"}
+                    return _plan_item(cache, "pov", weapon)
+                return {
+                    **result,
+                    "limitation": vm.LIMITS.get(weapon, ""),
+                    "base": f"/api/3d-viewer/agents/{current.name}/",
+                }
             except ValueError as exc:
                 raise HTTPException(422, str(exc)[:180]) from exc
             except ASSET_ERRORS as exc:
@@ -1057,12 +1097,14 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         pak, cache, cli = _local_assets(req, readonly=req.identity is not None)
         try:
             with source2viewer_lock:
-                _check_plan(req,pak,cache)
+                _check_plan(req, pak, cache)
                 cache.mkdir(parents=True, exist_ok=True)
-                sample = vm.sound_sample(req.weapon, pak, cache, cli, run_asset, external_process_shutdown_event)
+                sample = vm.sound_sample(
+                    req.weapon, pak, cache, cli, run_asset, external_process_shutdown_event
+                )
                 if req.identity is not None:
-                    _check_plan(req,pak,cache)
-                    return _plan_item(cache,"effect",req.weapon)
+                    _check_plan(req, pak, cache)
+                    return _plan_item(cache, "effect", req.weapon)
             return FileResponse(sample, media_type="audio/wav", headers={"Cache-Control": "no-store"})
         except ValueError as exc:
             raise HTTPException(422, str(exc)[:180]) from exc

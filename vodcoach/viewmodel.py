@@ -94,36 +94,52 @@ LIMITS = {
 }
 # Clip directories alone cannot establish geometry or attachment compatibility.
 CLIP_ONLY = {
-    "c4": ("equipment/c4","c4"),
-    "he grenade": ("grenade/grenade_hegrenade","hegrenade"),
-    "flashbang": ("grenade/grenade_flashbang","flashbang"),
-    "incendiary grenade": ("grenade/grenade_incendiary","incendiary"),
-    "molotov": ("grenade/grenade_molotov","molotov"),
+    "c4": ("equipment/c4", "c4"),
+    "he grenade": ("grenade/grenade_hegrenade", "hegrenade"),
+    "flashbang": ("grenade/grenade_flashbang", "flashbang"),
+    "incendiary grenade": ("grenade/grenade_incendiary", "incendiary"),
+    "molotov": ("grenade/grenade_molotov", "molotov"),
 }
 ALIASES = {
-    "m4a1": "m4a1-s", "m4a1_silencer":"m4a1-s", "usp_silencer":"usp-s",
-    "elite":"dual berettas", "taser":"zeus x27", "zeus":"zeus x27",
-    "he":"he grenade", "hegrenade":"he grenade", "flash":"flashbang",
-    "incgrenade":"incendiary grenade", "incendiary":"incendiary grenade",
-    "decoy":"decoy grenade", "smoke":"smoke grenade", "smokegrenade":"smoke grenade",
-    "deagle":"desert eagle", "ak47":"ak-47", "glock":"glock-18",
-    "galilar":"galil ar", "ssg08":"ssg 08", "fiveseven":"five-seven",
-    "mac10":"mac-10", "mag7":"mag-7", "tec9":"tec-9", "scar20":"scar-20",
+    "m4a1": "m4a1-s",
+    "m4a1_silencer": "m4a1-s",
+    "usp_silencer": "usp-s",
+    "elite": "dual berettas",
+    "taser": "zeus x27",
+    "zeus": "zeus x27",
+    "he": "he grenade",
+    "hegrenade": "he grenade",
+    "flash": "flashbang",
+    "incgrenade": "incendiary grenade",
+    "incendiary": "incendiary grenade",
+    "decoy": "decoy grenade",
+    "smoke": "smoke grenade",
+    "smokegrenade": "smoke grenade",
+    "deagle": "desert eagle",
+    "ak47": "ak-47",
+    "glock": "glock-18",
+    "galilar": "galil ar",
+    "ssg08": "ssg 08",
+    "fiveseven": "five-seven",
+    "mac10": "mac-10",
+    "mag7": "mag-7",
+    "tec9": "tec-9",
+    "scar20": "scar-20",
 }
 
 
 def canonical(value):
-    name=value.strip().lower().removeprefix("weapon_")
-    return ALIASES.get(name,name)
+    name = value.strip().lower().removeprefix("weapon_")
+    return ALIASES.get(name, name)
 
 
-def clip_path(weapon,action):
+def clip_path(weapon, action):
     if weapon in CLIP_ONLY:
-        anim,suffix=CLIP_ONLY[weapon]
+        anim, suffix = CLIP_ONLY[weapon]
     else:
-        anim,suffix=WEAPONS[weapon][2:]
-    if weapon=="g3sg1" and action=="idle":
-        action="idle1"
+        anim, suffix = WEAPONS[weapon][2:]
+    if weapon == "g3sg1" and action == "idle":
+        action = "idle1"
     return f"animation/anims/viewmodel/{anim}/{action}_{suffix}.vnmclip_c"
 
 
@@ -281,13 +297,13 @@ def geometry(folder, name):
 
 
 def actions(weapon):
-    if weapon in CLIP_ONLY or weapon in ("knife","smoke grenade"):
-        return ("idle","draw")
-    if weapon=="zeus x27":
-        return ("idle","draw","shoot1")
-    if weapon=="dual berettas":
-        return ("idle","draw","reload")
-    return ("idle","draw","shoot1","reload")
+    if weapon in CLIP_ONLY or weapon in ("knife", "smoke grenade"):
+        return ("idle", "draw")
+    if weapon == "zeus x27":
+        return ("idle", "draw", "shoot1")
+    if weapon == "dual berettas":
+        return ("idle", "draw", "reload")
+    return ("idle", "draw", "shoot1", "reload")
 
 
 def read_manifest(cache, weapon):
@@ -366,18 +382,22 @@ def vpk_entries(cli, pak, paths, run):
 
 
 def inventory(cli, pak, weapon, run):
-    paths = {"руки": "weapons/models/shared/arms/weapon_arms.vmdl_c",
-             "скелет": "animation/skeletons/characters/viewmodel.vnmskel_c"}
-    if weapon not in CLIP_ONLY and weapon!="aug":
-        folder,model=WEAPONS[weapon][:2]
-        paths["модель"]=f"weapons/models/{folder}/weapon_{model}.vmdl_c"
+    paths = {
+        "руки": "weapons/models/shared/arms/weapon_arms.vmdl_c",
+        "скелет": "animation/skeletons/characters/viewmodel.vnmskel_c",
+    }
+    if weapon not in CLIP_ONLY and weapon != "aug":
+        folder, model = WEAPONS[weapon][:2]
+        paths["модель"] = f"weapons/models/{folder}/weapon_{model}.vmdl_c"
     for action in actions(weapon):
-        paths[action] = clip_path(weapon,action)
+        paths[action] = clip_path(weapon, action)
     entries = vpk_entries(cli, pak, paths.values(), run)
-    found = {name: "файл" if (pak.parent / path).is_file() else "VPK" if path in entries else "не найден"
-             for name, path in paths.items()}
+    found = {
+        name: "файл" if (pak.parent / path).is_file() else "VPK" if path in entries else "не найден"
+        for name, path in paths.items()
+    }
     if "модель" not in paths:
-        found["модель"]="путь не подтверждён"
+        found["модель"] = "путь не подтверждён"
     return found
 
 

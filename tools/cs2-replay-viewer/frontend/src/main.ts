@@ -1,5 +1,6 @@
+import {assetPanel} from './asset-plan';
 import { AssetActions } from '$lib/replay/asset-actions';
-import { resetSoundCursor, EffectCache, eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
+import { replayEffects, resetSoundCursor, EffectCache, eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov } from './pov';
@@ -132,7 +133,7 @@ async function postJson<T>(url: string, body: unknown, lifetime?: AbortSignal): 
     try { const payload = await response.json(); detail = payload.detail || detail; } catch {}
     if (response.headers.get('X-Map-Error') === 'game-path') throw new MissingGamePath(detail);
     if (response.status >= 500) throw new Error('Ошибка сервера ' + response.status + ': ' + detail);
-    throw new Error(detail);
+    throw Object.assign(new Error(detail),{status:response.status});
   }
   return response.json() as Promise<T>;
 }
@@ -525,6 +526,7 @@ function setRound(roundNumber: number) {
 
 async function loadReplay(demoPath: string, matchId = '') {
   const lifetime = actions.reset();
+  plan.reset();
   controls.disabled = true;
   assetInfo.textContent = assetStatus = '';
   assetPath = undefined;
@@ -740,6 +742,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     assetStatus = [...scene.assetReport, cacheInfo, status.textContent].filter(Boolean).join(" · ");
     status.textContent = assetStatus;
     controls.disabled = false;
+    if(graphics.open)refreshPlan();
     renderModeButton.disabled = false;
   } catch (error) {
     if (lifetime.aborted) return;
@@ -888,15 +891,7 @@ function assetChoices() {
   const weapons = new Set<string>();
   for (const f of replay.frames) if (f.weapon && f.isAlive) weapons.add(f.weapon);
   weaponChoice.replaceChildren(...[...weapons].sort().map(w=>new Option(w,w)));
-  const effects = new Map<string,string>();
-  for (const e of audioCues) {
-    if (e.kind === 'step') effects.set('step','Шаг · вариант поверхности неизвестен');
-    if (e.effect) effects.set(e.effect,'Граната · '+e.effect);
-    if (e.kind === 'shot' && e.player) {
-      const w = observedWeapon(e);
-      if (w) effects.set(effectKey(w),'Выстрел · '+w);
-    }
-  }
+  const effects = replayEffects(audioCues,observedWeapon);
   effectChoice.replaceChildren(...[...effects].map(([key,label])=>new Option(label,key)));
 }
 function observedWeapon(e: AudioCue) {
@@ -909,7 +904,10 @@ const controls = $<HTMLFieldSetElement>('asset-controls');
 function localAction(id: string, title: string, task: (signal:AbortSignal) => Promise<string>) {
   $(id).onclick = () => {
     if (controls.disabled) return;
-    return actions.run(title,task,text=>assetInfo.textContent=text,busy=>controls.disabled=busy);
+    const signal=actions.signal;
+    return actions.run(title,task,text=>assetInfo.textContent=text,busy=>controls.disabled=busy).then(()=>{
+      if(!signal.aborted && (id==='asset-pov'||id==='asset-sound') && graphics.open)refreshPlan();
+    });
   };
 }
 const assetBody = () => ({map_name:replay?.header?.mapName,game_path:assetPath});
@@ -954,6 +952,28 @@ localAction('asset-sound','Проверка и распаковка эффект
 });
 
 const graphics = $('graphics-panel') as HTMLDialogElement;
+const plan = assetPanel(document,postJson,w=>scene.viewModel.retry(w));
+function refreshPlan(){
+  if(!replay||controls.disabled)return;
+  assetChoices();
+  const valid=(key:string)=>/^[a-zA-Z0-9 ._+-]{1,64}$/.test(key);
+  const weapons=Array.from(weaponChoice.options,o=>valid(o.value)?o.value:"unknown");
+  const effects=new Map(Array.from(effectChoice.options,o=>[o.value,o.text] as const).filter(([k])=>valid(k)));
+  for(const cue of audioCues){
+    if(cue.kind==='shot'&&!observedWeapon(cue))effects.set('unknownshot','Выстрел · предмет неизвестен');
+    if(cue.kind==='bomb')effects.set('bomb','Событие C4');
+    if(cue.kind==='reload')effects.set('reload','Перезарядка');
+  }
+  void plan.refresh(assetBody(),weapons,effects,actions.signal);
+}
+$('plan-refresh').onclick=refreshPlan;
+localAction('plan-start','Подготовка очереди',async signal=>{
+  const result=await plan.run(assetBody(),signal);
+  signal.throwIfAborted();
+  if(result.sound && audioEnabled)await restoreEffects();
+  signal.throwIfAborted();
+  return $('plan-summary').textContent||'Очередь завершена';
+});
 const quality = $('quality') as HTMLSelectElement;
 function showCounters() {
   $('graphics-info').textContent = scene.diagnostics() + '\n' + scene.agentCoverage() + '\n\n' +
@@ -967,6 +987,7 @@ $('graphics').onclick = () => {
   const current = selectedPlayer && latestFrameAt(framesByPlayer.get(selectedPlayer)||[],currentTick);
   if(current && current.weapon) weaponChoice.value = current.weapon;
   graphics.showModal();
+  refreshPlan();
 };
 $('reset-profile').onclick = () => { scene.profile.reset(); showCounters(); };
 quality.onchange = () => {
