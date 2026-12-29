@@ -53,6 +53,12 @@ export function paintPov(name: string, player: PlayerFrame | null | undefined,
   const items = player.utilities.filter(item => item && !/kevlar|kit/i.test(item));
   if (player.weapon && !items.includes(player.weapon)) items.unshift(player.weapon);
   updateMarkup(el('pov-kit'), items.map(item => icon(item,item)).join(''));
+  paintRadar(name,player,frames,nickname,refresh);
+}
+
+export function paintRadar(name:string, player:PlayerFrame, frames:Iterable<PlayerFrame|null|undefined>,
+  nickname:string|undefined, refresh:()=>void){
+  if(!focused || mode.value!=='game')return;
   const lower = lowerFloor(name, player.z);
   const floor = name === 'de_nuke' ? (lower ? ' · Нижний' : ' · Верхний') : '';
   el('radar-label').textContent = (nickname || 'Без имени') + floor + ' · ↑ взгляд';

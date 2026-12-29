@@ -16,5 +16,5 @@ export function smokeActive(nade: NadeEvent, tick: number, roundStart: number): 
 export function smokeEnvelope(age: number) {
   const bloom = Math.max(0, Math.min(1, age * 10));
   const fade = Math.max(0, Math.min(1, (1 - age) * 10));
-  return { opacity: .48 * bloom * fade, scale: .25 + .75 * bloom };
+  return { opacity: .91 * bloom * fade, scale: .25 + .75 * bloom };
 }

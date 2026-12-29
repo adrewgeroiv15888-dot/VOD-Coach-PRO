@@ -698,7 +698,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                     check=partial(voice_cache.check_stage, stage, stop),
                 )
                 if completed.returncode != 0:
-                    raise HTTPException(422, "Не удалось извлечь голоса из демки.")
+                    raise HTTPException(422, f"csgove.exe · split-full · код {completed.returncode}. Проверьте совместимость модуля с DEM.")
                 return response_for(voice_cache.publish(stage, root, stop))
         except DemoSizeLimitError as exc:
             raise HTTPException(413, str(exc)) from exc

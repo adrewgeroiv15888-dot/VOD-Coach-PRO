@@ -99,3 +99,17 @@ test('A → B → A discards a late result without starting more exports or disa
   assert.equal(ui.calls.length,1);
   assert.ok(!ui.nodes['plan-start'].disabled);
 });
+
+test('automatic local plan skips cached, goes beyond manual batch, stops between items',async()=>{
+  const ui=setup(success);
+  await ui.refresh(['cached','step',...Array.from({length:54},(_,i)=>'gun'+i)]);
+  const result=await ui.panel.run({},ui.actions.signal,true);
+  assert.equal(result.sound,true);
+  assert.equal(ui.calls.length,48);
+  assert.equal(ui.calls[0].weapon,'step');
+  assert.equal(ui.calls.some(x=>x.weapon==='cached'),false);
+  const stop=setup(body=>{stop.nodes['plan-stop'].onclick();return success(body)});
+  await stop.refresh(['a','b']);
+  await stop.panel.run({},stop.actions.signal,true);
+  assert.equal(stop.calls.length,1);
+});

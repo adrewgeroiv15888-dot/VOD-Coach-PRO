@@ -54,3 +54,12 @@ test('no expiry from defaults, no inferred win, overlap uses new round, no cross
   assert.equal(hudTimeline([round],[],64)(4900).clock.phase,'play');
   assert.equal(hudTimeline([],events,64)(4900).clock.phase,'unknown');
 });
+
+import {matchClock} from '../src/lib/replay/hud-clock.ts';
+test('only live presentation estimates regulation time, never an outcome',()=>{
+  const at=hudTimeline([{...round,endTick:9000}],[],50);
+  assert.equal(matchClock(at(60).clock).time,'≈1:55');
+  assert.equal(matchClock(at(60+115*50).clock).time,'+01:55');
+  const planted=hudTimeline([round],events,50)(250).clock;
+  assert.equal(matchClock(planted),planted);
+});

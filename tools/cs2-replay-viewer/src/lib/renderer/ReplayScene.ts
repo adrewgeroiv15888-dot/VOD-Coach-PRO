@@ -268,6 +268,7 @@ export class ReplayScene {
   private mapRoot: Group | null = null;
   private physicsRoot: Group | null = null;
   private analysisMode = false;
+  teamTags = false;
   private showAnalysisOverlays = false;
   private readonly analysisMaterials = new Map<Material, MeshBasicMaterial>();
   private looking = false;
@@ -1226,6 +1227,9 @@ export class ReplayScene {
     if (!this.replay) return;
     const tickRate = this.replay.header?.tickRate || 64;
     const round = this.replay.rounds.find(r => this.tick >= r.startTick && this.tick <= r.endTick);
+    const pov = this.teamTags && this.cameraMode==='player' && this.selectedPlayer && round
+      ? frameAt(this.frames.get(this.selectedPlayer)??[],this.tick,tickRate,round.startTick,round.endTick)?.[0]
+      : undefined;
     for (const [steamId, visual] of this.playerVisuals) {
       const samples = this.frames.get(steamId) ?? [];
       const match = frameAt(samples, this.tick, tickRate, round?.startTick, round?.endTick);
@@ -1297,7 +1301,8 @@ export class ReplayScene {
         }else visual.body.rotation.z=Math.PI/2;
       }
       visual.alive = alive;
-      const showLabels = !ownView && this.showAnalysisOverlays;
+      const teammate = !ownView && pov?.isAlive && (pov.team===2||pov.team===3) && a.team===pov.team;
+      const showLabels = !ownView && (this.showAnalysisOverlays || Boolean(teammate));
       visual.healthBar.visible = alive && showLabels;
       visual.nameLabel.visible = alive && showLabels;
       visual.weaponLabel.visible = alive && showLabels && Boolean(a.weapon);
@@ -1312,7 +1317,7 @@ export class ReplayScene {
         continue;
       }
 
-      const health = Math.max(0, Math.min(100, Math.round(a.health + (b.health - a.health) * alpha)));
+      const health = Math.max(0, Math.min(100, a.health));
       const healthRatio = health / 100;
       visual.healthFill.scale.x = Math.max(0.001, healthRatio);
       visual.healthFill.position.x = -(1.16 * (1 - healthRatio)) / 2;
@@ -1327,7 +1332,7 @@ export class ReplayScene {
       visual.inventory.position.y += PLAYER_INVENTORY_OFFSET;
       this.setPlayerLabel(
         visual.nameLabel,
-        player?.name ?? visual.body.name,
+        teammate ? (player?.name || 'Союзник')+' · '+a.health+'%' : player?.name ?? visual.body.name,
         team === 3 ? '#62aef7' : '#e7a451',
         PLAYER_NAME_LABEL_HEIGHT,
         '700'
@@ -1996,7 +2001,9 @@ export class ReplayScene {
     if (!context) throw new Error('Canvas 2D context is unavailable for replay effects');
     context.clearRect(0, 0, 256, 256);
     if (kind === 'smoke') {
-      // Layered soft alpha clouds approximate the diffuse edge of a CS2 smoke plume.
+      // Spherical UVs wrap. Leave no transparent seam through the cloud.
+      context.fillStyle = '#90969d';
+      context.fillRect(0,0,256,256);
       for (let index = 0; index < 22; index++) {
         const angle = index * 2.399963;
         const radius = 18 + (index % 5) * 19;
@@ -2057,7 +2064,7 @@ export class ReplayScene {
       color: isSmoke ? 0xc3c9cf : isFire ? 0xffffff : UTILITY_COLORS[nade.nadeType],
       map: isSmoke ? this.utilityEffectTexture('smoke') : isFire ? this.utilityEffectTexture('fire') : null,
       transparent: isSmoke || isFire || nade.nadeType === 'flashbang' || nade.nadeType === 'hegrenade',
-      opacity: isSmoke ? 0.48 : isFire ? 0.92 : 0.72,
+      opacity: isSmoke ? 0 : isFire ? 0.92 : 0.72,
       depthWrite: false,
       side: DoubleSide,
       blending: NormalBlending
@@ -2067,6 +2074,18 @@ export class ReplayScene {
       : new CircleGeometry(radius, 64);
     const effect = new Mesh(geometry, material);
     if (!isSmoke) effect.rotation.x = -Math.PI / 2;
+    if (isFire) {
+      // Only a detonation centre is known. Crossed sheets suggest height,
+      // not a reconstruction of burning cells or a damage boundary.
+      const sheet = new PlaneGeometry(radius * 1.4, radius * .55);
+      for (const angle of [0, Math.PI/2]) {
+        const flame = new Mesh(sheet,material);
+        flame.rotation.set(Math.PI/2,angle,0);
+        flame.position.z=radius*.275;
+        flame.renderOrder=3;
+        effect.add(flame);
+      }
+    }
     effect.renderOrder = 3;
     effect.castShadow = false;
     effect.receiveShadow = false;

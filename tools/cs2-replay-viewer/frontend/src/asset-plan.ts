@@ -66,9 +66,18 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     stop.disabled=true;
     summary.textContent='Остановка после текущей позиции…';
   };
-  async function run(body:object, signal:AbortSignal){
-    const id=generation, key=identity, tasks=selected();
-    if(!key||!tasks.length||tasks.length>limit)throw Error('Выберите от 1 до 6 позиций');
+  async function run(body:object, signal:AbortSignal, automatic=false){
+    const id=generation, key=identity, tasks=automatic
+      ? entries.filter(e=>e.item.selectable && e.item.status==='missing').slice(0,48)
+      : selected();
+    if(automatic){
+      if(!key)throw Error(summary.textContent||'Нет проверенной установки CS2');
+      if(!tasks.length){
+        summary.textContent='Нет новых доступных позиций. Проверьте неполные ресурсы в диагностике.';
+        return {sound:false};
+      }
+    }
+    if(!key||!tasks.length||tasks.length>(automatic?48:limit))throw Error('Выберите от 1 до 6 позиций');
     stopping=false;
     stop.hidden=false;stop.disabled=false;
     let done=0, failed=0, sound=false;
@@ -96,6 +105,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
           if(stale())break;
           failed++;
           e.text.textContent='Ошибка · '+(error instanceof Error?error.message:String(error));
+          if(automatic && failed>=3)stopping=true;
           if((error as {status?:number}).status===409){identity=null;stopping=true}
         }
       }
@@ -104,7 +114,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         stop.hidden=true;
         preview();
         summary.textContent=(identity?(stopping?'Остановлено. ':''):'Обновите план. ')+
-          'Подготовлено: '+done+' · ошибок: '+failed+' · осталось: '+(tasks.length-done-failed)+
+          'Подготовлено: '+done+' · ошибок: '+failed+' · осталось: '+(automatic?entries.filter(e=>e.item.status==='missing'&&e.item.selectable).length:tasks.length-done-failed)+
           (selected().length?' · выбрано: '+selected().map(e=>e.label).join(', '):'');
       }
     }

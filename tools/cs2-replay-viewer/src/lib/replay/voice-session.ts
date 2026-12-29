@@ -135,7 +135,7 @@ export function voiceSession(button:HTMLButtonElement, state:()=>State) {
           ready=checkedTracks(s.id,result.tracks);
           label('Включить голоса');
           break;
-        case 'no_voice': label('Дорожек нет');button.disabled=true;break;
+        case 'no_voice': label('Модуль не вернул дорожки','Это не доказывает отсутствие голоса в игре. Проверьте совместимость csgove.exe.');button.disabled=true;break;
         case 'source_missing': label('Нужна исходная DEM · повторить');break;
         case 'extractor_missing':
           label('Нет модуля голосов · повторить','Установите csgove.exe вручную в data/voice-extractor');

@@ -166,7 +166,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
   <script type="module" src="/src/main.ts"></script>
 <dialog id="graphics-panel" style="max-width:min(560px,92vw);color:#e8edf2;background:#11151a;border:1px solid #495463">
   <form method="dialog"><button style="float:right">Закрыть</button></form>
-  <h3>Графика 3D</h3>
+  <h3>Графика 3D</h3><p>Дым и огонь показаны приблизительно. По ним нельзя установить видимость или границы урона. Над союзниками — здоровье и снаряжение кадра, не сумма покупок.</p>
   <label>Разрешение сцены <select id="quality">
     <option value="high">Высокое · исходное</option>
     <option value="balanced">До 1× · для HiDPI</option>
@@ -188,11 +188,14 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     #plan-start:disabled{opacity:.55}
     #plan-stop{position:sticky;bottom:0;background:#743415}
   </style>
-  <fieldset id="asset-controls" style="min-width:0"><legend>Ресурсы CS2 · только локально</legend>
+  <fieldset id="asset-controls" style="min-width:0"><legend>Модели и игровые звуки</legend>
+    <button id="plan-auto">Подготовить для этого повтора</button>
+    <p>Из установленной CS2 · агенты и до 48 недостающих моделей и эффектов по очереди. Общий кэш до 4 ГиБ. Голоса отдельно.</p>
+    <output id="plan-summary" aria-live="polite"></output>
+    <details><summary>Диагностика ресурсов CS2 и ручной выбор</summary>
     <b>План повтора · POV и звуки</b>
     <p>Проверяется только кэш. До 6 позиций по очереди. Модель до 256 МиБ, эффект до 8 МиБ временно. Общий кэш 4 ГиБ. Файлы игры проверяются при извлечении.</p>
     <div id="plan-list"></div>
-    <output id="plan-summary" aria-live="polite"></output>
     <button id="plan-start" disabled>Подготовить выбранные</button> <button id="plan-refresh">Обновить план</button>
     <p>Выберите ресурс этой DEM. Экспорт из установленной игры запускается кнопкой. Повторите после проверки файлов Steam.</p>
     <select id="asset-weapon" aria-label="Оружие DEM"></select>
@@ -200,6 +203,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     <button id="asset-agents">Извлечь CT/T</button>
     <p><select id="asset-effect" aria-label="Эффект DEM" style="max-width:100%"></select> <button id="asset-sound">Извлечь эффект</button></p>
     <small>Звук по событиям DEM. Вариант записи, поверхность и акустика неизвестны. В старых повторах шаги неотличимы от прочих шумов.</small>
+    </details>
     <div id="asset-info" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#ffaa55"></div>
   </fieldset>
   <button id="plan-stop" hidden>Остановить после текущей позиции</button>

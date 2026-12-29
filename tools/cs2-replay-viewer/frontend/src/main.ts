@@ -6,11 +6,11 @@ import { AssetActions } from '$lib/replay/asset-actions';
 import { replayEffects, resetSoundCursor, EffectCache, eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
-import { layout, paintPov } from './pov';
+import { layout, paintPov, paintRadar } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
 import { voiceSession } from '$lib/replay/voice-session';
 import { replayBody } from '$lib/replay/replay-body';
-import { paintHudClock } from '$lib/replay/hud-clock';
+import { matchClock, paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
 import { hudFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
 import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
@@ -186,12 +186,21 @@ function updateBroadcastHud(force = false) {
   if (!replay) return;
   const rounds = sortedRounds;
   const {round,clock} = scene.hudAt(currentTick);
-  paintHudClock(hudClock,hudPhase,clock);
-  if (!round) { $('hud-round').textContent = 'ROUND —'; return; }
+  paintHudClock(hudClock,hudPhase,matchClock(clock));
+  if (!round) { $('pov-game').hidden=true; $('hud-killfeed').replaceChildren(); $('hud-round').textContent = 'ROUND —'; return; }
 
   const now = performance.now();
   if (!force && activeRound === round.roundNumber && currentTick <= Number(tickInput.max)
-      && now - lastHudUpdate < 80) return;
+      && now - lastHudUpdate < 80) {
+    if(selectedPlayer && $('pov').classList.contains('active') && !$('pov-game').hidden){
+      const sample=(id:bigint)=>hudFrameAt(framesByPlayer.get(id)??[],currentTick,round.startTick,round.endTick,tickRate);
+      const focus=sample(selectedPlayer);
+      if(focus?.isAlive)paintRadar(replay.header?.mapName??'',focus,replay.players.map(p=>sample(p.steamId)),
+        playerNames.get(selectedPlayer),()=>updateBroadcastHud(true));
+      else $('pov-game').hidden=true;
+    }
+    return;
+  }
   lastHudUpdate = now;
   activeRound = round.roundNumber;
   if (roundSelect.value !== String(activeRound)) roundSelect.value = String(activeRound);
@@ -292,7 +301,7 @@ function updateBroadcastHud(force = false) {
 
   const killWindow = Math.floor(tickRate * 7);
   const feed = replay.kills
-    .filter(k => k.tick <= currentTick && currentTick - k.tick <= killWindow)
+    .filter(k => k.tick >= round.startTick && k.tick <= currentTick && currentTick - k.tick <= killWindow)
     .slice(-5).reverse();
   updateMarkup($('hud-killfeed'), feed.map(k => {
     const killer = playerNames.get(k.killerSteamId) || 'Игрок';
@@ -472,6 +481,7 @@ function setTick(value: number, fromClock = false) {
 
 function setCamera(mode: 'free' | 'follow' | 'player') {
   if (!selectedPlayer && mode !== 'free') return;
+  scene.teamTags=$<HTMLSelectElement>('pov-layout').value==='game';
   scene.setCamera(mode, mode === 'free' ? null : selectedPlayer);
   $('free').classList.toggle('active', mode === 'free');
   $('follow').classList.toggle('active', mode === 'follow');
@@ -480,6 +490,8 @@ function setCamera(mode: 'free' | 'follow' | 'player') {
   updateBroadcastHud(true);
   canvas.focus();
 }
+
+$('pov-layout').addEventListener('change',()=>setCamera('player'));
 
 for(const panel of [$('hud-ct-list'),$('hud-t-list')]){
   function pick(e:Event){
@@ -924,18 +936,18 @@ localAction('asset-pov','Экспорт модели, рук и клипов',as
   scene.viewModel.retry(weapon);
   return weapon+' · кэш: '+Object.keys(r.clips).join(', ')+(r.missing.length?' · не извлечено: '+r.missing.join(', '):'');
 });
-localAction('asset-agents','Экспорт CT/T',async signal=>{
+async function prepareAgents(signal:AbortSignal){
   const result = await postJson<{models:{ct?:string;t?:string};warnings:string[]}>('/api/3d-viewer/agents',
     {...assetBody(),extract:true},signal);
   signal.throwIfAborted();
   if (!result.models.ct && !result.models.t) throw Error(result.warnings.join(' · ') || 'Нет моделей CT/T');
   const loaded = await scene.loadPlayerModels(result.models.ct||null,result.models.t||null,signal,true);
   signal.throwIfAborted();
-  showCounters();
   assetStatus = scene.agentCoverage().replace('\n',' · ') + ' · ' + result.warnings.join(' · ');
   status.textContent = assetStatus;
   return 'CT '+(loaded.ct?'загружена':'недоступна')+' · T '+(loaded.t?'загружена':'недоступна')+' · '+result.warnings.join(' · ');
-});
+}
+localAction('asset-agents','Экспорт CT/T',prepareAgents);
 localAction('asset-sound','Проверка и распаковка эффекта',async signal=>{
   const key = effectChoice.value;
   if (!key) throw Error('Нет подходящих событий DEM');
@@ -954,6 +966,9 @@ const graphics = $('graphics-panel') as HTMLDialogElement;
 const plan = assetPanel(document,postJson,w=>scene.viewModel.retry(w));
 function refreshPlan(){
   if(!replay||controls.disabled)return;
+  return readPlan(actions.signal);
+}
+function readPlan(signal:AbortSignal){
   assetChoices();
   const valid=(key:string)=>/^[a-zA-Z0-9 ._+-]{1,64}$/.test(key);
   const weapons=Array.from(weaponChoice.options,o=>valid(o.value)?o.value:"unknown");
@@ -963,9 +978,30 @@ function refreshPlan(){
     if(cue.kind==='bomb')effects.set('bomb','Событие C4');
     if(cue.kind==='reload')effects.set('reload','Перезарядка');
   }
-  void plan.refresh(assetBody(),weapons,effects,actions.signal);
+  return plan.refresh(assetBody(),weapons,effects,signal);
 }
 $('plan-refresh').onclick=refreshPlan;
+localAction('plan-auto','Подготовка CS2',async signal=>{
+  if(!replay)throw Error('Сначала откройте повтор');
+  const body=assetBody();
+  let agents='';
+  try {
+    const cached=await postJson<{models:{ct?:string;t?:string}}>('/api/3d-viewer/agents',body,signal);
+    signal.throwIfAborted();
+    agents=cached.models.ct && cached.models.t?'CT/T в кэше':await prepareAgents(signal);
+  } catch(error) {
+    signal.throwIfAborted();
+    agents='Агенты · '+String(error);
+  }
+  signal.throwIfAborted();
+  await readPlan(signal);
+  signal.throwIfAborted();
+  const result=await plan.run(body,signal,true);
+  signal.throwIfAborted();
+  if(result.sound && audioEnabled)await restoreEffects();
+  signal.throwIfAborted();
+  return agents+' · '+$('plan-summary').textContent;
+});
 localAction('plan-start','Подготовка очереди',async signal=>{
   const result=await plan.run(assetBody(),signal);
   signal.throwIfAborted();

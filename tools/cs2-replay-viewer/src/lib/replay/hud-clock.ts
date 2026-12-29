@@ -100,3 +100,10 @@ export function paintHudClock(clock:HTMLElement, label:HTMLElement, value:Return
   const since=value.phase==='planted'||value.phase==='defusing'?'после установки C4':'после окончания заморозки';
   clock.setAttribute('aria-label',value.label+(value.time.startsWith('+')?' · '+value.time+' '+since:''));
 }
+
+// No mp_roundtime_defuse provenance in this PB. Never infer round end.
+export function matchClock(value:ReturnType<typeof display>){
+  if(value.phase!=='play'||!/^\+\d\d:\d\d$/.test(value.time))return value;
+  const left=115-60*Number(value.time.slice(1,3))-Number(value.time.slice(4));
+  return left>0?{...value,label:'Оценка · 1:55',time:'≈'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')}:value;
+}
