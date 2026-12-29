@@ -115,12 +115,12 @@ class Map3DReq(BaseModel):
 
 
 class AssetReq(Map3DReq):
+    identity: str | None = None
     extract: StrictBool = False
 
 
 class ViewModelReq(AssetReq):
     weapon: str
-    identity: str | None = None
 
 
 class PlanReq(Map3DReq):
@@ -329,7 +329,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
 
     @app.exception_handler(asset_limits.AssetLimit)
     async def asset_limit_error(request, exc):
-        return JSONResponse(status_code=422, content={"detail": str(exc)})
+        return JSONResponse(status_code=422, content={"detail": str(exc)}, headers={"X-Asset-Limit": "1"})
 
     @app.exception_handler(Exception)
     async def unhandled(request, exc):
@@ -1029,6 +1029,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             raise HTTPException(400, "Укажите локальную установку CS2")
         if readonly:
             path = req.game_path or settings.get().get("cs2_game_path", "")
+            if not path:
+                detected = installed_map_root(name, "", "")
+                path = str(detected) if detected else ""
             if not path or path.startswith(("//", "\\\\")):
                 raise HTTPException(409, "Не определена локальная установка CS2")
             root = Path(path).expanduser().resolve()
@@ -1235,7 +1238,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             raise HTTPException(422, "Нет совместимого PCM WAV или экспорт прерван") from exc
 
     def _prepare_3d_agents(req: AssetReq):
-        pak, cache, extractor = _local_assets(req)
+        pak, cache, extractor = _local_assets(req, readonly=req.identity is not None)
+        _check_plan(req, pak, cache)
+        if req.extract:
+            cache.mkdir(parents=True, exist_ok=True)
 
         def glb_has_meshes(asset: Path) -> bool:
             try:
@@ -1370,6 +1376,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                         warnings.append(side.upper() + " · дополнительных совместимых клипов нет")
                         continue
                     budget.finish()
+                    _check_plan(req, pak, cache)
                     dest = vm.publish(cache, stage, side)
                     available[side] = f"/api/3d-viewer/agents/{dest.name}/{side}.glb"
                     if any("death" in c.lower() for c in clips):

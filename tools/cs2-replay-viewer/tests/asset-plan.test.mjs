@@ -23,7 +23,7 @@ function setup(exportOne){
   const panel=assetPanel(doc,async(url,body)=>{
     if(url.endsWith('/asset-plan'))return {identity:'v4-A',items:body.weapons.map(key=>({
       names:[key],kind:key==='step'?'effect':'pov',key,detail:'',
-      status:key==='cached'?'ready':'missing',selectable:key!=='cached'}))};
+      status:key==='cached'?'ready':key==='partial'?'partial':'missing',selectable:key!=='cached'}))};
     calls.push(body);
     return exportOne(body);
   },w=>retry.push(w));
@@ -105,11 +105,40 @@ test('automatic local plan skips cached, goes beyond manual batch, stops between
   await ui.refresh(['cached','step',...Array.from({length:54},(_,i)=>'gun'+i)]);
   const result=await ui.panel.run({},ui.actions.signal,true);
   assert.equal(result.sound,true);
-  assert.equal(ui.calls.length,48);
+  assert.equal(ui.calls.length,55);
   assert.equal(ui.calls[0].weapon,'step');
   assert.equal(ui.calls.some(x=>x.weapon==='cached'),false);
   const stop=setup(body=>{stop.nodes['plan-stop'].onclick();return success(body)});
   await stop.refresh(['a','b']);
   await stop.panel.run({},stop.actions.signal,true);
   assert.equal(stop.calls.length,1);
+});
+
+test('one consent pins agents, tolerates missing resources and retries partial before SFX',async()=>{
+  const ui=setup(body=>{
+    if(body.weapon.startsWith('bad'))throw Object.assign(Error('missing'),{status:422});
+    return success(body);
+  });
+  await ui.refresh(['bad1','bad2','bad3','bad4','partial','step']);
+  let pinned;
+  await ui.panel.run({},ui.actions.signal,true,async key=>{pinned=key});
+  assert.equal(pinned,'v4-A');
+  assert.deepEqual(ui.retry,['partial']);
+  assert.equal(ui.calls.at(-1).weapon,'step');
+  assert.match(ui.nodes['plan-summary'].textContent,/ошибок: 4/);
+  await ui.refresh(['other']);
+  await ui.panel.run({},ui.actions.signal,true,async()=>ui.nodes['plan-stop'].onclick());
+  assert.equal(ui.calls.length,6);
+  await assert.rejects(ui.panel.run({},ui.actions.signal,true,async()=>{
+    throw Object.assign(Error('changed'),{status:409});
+  }),/changed/);
+  assert.equal(ui.calls.length,6);
+});
+
+test('resource limits stop the automatic queue immediately',async()=>{
+  const ui=setup(()=>{throw Object.assign(Error('limit'),{status:422,limited:true})});
+  await ui.refresh(['first','second']);
+  await ui.panel.run({},ui.actions.signal,true);
+  assert.equal(ui.calls.length,1);
+  assert.match(ui.nodes['plan-summary'].textContent,/Остановлено/);
 });

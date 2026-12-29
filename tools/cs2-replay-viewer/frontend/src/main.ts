@@ -176,8 +176,8 @@ async function postJson<T>(url: string, body: unknown, lifetime?: AbortSignal): 
     let detail = response.statusText;
     try { const payload = await response.json(); detail = payload.detail || detail; } catch {}
     if (response.headers.get('X-Map-Error') === 'game-path') throw new MissingGamePath(detail);
-    if (response.status >= 500) throw new Error('Ошибка сервера ' + response.status + ': ' + detail);
-    throw Object.assign(new Error(detail),{status:response.status});
+    if (response.status >= 500) throw Object.assign(new Error('Ошибка сервера ' + response.status + ': ' + detail),{status:response.status});
+    throw Object.assign(new Error(detail),{status:response.status,limited:response.headers.has('X-Asset-Limit')});
   }
   return response.json() as Promise<T>;
 }
@@ -378,7 +378,7 @@ function restoreEffects(first?:string) {
     if (!response.ok) throw Error();
     return response.json();
   }, data=>audio!.decodeAudioData(data), message=>{
-    soundButton.title = message+' · Новые эффекты извлекаются вручную.';
+    soundButton.title = message+' · Новые эффекты доступны через подготовку CS2.';
     status.textContent = soundButton.title;
   });
 }
@@ -939,9 +939,9 @@ localAction('asset-pov','Экспорт модели, рук и клипов',as
   scene.viewModel.retry(weapon);
   return weapon+' · кэш: '+Object.keys(r.clips).join(', ')+(r.missing.length?' · не извлечено: '+r.missing.join(', '):'');
 });
-async function prepareAgents(signal:AbortSignal){
+async function prepareAgents(signal:AbortSignal,identity?:string){
   const result = await postJson<{models:{ct?:string;t?:string};warnings:string[]}>('/api/3d-viewer/agents',
-    {...assetBody(),extract:true},signal);
+    {...assetBody(),extract:true,identity},signal);
   signal.throwIfAborted();
   if (!result.models.ct && !result.models.t) throw Error(result.warnings.join(' · ') || 'Нет моделей CT/T');
   const loaded = await scene.loadPlayerModels(result.models.ct||null,result.models.t||null,signal,true);
@@ -988,20 +988,15 @@ localAction('plan-auto','Подготовка CS2',async signal=>{
   if(!replay)throw Error('Сначала откройте повтор');
   const body=assetBody();
   let agents='';
-  try {
-    const cached=await postJson<{models:{ct?:string;t?:string}}>('/api/3d-viewer/agents',body,signal);
-    signal.throwIfAborted();
-    agents=cached.models.ct && cached.models.t?'CT/T в кэше':await prepareAgents(signal);
-  } catch(error) {
-    signal.throwIfAborted();
-    agents='Агенты · '+String(error);
-  }
-  signal.throwIfAborted();
   await readPlan(signal);
   signal.throwIfAborted();
-  const result=await plan.run(body,signal,true);
+  await plan.run(body,signal,true,async identity=>{
+    try { agents=await prepareAgents(signal,identity); }
+    catch(error){agents='Агенты · '+String(error);throw error}
+  });
   signal.throwIfAborted();
-  if(result.sound && audioEnabled)await restoreEffects();
+  scene.viewModel.retryMissing();
+  if(audioEnabled)await restoreEffects();
   signal.throwIfAborted();
   return agents+' · '+$('plan-summary').textContent;
 });

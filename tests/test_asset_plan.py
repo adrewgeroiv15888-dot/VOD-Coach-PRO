@@ -112,3 +112,19 @@ def test_read_only_plan_and_pinned_cache(tmp_path, monkeypatch):
         assert c.post(endpoint, json=payload).status_code == 409
         pak.unlink()
         assert c.post(url, json=req).json()["items"][0]["status"] == "unknown"
+
+
+def test_auto_steam_plan_pins_agents_without_export(tmp_path, monkeypatch):
+    body = _game(tmp_path, monkeypatch)
+    root = Path(body["game_path"])
+    monkeypatch.setattr("vodcoach.replay_cache.steam_cs2_candidates", lambda: [root])
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("unexpected CLI"))
+    req = {"map_name": "de_nuke", "game_path": ""}
+    with TestClient(create_app(Store(tmp_path / "db"))) as c:
+        plan = c.post("/api/3d-viewer/asset-plan", json=dict(req, weapons=["AWP"], effects=[]))
+        identity = plan.json()["identity"]
+        pak = root / "game/csgo/pak01_dir.vpk"
+        assert identity == export_cache_key(pak)
+        pak.write_bytes(b"changed installation")
+        r = c.post("/api/3d-viewer/agents", json=dict(req, identity=identity, extract=True))
+        assert r.status_code == 409

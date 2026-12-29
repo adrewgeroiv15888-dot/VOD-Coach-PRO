@@ -109,6 +109,10 @@ export class ViewModel {
     this.rig = this.previous = undefined;
   }
 
+  retryMissing() {
+    if (this.wanted && !this.rig && !this.pending) this.retry(this.wanted);
+  }
+
   retry(weapon: string) {
     if (this.previous?.weapon === weapon) {
       this.release(this.previous.root);

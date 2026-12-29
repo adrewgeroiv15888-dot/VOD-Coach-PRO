@@ -66,27 +66,37 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     stop.disabled=true;
     summary.textContent='Остановка после текущей позиции…';
   };
-  async function run(body:object, signal:AbortSignal, automatic=false){
+  async function run(body:object, signal:AbortSignal, automatic=false, agents?:(key:string)=>Promise<void>){
     const id=generation, key=identity, tasks=automatic
-      ? entries.filter(e=>e.item.selectable && e.item.status==='missing').slice(0,48)
+      ? entries.filter(e=>e.item.selectable && ['missing','partial'].includes(e.item.status))
       : selected();
-    if(automatic){
-      if(!key)throw Error(summary.textContent||'Нет проверенной установки CS2');
-      if(!tasks.length){
-        summary.textContent='Нет новых доступных позиций. Проверьте неполные ресурсы в диагностике.';
-        return {sound:false};
-      }
-    }
-    if(!key||!tasks.length||tasks.length>(automatic?48:limit))throw Error('Выберите от 1 до 6 позиций');
+    if(!key)throw Error('Не найдена установка CS2 или кэш недоступен. Проверьте путь и обновите план. '+summary.textContent);
+    if(automatic ? entries.length>96 : !tasks.length||tasks.length>limit)
+      throw Error(automatic?'План превышает 96 позиций':'Выберите от 1 до 6 позиций');
+    const fatal=(error:unknown)=>{
+      const code=(error as {status?:number})?.status;
+      if(code===409)identity=null;
+      return (error as {limited?:boolean})?.limited||code===409||code===413||code===507||!!code&&code>=500||
+        error instanceof TypeError||error instanceof DOMException;
+    };
     stopping=false;
     stop.hidden=false;stop.disabled=false;
     let done=0, failed=0, sound=false;
     const stale=()=>signal.aborted||id!==generation;
     try {
+      if(automatic && agents && !stale()){
+        summary.textContent='Подготовка агентов CT/T…';
+        try { await agents(key); }
+        catch(error){
+          if(stale()||fatal(error)){stopping=true;throw error}
+          failed++;
+        }
+      }
+      let position=0;
       for(const e of tasks){
         if(stale()||stopping)break;
         const {item}=e;
-        summary.textContent=(done+failed+1)+' / '+tasks.length+' · '+e.label;
+        summary.textContent=(++position)+' / '+tasks.length+' · '+e.label;
         e.text.textContent='Подготовка…';
         try{
           const endpoint=item.kind==='pov'?'viewmodel':'effect';
@@ -105,8 +115,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
           if(stale())break;
           failed++;
           e.text.textContent='Ошибка · '+(error instanceof Error?error.message:String(error));
-          if(automatic && failed>=3)stopping=true;
-          if((error as {status?:number}).status===409){identity=null;stopping=true}
+          if(fatal(error))stopping=true;
         }
       }
     } finally {
@@ -114,7 +123,9 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         stop.hidden=true;
         preview();
         summary.textContent=(identity?(stopping?'Остановлено. ':''):'Обновите план. ')+
-          'Подготовлено: '+done+' · ошибок: '+failed+' · осталось: '+(automatic?entries.filter(e=>e.item.status==='missing'&&e.item.selectable).length:tasks.length-done-failed)+
+          (automatic?Object.entries(states).map(([state,title])=>[title,entries.filter(e=>e.item.status===state).length])
+            .filter(([,n])=>n).map(([title,n])=>title+' '+n).join(' · ')+' · ':'')+
+          'Обработано: '+done+' · ошибок: '+failed+' · осталось: '+(automatic?entries.filter(e=>e.item.status==='missing'&&e.item.selectable).length:tasks.length-done-failed)+
           (selected().length?' · выбрано: '+selected().map(e=>e.label).join(', '):'');
       }
     }
