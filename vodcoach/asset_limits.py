@@ -30,7 +30,8 @@ def _size(root: Path, limit: int, message: str, *, entries_limit=50000, maps=Fal
                 if entries > entries_limit:
                     raise AssetLimit("Слишком много файлов в кэше ресурсов 3D.")
                 try:
-                    info = entry.stat(follow_symlinks=False)
+                    # Windows DirEntry.stat may report zero links even for regular files.
+                    info = os.lstat(entry.path) if maps and os.name == "nt" else entry.stat(follow_symlinks=False)
                 except FileNotFoundError:
                     continue  # The extractor can rename a file between scans.
                 if (stat.S_ISLNK(info.st_mode) or

@@ -845,7 +845,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             if completed.returncode != 0 or not scene.is_file():
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
-            normalize_export_paths(scene, budget.check)
+            try:
+                normalize_export_paths(scene, budget.check)
+            except (ValueError, KeyError, TypeError, RecursionError, AttributeError) as exc:
+                raise RuntimeError(f"Ошибка glTF карты. Проверьте ресурсы игры и повторите. {str(exc)[:200]}") from exc
             if not scene_valid(scene):
                 raise RuntimeError("Экспорт карты повреждён или нет привязанных цветовых текстур. Проверьте pak01_dir.vpk и части pak01_*.vpk в game\\csgo.")
             budget.check(64)
@@ -888,6 +891,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         game_root = _resolve_cs2_root(req.game_path, map_name)
         vpk = game_root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
         cache_key = _export_cache_key(vpk)
+        with map_preparation_lock:
+            if map_preparation_jobs.get(f"{map_name}:{cache_key}", {}).get("status") == "preparing":
+                return {"status": "preparing", "map_name": map_name, "job_id": cache_key}
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
         ready = _cached_map(cache, map_name)
         if ready:
@@ -929,6 +935,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}(?:-r[1-4])?|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+|[0-9]+-[0-9]+)", cache_key):
             raise HTTPException(400, "Некорректный идентификатор подготовки карты")
         job_key = f"{map_name}:{cache_key}"
+        with map_preparation_lock:
+            if map_preparation_jobs.get(f"{map_name}:{cache_key}", {}).get("status") == "preparing":
+                return {"status": "preparing", "map_name": map_name, "job_id": cache_key}
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
         ready = _cached_map(cache, map_name)
         if ready:
