@@ -23,7 +23,7 @@ async function viewer(t){
     if(url.startsWith('/api/captain?'))return Promise.resolve({total:1,items:[{
       id:'card',title:'Contact',kind:'fact',contact:{match_id:'P'},event:{round:1,tick:100}
     }]});
-    if(!/^\/api\/(captain\/|analyses\/|explain-|faceit\/|development\/.*proof|jobs)/.test(url))return Promise.resolve([]);
+    if(!/^\/api\/(3d-viewer\/map|captain\/|analyses\/|explain-|faceit\/|development\/.*proof|jobs)/.test(url))return Promise.resolve([]);
     const p=Promise.withResolvers();
     calls.push({url,...options,...p});
     return p.promise; // deliberately ignores abort
@@ -236,4 +236,98 @@ test('revision changes while pending and scan player cannot replace report ident
   assert.equal(w.state().selected,'1');
   click('#coachBtn');
   assert.equal(latest('explain-demo').body.analysis.steamid,'1');
+});
+
+async function tacticsFixture(t,freezeClock=false){
+  const v=await coach(t);
+  const {w,nav,click,$,latest}=v;
+  const report=w.state().analysis;
+  report.smoke_effects=[];
+  report.map_snapshots=[{steamid:'1',eye:true,view_recorded:true}];
+  let now=0;
+  Object.defineProperty(w.performance,'now',{value:()=>freezeClock?0:now});
+  t.mock.timers.enable({apis:['setTimeout']});
+  w.setTimeout=setTimeout;
+  w.clearTimeout=clearTimeout;
+  const advance=async ms=>{now+=ms;t.mock.timers.tick(ms);await flush()};
+  const enter=()=>nav('tactical');
+  const start=()=>click('#ti-refresh-tactics');
+  const label=()=>$('#ti-map-health').textContent;
+  const busy=()=>$('#ti-refresh-tactics').disabled;
+  enter();
+  assert.match(latest('viewer/map').url,/status_only/);
+  return {...v,advance,enter,start,label,busy,report};
+}
+const ready={status:'ready',cache_key:'key'};
+const prepared={tactical_map_key:'key',tactical_episodes:[]};
+
+test('tactical status timeout, bounded preparing and manual retry',async t=>{
+  const {latest,advance,label,busy,start,requests,report}=await tacticsFixture(t);
+  const initial=latest('viewer/map');
+  await advance(30000);
+  assert.ok(initial.signal.aborted);
+  assert.match(label(),/истекло/);
+  start();latest('viewer/map').resolve({status:'preparing'});await flush();
+  await advance(5000);
+  assert.match(latest('viewer/map').url,/status_only/);
+  latest('viewer/map').resolve({status:'preparing'});await flush();
+  await advance(65*60000);
+  assert.equal(requests('viewer/map').length,3);
+  assert.equal(requests('/tactics?').length,0);
+  assert.equal(busy(),false);
+  start();latest('viewer/map').resolve(ready);await flush();
+  latest('/tactics?').resolve(prepared);await flush();
+  assert.equal(report.tactical_map_key,'key');
+  assert.match(label(),/Обновлено/);
+});
+
+test('leaving tactics clears delay and aborts status, late ready never submits refresh',async t=>{
+  const {latest,nav,enter,start,advance,requests,busy}=await tacticsFixture(t);
+  start();latest('viewer/map').resolve({status:'preparing'});await flush();
+  nav('coach');await advance(5000);
+  assert.equal(requests('viewer/map').length,2);
+  enter();start();latest('viewer/map').resolve({status:'preparing'});await flush();
+  await advance(5000);
+  const old=latest('viewer/map');
+  nav('coach');enter();
+  assert.ok(old.signal.aborted);
+  assert.match(latest('viewer/map').url,/status_only/);
+  latest('viewer/map').resolve(ready);old.resolve(ready);await flush();
+  assert.equal(requests('/tactics?').length,0);
+  assert.equal(busy(),false);
+});
+
+test('submitted tactical POST may finish after departure or timeout without mutating A after return',async t=>{
+  const {latest,nav,enter,start,advance,requests,busy,label,report}=await tacticsFixture(t);
+  start();latest('viewer/map').resolve(ready);await flush();
+  const old=latest('/tactics?');
+  assert.equal(old.signal,undefined);
+  nav('coach');enter();latest('viewer/map').resolve(ready);await flush();
+  assert.match(label(),/Сервер может/);
+  assert.equal(requests('/tactics?').length,1);
+  start();old.resolve(prepared);await flush();
+  assert.ok(busy());
+  assert.equal(report.tactical_map_key,undefined);
+  latest('viewer/map').resolve(ready);await flush();
+  const second=latest('/tactics?');
+  await advance(120000);
+  assert.equal(busy(),false);
+  assert.match(label(),/истекло.*Сервер может/);
+  start();second.reject(Error('obsolete'));await flush();
+  assert.ok(busy());
+  assert.doesNotMatch(label(),/obsolete/);
+});
+
+test('tactical polling also stops by count if the monotonic clock does not advance',async t=>{
+  const {start,latest,advance,requests,label,busy}=await tacticsFixture(t,true);
+  start();
+  for(let i=0;i<=780;i++){
+    latest('viewer/map').resolve({status:'preparing'});
+    await flush();
+    await advance(5000);
+  }
+  assert.equal(requests('viewer/map').length,2+780);
+  assert.equal(requests('/tactics?').length,0);
+  assert.match(label(),/Лимит проверок/);
+  assert.equal(busy(),false);
 });

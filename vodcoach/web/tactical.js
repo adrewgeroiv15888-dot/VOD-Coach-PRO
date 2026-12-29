@@ -984,13 +984,12 @@
           <div><button data-tactic="${i}">2D</button> <button data-tactic="${i}" data-spatial="true">3D</button></div></article>`;
       }).join("") + '</div>');
   }
-  const pendingTactics = new WeakMap();
   function renderMapState(report, text) {
     if (analysis !== report || active !== "tactical") return;
     const label = q("#ti-map-health");
     if (!label) return;
     label.textContent = text;
-    q("#ti-refresh-tactics").disabled = pendingTactics.has(report);
+    q("#ti-refresh-tactics").disabled = mapTask?.report === report && mapTask.refresh;
   }
 
   function tradeLines(f) {
@@ -1010,52 +1009,108 @@
       (lines.length ? "" : " · Нет подходящих линий размена");
   }
 
+  // Two serialized map workers at 1800 s each, plus five minutes of margin.
+  // This limits UI waiting only. A submitted export or refresh can still finish.
+  const mapWaitMs = 65 * 60_000, pollMs = 5000;
+  const uncertainRefresh = new WeakSet();
+  const serverNotice = "Сервер может завершить пересчёт и сохранить результат. Для проверки откройте отчёт заново из истории.";
+  let mapTask;
+
+  async function mapStep(task, ms, send, readOnly = false) {
+    const controller = readOnly ? new AbortController() : null;
+    let timer;
+    const timeout = new Promise((resolve, reject) => {
+      task.stop = () => {
+        clearTimeout(timer);
+        reject(new Error("Время ожидания истекло. Повторите вручную."));
+        controller?.abort();
+      };
+      timer = setTimeout(send ? task.stop : resolve, ms);
+    });
+    try {
+      return await (send ? Promise.race([timeout, send(controller?.signal)]) : timeout);
+    } finally {
+      clearTimeout(timer);
+      task.stop = null;
+    }
+  }
+
   async function tacticalMap(report, refresh = false) {
-    const pending = pendingTactics.get(report);
-    if (pending) return renderMapState(report, pending);
     const button = q("#ti-refresh-tactics");
-    if (!button) return;
-    const say = text => {
-      if (refresh) pendingTactics.set(report, text);
-      if (refresh || (!pendingTactics.has(report) && button.isConnected)) renderMapState(report, text);
-    };
+    if (!button || analysis !== report || active !== "tactical") return;
+    if (mapTask?.report === report && mapTask.refresh && mapTask.intent === reportIntent.signal)
+      return renderMapState(report, mapTask.text);
+    mapTask?.cancel();
     if (!Array.isArray(report.smoke_effects) ||
         !report.map_snapshots?.some(f => f.steamid === report.steamid && f.eye && f.view_recorded)) {
       button.disabled = true;
       q("#ti-map-health").textContent = "Недостаточно сохранённой телеметрии. Повторно импортируйте DEM.";
       return;
     }
+    const intent = reportIntent.signal;
+    const task = {report, refresh, intent, cancel};
+    mapTask = task;
+    const current = () => mapTask === task && !intent.aborted && analysis === report && active === "tactical";
+    function cancel() {
+      intent.removeEventListener("abort", cancel);
+      if (mapTask !== task) return;
+      mapTask = null;
+      task.stop?.();
+      renderMapState(report, uncertainRefresh.has(report) ? serverNotice : "Проверка остановлена. Повторите вручную.");
+    }
+    intent.addEventListener("abort", cancel, {once:true});
+    const say = text => {
+      task.text = text + (uncertainRefresh.has(report) ? " " + serverNotice : "");
+      renderMapState(report, task.text);
+    };
+    const deadline = performance.now() + mapWaitMs;
+    const remaining = () => {
+      const left = deadline - performance.now();
+      if (left <= 0) throw Error("Ожидание карты завершено. Проверьте статус повторно.");
+      return left;
+    };
+    const map = status => mapStep(task, Math.min(30_000, remaining()), signal =>
+      api("/api/3d-viewer/map" + (status ? "?status_only=true" : ""),
+        {method:"POST", body:{map_name:report.map_name}, signal}), status);
     try {
       say(refresh ? "Подготовка карты…" : "Проверка карты…");
-      const map = status => api("/api/3d-viewer/map" + (status ? "?status_only=true" : ""),
-        {method:"POST", body:{map_name:report.map_name}});
       let state = await map(!refresh);
+      if (!current()) return;
       if (!refresh) {
         say(state.status === "ready" ? mapSummary(report, state.cache_key) :
-          state.status === "preparing" ? "Карта готовится…" : "Актуальная карта не готова. Обновление подготовит её автоматически.");
+          state.status === "preparing" ? "Карта готовится. Для продолжения нажмите «Обновить»." :
+          "Карта не готова. Для подготовки нажмите «Обновить».");
         return;
       }
-      while (state.status === "preparing") {
-        await new Promise(resolve => setTimeout(resolve, 2000));
+      for (let i=0; state.status === "preparing"; i++) {
+        if (i >= mapWaitMs / pollMs) throw Error("Лимит проверок карты исчерпан. Повторите вручную.");
+        await mapStep(task, Math.min(pollMs, remaining()));
+        if (!current()) return;
         state = await map(true);
+        if (!current()) return;
       }
-      if (state.status !== "ready") throw new Error(state.error || "Не удалось подготовить карту.");
-      say("Пересчёт по сохранённой телеметрии…");
+      remaining();
+      if (state.status !== "ready" || !state.cache_key) throw Error(state.error || "Не удалось подготовить карту.");
       const path = [report.match_id, report.steamid].map(encodeURIComponent).join("/");
-      const update = await api("/api/analyses/" + path + "/tactics?cache_key=" + encodeURIComponent(state.cache_key),
-        {method:"POST"});
+      if (!current()) return;
+      uncertainRefresh.add(report);
+      say("Пересчёт по сохранённой телеметрии…");
+      const update = await mapStep(task, 120_000, () =>
+        api("/api/analyses/" + path + "/tactics?cache_key=" + encodeURIComponent(state.cache_key), {method:"POST"}));
+      if (!current()) return;
+      if (update.tactical_map_key !== state.cache_key || !Array.isArray(update.tactical_episodes))
+        throw Error("Ответ не соответствует карте.");
+      uncertainRefresh.delete(report);
       Object.assign(report, update);
-      if (analysis === report && active === "tactical") {
-        slot("tactical").innerHTML = tactics();
-        say("Обновлено · " + mapSummary(report, state.cache_key));
-      }
+      slot("tactical").innerHTML = tactics();
+      say("Обновлено · " + mapSummary(report, state.cache_key));
     } catch (error) {
-      say(error.message || "Ошибка проверки карты.");
+      if (current()) say(error.message || "Ошибка проверки карты.");
     } finally {
-      if (refresh) {
-        pendingTactics.delete(report);
-        if (analysis === report && active === "tactical" && q("#ti-refresh-tactics"))
-          q("#ti-refresh-tactics").disabled = false;
+      intent.removeEventListener("abort", cancel);
+      if (mapTask === task) {
+        mapTask = null;
+        renderMapState(report, task.text);
       }
     }
   }
