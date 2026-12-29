@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "vite build"
+    "build": "vite build",
+    "build:share": "tsc --noEmit -p share && vite build --config share/vite.config.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.2.0",

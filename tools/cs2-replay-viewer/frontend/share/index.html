@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>zequant · Просмотр матча</title>
+<link rel="stylesheet" href="./review.css">
+</head><body>
+<header><strong>zequant</strong><span>ПРОСМОТР МАТЧА</span><b id="map"></b></header>
+<main><canvas id="scene" aria-label="Пространственный повтор матча"></canvas>
+<section id="gate">
+<small>ПРИВАТНАЯ ССЫЛКА</small><h1>Повтор матча</h1>
+<p id="status" role="status">Для просмотра нужен WebGL 2. Загрузка повтора и отдельной сцены может занять до 384 МиБ.</p>
+<button id="open">Открыть повтор</button>
+</section>
+</main>
+<footer>
+<div id="controls" hidden>
+<button id="play">Играть</button>
+<select id="round" aria-label="Раунд"></select>
+<select id="player" aria-label="Игрок"></select>
+<select id="camera" aria-label="Камера"><option value="follow">За игроком</option><option value="player">От первого лица</option><option value="free">Свободная</option></select>
+<select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="2">2×</option></select>
+<input type="range" id="tick" aria-label="Кадр раунда"><output id="time"></output>
+</div>
+<small>Позиции по DEM · условные фигуры · отдельная сцена · без голосов, оружия и эффектов. Видимость не воспроизводится.</small>
+</footer><script type="module" src="./review.ts"></script></body></html>
