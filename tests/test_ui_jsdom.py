@@ -75,7 +75,7 @@ def test_profile_transfer_cancel_and_retry(tmp_path, monkeypatch):
     original = server.import_bundle
     first = True
 
-    def controlled(*args, progress, cancelled):
+    def controlled(*args, progress, cancelled, **kwargs):
         def pause(phase, done, size, total):
             nonlocal first
             progress(phase, done, size, total)
@@ -84,7 +84,7 @@ def test_profile_transfer_cancel_and_retry(tmp_path, monkeypatch):
                 deadline = time.monotonic() + 8
                 while not cancelled() and time.monotonic() < deadline:
                     time.sleep(.025)
-        return original(*args, progress=pause, cancelled=cancelled)
+        return original(*args, progress=pause, cancelled=cancelled, **kwargs)
 
     monkeypatch.setattr(server, "import_bundle", controlled)
     run(tmp_path, "fake_loaders:ok", "transfer")

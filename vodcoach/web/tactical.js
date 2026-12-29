@@ -1644,7 +1644,15 @@
       const data=await api("/api/"+request+(importing?"?operation="+token:""),{method:"POST",body:{path,steamid}});
       clearInterval(watch);
       operation="";
-      if(importing){message="Импортировано отчётов · "+data.imported;await loadHistory();if(analysis)loadSeries();status(message)}
+      if(importing){
+        message="Импортировано отчётов · "+data.imported;
+        if(data.unverified)message+=". Требуют проверки · эпизоды занятий: "+(data.unverified.proofs||0)+
+          ", контакты карточек: "+(data.unverified.contacts||0)+". Отметки сохранены. Сверьте эпизоды с исходным отчётом.";
+        await loadHistory();
+        if(data.unverified && q("#profile-transfer"))q("#profile-transfer").open=true;
+        if(analysis)loadSeries();
+        status(message);
+      }
       else message="Экспортировано отчётов · "+data.exported;
     }catch(err){message=err.message}
     finally{activeTransfer=null;clearInterval(watch);render()}
@@ -1723,7 +1731,7 @@
             e?row("<b>R"+e.round+" · кадр "+e.tick+"</b>",...["2D","3D"].map(mode=>`<button data-card="${esc(c.id)}" data-mode="${mode}">Проверить · ${mode}</button>`),"<output></output>"):
             c.chunk_id?row(`<button data-card="${esc(c.id)}">Показать исходный фрагмент</button>`,"<output></output>"):
             c.reference?row(`<button data-card="${esc(c.id)}">Сверить эпизод каталога</button>`,"<output></output>"):"";
-          return box(c.title,note([kinds[c.kind],topics[c.category],c.map_name,c.role,c.position,c.situation].filter(Boolean).join(" · "))+
+          return box(c.title,note([c.status==="stale"&&c.kind==="fact"?"Контакт не подтверждён":kinds[c.kind],topics[c.category],c.map_name,c.role,c.position,c.situation].filter(Boolean).join(" · "))+
             (c.note?"<p>"+esc(c.note)+"</p>":"")+note("Источник · "+c.source)+source);
         }))+row(offset?'<button data-offset="'+(offset-40)+'">Назад</button>':"",offset+40<total?'<button data-offset="'+(offset+40)+'">Дальше</button>':"");
       }catch(err){out.textContent=err.message}

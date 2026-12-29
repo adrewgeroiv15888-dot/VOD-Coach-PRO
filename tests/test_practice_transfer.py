@@ -101,3 +101,119 @@ def test_v1_real_store_and_conflicting_insert(tmp_path):
         and store.get("b", "p") is None
     )
     store.close()
+
+
+def legacy_v2(store):
+    """3d5601e exported saved references verbatim, including stale revisions."""
+
+    def rows(table):
+        order = " ORDER BY seq" if table == "development_seen" else ""
+        return [dict(r) for r in store.db.execute("SELECT * FROM " + table + order)]
+
+    return {
+        "version": 2,
+        "seen": rows("development_seen"),
+        "practice": rows("practice_history"),
+        "cards": rows("captain_cards"),
+        "analyses": store.export_rows(),
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "replaced",
+        "deleted",
+        "unchanged",
+        "bad_tick",
+        "wrong_owner",
+        "no_ledger",
+        "bad_revision",
+    ],
+)
+def test_legacy_contacts_and_practice(tmp_path, monkeypatch, change):
+    from fastapi.testclient import TestClient
+
+    from vodcoach.server import create_app
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "profile"))
+    src = Store(tmp_path / "source")
+    with TestClient(create_app(src)) as c:
+        for mid in ("a", "b"):
+            r = match(mid, "1")
+            r["kills"][0]["victim"] = "2"
+            src.save(r)
+        task = src.development("1")["groups"][0]["plans"][0]
+        assert src.complete_practice("1", task["id"], task["snapshot"])
+        uid = c.post(
+            "/api/captain",
+            json={
+                "steamid": "1",
+                "title": "contact",
+                "kind": "fact",
+                "category": "situation",
+                "contact": {"match_id": "b", "round": 1, "tick": 50, "index": 0},
+            },
+        ).json()["id"]
+        if change == "deleted":
+            src.delete("b", "1")
+        if change == "replaced":
+            src.save({**r, "notes": "changed"})
+        data = legacy_v2(src)
+    if change == "no_ledger":
+        data["analyses"] = [
+            a for a in data["analyses"] if a["result"]["match_id"] == "a"
+        ]
+        data["seen"] = data["seen"][:1]
+    if change == "wrong_owner":
+        data["cards"][0]["owner"] = "2"
+    payload = json.loads(data["cards"][0]["payload"])
+    if change == "bad_tick":
+        payload["contact"]["tick"] += 1
+    if change == "bad_revision":
+        payload["revision"] = "z" * 64
+    data["cards"][0]["payload"] = json.dumps(payload)
+    path = tmp_path / "v2.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    target = Store(tmp_path / "restored")
+    with TestClient(create_app(target)) as c:
+        result = c.post("/api/import", json={"path": str(path)})
+        if change not in ("replaced", "deleted", "unchanged"):
+            assert result.status_code == 400
+            for table in (
+                "analyses",
+                "captain_cards",
+                "practice_history",
+                "development_seen",
+            ):
+                assert not target.db.execute("SELECT 1 FROM " + table).fetchone()
+            return
+        assert result.json()["imported"] == (1 if change == "deleted" else 2)
+        (task,) = target.development("1")["history"]
+        assert task["completed"] == data["practice"][0]["completed"]
+        assert not target.development("2")["history"]
+        links = {p["match_id"]: p["revision"] for p in task["proofs"]}
+        assert links["a"] and links["a"] == target._report_revision(
+            target._proof_row("1", "a")
+        )
+        (card,) = c.get("/api/captain?steamid=1&kind=fact").json()["items"]
+        source = c.get(f"/api/captain/{uid}/source?steamid=1")
+        if change == "unchanged":
+            assert task["verified_pair"] and links["b"] and source.is_success
+            assert "unverified" not in result.json()
+        else:
+            assert result.json()["unverified"] == {"proofs": 1, "contacts": 1}
+            assert not task["verified_pair"] and links["b"] is None
+            assert card["title"] == "Контакт требует проверки" and "event" not in card
+            assert (
+                card["revision"] is None
+                and card["status"] == "stale"
+                and source.status_code == 409
+            )
+            backup = tmp_path / "next.json"
+            export_bundle(target, backup)
+            with TestClient(create_app(Store(tmp_path / "second"))) as again:
+                assert (
+                    again.post("/api/import", json={"path": str(backup)}).json()
+                    == result.json()
+                )

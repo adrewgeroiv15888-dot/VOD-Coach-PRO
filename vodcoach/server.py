@@ -1734,8 +1734,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 import_status.update(phase=phase, done=done, bytes=size, total=total)
 
         try:
-            return {"imported": import_bundle(store, req.path, req.steamid, progress=progress,
-                                              cancelled=cancel_import.is_set)}
+            warnings = {}
+            count = import_bundle(store, req.path, req.steamid, progress=progress,
+                                  cancelled=cancel_import.is_set, warnings=warnings)
+            return {"imported": count, **({"unverified": warnings} if warnings else {})}
         except ImportBusy as e:
             raise HTTPException(409, str(e)) from e
         except (ValueError, OSError, TypeError) as e:

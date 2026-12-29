@@ -309,22 +309,32 @@ def _stage_analysis(stage, row, index, steamid, budget):
 
 def _origin(stage, key, revision):
     # Both project() and _verified() use only compact report fields.
+    if not stage.db.execute(
+        "SELECT 1 FROM ledger WHERE steamid=? AND match_id=?", key
+    ).fetchone():
+        raise ValueError("Нет записи первого импорта для ссылки")
     if revision is None:
         return None
+    if not isinstance(revision, str) or not re.fullmatch("[a-fA-F0-9]{64}", revision):
+        raise ValueError("Неверная ревизия ссылки")
     row = stage.db.execute(
         """SELECT revision,analyzed_at,payload FROM origins JOIN analyses
         USING(steamid,match_id) WHERE steamid=? AND match_id=?""",
         key,
     ).fetchone()
-    if not row or not row["revision"] or row["revision"] != revision:
-        raise ValueError("Нет отчёта с указанной ревизией")
+    if row and not row["revision"]:
+        raise ValueError("В исходном отчёте отсутствует ревизия")
+    # Earlier v2 exports retained the revision at completion, even after
+    # deletion/reanalysis. Never rebind such a link to a replacement report.
+    if not row or row["revision"] != revision.lower():
+        return None
     return {
         "result": decode(row["payload"]),
         "new_revision": stage._report_revision(row),
     }
 
 
-def _prepare(stage, reader, steamid, check):
+def _prepare(stage, reader, steamid, check, warnings):
     db = stage.db
     # Disposable database only. No WAL growth or rollback journal in staging.
     db.execute("PRAGMA journal_mode=OFF")
@@ -385,12 +395,12 @@ def _prepare(stage, reader, steamid, check):
             if kind == "cards":
                 db.execute(
                     "INSERT INTO captain_cards VALUES(?,?,?,?)",
-                    _restore_card(decode(body), stage),
+                    _restore_card(decode(body), stage, warnings),
                 )
             else:
                 db.execute(
                     "INSERT INTO practice_history VALUES(?,?,?,?,?)",
-                    _entry(decode(body), stage),
+                    _entry(decode(body), stage, warnings),
                 )
     db.commit()
     check()
@@ -496,6 +506,7 @@ def import_bundle(
     *,
     progress=None,
     cancelled=None,
+    warnings=None,
 ) -> int:
     source = Path(path).expanduser()
     if str(source).startswith(("//", "\\\\")):
@@ -532,7 +543,8 @@ def import_bundle(
 
                 with source.open("rb", buffering=0) as stream:
                     reader = Reader(stream, MAX_BUNDLE_BYTES, check)
-                    count = _prepare(stage, reader, steamid, check)
+                    stale = {}
+                    count = _prepare(stage, reader, steamid, check, stale)
                 phase = "Перенос"
                 check(Path(stage.path).stat().st_size)
                 if real:
@@ -542,6 +554,8 @@ def import_bundle(
                         "SELECT payload,source_path FROM analyses"
                     ):
                         store.save(stage._hydrate(row[0], telemetry_only=True), row[1])
+                if warnings is not None:
+                    warnings.update(stale)
                 return count
             finally:
                 stage.close()
@@ -567,7 +581,7 @@ def import_bundle(
         gate.release()
 
 
-def _entry(row, stage):
+def _entry(row, stage, warnings):
     sid, task, date, cutoff = (
         row["steamid"],
         row["task"],
@@ -584,6 +598,8 @@ def _entry(row, stage):
         or type(date) not in (int, float)
         or not math.isfinite(date)
         or plan["side"] not in ("CT", "T")
+        or not isinstance(plan.get("verified_pair", False), bool)
+        or not isinstance(plan["proofs"], list)
         or len(plan["proofs"]) != 2
         or len({e["match_id"] for e in plan["proofs"]}) != 2
         or not all(
@@ -612,6 +628,8 @@ def _entry(row, stage):
             raise ValueError("Некорректная привязка занятия к профилю")
         record = _origin(stage, key, e["revision"])
         if not record:
+            warnings["proofs"] = warnings.get("proofs", 0) + 1
+            plan["verified_pair"] = False
             e["revision"] = None
             continue
         result = record["result"]
@@ -631,7 +649,7 @@ def _entry(row, stage):
     return sid, task, date, cutoff, json.dumps(plan, ensure_ascii=False)
 
 
-def _restore_card(row, stage):
+def _restore_card(row, stage, warnings):
     from .captain import Card
     from .coach_evidence import _verified
 
@@ -650,7 +668,13 @@ def _restore_card(row, stage):
         raise ValueError("Неверная карточка или профиль")
     if card.contact:
         a = card.contact
+        if not card.steamid or (
+            "event" in raw and raw["event"]["player"] != card.steamid
+        ):
+            raise ValueError("Неверная привязка контакта к профилю")
         origin = _origin(stage, (card.steamid, a.match_id), raw["revision"])
+        if not origin:
+            warnings["contacts"] = warnings.get("contacts", 0) + 1
         data.update(revision=None, source=f"kills[{a.index}]")
         if card.kind == "fact":
             data.update(

@@ -240,7 +240,7 @@ def test_preflight_history_and_cards(tmp_path, profile, failure):
     card_id = "c" * 32
     card = {"steamid": "p", "kind": "observation", "title": "Notes", "category": "map"}
     if failure == "revision":
-        plan["proofs"][1]["revision"] = "f" * 64
+        plan["proofs"][1]["revision"] = "not-a-revision"
     elif failure == "tick":
         plan["proofs"][1]["tick"] += 1
     elif failure == "foreign":
