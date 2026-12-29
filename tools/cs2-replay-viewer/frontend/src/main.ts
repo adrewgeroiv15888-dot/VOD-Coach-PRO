@@ -5,7 +5,7 @@ import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
-import { hudTimeline, paintHudClock } from '$lib/replay/hud-clock';
+import { paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
 import { hudFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
 import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
@@ -65,8 +65,6 @@ const playbackClock = new ReplayClock();
 let selectedPlayer: bigint | null = null;
 let activeRound = 1;
 let span: ReturnType<typeof seekSpan> | null = null;
-const emptyTimeline = hudTimeline<ReplayData['rounds'][number]>([], [], 0);
-let hudAt = emptyTimeline;
 const hudClock = $('hud-clock'), hudPhase = $('hud-phase');
 let sortedRounds: ReplayData['rounds'] = [];
 const orientation = new Map<number, boolean>();
@@ -145,7 +143,7 @@ async function postJson<T>(url: string, body: unknown, lifetime?: AbortSignal): 
 function updateBroadcastHud(force = false) {
   if (!replay) return;
   const rounds = sortedRounds;
-  const {round,clock} = hudAt(currentTick);
+  const {round,clock} = scene.hudAt(currentTick);
   paintHudClock(hudClock,hudPhase,clock);
   if (!round) { $('hud-round').textContent = 'ROUND —'; return; }
 
@@ -524,9 +522,9 @@ function setRound(roundNumber: number) {
 
 async function loadReplay(demoPath: string, matchId = '') {
   const lifetime = actions.reset();
-  hudAt = emptyTimeline;
+  scene.resetHudTimeline();
   clip=null; span=null;
-  paintHudClock(hudClock,hudPhase,hudAt(0).clock);
+  paintHudClock(hudClock,hudPhase,scene.hudAt(0).clock);
   $('hud-round').textContent = 'ROUND —';
   plan.reset();
   controls.disabled = true;
@@ -604,7 +602,6 @@ async function loadReplay(demoPath: string, matchId = '') {
     framesByPlayer = indexFrames(replay);
     playerNames.clear();
     for (const player of replay.players) playerNames.set(player.steamId, player.name);
-    hudAt = hudTimeline(replay.rounds, replay.bombs, replay.header.tickRate);
     sortedRounds = [...replay.rounds].sort((a, b) => a.startTick - b.startTick);
     const firstRound = sortedRounds[0];
     indexSides(replay);

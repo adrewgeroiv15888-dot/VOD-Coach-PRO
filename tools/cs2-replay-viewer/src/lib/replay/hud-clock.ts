@@ -1,9 +1,16 @@
 // PB ticks are replay frames. Neither round duration nor the provenance of
 // bombTimeSeconds is available. Never infer an expiry or a result from time.
 type Round = {startTick:number; endTick:number; freezetimeEndTick?:number};
-type Bomb = {tick:number; eventType:string};
+type Position = {x:number; y:number; z:number};
+type Bomb = {tick:number; eventType:string} & Partial<Position>;
+function plantPoint({x,y,z}:Bomb):Position|undefined {
+  // The recorder stores the planter position. All-zero is also PB's missing value.
+  if(x===undefined || y===undefined || z===undefined ||
+     ![x,y,z].every(Number.isFinite) || (x===0 && y===0 && z===0))return undefined;
+  return {x,y,z};
+}
 type Phase = 'unknown'|'buy'|'play'|'planting'|'planted'|'defusing'|'defused'|'exploded'|'end';
-type State = {tick:number; phase:Phase; origin?:number};
+type State = {tick:number; phase:Phase; origin?:number; plant?:Position};
 const labels:Record<Phase,string> = {
   unknown:'Нет времени', buy:'Закупка', play:'От старта', planting:'Установка',
   planted:'От установки C4', defusing:'C4 · разминирование', defused:'Обезврежена',
@@ -37,7 +44,8 @@ export function hudTimeline<R extends Round>(rounds:readonly R[], bombs:readonly
       return {round,tick,end,valid,live,states};
     }).sort((a,b)=>a.tick-b.tick);
 
-  for(const {tick,eventType} of [...bombs].sort((a,b)=>a.tick-b.tick)){
+  for(const event of [...bombs].sort((a,b)=>a.tick-b.tick)){
+    const {tick,eventType}=event;
     if(!Number.isSafeInteger(tick)||tick<=0)continue;
     const entry=entries[floorIndex(entries,tick)];
     if(!entry?.valid || tick>entry.end || tick<(entry.live??entry.tick))continue;
@@ -53,16 +61,16 @@ export function hudTimeline<R extends Round>(rounds:readonly R[], bombs:readonly
         if(!active)states.push({tick,phase:live===undefined?'unknown':'play',origin:live});
         break;
       case 'planted':
-        if(!active||last.origin===undefined)states.push({tick,phase:'planted',origin:tick});
+        if(!active||last.origin===undefined)states.push({tick,phase:'planted',origin:tick,plant:plantPoint(event)});
         break;
       case 'defuse_start':
-        states.push({tick,phase:'defusing',origin:active?last.origin:undefined});
+        states.push({tick,phase:'defusing',origin:active?last.origin:undefined,plant:last.plant});
         break;
       case 'defuse_aborted':
-        if(active)states.push({tick,phase:last.origin===undefined?'unknown':'planted',origin:last.origin});
+        if(active)states.push({tick,phase:last.origin===undefined?'unknown':'planted',origin:last.origin,plant:last.plant});
         break;
       case 'defused': case 'exploded':
-        states.push({tick,phase:eventType});
+        states.push({tick,phase:eventType,plant:last.plant});
     }
   }
 
@@ -76,11 +84,11 @@ export function hudTimeline<R extends Round>(rounds:readonly R[], bombs:readonly
     if(tick>=entry.end && !(tick===entry.end && state.tick===tick && (state.phase==='defused'||state.phase==='exploded')))
       return {round,clock:display('end')};
     if(state.phase==='buy')return {round,clock:display('buy','BUY')};
-    if(['defused','exploded','planting'].includes(state.phase))return {round,clock:display(state.phase)};
+    if(['defused','exploded','planting'].includes(state.phase))return {round,clock:display(state.phase),plant:state.plant};
     const seconds=state.origin===undefined?NaN:Math.floor((tick-state.origin)/rate);
     const time=rate>0 && Number.isFinite(rate) && Number.isSafeInteger(seconds) && seconds>=0 && seconds<6000
       ? '+'+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0') : '--:--';
-    return {round,clock:display(state.phase,time)};
+    return {round,clock:display(state.phase,time),plant:state.plant};
   };
 }
 

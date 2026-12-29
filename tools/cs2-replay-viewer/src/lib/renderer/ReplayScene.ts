@@ -56,7 +56,6 @@ import type { AnimationAction, AnimationClip, Material, Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinnedModel } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type {
-  BombEvent,
   DroppedEquipment,
   FlashEvent,
   NadeEvent,
@@ -67,6 +66,7 @@ import type {
 } from '$lib/types/replay/replay_pb';
 import { getWeaponIconPath } from '$lib/equipment-icons';
 import { frameAt, indexFrames, lerpAngleDegrees, type FrameIndex } from '$lib/replay';
+import { hudTimeline } from '$lib/replay/hud-clock';
 import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
 import { SOURCE_UNIT_METERS, sourceToThree, sourceViewDirection } from './coordinates';
 import { CompactMapBitmaps, softwareRenderer } from './map-bitmaps';
@@ -84,9 +84,6 @@ const BOMB_PLANTED_COLOR = 0xf97316;
 const BOMB_DEFUSED_COLOR = 0x8d949c;
 const BOMB_EXPLODED_COLOR = 0xef3340;
 const BOMB_MARKER_RADIUS = 9 * SOURCE_UNIT_METERS;
-const DEFAULT_BOMB_TIME_SECONDS = 40;
-const DEFUSE_SECONDS_WITH_KIT = 5;
-const DEFUSE_SECONDS_WITHOUT_KIT = 10;
 const BOMB_LABEL_HEIGHT = 0.85;
 const BOMB_PRIMARY_LABEL_OFFSET = 1.35;
 const BOMB_SECONDARY_LABEL_OFFSET = 0.42;
@@ -468,8 +465,16 @@ export class ReplayScene {
     this.renderer.dispose();
   }
 
+  hudAt = hudTimeline<ReplayData['rounds'][number]>([], [], 0);
+
+  resetHudTimeline(): void {
+    this.hudAt = hudTimeline<ReplayData['rounds'][number]>([], [], 0);
+    this.hideBombMarker();
+  }
+
   setReplay(replay: ReplayData, frames: FrameIndex = indexFrames(replay)): void {
     this.replay = replay;
+    this.hudAt = hudTimeline(replay.rounds, replay.bombs, replay.header?.tickRate ?? 0);
     this.frames = frames;
     this.clearGroup(this.players);
     this.clearGroup(this.utilities);
@@ -1040,10 +1045,8 @@ export class ReplayScene {
     for (const [other, visual] of this.playerVisuals) {
       if (other !== id && visual.alive) targets.set(other, visual.eye);
     }
-    const round = this.replay?.rounds.find(r => this.tick >= r.startTick && this.tick <= r.endTick);
-    const bomb = round && this.replay?.bombs.filter(b => b.tick >= round.startTick &&
-      b.tick <= this.tick && ['planted','defused','exploded'].includes(b.eventType)).at(-1);
-    if (bomb?.eventType === 'planted' && [bomb.x,bomb.y,bomb.z].some(v => v !== 0)) {
+    const {plant: bomb, clock} = this.hudAt(this.tick);
+    if (bomb && (clock.phase === 'planted' || clock.phase === 'defusing')) {
       const point = new Vector3();
       sourceToThree(bomb.x, bomb.y, bomb.z, point);
       point.y += BOMB_MARKER_RADIUS;
@@ -1562,84 +1565,23 @@ export class ReplayScene {
 
   private updateBombMarker(): void {
     if (!this.replay || !this.bombMarker || !this.bombPrimaryLabel || !this.bombSecondaryLabel) return;
-    let roundStart = -Infinity;
-    let nextRoundStart = Infinity;
-    for (let index = 0; index < this.replay.rounds.length; index++) {
-      const round = this.replay.rounds[index];
-      if (round.startTick > this.tick) {
-        nextRoundStart = round.startTick;
-        break;
-      }
-      roundStart = round.startTick;
-      nextRoundStart = this.replay.rounds[index + 1]?.startTick ?? Infinity;
-    }
-    if (!Number.isFinite(roundStart)) {
+    const {plant, clock} = this.hudAt(this.tick);
+    if (!plant) {
       this.hideBombMarker();
       return;
     }
-
-    const roundBombs = this.replay.bombs.filter((event) =>
-      event.tick >= roundStart && event.tick < nextRoundStart && event.tick <= this.tick
-    );
-    const planted = [...roundBombs].reverse().find((event) => event.eventType === 'planted');
-    if (!planted) {
-      this.hideBombMarker();
-      return;
-    }
-
-    const terminal = [...roundBombs].reverse().find((event) =>
-      event.tick >= planted.tick && (event.eventType === 'defused' || event.eventType === 'exploded')
-    );
+    const defused = clock.phase === 'defused';
+    const exploded = clock.phase === 'exploded';
     this.bombMarker.material.color.setHex(
-      terminal?.eventType === 'defused'
-        ? BOMB_DEFUSED_COLOR
-        : terminal?.eventType === 'exploded'
-          ? BOMB_EXPLODED_COLOR
-          : BOMB_PLANTED_COLOR
+      defused ? BOMB_DEFUSED_COLOR : exploded ? BOMB_EXPLODED_COLOR : BOMB_PLANTED_COLOR
     );
-    this.setBombMarkerPosition(planted);
+    sourceToThree(plant.x, plant.y, plant.z, this.bombMarker.position);
+    this.bombMarker.position.y += BOMB_MARKER_RADIUS;
     this.bombMarker.visible = true;
 
-    let primaryText: string;
-    let primaryColor: string;
-    let secondaryText = '';
-    if (terminal?.eventType === 'defused') {
-      primaryText = 'Bomb defused';
-      primaryColor = '#62aef7';
-    } else if (terminal?.eventType === 'exploded') {
-      primaryText = 'Bomb exploded';
-      primaryColor = '#ef3340';
-    } else {
-      const tickRate = this.replay.header?.tickRate || 64;
-      const bombTimeSeconds = this.replay.header?.bombTimeSeconds || DEFAULT_BOMB_TIME_SECONDS;
-      const explosionTick = planted.tick + Math.round(bombTimeSeconds * tickRate);
-      const secondsLeft = Math.max(0, Math.ceil((explosionTick - this.tick) / tickRate));
-      primaryText = `${secondsLeft}s`;
-      primaryColor = '#f97316';
-
-      const defuseStart = [...roundBombs].reverse().find((event) =>
-        event.eventType === 'defuse_start' && event.tick >= planted.tick
-      );
-      if (defuseStart) {
-        const interrupted = roundBombs.some((event) =>
-          event.tick >= defuseStart.tick &&
-          (event.eventType === 'defuse_aborted' || event.eventType === 'defused' || event.eventType === 'exploded')
-        );
-        const playerMatch = defuseStart.playerSteamId > 0n
-          ? frameAt(this.frames.get(defuseStart.playerSteamId) ?? [], this.tick)
-          : null;
-        const defuserAlive = !playerMatch || playerMatch[0].isAlive;
-        if (!interrupted && defuserAlive) {
-          const defuseSeconds = defuseStart.hasKit ? DEFUSE_SECONDS_WITH_KIT : DEFUSE_SECONDS_WITHOUT_KIT;
-          const defuseEndTick = defuseStart.tick + Math.round(defuseSeconds * tickRate);
-          if (this.tick < defuseEndTick) {
-            const defuseSecondsLeft = Math.max(0, Math.ceil((defuseEndTick - this.tick) / tickRate));
-            secondaryText = `Defusing Bomb ${defuseSecondsLeft}s`;
-          }
-        }
-      }
-    }
-
+    const primaryText = defused || exploded ? clock.label : `C4 ${clock.time}`;
+    const primaryColor = defused ? '#62aef7' : exploded ? '#ef3340' : '#f97316';
+    const secondaryText = clock.phase === 'defusing' ? 'Разминирование' : '';
     this.setBombLabel(this.bombPrimaryLabel, primaryText, primaryColor, 'primary');
     this.setBombLabel(this.bombSecondaryLabel, secondaryText, '#62aef7', 'secondary');
     this.positionBombLabels();
@@ -1649,23 +1591,6 @@ export class ReplayScene {
     if (this.bombMarker) this.bombMarker.visible = false;
     if (this.bombPrimaryLabel) this.bombPrimaryLabel.visible = false;
     if (this.bombSecondaryLabel) this.bombSecondaryLabel.visible = false;
-  }
-
-  private setBombMarkerPosition(planted: BombEvent): void {
-    if (!this.bombMarker) return;
-    let x = planted.x;
-    let y = planted.y;
-    let z = planted.z;
-    if (x === 0 && y === 0 && z === 0 && planted.playerSteamId > 0n) {
-      const match = frameAt(this.frames.get(planted.playerSteamId) ?? [], planted.tick);
-      if (match) {
-        x = match[0].x;
-        y = match[0].y;
-        z = match[0].z;
-      }
-    }
-    sourceToThree(x, y, z, this.bombMarker.position);
-    this.bombMarker.position.y += BOMB_MARKER_RADIUS;
   }
 
   private createPlayerLabel(): Sprite {
