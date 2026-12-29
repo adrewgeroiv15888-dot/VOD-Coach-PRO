@@ -20,15 +20,18 @@ export function validator(expectedMap){return wire(expectedMap,null)}
 // v2 has one metadata packet and strictly increasing, non-overlapping tick windows.
 // No v2 policy is selectable from the v1 validator.
 export function segment(map,bytes,context){
-  const check=wire(map,context||{});
+  const check=wire(map,context||{},bytes);
   check.write(bytes);
   return check.finish();
 }
-function wire(expectedMap,window){
-  const buf=new Uint8Array(256), view=new DataView(buf.buffer);
-  const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+function wire(expectedMap,window,packet){
+  // v2 has a complete, bounded packet. v1 still needs carry for split records.
+  if(packet&&packet.length>131072)invalid();
+  const buf=packet??new Uint8Array(256);
+  const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
+  const decoder=window?.players?null:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
   const counts=new Uint32Array(11), last=new Int32Array(65).fill(-1);
-  const fields=new Array(30);
+  const fields=window?.players?new Float64Array(30):new Array(30);
   let group=0, size=0, used=0, p=0, total=0, complexity=0;
   let previousRound=0,end=-1, duration=0;
   let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
@@ -50,10 +53,10 @@ function wire(expectedMap,window){
     }
     invalid();
   }
-  function record(){
-    fields.fill(0);
+  function record(start){
+    fields.fill(0,0,window?.players?5:30);
     let previous=0;
-    p=0;
+    p=start;
     while(p<size){
       if(++complexity>12000000)invalid();
       const tag=integer(), key=tag>>>3, wire=tag&7;
@@ -77,7 +80,7 @@ function wire(expectedMap,window){
         fields[key]=n;
       }
     }
-    const [,a,b,c]=fields;
+    const a=fields[1],b=fields[2],c=fields[3];
     if(group===1){
       if(!/^de_[a-z0-9_]{2,40}$/.test(a)||!b||(expectedMap!==undefined&&expectedMap!==a))invalid();
       sceneMap=a;duration=c;
@@ -122,12 +125,17 @@ function wire(expectedMap,window){
           phase=b>=128?2:3;
         }else if(phase===2){
           const b=chunk[i++];
-          if(!b||b>2||(size+=128*b)>buf.length)invalid();
+          if(!b||b>2||(size+=128*b)>256)invalid();
           phase=3;
+        }else if(packet){
+          // integer(), text and float reads all check this record's exclusive end.
+          size+=i;
+          if(size>chunk.length)invalid();
+          record(i);i=size;phase=0;
         }else{
           const n=Math.min(size-used,chunk.length-i);
           buf.set(chunk.subarray(i,i+n),used);used+=n;i+=n;
-          if(used===size){record();used=0;phase=0}
+          if(used===size){record(0);used=0;phase=0}
         }
       }
     },

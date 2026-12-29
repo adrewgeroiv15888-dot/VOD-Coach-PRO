@@ -49,16 +49,19 @@ async function transform(input,stream,limit){
       out.set(value,n);n+=value.length;
     }
   }finally{await reader.cancel().catch(()=>{})}
-  return out.slice(0,n);
+  return n===limit?out:out.slice(0,n);
 }
-export async function verifyPart(m,i,packed){
+export async function verifyPart(m,i,packed,mark){
   const [sha,size,n,...measure]=m.parts[i];
   requireValid(packed.length===size&&packed[0]===31&&packed[1]===139&&packed[2]===8&&
     packed[3]===0&&await digest(packed)===sha);
+  mark?.("sha256");
   const raw=await transform(packed,new DecompressionStream('gzip'),n);
   requireValid(raw.length===n);
+  mark?.("gzip");
   const actual=segment(m.meta[0],raw,i?context(m):null);
   requireValid(JSON.stringify(actual)===JSON.stringify(i?measure:m.meta));
+  mark?.("segment");
   return raw;
 }
 // Scan outer lengths only. Validation of every field occurs before accepting a packet.

@@ -1,4 +1,4 @@
-import {validator,validate} from '../share/validate.mjs';
+import {validator,validate,segment} from '../share/validate.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -385,4 +385,21 @@ test('v2 prefix CAS, retry, owner isolation, publication and revoke cover all wi
   await send(a,id+'/revoke');
   assert.equal((await send(link,'private/window/0')).status,404);
   assert.deepEqual(calls,['put','put','get']);
+});
+
+test('v2 direct reads respect backing offsets, per-record bounds and missing defaults',()=>{
+  const context={players:1,duration:20,end:20};
+  const first=[50,9,8,1,16,1,29,0,0,128,63]; // x=1
+  const next=[50,4,8,2,16,1]; // omitted x defaults to zero
+  const bytes=Uint8Array.from([255,...first,...next,255]);
+  const view=bytes.subarray(1,bytes.length-1);
+  assert.deepEqual(segment('de_fixture',view,context),[1,2,2,5,0,1,0,0]);
+  for(const record of [
+    [50,3,8,2,16], // cannot read a varint from the following record
+    [50,5,8,2,16,1,29], // truncated float
+    [50,2,8,2], // no inherited player ID
+    [50,129,2,...new Uint8Array(257)], // record length >256
+  ])assert.throws(()=>segment('de_fixture',Uint8Array.from([...first,...record,50,4,8,3,16,1]),context));
+  assert.throws(()=>segment('de_fixture',view.subarray(0,-1),context));
+  assert.throws(()=>segment('de_fixture',new Uint8Array(131073),context));
 });
