@@ -134,7 +134,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
       <button id="crosscheck">Сверить парсеры</button>
       <label><input id="analysis-overlays" type="checkbox"> Метки анализа</label>
       <label><input id="sight" type="checkbox"> Линия взгляда</label>
-      <button id="graphics" title="Ресурсы CS2, качество 3D и локальная диагностика"><span id="map-name">CS2</span> · Графика</button>
+      <button id="graphics" title="Ресурсы CS2, качество 3D и локальная диагностика"><span id="map-name">CS2</span> · Графика<span id="measure-state" style="display:inline-block;width:1.6em" aria-live="polite"></span></button>
     </div>
     <div class="stage">
       <canvas id="scene" tabindex="0"></canvas>
@@ -173,6 +173,11 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     <option value="compact">До 0,65× · экономное</option>
   </select></label>
   <p>Меняется только разрешение 3D. HUD и данные DEM сохраняются.</p>
+  <button id="measure">▶ Воспроизвести и замерить</button>
+  <button id="copy-report" disabled>Копировать диагностику</button>
+  <p id="measure-note" role="status">10 с или 1000 кадров. Воспроизведение продолжится. Результат здесь.</p>
+  <textarea id="measure-report" readonly hidden aria-label="Локальный замер" rows="9"
+    style="width:100%;box-sizing:border-box;background:#171c23;color:inherit;user-select:text"></textarea>
   <pre id="graphics-info" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text"></pre>
   <style>
     #plan-list{max-height:min(28vh,245px);overflow:auto;background:#0b0d10}
@@ -198,7 +203,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     <div id="asset-info" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#ffaa55"></div>
   </fieldset>
   <button id="plan-stop" hidden>Остановить после текущей позиции</button>
-  <button id="reset-profile">Начать новый замер</button>
+  <button id="reset-profile">Сбросить текущие счётчики</button>
 </dialog>
 <dialog id="lines">
   <form method="dialog"><button style="float:right">Закрыть</button></form>

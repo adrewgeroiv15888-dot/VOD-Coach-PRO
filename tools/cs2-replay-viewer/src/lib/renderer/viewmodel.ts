@@ -50,6 +50,15 @@ export class ViewModel {
     this.disposeObject(root);
   }
 
+  pending = 0;
+  onLoadStart?: () => void;
+  drawnClip = '';
+  coverage() {
+    if (!this.rig || !this.wanted) return 'нет активной модели';
+    const available = ['idle','draw','shoot1','reload'].filter(k=>Object.hasOwn(this.rig!.data.clips,k));
+    return (this.rig.warning ? 'частично' : 'загружена')+' · '+available.join('/');
+  }
+
   update(weapon: string, time: number, shot: number, drawAge = Infinity, reloadAge = Infinity) {
     this.drawAge = drawAge;
     this.reloadAge = reloadAge;
@@ -81,9 +90,11 @@ export class ViewModel {
       return;
     }
     this.message.textContent = 'POV · загрузка ' + weapon;
+    this.onLoadStart?.();
+    this.pending++;
     this.load(weapon, generation).catch(error => {
       if (generation === this.generation) this.message.textContent = 'POV без модели рук · ' + weapon + ' · ' + String(error);
-    });
+    }).finally(()=>{ this.pending--; });
   }
 
   resetReplay() {
@@ -163,6 +174,7 @@ export class ViewModel {
     if (!this.wanted || !this.rig) return;
     const { data, bones } = this.rig;
     const [action,t] = clipAt(data.clips, this.time, this.shot, this.drawAge, this.reloadAge);
+    this.drawnClip = action;
     const clip = data.clips[action]!;
     // Sample exported poses in demo time, independent of render FPS and seek direction.
     const cursor = t * (clip.frames.length - 1) / (clip.duration || 1);

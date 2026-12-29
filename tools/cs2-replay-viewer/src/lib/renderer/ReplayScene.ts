@@ -323,6 +323,36 @@ export class ReplayScene {
     }).join('\n');
   }
 
+  private activeSmoke = false;
+
+  sampleContext() {
+    const gl = this.renderer.getContext();
+    const kind = this.software ? 'software' : gl.getExtension('WEBGL_debug_renderer_info') ? 'вероятно hardware' : '?';
+    return [
+      kind+' · viewport '+this.canvas.clientWidth+'×'+this.canvas.clientHeight+
+        ' · buffer '+gl.drawingBufferWidth+'×'+gl.drawingBufferHeight,
+      this.cameraMode+' · '+(this.analysisMode?'анализ':'игровой')+
+        ' · карта '+(this.mapRoot?'загружена':'нет')+' · модели CT/T '+
+        [3,2].map(side=>this.agentTemplates.has(side)?'есть':'нет').join('/'),
+      'POV в начале · '+this.viewModel.coverage()
+    ].join('\n');
+  }
+
+  sampleEnd(player:bigint|null, start:number) {
+    const {render,memory} = this.renderer.info;
+    const shot = player && this.latestTickAtOrBefore(this.shots.get(player) ?? [],this.tick);
+    let original = 0, fallback = 0;
+    for (const v of this.playerVisuals.values()) {
+      if (v.body.visible) v.agentModel ? original++ : fallback++;
+    }
+    return [
+      'К завершению · tick '+Math.floor(this.tick)+' · calls '+render.calls+' · triangles '+render.triangles+
+        ' · geometries '+memory.geometries+' · textures '+memory.textures,
+      'Включённые модели / упрощённые '+original+'/'+fallback+
+        ' · последний shooting игрока в окне (tick) '+(shot && shot>=start?shot:'—')
+    ].join('\n');
+  }
+
   diagnostics() {
     const gl = this.renderer.getContext();
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -346,6 +376,7 @@ export class ReplayScene {
   private readonly drawnProjection = new Matrix4();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    this.viewModel.onLoadStart = () => this.profile.interrupt('загрузка ресурсов');
     this.renderer = new WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
     this.software = softwareRenderer(this.renderer.getContext());
     // Aggregate world, hands and flash instead of reporting only the last pass.
@@ -739,6 +770,7 @@ export class ReplayScene {
   }
 
   async loadPlayerModels(ctUrl: string | null, tUrl: string | null, signal?: AbortSignal, keepExisting = false) {
+    this.profile.interrupt('загрузка ресурсов');
     const loadOptional = async (url: string | null, side: string) => {
       if (!url) {
         this.assetReport.push(side + ' · файл агента не экспортирован');
@@ -937,6 +969,7 @@ export class ReplayScene {
   }
 
   async loadMap(url: string, signal?: AbortSignal): Promise<void> {
+    this.profile.interrupt('загрузка ресурсов');
     let failedResource = '';
     const manager = new LoadingManager();
     this.assetReport.length=0;
@@ -1064,6 +1097,7 @@ export class ReplayScene {
   }
 
   setCamera(mode: CameraMode, player: bigint | null): void {
+    this.profile.interrupt('камера');
     this.cameraMode = mode;
     this.selectedPlayer = player;
     if (mode !== 'free') this.looking = false;
@@ -1077,6 +1111,7 @@ export class ReplayScene {
   }
 
   setAnalysisMode(enabled: boolean): void {
+    this.profile.interrupt('графика');
     if (this.analysisMode === enabled) return;
     this.frameDirty = true;
     this.analysisMode = enabled;
@@ -1084,12 +1119,14 @@ export class ReplayScene {
   }
 
   setAnalysisOverlays(enabled: boolean): void {
+    this.profile.interrupt('графика');
     this.showAnalysisOverlays = enabled;
     this.setDroppedEquipmentSettings(enabled, enabled, enabled, enabled);
     this.updateScene();
   }
 
   setSightSettings(visible: boolean, lengthSourceUnits: number, width: number, opacity: number): void {
+    this.profile.interrupt('графика');
     this.frameDirty = true;
     this.showSightLines = visible;
     this.sightLineLength = Math.max(0.1, lengthSourceUnits * SOURCE_UNIT_METERS);
@@ -1878,6 +1915,7 @@ export class ReplayScene {
     if (!this.replay) return;
     const tickRate = this.replay.header?.tickRate || 64;
     const roundStart = getRoundForTick(this.replay, this.tick)?.startTick ?? Infinity;
+    this.activeSmoke = false;
     this.utilityVisuals.forEach((visual, index) => {
       const { nade, points, trajectory, projectile, effect } = visual;
       if (trajectory && projectile && points.length > 0) {
@@ -1899,6 +1937,7 @@ export class ReplayScene {
         const active = nade.nadeType === 'smoke' ? smokeActive(nade, this.tick, roundStart)
           : this.tick >= nade.detonationTick && this.tick <= endTick;
         effect.visible = active;
+        if (active && nade.nadeType === 'smoke') this.activeSmoke = true;
         if (active) {
           const lifetime = Math.max(1, endTick - nade.detonationTick);
           const age = Math.max(0, Math.min(1, (this.tick - nade.detonationTick) / lifetime));
@@ -2293,6 +2332,7 @@ export class ReplayScene {
   }
 
   private resize(): void {
+    this.profile.interrupt('графика');
     this.frameDirty = true;
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
@@ -2366,6 +2406,7 @@ export class ReplayScene {
 
   private handlePointerMove = (event: PointerEvent): void => {
     if (!this.looking || this.cameraMode !== 'free') return;
+    this.profile.interrupt('камера');
     this.pointerTravelDistance += Math.hypot(event.movementX, event.movementY);
     this.lookEuler.y -= event.movementX * MOUSE_LOOK_SENSITIVITY;
     this.lookEuler.x -= event.movementY * MOUSE_LOOK_SENSITIVITY;
@@ -2418,6 +2459,7 @@ export class ReplayScene {
     if (this.cameraMode !== 'free') return;
     event.preventDefault();
     const direction = this.camera.getWorldDirection(new Vector3());
+    this.profile.interrupt('камера');
     const referenceDistance = Math.max(2, this.camera.position.distanceTo(this.mapCenter));
     const distance = Math.max(1.5, referenceDistance * 0.1) * this.zoomSpeed;
     this.camera.position.addScaledVector(direction, event.deltaY < 0 ? distance : -distance);
@@ -2434,6 +2476,7 @@ export class ReplayScene {
 
   private moveFreeCamera(deltaSeconds: number): void {
     if (this.cameraMode !== 'free' || this.pressedKeys.size === 0) return;
+    this.profile.interrupt('камера');
     const speed = this.movementSpeed * (this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight') ? 3.75 : 1) * deltaSeconds;
     const forward = this.camera.getWorldDirection(new Vector3());
     if (forward.lengthSq() === 0) return;
@@ -2471,9 +2514,12 @@ export class ReplayScene {
     this.sky.position.copy(this.camera.position);
     this.profile.record(now, this.playback);
     this.renderer.info.reset();
+    this.viewModel.drawnClip = '';
     const submitted = performance.now();
     this.renderPovLayers();
-    this.submitMs = performance.now() - submitted;
+    const completed = performance.now();
+    this.submitMs = completed - submitted;
+    if (this.profile.measuring) this.profile.submitted(completed,this.submitMs,this.activeSmoke,this.viewModel.drawnClip);
     this.animationFrame = requestAnimationFrame(this.render);
   };
 

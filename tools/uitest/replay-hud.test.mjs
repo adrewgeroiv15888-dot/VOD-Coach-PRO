@@ -61,3 +61,23 @@ test('actual HUD markup shows C4 phase in game POV and clears it on a new replay
   assert.equal(clock.textContent,'--:--');
   assert.doesNotMatch(clock.getAttribute('aria-label')+label.textContent,/C4/);
 });
+
+import {copyReport} from '../cs2-replay-viewer/frontend/src/measurement.ts';
+test('measurement text is opt-in and selectable without clipboard permissions',async t=>{
+  const dom=new JSDOM(readFileSync(new URL('../cs2-replay-viewer/frontend/index.html',import.meta.url),'utf8'));
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document;
+  const field=doc.getElementById('measure-report'), note=doc.getElementById('measure-note');
+  assert.ok(field.hidden && field.readOnly && doc.getElementById('copy-report').disabled);
+  field.hidden=false;
+  field.value='10 s local';
+  await copyReport(field,note);
+  assert.equal(field.selectionEnd,field.value.length);
+  assert.match(note.textContent,/Ctrl/);
+  let copied;
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:s=>{copied=s}}});
+  t.after(()=>delete navigator.clipboard);
+  await copyReport(field,note);
+  assert.equal(copied,field.value);
+  assert.equal(note.textContent,'Скопировано');
+});

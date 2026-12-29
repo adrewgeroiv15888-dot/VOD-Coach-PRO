@@ -1,3 +1,5 @@
+import { version as viewerVersion } from '../package.json';
+import { heading, copyReport } from './measurement';
 import {assetPanel} from './asset-plan';
 import { AssetActions } from '$lib/replay/asset-actions';
 import { replayEffects, resetSoundCursor, EffectCache, eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
@@ -46,6 +48,7 @@ function setVisible(visible: boolean){
   const active = visible && !document.hidden && !loadFailed;
   scene.setRendering(active);
   if (!active) {
+    scene.profile.interrupt('окно скрыто');
     voice.stop();
     cancelledStart = true;
     pausePlayback();
@@ -413,6 +416,9 @@ voiceVolume.addEventListener('input',()=>syncVoice());
 window.addEventListener('popstate',voice.reset);
 
 function setTick(value: number, fromClock = false) {
+  if (!fromClock) scene.profile.interrupt('переход');
+  else if (scene.profile.measuring && (value >= measurementEnd ||
+    scene.hudAt(value).round?.startTick !== measurementRound)) scene.profile.interrupt('раунд завершён');
   if (!fromClock && playing) playbackClock.reset(performance.now());
   if(clip)value=Math.max(clip.start,Math.min(clip.end,value));
   const target = Math.max(0, Math.min(maxTick, value));
@@ -448,6 +454,7 @@ for(const panel of [$('hud-ct-list'),$('hud-t-list')]){
   panel.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')pick(e)});
 }
 function selectPlayer(id: bigint | null) {
+  scene.profile.interrupt('игрок');
   selectedPlayer = id; updateBroadcastHud(true);syncVoice(true);
   playerSelect.value = id === null ? '' : id.toString();
   if (id !== null) setCamera($('pov').classList.contains('active') ? 'player' : 'follow'); else setCamera('free');
@@ -462,6 +469,7 @@ function setRound(roundNumber: number) {
 }
 
 async function loadReplay(demoPath: string, matchId = '') {
+  resetMeasurement();
   voice.reset();
   const lifetime = actions.reset();
   scene.resetHudTimeline();
@@ -519,6 +527,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     const cacheHit = response.headers.get('X-VOD-Replay-Cache') === 'HIT';
     const version = response.headers.get('X-VOD-Replay-Version');
     const stale = response.headers.get('X-VOD-Replay-Stale') === 'true';
+    pbVersion = version;
     const cacheInfo = stale ? 'Устаревший кэш ' + version + ' · часть данных может отсутствовать' :
       version ? (cacheHit ? 'Кэш ' : 'Новый разбор ') + version : '';
     loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' :
@@ -767,6 +776,7 @@ $('back').addEventListener('click', () => setTick(currentTick - tickRate));
 $('forward').addEventListener('click', () => setTick(currentTick + tickRate));
 $('speed').addEventListener('change', e => {
   advancePlayback(performance.now());
+  scene.profile.interrupt('скорость');
   speed = Number((e.target as HTMLSelectElement).value) || 1;
   syncVoice(true);
 });
@@ -924,6 +934,62 @@ localAction('plan-start','Подготовка очереди',async signal=>{
   return $('plan-summary').textContent||'Очередь завершена';
 });
 const quality = $('quality') as HTMLSelectElement;
+let pbVersion:string|null = null;
+let measurementEnd = 0, measurementRound = 0;
+const report = $<HTMLTextAreaElement>('measure-report');
+const copyButton = $<HTMLButtonElement>('copy-report');
+const note = $('measure-note');
+const badge = $('measure-state');
+const measure = $('measure');
+copyButton.onclick = () => void copyReport(report,note);
+
+function resetMeasurement() {
+  const interrupted = scene.profile.measuring;
+  scene.profile.interrupt('смена повтора');
+  pbVersion = null;
+  report.value = badge.textContent = '';
+  report.hidden = copyButton.disabled = true;
+  note.textContent = interrupted ? 'Прервано · смена повтора. Запустите ещё раз.' :
+    '10 с или 1000 кадров. Воспроизведение продолжится. Результат здесь.';
+}
+
+measure.onclick = () => {
+  if (!replay || controls.disabled || scene.viewModel.pending || !loading.hidden || loadFailed ||
+      !foreground || document.hidden || scene.profile.measuring) {
+    note.textContent = 'Дождитесь загрузки в активном окне и повторите.';
+    return;
+  }
+  const start = currentTick;
+  const {round,clock} = scene.hudAt(start);
+  if (!round || !Number.isSafeInteger(round.endTick) || start>=round.endTick || start>=(clip?.end ?? maxTick)) {
+    note.textContent = 'Выберите момент внутри раунда с запасом 10 секунд.';
+    return;
+  }
+  const player = selectedPlayer;
+  const slot = replay.players.findIndex(p=>p.steamId===player)+1;
+  const frame = player && hudFrameAt(framesByPlayer.get(player)??[],start,round.startTick,round.endTick,tickRate);
+  const context = [
+    'Viewer '+viewerVersion+' · '+heading(replay.header?.mapName??'',pbVersion,quality.value,slot,frame?frame.team:undefined),
+    'R'+round.roundNumber+' · tick '+Math.floor(start)+' · '+clock.label+' '+clock.time+' · play '+speed+'×',
+    scene.sampleContext()
+  ];
+  measurementEnd = round.endTick;
+  measurementRound = round.startTick;
+  report.value = '';
+  report.hidden = copyButton.disabled = true;
+  graphics.close();
+  canvas.focus();
+  if (!playing) $('play').click();
+  badge.textContent = ' ⏱';
+  scene.profile.start((result,stats)=>{
+    badge.textContent = result.startsWith('Прервано') || result.startsWith('Недостаточно') ? ' ↻' : ' ✓';
+    note.textContent = result+' · для сравнения вернитесь к исходному кадру.';
+    report.value = [...context,result,stats,scene.sampleEnd(player,start)].join('\n');
+    report.hidden = copyButton.disabled = false;
+    measure.textContent = '▶ Повторить с текущего кадра';
+  });
+};
+
 function showCounters() {
   $('graphics-info').textContent = scene.diagnostics() + '\n' + scene.agentCoverage() + '\n\n' +
     rosterEvidence3D(replay, framesByPlayer, activeRound, currentTick, tickRate, selectedPlayer);
