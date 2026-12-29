@@ -1,3 +1,4 @@
+import {inspect,rootOf,verifyPart} from './windows.mjs';
 import {validator} from './validate.mjs';
 const unit=8*1024*1024;
 const hex=/^[a-f0-9]{64}$/;
@@ -69,14 +70,36 @@ async function serve(req,env,path){
   if(!token)fail(403);
   await reserve(db,'request');
   const digest=await hash(token);
+  const localV2=env.WINDOWS_LOCAL==='1';
+  const packet=/^\/private\/window\/(0|[1-9]\d{0,2})$/.exec(path);
+  if(localV2&&req.method==='GET'&&packet){
+    const row=await first(`SELECT u.id,u.chunks FROM links l JOIN uploads u ON l.upload=u.id
+      JOIN verified_windows v ON v.upload=u.id AND v.sha=u.sha AND v.map=u.map
+      JOIN owners o ON o.uid=u.uid JOIN scenes s ON s.map=u.map AND s.hash=u.scene
+      WHERE l.digest=? AND l.revoked=0 AND l.expires>unixepoch() AND u.state='ready' AND o.enabled=1 AND s.enabled=1`,digest);
+    const i=Number(packet[1]),part=row&&JSON.parse(row.chunks).parts[i];
+    if(!part||!hex.test(row.id))fail(404);
+    if(!await first(`UPDATE window_reads SET left_count=left_count-1 WHERE grant_hash=? AND left_count>0
+      AND EXISTS(SELECT 1 FROM links WHERE digest=? AND revoked=0 AND expires>unixepoch())
+      RETURNING left_count`,digest,digest))fail(404);
+    await reserve(db,'b');
+    const obj=await env.PRIVATE.get(key(row.id,i));
+    if(!obj||obj.size!==part[1])fail(404);
+    return new Response(obj.body,{headers:{'Content-Type':'application/octet-stream',
+      'Content-Length':String(part[1]),'X-Content-SHA256':part[0]}});
+  }
   if(req.method==='GET'&&['/private/replay','/private/scene'].includes(path)){
     const grant=await first(`UPDATE links SET remaining=remaining-1 WHERE digest=? AND
       remaining>0 AND revoked=0 AND expires>unixepoch() RETURNING upload`,digest);
     if(!grant)fail(404);
-    const row=await first(`SELECT u.*,s.bytes FROM uploads u JOIN verified_v1 v ON v.upload=u.id AND v.sha=u.sha AND v.map=u.map JOIN scenes s ON s.map=u.map AND s.hash=u.scene
+    const row=await first(`SELECT u.*,s.bytes FROM uploads u JOIN approved_replays v ON v.upload=u.id AND v.sha=u.sha AND v.map=u.map JOIN scenes s ON s.map=u.map AND s.hash=u.scene
       JOIN owners o ON o.uid=u.uid WHERE u.id=? AND u.state='ready' AND s.enabled=1 AND o.enabled=1`,grant.upload);
     if(!row||![row.sha,row.id,row.scene].every(x=>hex.test(x)))fail(404);
     const scene=path.endsWith('scene'),count=scene?1:Math.ceil(row.size/unit);
+    if(!localV2&&row.chunks.startsWith('{'))fail(404);
+    if(!scene&&row.chunks.startsWith('{')){
+      return new Response(row.chunks,{headers:{'Content-Type':'application/json','X-Content-SHA256':row.sha}});
+    }
     await reserve(db,'b',count);
     const headers={'Content-Type':'application/octet-stream','X-Content-SHA256':scene?row.scene:row.sha,
       'Content-Length':String(scene?row.bytes:row.size)};
@@ -122,24 +145,39 @@ async function serve(req,env,path){
     return ok({});
   }
   if(path==='/owner/history'){
-    const rows=await db.prepare(`SELECT id,map,size,
+    const rows=await db.prepare(`SELECT id,map,size,substr(chunks,1,1)='{' AS windows,
       CASE WHEN busy IS NOT NULL AND until<=unixepoch() THEN 'uncertain'
       WHEN busy IS NOT NULL THEN 'writing'
-      WHEN state='ready' AND NOT EXISTS(SELECT 1 FROM verified_v1 v WHERE v.upload=uploads.id
+      WHEN state='ready' AND NOT EXISTS(SELECT 1 FROM approved_replays v WHERE v.upload=uploads.id
         AND v.sha=uploads.sha AND v.map=uploads.map) THEN 'unchecked' ELSE state END state,done,created,
-      (SELECT count(*) FROM links WHERE upload=id AND revoked=0 AND remaining>0 AND expires>unixepoch()) active
+      (SELECT count(*) FROM links WHERE upload=id AND revoked=0 AND expires>unixepoch()
+        AND (remaining>0 OR EXISTS(SELECT 1 FROM window_reads WHERE grant_hash=links.digest AND left_count>0))) active
       FROM uploads WHERE uid=? ORDER BY created DESC LIMIT 100`).bind(uid).all();
     return ok(rows.results);
   }
-  if(path==='/owner/start'){
+  const windows=path==='/owner/windows';
+  if(windows&&!localV2)fail(403);
+  if(windows||path==='/owner/start'){
     let data;
-    const raw=await read(req,4096);
+    const raw=await read(req,windows?98304:4096);
     try{data=JSON.parse(new TextDecoder().decode(raw))}catch{fail(400)}
-    const {size,sha,map,chunks}=data||{};
-    if(!Number.isSafeInteger(size)||size<=0||size>32*unit)fail(413);
-    if(typeof sha!=='string'||typeof map!=='string'||!hex.test(sha)||!/^de_[a-z0-9_]{2,40}$/.test(map)||!Array.isArray(chunks)||
-       chunks.length!==Math.ceil(size/unit)||!chunks.every(x=>typeof x==='string'&&hex.test(x)))fail(400);
-    const fields=JSON.stringify(chunks);
+    let {size,sha,map,chunks}=data||{};
+    let fields;
+    if(windows){
+      try{
+        size=inspect(data).bytes;
+        map=data.meta[0];
+        const canonical={v:2,meta:data.meta,parts:data.parts};
+        fields=JSON.stringify(canonical);
+        if(fields!==new TextDecoder().decode(raw))fail(422);
+        sha=await rootOf(canonical);
+      }catch{fail(422)}
+    }else{
+      if(!Number.isSafeInteger(size)||size<=0||size>32*unit)fail(413);
+      if(typeof sha!=='string'||typeof map!=='string'||!hex.test(sha)||!/^de_[a-z0-9_]{2,40}$/.test(map)||!Array.isArray(chunks)||
+         chunks.length!==Math.ceil(size/unit)||!chunks.every(x=>typeof x==='string'&&hex.test(x)))fail(400);
+      fields=JSON.stringify(chunks);
+    }
     const asset=await first('SELECT hash FROM scenes WHERE map=? AND enabled=1',map);
     if(!asset||!hex.test(asset.hash))fail(422);
     await first(`INSERT OR IGNORE INTO uploads(id,uid,map,scene,sha,size,chunks)
@@ -154,26 +192,32 @@ async function serve(req,env,path){
     if(row.map!==map||row.chunks!==fields||row.size!==size||row.state==='discarding')fail(409);
     return ok({id:row.id,done:row.done,state:row.state});
   }
-  const match=/^\/owner\/([a-f0-9]{64})\/(part|finish|discard|link|revoke)(?:\/(\d{1,2}))?$/.exec(path);
+  const match=/^\/owner\/([a-f0-9]{64})\/(part|finish|discard|link|revoke)(?:\/(\d{1,3}))?$/.exec(path);
   if(!match)fail(404);
   const [,id,op,number]=match;
   const row=await first('SELECT * FROM uploads WHERE id=? AND uid=?',id,uid);
   if(!row)fail(404);
-  const count=Math.ceil(row.size/unit);
+  const manifest=row.chunks.startsWith('{')?JSON.parse(row.chunks):null;
+  if(manifest&&!localV2)fail(404);
+  const count=manifest?manifest.parts.length:Math.ceil(row.size/unit);
   if(op==='part'){
     const i=Number(number);
     if(!Number.isInteger(i)||i>=count||row.state!=='pending'||row.done!==i)fail(409);
-    const length=Math.min(unit,row.size-i*unit);
+    const length=manifest?manifest.parts[i][1]:Math.min(unit,row.size-i*unit);
     const bytes=await read(req,length);
-    if(bytes.length!==length||await hash(bytes)!==JSON.parse(row.chunks)[i])fail(422);
-    if(i===0)envelope(bytes,row.map);
+    if(manifest){
+      try{await verifyPart(manifest,i,bytes)}catch{fail(422)}
+    }else{
+      if(bytes.length!==length||await hash(bytes)!==JSON.parse(row.chunks)[i])fail(422);
+      if(i===0)envelope(bytes,row.map);
+    }
     await reserve(db,'a');
     const lock=random();
     if(!await first(`UPDATE uploads SET busy=?,until=unixepoch()+900 WHERE id=? AND uid=? AND
       state='pending' AND done=? AND busy IS NULL AND until<=unixepoch() RETURNING id`,lock,id,uid,i))fail(409);
     // A rejected PUT can still commit remotely. Only a confirmed completion
     // permits releasing the fence, even after the diagnostic deadline.
-    const put=await env.PRIVATE.put(key(id,i),bytes);
+    const put=await env.PRIVATE.put(key(id,i),bytes,manifest?{sha256:manifest.parts[i][0]}:undefined);
     if(!put||put.size!==length)fail(503);
     try{
       const saved=await first(`UPDATE uploads SET done=done+1,busy=NULL,until=0
@@ -184,6 +228,16 @@ async function serve(req,env,path){
       await first('UPDATE uploads SET busy=NULL,until=0 WHERE id=? AND busy=? RETURNING id',id,lock);
       throw error;
     }
+  }
+  if(op==='finish'&&manifest){
+    // done advances by CAS only after validation and checksum-confirmed storage.
+    // The immutable ordered manifest commits to the roster, all tick ranges and hashes.
+    if(row.done!==count||row.busy||row.size!==inspect(manifest).bytes||row.sha!==await rootOf(manifest))fail(409);
+    if(row.state==='ready')return ok({id});
+    if(!await first(`INSERT OR IGNORE INTO verified_windows SELECT id,sha,map FROM uploads
+      WHERE id=? AND uid=? AND state='pending' AND done=? AND busy IS NULL AND sha=? RETURNING upload`,
+      id,uid,count,row.sha))fail(409);
+    return ok({id});
   }
   if(op==='finish'){
     if(row.state==='ready'&&await first('SELECT upload FROM verified_v1 WHERE upload=? AND sha=? AND map=?',id,row.sha,row.map))return ok({id});
@@ -232,8 +286,9 @@ async function serve(req,env,path){
   const link=random();
   if(!await first(`INSERT INTO links(digest,upload,expires) SELECT ?,id,unixepoch()+86400
     FROM uploads WHERE id=? AND uid=? AND state='ready' AND
-    EXISTS(SELECT 1 FROM verified_v1 v WHERE v.upload=uploads.id AND v.sha=uploads.sha AND v.map=uploads.map) AND
-    (SELECT count(*) FROM links WHERE upload=? AND revoked=0 AND expires>unixepoch() AND remaining>0)<8
+    EXISTS(SELECT 1 FROM approved_replays v WHERE v.upload=uploads.id AND v.sha=uploads.sha AND v.map=uploads.map) AND
+    (SELECT count(*) FROM links WHERE upload=? AND revoked=0 AND expires>unixepoch()
+      AND (remaining>0 OR EXISTS(SELECT 1 FROM window_reads WHERE grant_hash=links.digest AND left_count>0)))<8
     RETURNING expires`,await hash(link),id,uid,id))fail(409);
   return ok({link});
 }

@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 const root='http://127.0.0.1:8787';
-const dir=process.argv[2];
+const dir=process.argv[2],windows=process.argv.includes('--windows');
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM || '/usr/bin/chromium',
  args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-background-networking']});
 try{
@@ -22,8 +22,9 @@ try{
  await a.fill('#credential',readFileSync(join(dir,'one'),'utf8'));
  await a.click('#login');
  await a.setInputFiles('#prepared',join(dir,'fixture.zqr'));
+ if(windows)await a.check('#windows');
  await a.check('#consent');await a.click('#send');
- await a.waitForFunction(()=>document.querySelector('#owner-status').textContent.startsWith('Матч сохранён'));
+ await a.waitForFunction(()=>document.querySelector('#owner-status').textContent.includes('Создайте ссылку.')||document.querySelector('#owner-status').textContent.startsWith('Матч сохранён'));
  await a.getByText('Создать ссылку').first().click();
  await a.waitForFunction(()=>document.querySelector('#link').value);
  const url=await a.inputValue('#link');
@@ -42,6 +43,16 @@ try{
  await g.evaluate(()=>{const e=document.querySelector('#tick');e.value='248';e.dispatchEvent(new Event('input'))});
  await g.click('#mode');assert.equal(await g.inputValue('#tick'),'248');
  assert.equal(await g.inputValue('#player'),'2');
+ if(windows){
+   const seek=async tick=>{
+     await g.evaluate(t=>{const e=document.querySelector('#tick');e.value=t;e.dispatchEvent(new Event('input'))},tick);
+     await g.waitForFunction(()=>!document.querySelector('main').classList.contains('waiting'));
+     assert.equal(await g.inputValue('#tick'),String(tick));
+     assert.equal(await g.inputValue('#player'),'2');
+   };
+   await seek(15300);await g.click('#mode');await seek(7000);await seek(248);
+   await g.click('#mode');
+ }
  let reads=0;
  g.on('request',req=>{if(new URL(req.url()).pathname==='/private/scene')reads++});
  await g.goto('about:blank');await g.goto(url);await g.click('#open-flat');await g.waitForSelector('#flat');

@@ -1,3 +1,4 @@
+import {authenticated} from './access-jwt.mjs';
 // Isolated synthetic-only entry. Access MUST protect the entire hostname at the edge.
 // A header alone is not proof of identity. Never expose a bypass route.
 import worker from './worker.mjs';
@@ -9,14 +10,15 @@ export default {
       const {hostname,pathname,protocol}=new URL(req.url);
       const local=hostname==='127.0.0.1'&&env.STAGE_HOST==='127.0.0.1';
       if(!local&&(protocol!=='https:'||hostname!==env.STAGE_HOST||
-         !req.headers.get('Cf-Access-Jwt-Assertion')))return deny(403);
+         !await authenticated(req,env)))return deny(403);
       if(!env.DB||!env.PRIVATE||!env.SCENES||!env.API_GATE||!env.LOGIN_GATE)return deny(503);
       if(/^\/(owner|private)\//.test(pathname)){
         const key=local?'local':req.headers.get('CF-Connecting-IP');
         if(!key)return deny(403);
         if(!(await env.API_GATE.limit({key})).success)return deny(429);
         if(pathname==='/owner/login'&&!(await env.LOGIN_GATE.limit({key})).success)return deny(429);
-        if(req.method==='POST'&&(pathname==='/owner/start'||pathname.includes('/part/'))){
+        if(req.method==='POST'&&(pathname==='/owner/start'||pathname==='/owner/windows'||pathname.includes('/part/'))){
+          if(pathname==='/owner/windows')return deny(403);
           const start=pathname==='/owner/start';
           const limit=start?4096:5633;
           const reader=req.body?.getReader();

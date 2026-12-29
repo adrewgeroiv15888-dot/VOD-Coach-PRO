@@ -317,3 +317,72 @@ test('expired lease cannot authorize discard or another writer while PUT is in f
   assert.equal((await send(a,id+'/discard')).status,200);
   assert.equal(objects.size,0);
 });
+
+import {pack,inspect,verifyPart,digest,windowIndex} from '../share/windows.mjs';
+test('v2 lossless windows keep full tick groups, span gaps and reject altered contracts',async()=>{
+  const a=fromBinary(ReplayDataSchema,body);
+  a.rounds[0].endTick=20000;
+  a.frames=Array.from({length:9000},(_,i)=>({...a.frames[0],tick:10+i*2,x:i%23}));
+  const original=toBinary(ReplayDataSchema,a);
+  const {manifest:m,chunks}=await pack(original);
+  assert.equal(inspect(m).frames,a.frames.length);
+  assert.ok(chunks.length>=4);
+  const decoded=fromBinary(ReplayDataSchema,await verifyPart(m,0,chunks[0]));
+  for(let i=1;i<chunks.length;i++){
+    const raw=await verifyPart(m,i,chunks[i]);
+    decoded.frames.push(...fromBinary(ReplayDataSchema,raw).frames);
+    assert.equal(windowIndex(m.parts,m.parts[i][3]),i);
+    if(i>1)assert.equal(windowIndex(m.parts,m.parts[i][3]-1),i-1);
+  }
+  assert.deepEqual(toBinary(ReplayDataSchema,decoded),original);
+  for(const change of [m=>m.parts[2][3]=m.parts[1][4],m=>m.parts.reverse(),
+    m=>m.parts[1][5]=4097,m=>m.meta[1]=0,m=>m.parts[1][7]=NaN]){
+    const copy=structuredClone(m);change(copy);assert.throws(()=>inspect(copy));
+  }
+  for(const i of [2,3,4,5,6,7]){
+    const copy=structuredClone(m);copy.parts[1][i]++;
+    await assert.rejects(verifyPart(copy,1,chunks[1]));
+  }
+  const copy=structuredClone(m);copy.meta[1]=2;
+  await assert.rejects(verifyPart(copy,0,chunks[0]));
+  const bad=chunks[1].slice();bad[15]^=1;
+  await assert.rejects(verifyPart(m,1,bad));
+  const compressed=new Uint8Array(await new Response(new Blob([new Uint8Array(140000)]).stream()
+    .pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  copy.parts[1][0]=await digest(compressed);copy.parts[1][1]=compressed.length;
+  await assert.rejects(verifyPart(copy,1,compressed));
+  a.frames[4040].tick=1;
+  await assert.rejects(pack(toBinary(ReplayDataSchema,a)));
+});
+
+test('v2 prefix CAS, retry, owner isolation, publication and revoke cover all windows',async t=>{
+  const {env,db,a,b,send,calls}=await accountFixture(t);
+  const {manifest,chunks}=await pack(body);
+  const start=()=>send(a,'windows',JSON.stringify(manifest));
+  assert.equal((await start()).status,403);
+  env.WINDOWS_LOCAL='1';
+  const {id}=await (await start()).json();
+  assert.equal((await send(b,id+'/part/0',chunks[0])).status,404);
+  assert.equal((await send(a,id+'/part/1',chunks[1])).status,409);
+  assert.equal((await send(a,id+'/finish')).status,409);
+  const sendHead=()=>send(a,id+'/part/0',chunks[0]);
+  assert.deepEqual((await Promise.all([sendHead(),sendHead()])).map(r=>r.status).sort(),[200,409]);
+  assert.equal((await (await start()).json()).done,1);
+  assert.equal((await send(a,id+'/link')).status,409);
+  assert.equal((await send(a,id+'/part/1',chunks[1])).status,200);
+  assert.equal((await send(a,id+'/finish')).status,200);
+  assert.equal((await send(a,id+'/finish')).status,200);
+  assert.deepEqual(calls,['put','put']);
+  assert.equal(db.prepare('SELECT count(*) n FROM verified_v1').get().n,0);
+  const {link}=await (await send(a,id+'/link')).json();
+  assert.deepEqual(await (await send(link,'private/replay')).json(),manifest);
+  assert.equal((await send(link,'private/window/2')).status,404);
+  db.exec('UPDATE window_reads SET left_count=1');
+  assert.equal((await send(link,'private/window/1')).status,200);
+  assert.equal((await send(link,'private/window/0')).status,404);
+  db.exec('UPDATE window_reads SET left_count=1; UPDATE links SET remaining=0');
+  assert.equal((await (await send(a,'history')).json()).find(r=>r.id===id).active,1);
+  await send(a,id+'/revoke');
+  assert.equal((await send(link,'private/window/0')).status,404);
+  assert.deepEqual(calls,['put','put','get']);
+});

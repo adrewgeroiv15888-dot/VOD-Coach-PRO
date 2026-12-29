@@ -9,7 +9,7 @@ import zipfile
 src = Path('share')
 fixture = Path(subprocess.check_output(['node', 'share/fixture.mjs', '--assets-only'], text=True).strip())
 files = {name: (src / name).read_bytes() for name in (
-    'staging.mjs', 'worker.mjs', 'access.mjs', 'validate.mjs', 'schema.sql',
+    'staging.mjs', 'access-jwt.mjs', 'windows.mjs', 'worker.mjs', 'access.mjs', 'validate.mjs', 'schema.sql',
     'wrangler.stage.toml', 'stage-check.mjs', 'stage-seed.mjs', 'preflight.mjs')}
 files['README.md'] = Path('../../docs/WEB_STAGING.md').read_bytes()
 for suffix, digest in [('zqr', '328b40a9d3e65c02554765cd9193c40b2b893545a38ba28ba1980a70891271ce'),

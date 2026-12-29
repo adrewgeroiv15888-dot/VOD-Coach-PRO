@@ -17,3 +17,5 @@ bucket_name = "zequant-local-only"
 [[r2_buckets]]
 binding = "SCENES"
 bucket_name = "zequant-local-scenes"
+[vars]
+WINDOWS_LOCAL = "1"

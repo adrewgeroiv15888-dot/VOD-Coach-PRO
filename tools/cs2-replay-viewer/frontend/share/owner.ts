@@ -1,3 +1,4 @@
+import {pack} from '../../share/windows.mjs';
 declare const __SYNTHETIC__:boolean;
 import {validate} from '../../share/validate.mjs';
 import {preparedCopy} from '../../share/sanitize.mjs';
@@ -11,6 +12,8 @@ async function hash(data:Uint8Array<ArrayBuffer>){
 }
 export function owner(){
   if(__SYNTHETIC__)get('account').querySelector('p')!.textContent='Изолированный стенд. Выберите только синтетический fixture.zqr.';
+  const localV2=!__SYNTHETIC__&&['127.0.0.1','localhost'].includes(location.hostname);
+  get('v2-option').hidden=!localV2;
   const controls=get('owner-actions') as HTMLFieldSetElement;
   const status=get('owner-status');
   let session='',current:AbortController|undefined;
@@ -42,13 +45,14 @@ export function owner(){
     const host=get('history');host.replaceChildren();
     for(const row of rows){
       const line=document.createElement('article');
-      line.textContent=row.map+' · '+new Date(row.created*1000).toLocaleString()+' · '+(row.size/1048576).toFixed(2)+' МиБ · ';
+      line.textContent=row.map+(row.windows?' · v2':'')+' · '+new Date(row.created*1000).toLocaleString()+' · '+(row.size/1048576).toFixed(2)+' МиБ · ';
       const action=(title:string,route:string)=>{
         const b=document.createElement('button');b.textContent=title;
         b.onclick=()=>run(async()=>{
           const res=await post(row.id+'/'+route);
           if(res.link)input('link').value=location.origin+'/#'+res.link;
-          await history();say(res.link?'Ссылка действует 24 часа или 24 чтения. Передайте её лично.':'Готово.');
+          await history();say(res.link?(row.windows?'24 часа, до 24 запросов индекса и сцены и 1024 чтений окон. Передайте ссылку лично.':
+            'Ссылка действует 24 часа или 24 чтения. Передайте её лично.'):'Готово.');
         });
         line.append(b);
       };
@@ -86,7 +90,19 @@ export function owner(){
     if(!file||!file.name.endsWith('.zqr')||!file.size||file.size>32*unit||!input('consent').checked)
       throw Error('Выберите .zqr до 256 МиБ и подтвердите право передачи.');
     say('Проверяю локальную копию…');
+    const windows=localV2&&input('windows').checked;
+    if(windows&&file.size>64*1048576)throw Error('Для v2 максимум 64 МиБ.');
     const bytes=new Uint8Array(await file.arrayBuffer());
+    if(windows){
+      const {manifest,chunks}=await pack(bytes,current!.signal);
+      const task=await post('windows',JSON.stringify(manifest));
+      for(let i=task.done;i<chunks.length;i++){
+        say('Окно '+(i+1)+' из '+chunks.length);
+        await post(task.id+'/part/'+i,chunks[i]);
+      }
+      await post(task.id+'/finish');
+      input('consent').checked=false;await history();say('Окна матча проверены. Создайте ссылку.');return;
+    }
     validate(bytes);
     const {map,bytes:clean}=preparedCopy(bytes);
     const sha=await hash(bytes);

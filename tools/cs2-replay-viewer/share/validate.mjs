@@ -16,13 +16,27 @@ const caps={1:1,2:64,3:256,4:8192,6:500000,10:2048};
 const events=new Set(['plant_begin','plant_aborted','planted','defuse_start','defuse_aborted','defused','exploded']);
 const invalid=()=>{throw new RangeError('Недопустимый формат или сложность Web-повтора.')};
 
-export function validator(expectedMap){
+export function validator(expectedMap){return wire(expectedMap,null)}
+// v2 has one metadata packet and strictly increasing, non-overlapping tick windows.
+// No v2 policy is selectable from the v1 validator.
+export function segment(map,bytes,context){
+  const check=wire(map,context||{});
+  check.write(bytes);
+  return check.finish();
+}
+function wire(expectedMap,window){
   const buf=new Uint8Array(256), view=new DataView(buf.buffer);
   const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
   const counts=new Uint32Array(11), last=new Int32Array(65).fill(-1);
   const fields=new Array(30);
   let group=0, size=0, used=0, p=0, total=0, complexity=0;
   let previousRound=0,end=-1, duration=0;
+  let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+  let first=-1,latest=-1,sceneMap;
+  if(window?.players){
+    counts[2]=window.players;
+    duration=window.duration;end=window.end;
+  }
   function integer(){
     let n=0;
     for(let shift=0;shift<=21;shift+=7){
@@ -66,7 +80,7 @@ export function validator(expectedMap){
     const [,a,b,c]=fields;
     if(group===1){
       if(!/^de_[a-z0-9_]{2,40}$/.test(a)||!b||(expectedMap!==undefined&&expectedMap!==a))invalid();
-      duration=c;
+      sceneMap=a;duration=c;
     }else if(group===2){
       if(a!==counts[2]||b!=='Игрок '+a)invalid();
     }else if(group===3){
@@ -77,6 +91,13 @@ export function validator(expectedMap){
       if(end<0||a>(duration||end)+4096)invalid();
       if(group===6){
         if(!b||a<=last[b])invalid();
+        if(window){
+          if(a<latest)invalid();
+          if(first<0)first=a;
+          latest=a;
+          xmin=Math.min(xmin,c);xmax=Math.max(xmax,c);
+          ymin=Math.min(ymin,fields[4]);ymax=Math.max(ymax,fields[4]);
+        }
         last[b]=a;
       }
       if(group===4&&(!c||!a))invalid();
@@ -93,6 +114,7 @@ export function validator(expectedMap){
         if(phase===0){
           const tag=chunk[i++], next=tag>>>3;
           if((tag&7)!==2||!caps[next]||next<group||++counts[next]>caps[next])invalid();
+          if(window&&((next===6)!==!!window.players||counts[6]>4096))invalid();
           group=next;phase=1;
         }else if(phase===1){
           const b=chunk[i++];size=b&127;
@@ -110,6 +132,15 @@ export function validator(expectedMap){
       }
     },
     finish(){
+      if(window){
+        if(phase||!total||total>131072)invalid();
+        if(window.players){
+          if(!counts[6])invalid();
+          return [first,latest,counts[6],complexity,Math.floor(xmin),Math.ceil(xmax),Math.floor(ymin),Math.ceil(ymax)];
+        }
+        if(!counts[1]||!counts[2]||!counts[3])invalid();
+        return [sceneMap,counts[2],duration,end,complexity];
+      }
       if(phase||!counts[1]||!counts[2]||!counts[3]||!counts[6])invalid();
     }
   };

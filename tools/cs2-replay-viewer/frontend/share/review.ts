@@ -1,3 +1,4 @@
+import {windowPlayer} from './window-player';
 import {validate} from '../../share/validate.mjs';
 import {hudTimeline} from '$lib/replay/hud-clock';
 import {owner} from './owner';
@@ -42,7 +43,7 @@ async function start(onlyFlat=false){
     for(const id of ['play','mode','player','camera','round','tick']){
       const node=el(id);node.onclick=node.oninput=node.onchange=null;
     }
-    el('flat').hidden=true;
+    el('flat').hidden=true;el('scene').parentElement?.classList.remove('waiting');
     if(scene){
       scene.dispose();scene=undefined;
       const canvas=el('scene');
@@ -55,15 +56,16 @@ async function start(onlyFlat=false){
     if(!onlyFlat&&!window.WebGL2RenderingContext)throw Error('Нет WebGL 2. Выберите 2D.');
     status.textContent='Получаю повтор…';
     const pb=await receive(token,'replay',signal);
-    validate(pb);
-    const replay=fromBinary(ReplayDataSchema,pb,{readUnknownFields:false});
+    const windows=pb[0]===123?await windowPlayer(pb,token,controller.signal):undefined;
+    if(!windows)validate(pb);
+    const replay=windows?.replay??fromBinary(ReplayDataSchema,pb,{readUnknownFields:false});
     signal.throwIfAborted();
     const rate=replay.header?.tickRate;
     if(!rate||!Number.isFinite(rate)||rate<=0||rate>512||!replay.frames.length||!replay.players.length||replay.players.length>64||replay.players.some((p,i)=>p.steamId!==BigInt(i+1))||!/^de_[a-z0-9_]{2,40}$/.test(replay.header?.mapName||'')||!replay.rounds.length||
        replay.rounds.some(r=>r.endTick<=r.startTick))throw Error('Неполный повтор.');
     const flat=el('flat') as HTMLCanvasElement;
     const ctx=flat.getContext?.('2d');
-    const frames=ctx?indexFrames(replay):undefined;
+    let frames=ctx||windows?indexFrames(replay):undefined;
     if(!onlyFlat){
       status.textContent='Загружаю сцену…';
       const bytes=await receive(token,'scene',signal);
@@ -87,6 +89,7 @@ async function start(onlyFlat=false){
       left=Math.min(left,f.x);right=Math.max(right,f.x);
       bottom=Math.min(bottom,f.y);top=Math.max(top,f.y);
     }
+    if(windows)[left,right,bottom,top]=windows.extent;
     const rounds=select('round'),player=select('player'),camera=select('camera'),speed=select('speed');
     const slider=el('tick') as HTMLInputElement;
     const play=el('play'), clock=new ReplayClock();
@@ -96,6 +99,14 @@ async function start(onlyFlat=false){
     const focus=()=>viewer?.setCamera(camera.value==='free'?'free':camera.value==='player'?'player':'follow',
       camera.value==='free'?null:BigInt(player.value));
     const pause=()=>{playing=false;if(viewer)viewer.playback=false;play.textContent='Играть';cancelAnimationFrame(raf);clock.reset()};
+    let waiting=false;
+    function loadingWindow(value:boolean){
+      if(value===waiting)return;
+      waiting=value;
+      const host=canvas.parentElement!;
+      host.classList.toggle('waiting',value);
+      viewer?.setRendering(!waiting&&flat.hidden&&!document.hidden);
+    }
     function draw(){
       if(!ctx||!frames||flat.hidden)return;
       if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
@@ -119,13 +130,36 @@ async function start(onlyFlat=false){
       flat.hidden=!flat.hidden;canvas.hidden=!flat.hidden;
       camera.disabled=!flat.hidden;
       el('mode').textContent=flat.hidden?'2D · XY':'3D';
-      viewer?.setRendering(flat.hidden&&!document.hidden);draw();
+      viewer?.setRendering(!waiting&&flat.hidden&&!document.hidden);draw();
     };
     window.addEventListener('resize',draw,{signal:controller.signal});
+    let pending:AbortController|undefined;
     const seek=(n:number)=>{
+      pending?.abort();pending=undefined;
+      if(windows&&!windows.contains(n)){
+        const request=pending=new AbortController();
+        const active=AbortSignal.any([controller.signal,request.signal]);
+        tick=n;slider.value=String(Math.floor(n));
+        el('time').textContent='Загрузка окна…';
+        loadingWindow(true);
+        void windows.load(n,active).then(()=>{
+          if(active.aborted)return;
+          pending=undefined;
+          frames=indexFrames(replay);viewer?.setFrameWindow(frames);
+          seek(n);clock.reset(performance.now());
+          if(playing)raf=requestAnimationFrame(advance);
+        }).catch(()=>{
+          if(active.aborted)return;
+          pending=undefined;pause();
+          el('time').textContent='Окно недоступно. Повторите переход.';
+        });
+        return false;
+      }
+      if(windows)loadingWindow(false);
       tick=n;slider.value=String(Math.floor(n));viewer?.setTick(n);draw();
       const c=hud(n).clock;
       el('time').textContent=c.label+' '+c.time;
+      return true;
     };
     const jump=()=>{
       pause();
@@ -135,19 +169,21 @@ async function start(onlyFlat=false){
     };
     const advance=(now:number)=>{
       if(!playing)return;
-      seek(clock.advance(now,tick,rate,Number(speed.value),limit));
+      if(!seek(clock.advance(now,tick,rate,Number(speed.value),limit)))return;
       if(tick>=limit)pause();else raf=requestAnimationFrame(advance);
     };
     play.onclick=()=>{
       if(playing)return pause();
       if(tick>=limit)jump();
+      if(pending)return;
+      if(windows&&!windows.contains(tick)){seek(tick);return}
       clock.reset(performance.now());playing=true;if(viewer)viewer.playback=true;play.textContent='Пауза';raf=requestAnimationFrame(advance);
     };
     slider.oninput=()=>{pause();seek(Number(slider.value))};
     player.onchange=camera.onchange=()=>{focus();draw()};rounds.onchange=jump;
-    document.onvisibilitychange=()=>{pause();viewer?.setRendering(flat.hidden&&!document.hidden)};
+    document.onvisibilitychange=()=>{pause();viewer?.setRendering(!waiting&&flat.hidden&&!document.hidden)};
     viewer?.setPlayerSelectHandler(id=>{if(id){player.value=String(id);focus()}});
-    jump();focus();viewer?.setRendering(!document.hidden);
+    jump();focus();viewer?.setRendering(!waiting&&!document.hidden);
     el('map').textContent=replay.header!.mapName;
     el('controls').hidden=false;el('gate').hidden=true;
   }catch(e){

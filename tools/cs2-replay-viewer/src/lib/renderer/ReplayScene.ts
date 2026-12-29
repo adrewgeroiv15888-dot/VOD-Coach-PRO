@@ -506,6 +506,13 @@ export class ReplayScene {
     this.hideBombMarker();
   }
 
+  // The web viewer retains the scene, camera and roster across validated frame windows.
+  setFrameWindow(frames:FrameIndex):void {
+    this.frames=frames;
+    this.deathTicks.clear();
+    for(const [id,samples] of frames)this.deathTicks.set(id,this.findDeathTicks(samples));
+  }
+
   setReplay(replay: ReplayData, frames: FrameIndex = indexFrames(replay)): void {
     this.replay = replay;
     this.hudAt = hudTimeline(replay.rounds, replay.bombs, replay.header?.tickRate ?? 0);

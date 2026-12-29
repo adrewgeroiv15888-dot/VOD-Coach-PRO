@@ -45,3 +45,22 @@ CREATE TRIGGER IF NOT EXISTS publish_verified_v1 AFTER INSERT ON verified_v1
 BEGIN
  UPDATE uploads SET state='ready' WHERE id=NEW.upload AND sha=NEW.sha AND map=NEW.map;
 END;
+
+-- Separate namespace: v2 never obtains a v1 verification receipt.
+CREATE TABLE IF NOT EXISTS verified_windows (
+ upload TEXT PRIMARY KEY REFERENCES uploads(id), sha TEXT NOT NULL, map TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS publish_windows AFTER INSERT ON verified_windows
+BEGIN
+ UPDATE uploads SET state='ready' WHERE id=NEW.upload AND sha=NEW.sha AND map=NEW.map;
+END;
+CREATE TABLE IF NOT EXISTS window_reads (
+ grant_hash TEXT PRIMARY KEY REFERENCES links(digest), left_count INTEGER NOT NULL
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS issue_windows AFTER INSERT ON links
+WHEN EXISTS(SELECT 1 FROM verified_windows WHERE upload=NEW.upload)
+BEGIN
+ INSERT INTO window_reads VALUES(NEW.digest,1024);
+END;
+CREATE VIEW IF NOT EXISTS approved_replays AS
+ SELECT * FROM verified_v1 UNION ALL SELECT * FROM verified_windows;

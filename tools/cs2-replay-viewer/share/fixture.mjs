@@ -22,12 +22,14 @@ write('hash',hash(scene));
 const map='de_fixture';
 const players=[{steamId:101n},{steamId:202n}];
 const frames=[];
-for(let tick=1;tick<=385;tick+=4)players.forEach(({steamId},i)=>frames.push({
- steamId,tick,team:i+2,isAlive:true,x:tick-180,y:i?80:-80,z:1,health:100
+const windows=process.argv.includes('--windows');
+const end=windows?16000:385;
+for(let tick=1;tick<=end;tick+=windows?1:4)players.forEach(({steamId},i)=>frames.push({
+ steamId,tick,team:i+2,isAlive:true,x:windows?Math.sin(tick)*120:tick-180,y:i?80:-80,z:1,health:100
 }));
 write('fixture.zqr',sanitize(toBinary(ReplayDataSchema,create(ReplayDataSchema,{
  header:{mapName:map,tickRate:64},players,frames,
- rounds:[{roundNumber:1,startTick:1,endTick:192},{roundNumber:2,startTick:193,endTick:385}]
+ rounds:[{roundNumber:1,startTick:1,endTick:192},{roundNumber:2,startTick:193,endTick:end}]
 })),map));
 let sql="INSERT INTO scenes(map,hash,bytes) VALUES('de_fixture','"+hash(scene)+"',"+scene.length+");\n";
 for(const uid of process.argv.includes('--assets-only')?[]:['one','two']){

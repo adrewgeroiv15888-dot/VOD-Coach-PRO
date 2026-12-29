@@ -26,3 +26,4 @@ fieldset{border:0;padding:0;min-width:0}
 article{border-top:1px solid #343b45;padding:10px 0}
 #owner button{margin:4px;font-size:14px}
 #logout,#stop,article button+button{background:#303845;color:white}
+main.waiting canvas{visibility:hidden}
