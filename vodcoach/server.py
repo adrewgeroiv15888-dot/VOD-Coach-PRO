@@ -27,12 +27,12 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, StrictBool
 
-from . import __version__, asset_limits, coach_evidence, llm
+from . import __version__, asset_limits, coach_evidence, llm, replay_cache
 from .ai_cache import AICache
 from .ai_cache import review_identity as _demo_ai_cache_identity
 from .captain import register as register_captain
 from .coach_library import CoachLibrary
-from .demo_files import DemoSizeLimitError, prepare_demo_file
+from .demo_files import DemoSizeLimitError, prepare_demo_file, require_disk
 from .jobs import JobBusy, JobManager
 from .local_training import LocalTrainingData
 from .paths import ensure_dirs, is_portable
@@ -441,8 +441,33 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             raise HTTPException(400, "Некорректный match_id")
         return dirs["data"] / "3d_replay" / f"replay-{match_id}-v14.pb"
 
-    def usable_replay(path: Path) -> bool:
-        return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+    def replay_size(path: Path):
+        try:
+            return replay_cache.replay_size(path)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, "Проверьте доступ и ссылки в каталоге 3D Replay.") from exc
+
+    def replay_hit(match_id: str, *, offline=False):
+        cached = replay_cache_path(match_id)
+        size = replay_size(cached)
+        limit = replay_cache.REPLAY_BYTES
+        if size and size <= limit:
+            return cached_replay(match_id, cached)
+        oversized = bool(size and size > limit)
+        # An occupied v14 cannot safely be replaced. Prefer a compatible older
+        # replay over repeatedly launching a parser that cannot publish.
+        if offline or size is not None:
+            for version in range(13, 6, -1):
+                older = cached.with_name(f"replay-{match_id}-v{version}.pb")
+                length = replay_size(older)
+                if length and length <= limit:
+                    return cached_replay(match_id, older)
+                oversized |= bool(length and length > limit)
+            if oversized:
+                raise HTTPException(413, "Сохранённый 3D Replay превышает 256 МиБ. Файл сохранён. Откройте 2D Replay.")
+            if offline:
+                raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены")
+        return None
 
     def cached_replay(match_id: str, cached: Path):
         current = replay_cache_path(match_id)
@@ -462,25 +487,23 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     @app.post("/api/3d-viewer/parse")
     def parse_3d_demo(req: PathReq):
         out_dir = dirs["data"] / "3d_replay"
-        out_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            replay_cache.check_replay_folder(out_dir)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, "Проверьте доступ и место для кэша 3D Replay.") from exc
 
         # A match ID is sufficient to reopen the durable replay. The source demo is
         # deliberately not required once the protobuf has been committed.
         source = req.path
         if req.match_id:
-            cached = replay_cache_path(req.match_id)
-            if usable_replay(cached):
-                return cached_replay(req.match_id, cached)
+            if hit := replay_hit(req.match_id):
+                return hit
             if not source or not Path(source).expanduser().is_file():
                 source = next((path for path in store.demo_sources(req.match_id)
                                if Path(path).is_file()), "")
             if not source:
-                # Wire-compatible offline exports only. Never promote them to v14.
-                for version in (13, 12, 11, 10, 9, 8, 7):
-                    older = cached.with_name(f"replay-{req.match_id}-v{version}.pb")
-                    if usable_replay(older):
-                        return cached_replay(req.match_id, older)
-                raise HTTPException(404, "Сохранённые данные 3D Replay для этого матча не найдены")
+                return replay_hit(req.match_id, offline=True)
 
         if not source:
             raise HTTPException(400, "Укажи путь к демке или match_id")
@@ -495,11 +518,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         if not parser_exe.is_file():
             raise HTTPException(503, "Компонент 3D-парсера не установлен в этой сборке")
 
-        token = uuid.uuid4().hex
-        output = out_dir / f"replay-{token}.pb"
-        unpacked = out_dir / f"demo-{token}.dem"
-
         def reserve_parser() -> bool:
+            if external_process_shutdown_event.is_set():
+                raise HTTPException(503, "Приложение завершает работу.")
             if not replay_parse_lock.acquire(blocking=False):
                 raise HTTPException(409, "3D-парсер уже обрабатывает другую демку. Дождись завершения текущего разбора.")
             return True
@@ -507,57 +528,94 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         # A plain DEM can be identified without a worker or a temporary copy.
         # Keep decompression and parser execution mutually exclusive.
         reserved = False
+        stage = None
         try:
             if not name.endswith(".dem"):
                 reserved = reserve_parser()
+                stage = tempfile.TemporaryDirectory(prefix=".parse-", dir=out_dir)
+            unpacked = Path(stage.name) / "source.dem" if stage else source_demo
             demo_to_parse = prepare_demo_file(source_demo, unpacked)
             # Match this ID to the one generated by vodcoach.go_parser for analysis.
             digest = hashlib.sha1()
             with demo_to_parse.open("rb") as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    if external_process_shutdown_event.is_set():
+                        raise HTTPException(503, "Приложение завершает работу.")
                     digest.update(chunk)
             match_id = digest.hexdigest()[:16]
             if req.match_id and req.match_id != match_id:
                 raise HTTPException(409, "Переданная демка не соответствует match_id выбранного анализа")
             cached = replay_cache_path(match_id)
-            if usable_replay(cached):
-                return cached_replay(match_id, cached)
-
+            if hit := replay_hit(match_id):
+                return hit
             if not reserved:
                 reserved = reserve_parser()
-                # A concurrent worker may have published this file while we hashed.
-                if usable_replay(cached):
-                    return cached_replay(match_id, cached)
+                if hit := replay_hit(match_id):
+                    return hit
+            if replay_size(cached) is not None:
+                raise HTTPException(409, "Пустой файл занимает путь 3D Replay. Переместите его и повторите.")
+            if stage is None:
+                stage = tempfile.TemporaryDirectory(prefix=".parse-", dir=out_dir)
+            output = Path(stage.name) / "result.pb"
+
+            def check_output():
+                if external_process_shutdown_event.is_set():
+                    raise HTTPException(503, "Подготовка 3D Replay остановлена при закрытии приложения.")
+                size = replay_size(output) or 0
+                if size > replay_cache.REPLAY_BYTES:
+                    raise HTTPException(413, "3D Replay превышает 256 МиБ. Откройте 2D Replay.")
+                try:
+                    require_disk(out_dir, replay_cache.REPLAY_BYTES - size)
+                except OSError as exc:
+                    raise HTTPException(507, "Недостаточно места для 3D Replay. Освободите место и повторите.") from exc
+                return size
+
             completed = _run_external_process(
                 [str(parser_exe), str(demo_to_parse), "--output", str(output)],
-                cwd=parser_exe.parent, timeout=900,
+                cwd=parser_exe.parent, timeout=900, asset=True, check=check_output,
             )
+            try:
+                receipt = json.loads(completed.stdout)
+            except (ValueError, RecursionError):
+                receipt = None
             if completed.returncode != 0:
-                detail = completed.stderr.strip() or completed.stdout.strip() or "3D parser failed"
-                try:
-                    detail = json.loads(completed.stdout).get("error") or detail
-                except (ValueError, AttributeError):
-                    pass
+                detail = receipt.get("error") if isinstance(receipt, dict) else None
+                if not isinstance(detail, str) or not detail:
+                    detail = completed.stderr.strip() or "Ошибка 3D-парсера"
                 raise HTTPException(422, f"Не удалось разобрать демку для 3D: {detail[:1200]}")
-            if not output.is_file() or output.stat().st_size == 0:
-                raise HTTPException(500, "3D-парсер не создал replay-файл")
-            output.replace(cached)
+            if not check_output():
+                raise HTTPException(422, "3D-парсер не создал данные повтора. Повторите подготовку.")
+            if not isinstance(receipt, dict) or receipt.get("success") is not True or receipt.get("path") != str(output):
+                raise HTTPException(422, "3D-парсер не подтвердил запись файла. Повторите подготовку.")
+            try:
+                # Windows rename and POSIX link both refuse an occupied destination.
+                if os.name == "nt":
+                    output.rename(cached)
+                else:
+                    os.link(output, cached)
+                    output.unlink()
+            except FileExistsError as exc:
+                raise HTTPException(409, "Файл 3D Replay уже создан. Откройте матч повторно.") from exc
             return FileResponse(
                 cached, media_type="application/octet-stream",
                 headers={"Cache-Control": "no-store", "X-VOD-Replay-Cache": "MISS",
                          "X-VOD-Replay-Version": "v14", "X-VOD-Replay-Stale": "false",
                          "X-VOD-Match-ID": match_id},
             )
-        except subprocess.TimeoutExpired as e:
+        except (asset_limits.ProcessDeadline, subprocess.TimeoutExpired) as e:
             raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
+        except asset_limits.AssetLimit as e:
+            raise HTTPException(503 if external_process_shutdown_event.is_set() else 422, str(e)) from e
         except DemoSizeLimitError as e:
             raise HTTPException(413, str(e)) from e
         except (OSError, EOFError, ValueError) as e:
-            raise HTTPException(422, f"Не удалось распаковать демку: {e}") from e
+            raise HTTPException(422, f"Не удалось подготовить 3D Replay: {e}") from e
         finally:
             try:
-                output.unlink(missing_ok=True)
-                unpacked.unlink(missing_ok=True)
+                if stage is not None:
+                    stage.cleanup()
+            except OSError:
+                log.warning("Не удалось убрать временный каталог 3D Replay", exc_info=True)
             finally:
                 if reserved:
                     replay_parse_lock.release()
@@ -700,7 +758,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     def _run_external_process(args: list[str], *, cwd: Path, timeout: int, asset=False, check=None) -> subprocess.CompletedProcess:
         if external_process_shutdown_event.is_set():
             if asset:
-                raise asset_limits.AssetLimit("Экспорт отменён при закрытии приложения.")
+                raise asset_limits.AssetLimit("Операция отменена при закрытии приложения.")
             raise RuntimeError("Приложение завершает работу; запуск Source2Viewer отменён")
         if check:
             check()
@@ -723,7 +781,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
         except subprocess.TimeoutExpired as exc:
             if asset:
-                raise asset_limits.AssetLimit("Не удалось дождаться остановки Source2Viewer.") from exc
+                raise asset_limits.AssetLimit("Не удалось дождаться остановки внешнего процесса.") from exc
             if process.poll() is None:
                 process.terminate()
             try:

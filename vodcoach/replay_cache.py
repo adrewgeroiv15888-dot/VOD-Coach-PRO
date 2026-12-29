@@ -17,6 +17,30 @@ from . import asset_limits
 log = logging.getLogger(__name__)
 
 
+# Match the viewer's replay-body.ts budget. No inference about protobuf validity.
+REPLAY_BYTES = 256 << 20
+
+
+def check_replay_folder(root: Path) -> None:
+    for folder in (root.parent, root):
+        info = folder.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or
+                getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Недопустимый каталог 3D Replay")
+
+
+def replay_size(path: Path) -> int | None:
+    check_replay_folder(path.parent)
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError("Недопустимый файл или ссылка 3D Replay")
+    return info.st_size
+
+
 def check_audio(path: Path) -> None:
     with wave.open(str(path), "rb") as stream:
         if not stream.getnframes():

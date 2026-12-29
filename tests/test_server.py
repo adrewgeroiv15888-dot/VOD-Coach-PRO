@@ -218,10 +218,11 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
 
     class FakePopen:
         def __init__(self, args, **kwargs):
+            import io
+            import json
+
             self.args = args
             self.returncode = 0
-
-        def communicate(self, timeout=None):
             if str(other) in self.args:
                 assert not concurrent, "A second parser started while one was active"
                 # The worker holds the parser lock for another file. Cache reads
@@ -231,7 +232,8 @@ def test_3d_replay_is_persisted_by_analysis_match_id_and_reopens_without_demo(tm
                     concurrent.append((response.status_code, response.headers.get("X-VOD-Replay-Cache")))
             output = Path(self.args[self.args.index("--output") + 1])
             output.write_bytes(b"protobuf replay bytes")
-            return "", ""
+            self.stdout = io.BytesIO(json.dumps({"success": True, "path": str(output)}).encode())
+            self.stderr = io.BytesIO()
 
         def poll(self):
             return self.returncode

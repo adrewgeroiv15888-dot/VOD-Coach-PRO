@@ -578,7 +578,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     const cacheHit = response.headers.get('X-VOD-Replay-Cache') === 'HIT';
     const version = response.headers.get('X-VOD-Replay-Version');
     const stale = response.headers.get('X-VOD-Replay-Stale') === 'true';
-    const cacheInfo = stale ? 'Устаревший кэш ' + version + ' · DEM недоступна, часть данных может отсутствовать' :
+    const cacheInfo = stale ? 'Устаревший кэш ' + version + ' · часть данных может отсутствовать' :
       version ? (cacheHit ? 'Кэш ' : 'Новый разбор ') + version : '';
     loading.textContent = cacheHit ? 'Загружаю сохранённый разбор…' :
       'Разбор завершён. Загружаю данные игроков…';

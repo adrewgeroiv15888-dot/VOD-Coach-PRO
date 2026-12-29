@@ -1,4 +1,4 @@
-"""Local Source2Viewer asset exports. No eviction of published revisions."""
+"""Local replay and Source2Viewer outputs. No eviction of published revisions."""
 import os
 import stat
 import threading
@@ -18,6 +18,10 @@ POLL_SECONDS = 0.1
 
 class AssetLimit(RuntimeError):
     """A hard failure for the request, never a missing optional clip."""
+
+
+class ProcessDeadline(AssetLimit):
+    """The bounded subprocess exceeded its wall-clock budget."""
 
 
 def _size(root: Path, limit: int, message: str, *, entries_limit=50000, maps=False) -> int:
@@ -133,7 +137,7 @@ def collect(process, args, timeout, shutdown, check=None):
                     if not chunk:
                         return
                     if len(buf) + len(chunk) > limit:
-                        raise AssetLimit(f"Source2Viewer превысил лимит {label} ({limit >> 20} МиБ).")
+                        raise AssetLimit(f"Внешний процесс превысил лимит {label} ({limit >> 20} МиБ).")
                     buf.extend(chunk)
         except (AssetLimit, OSError, ValueError, MemoryError) as exc:
             errors.append(exc)
@@ -152,12 +156,12 @@ def collect(process, args, timeout, shutdown, check=None):
             if failed.is_set():
                 raise errors[0]
             if shutdown.is_set():
-                raise AssetLimit("Экспорт остановлен при закрытии приложения.")
+                raise AssetLimit("Операция остановлена при закрытии приложения.")
             if check:
                 check()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise AssetLimit("Истекло время извлечения ресурса. Проверьте установку CS2 и повторите.")
+                raise ProcessDeadline("Истекло время выполнения внешнего процесса. Повторите операцию.")
             if process.poll() is not None and not any(r.is_alive() for r in readers):
                 if errors:
                     raise errors[0]
