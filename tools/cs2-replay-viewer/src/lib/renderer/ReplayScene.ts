@@ -66,6 +66,7 @@ import type {
 } from '$lib/types/replay/replay_pb';
 import { getWeaponIconPath } from '$lib/equipment-icons';
 import { frameAt, indexFrames, lerpAngleDegrees, type FrameIndex } from '$lib/replay';
+import { teamTag } from '$lib/replay/hud';
 import { hudTimeline } from '$lib/replay/hud-clock';
 import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
 import { SOURCE_UNIT_METERS, sourceToThree, sourceViewDirection } from './coordinates';
@@ -1301,8 +1302,8 @@ export class ReplayScene {
         }else visual.body.rotation.z=Math.PI/2;
       }
       visual.alive = alive;
-      const teammate = !ownView && pov?.isAlive && (pov.team===2||pov.team===3) && a.team===pov.team;
-      const showLabels = !ownView && (this.showAnalysisOverlays || Boolean(teammate));
+      const teammate = teamTag(ownView,pov,a.team);
+      const showLabels = !ownView && (this.showAnalysisOverlays || teammate);
       visual.healthBar.visible = alive && showLabels;
       visual.nameLabel.visible = alive && showLabels;
       visual.weaponLabel.visible = alive && showLabels && Boolean(a.weapon);

@@ -63,3 +63,17 @@ test('only live presentation estimates regulation time, never an outcome',()=>{
   const planted=hudTimeline([round],events,50)(250).clock;
   assert.equal(matchClock(planted),planted);
 });
+
+import {teamTag} from '../src/lib/replay/hud.ts';
+test('game POV tags only live focus teammates on the current side',()=>{
+  const pov={team:3,isAlive:true};
+  assert.equal(teamTag(false,undefined,3),false);
+  assert.equal(teamTag(false,pov,3),true);
+  assert.equal(teamTag(true,pov,3),false);
+  assert.equal(teamTag(false,pov,2),false);
+  pov.team=2;
+  assert.equal(teamTag(false,pov,2),true);
+  assert.equal(teamTag(false,pov,3),false);
+  assert.equal(teamTag(false,{...pov,isAlive:false},2),false);
+  assert.equal(teamTag(false,{...pov,team:0},0),false);
+});

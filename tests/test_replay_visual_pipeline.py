@@ -90,7 +90,11 @@ def test_clean_visual_mode_hides_tactical_labels_until_enabled():
     frontend = FRONTEND.read_text(encoding="utf-8")
     assert "private showAnalysisOverlays = false;" in source
     assert "setAnalysisOverlays(enabled: boolean)" in source
-    assert "const showLabels = !ownView && this.showAnalysisOverlays;" in source
+    assert "teamTags = false;" in source
+    assert "this.teamTags && this.cameraMode==='player' && this.selectedPlayer && round" in source
+    assert "const teammate = teamTag(ownView,pov,a.team);" in source
+    assert "const showLabels = !ownView && (this.showAnalysisOverlays || teammate);" in source
+    assert """scene.teamTags=$<HTMLSelectElement>('pov-layout').value==='game';""" in frontend
     for overlay in ("healthBar", "nameLabel", "weaponLabel", "inventory"):
         assert f"visual.{overlay}.visible = alive && showLabels" in source
     assert 'id="analysis-overlays"' in html

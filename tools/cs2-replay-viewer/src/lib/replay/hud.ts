@@ -47,3 +47,8 @@ export function updateTeam(panel: HTMLElement, players: HudPlayer[]): void {
     if (current !== row) panel.insertBefore(row, current);
   });
 }
+
+// Use the frame team, never the player's initial side (halftime / overtime).
+export function teamTag(ownView:boolean, pov:{team:number; isAlive:boolean}|undefined, side:number){
+  return !ownView && !!pov?.isAlive && (pov.team===2||pov.team===3) && side===pov.team;
+}
