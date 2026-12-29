@@ -4,11 +4,15 @@ import json
 import logging
 import os
 import re
+import stat
 import sys
+import threading
 import wave
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
+
+from . import asset_limits
 
 log = logging.getLogger(__name__)
 
@@ -64,11 +68,85 @@ def _map_has_color_texture(doc: dict) -> bool:
     return found
 
 
+_scene_lock = threading.Lock()
+
+
+def map_path(root: Path, path: Path) -> Path:
+    """Reject redirects, including Windows junctions, within the profile."""
+    path = Path(os.path.abspath(path))
+    current = root.absolute()
+    for part in ("", *path.relative_to(current).parts):
+        if ":" in part:
+            raise ValueError("Недопустимый путь карты")
+        current /= part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            continue
+        if (stat.S_ISLNK(info.st_mode) or
+                getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT or
+                (not stat.S_ISDIR(info.st_mode) and
+                 (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1))):
+            raise ValueError("Недопустимый объект в каталоге карты")
+    return path
+
+
+def _bounded(path, limit):
+    if not path.is_file() or path.stat().st_size > limit:
+        raise ValueError("Файл карты отсутствует или превышает лимит")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Слишком большой файл карты")
+    return data
+
+
+def map_complete(root, name):
+    marker = map_path(root, root / ".extraction-complete")
+    return _bounded(marker, 64) == name.encode()
+
+
+def _scene_doc(scene):
+    data = _bounded(map_path(scene.parent.parent, scene), asset_limits.GLTF_BYTES)
+    if sum(data.count(c) for c in (b"{", b"[", b",")) > 1500000:
+        raise ValueError("Слишком сложная структура glTF карты")
+    doc = json.loads(data.decode("utf-8-sig"))
+    for table in ("images", "buffers"):
+        if len(doc.get(table, [])) > asset_limits.MAP_ENTRIES:
+            raise ValueError("Слишком много ресурсов glTF")
+        for item in doc.get(table, []):
+            uri = item.get("uri", "")
+            if not uri.startswith("data:") and len(uri) > 4096:
+                raise ValueError("Слишком длинный путь glTF")
+    return doc
+
+
+def ready_map(cache, name):
+    for candidate in map_revisions(cache):
+        map_path(cache.parents[2], candidate)
+        scene = candidate / "maps" / f"{name}.gltf"
+        if scene_valid(scene, candidate / ".extraction-complete"):
+            return candidate
+    return None
+
+
+def map_revisions(cache):
+    yield cache
+    if cache.name.startswith("v4-") and len(cache.name) == 23:
+        for i in range(1, 5):
+            yield cache.with_name(f"{cache.name}-r{i}")
+
+
 def scene_valid(scene: Path, marker: Path | None = None) -> bool:
+    with _scene_lock:
+        return _valid(scene, marker)
+
+
+def _valid(scene, marker):
     try:
-        if marker and marker.read_text(encoding="utf-8") != scene.stem:
+        if marker and not map_complete(marker.parent, scene.stem):
             return False
-        doc = json.loads(scene.read_bytes())
+        doc = _scene_doc(scene)
         if doc["asset"]["version"] != "2.0" or not doc["scenes"][doc.get("scene", 0)]["nodes"]:
             return False
         if not _map_has_color_texture(doc):
@@ -76,11 +154,14 @@ def scene_valid(scene: Path, marker: Path | None = None) -> bool:
         for item in doc.get("buffers", []) + doc.get("images", []):
             uri = item.get("uri")
             if uri is None and "bufferView" in item:
+                index = item["bufferView"]
+                if type(index) is not int or not 0 <= index < len(doc["bufferViews"]):
+                    return False
                 continue
             if uri.startswith("data:"):
                 continue
-            path = (scene.parent / unquote(uri).replace("\\", "/")).resolve()
-            if not path.is_relative_to(scene.parent.parent.resolve()) or not path.is_file():
+            path = map_path(scene.parent.parent, scene.parent / unquote(uri).replace("\\", "/"))
+            if not path.is_file():
                 return False
             if path.stat().st_size < max(1, item.get("byteLength", 1)):
                 return False
@@ -89,13 +170,17 @@ def scene_valid(scene: Path, marker: Path | None = None) -> bool:
         return False
 
 
-def normalize_export_paths(scene: Path) -> None:
+def normalize_export_paths(scene: Path, check=None) -> None:
+    with _scene_lock:
+        _normalize(scene, check)
+
+
+def _normalize(scene, check):
     """Resolve exported glTF resources against the scene or the VPK export root."""
-    import os
     from urllib.parse import quote
 
-    doc = json.loads(scene.read_bytes())
-    root = scene.parent.parent.resolve()
+    doc = _scene_doc(scene)
+    root = scene.parent.parent.absolute()
     changed = False
     for resource in doc.get("images", []) + doc.get("buffers", []):
         uri = resource.get("uri")
@@ -103,7 +188,10 @@ def normalize_export_paths(scene: Path) -> None:
             continue
         path = unquote(uri).replace("\\", "/")
         for directory in (scene.parent, root):
-            candidate = (directory / path).resolve()
+            try:
+                candidate = map_path(root, directory / path)
+            except ValueError:
+                continue
             if candidate.is_relative_to(root) and candidate.is_file():
                 relative = Path(os.path.relpath(candidate, scene.parent)).as_posix()
                 resource["uri"] = quote(relative)
@@ -113,7 +201,16 @@ def normalize_export_paths(scene: Path) -> None:
             raise ValueError(f"В экспорте карты отсутствует ресурс {Path(path).name}")
     if changed:
         tmp = scene.with_suffix(".gltf.tmp")
-        tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+        if check:
+            check(asset_limits.GLTF_BYTES)
+        with tmp.open("xb") as stream:
+            for chunk in json.JSONEncoder(separators=(",", ":"), ensure_ascii=False).iterencode(doc):
+                data = chunk.encode()
+                if stream.tell() + len(data) > asset_limits.GLTF_BYTES:
+                    raise ValueError("Нормализованный glTF превышает лимит")
+                stream.write(data)
+        if check:
+            check()
         tmp.replace(scene)
 
 
@@ -209,5 +306,8 @@ def current_scene(name: str) -> Path | None:
         return None
     vpk = root / "game" / "csgo" / "maps" / f"{name}.vpk"
     cache = dirs["data"] / "3d_maps" / name / export_cache_key(vpk)
-    scene = cache / "maps" / f"{name}.gltf"
-    return scene if scene_valid(scene, cache / ".extraction-complete") else None
+    try:
+        ready = ready_map(cache, name)
+        return ready / "maps" / f"{name}.gltf" if ready else None
+    except (OSError, ValueError):
+        return None

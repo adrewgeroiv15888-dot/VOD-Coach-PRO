@@ -81,15 +81,14 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
 
     class FakeProcess:
         def __init__(self, args, **kwargs):
+            import io
+            self.stdout, self.stderr = io.BytesIO(), io.BytesIO()
             calls.append(args)
             cache = Path(args[args.index("-o") + 1])
             scene = cache / "maps" / "de_mirage.gltf"
             scene.parent.mkdir(parents=True, exist_ok=True)
             scene.write_text('{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],"images":[{"uri":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}', encoding="utf-8")
             self.returncode = 0
-
-        def communicate(self, timeout=None):
-            return "", ""
 
         def poll(self):
             return self.returncode
@@ -120,7 +119,7 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
     assert cached.status_code == 200
     assert cached.json()["status"] == "ready"
     assert len(calls) == 1
-    scene = Path(calls[0][calls[0].index("-o") + 1]) / "maps/de_mirage.gltf"
+    scene = tmp_path / "app-data/data/3d_maps/de_mirage" / cache_key / "maps/de_mirage.gltf"
     scene.write_text("{}", encoding="utf-8")
     assert c.get(f"/api/3d-viewer/map/de_mirage/{cache_key}").json()["status"] == "error"
     body = {"map_name": "de_mirage", "game_path": str(game_root)}
@@ -131,7 +130,11 @@ def test_3d_map_extraction_runs_in_background_and_is_cached(tmp_path, monkeypatc
             break
         time.sleep(0.02)
     assert len(calls) == 2
-    assert c.get(f"/api/3d-viewer/map/de_mirage/{cache_key}").json()["status"] == "ready"
+    repaired = c.get(f"/api/3d-viewer/map/de_mirage/{cache_key}").json()
+    assert repaired["status"] == "ready" and repaired["cache_key"] != cache_key
+    assert scene.read_text() == "{}"
+    assert c.get(repaired["url"]).status_code == 200
+    assert c.post("/api/3d-viewer/map?status_only=true", json=body).json() == repaired
 
 
 

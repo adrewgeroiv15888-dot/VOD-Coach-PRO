@@ -43,7 +43,11 @@ from .replay_cache import (
     check_audio,
     export_cache_key,
     installed_map_root,
+    map_complete,
+    map_path,
+    map_revisions,
     normalize_export_paths,
+    ready_map,
     scene_valid,
     source2viewer_executable,
     steam_cs2_candidates,
@@ -265,6 +269,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 process.wait(timeout=5)
             except OSError:
                 log.warning("Ошибка ожидания Source2Viewer при завершении приложения", exc_info=True)
+        with map_preparation_lock:
+            workers = list(map_workers)
+        for worker in workers:
+            worker.join(timeout=5)
         coach_library.shutdown()
         pro_knowledge.shutdown()
         manager.shutdown()
@@ -279,6 +287,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     external_process_shutdown_event = threading.Event()
     agent_preparation_lock = threading.Lock()
     replay_parse_lock = threading.Lock()
+    map_workers = set()
     map_preparation_jobs: dict[str, dict] = {}
     app.state.pro_knowledge = pro_knowledge
     app.state.coach_library = coach_library
@@ -803,40 +812,73 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         return {"status": "ready", "map_name": map_name, "cache_key": cache_key,
                 "url": f"/api/3d-viewer/maps/{map_name}/{cache_key}/maps/{map_name}.gltf"}
 
-    def _extract_3d_map(map_name: str, vpk: Path, cache: Path, scene: Path, marker: Path) -> None:
+    def _cached_map(cache, name):
         try:
-            extractor = source2viewer_executable()
-            if not extractor.is_file():
-                raise RuntimeError("Не установлен Source 2 map extractor")
-            cache.mkdir(parents=True, exist_ok=True)
-            marker.unlink(missing_ok=True)
-            scene.unlink(missing_ok=True)
+            return ready_map(cache, name)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, "Проверьте доступ и ссылки в каталоге карт.") from exc
+
+    def _stage_map(map_name, vpk, cache):
+        if ready_map(cache, map_name):
+            return
+        target = next((p for p in map_revisions(cache) if not os.path.lexists(p)), None)
+        if not target:
+            raise RuntimeError("Все ревизии заняты. Проверьте повреждённые копии карт перед повтором.")
+        extractor = source2viewer_executable()
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        map_path(dirs["data"], cache.parent)
+        with tempfile.TemporaryDirectory(prefix=".map-", dir=cache.parent) as tmp:
+            stage = Path(tmp) / "export"
+            stage.mkdir()
+            budget = asset_limits.MapBudget(cache.parents[1], Path(tmp), external_process_shutdown_event)
+            scene = stage / "maps" / f"{map_name}.gltf"
             args = [
-                str(extractor), "-i", str(vpk), "-o", str(cache), "-d",
+                str(extractor), "-i", str(vpk), "-o", str(stage), "-d",
                 "--game", str(vpk.parents[1]),
                 "--vpk_filepath", f"maps/{map_name}.vmap_c",
                 "--gltf_export_format", "gltf", "--gltf_export_materials",
                 "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
             ]
-            with source2viewer_lock:
-                completed = _run_external_process(args, cwd=extractor.parent, timeout=1800)
+            completed = _run_external_process(args, cwd=extractor.parent, timeout=1800,
+                                              asset=True, check=budget.check)
+            budget.check()
             if completed.returncode != 0 or not scene.is_file():
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
-            normalize_export_paths(scene)
+            normalize_export_paths(scene, budget.check)
             if not scene_valid(scene):
                 raise RuntimeError("Экспорт карты повреждён или нет привязанных цветовых текстур. Проверьте pak01_dir.vpk и части pak01_*.vpk в game\\csgo.")
-            marker.write_text(map_name, encoding="utf-8")
-            with map_preparation_lock:
-                map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "ready"}
-        except subprocess.TimeoutExpired:
-            with map_preparation_lock:
-                map_preparation_jobs[f"{map_name}:{cache.name}"] = {
-                    "status": "error", "error": "Извлечение геометрии карты превысило лимит времени"}
+            budget.check(64)
+            with (stage / ".extraction-complete").open("x", encoding="utf-8") as marker:
+                marker.write(map_name)
+            if export_cache_key(vpk) != cache.name:
+                raise RuntimeError("Файлы CS2 изменились. Повторите подготовку карты.")
+            map_path(dirs["data"], target)
+            budget.finish()
+            if os.path.lexists(target):
+                raise RuntimeError("Ревизия уже занята. Повторите запрос карты.")
+            stage.rename(target)
+
+    def _extract_3d_map(map_name, vpk, cache):
+        result = {"status": "error", "error": "Подготовка карты прервана. Повторите запрос."}
+        try:
+            deadline = time.monotonic() + 1860
+            while not source2viewer_lock.acquire(timeout=0.1):
+                if external_process_shutdown_event.is_set() or time.monotonic() >= deadline:
+                    raise RuntimeError("Ожидание подготовки карты прервано. Повторите запрос.")
+            try:
+                if not external_process_shutdown_event.is_set():
+                    _stage_map(map_name, vpk, cache)
+                    result = {"status": "ready"}
+            finally:
+                source2viewer_lock.release()
         except Exception as exc:
             log.exception("Не удалось подготовить 3D-карту %s", map_name)
+            result["error"] = str(exc)[:1500] or result["error"]
+        finally:
             with map_preparation_lock:
-                map_preparation_jobs[f"{map_name}:{cache.name}"] = {"status": "error", "error": str(exc)}
+                map_preparation_jobs[f"{map_name}:{cache.name}"] = result
+                map_workers.discard(threading.current_thread())
 
     @app.post("/api/3d-viewer/map")
     def prepare_3d_map(req: Map3DReq, status_only: bool = False):
@@ -847,10 +889,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         vpk = game_root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
         cache_key = _export_cache_key(vpk)
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
-        scene = cache / "maps" / f"{map_name}.gltf"
-        marker = cache / ".extraction-complete"
-        if scene_valid(scene, marker):
-            return _map_result(map_name, cache_key)
+        ready = _cached_map(cache, map_name)
+        if ready:
+            return _map_result(map_name, ready.name)
         job_key = f"{map_name}:{cache_key}"
         if status_only:
             with map_preparation_lock:
@@ -863,27 +904,35 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         with map_preparation_lock:
             job = map_preparation_jobs.get(job_key)
             if job is None or job.get("status") in {"error", "ready"}:
+                if external_process_shutdown_event.is_set():
+                    raise HTTPException(503, "Приложение завершает работу.")
+                if len(map_workers) >= 2:
+                    raise HTTPException(429, "Очередь карт занята. Дождитесь завершения и повторите.")
+                map_preparation_jobs.pop(job_key, None)
+                if len(map_preparation_jobs) >= 32:
+                    oldest = next(k for k, v in map_preparation_jobs.items() if v["status"] != "preparing")
+                    del map_preparation_jobs[oldest]
+                worker = threading.Thread(target=_extract_3d_map, args=(map_name, vpk, cache),
+                                          name=f"cs2-map-{map_name}", daemon=True)
                 map_preparation_jobs[job_key] = {"status": "preparing"}
-                worker = threading.Thread(
-                    target=_extract_3d_map, args=(map_name, vpk, cache, scene, marker),
-                    name=f"cs2-map-{map_name}", daemon=True)
+                map_workers.add(worker)
                 try:
                     worker.start()
-                except RuntimeError as exc:
+                except Exception as exc:
+                    map_workers.discard(worker)
                     map_preparation_jobs[job_key] = {"status": "error", "error": str(exc)}
                     raise HTTPException(503, "Не удалось запустить подготовку 3D-карты") from exc
         return {"status": "preparing", "map_name": map_name, "job_id": cache_key}
 
     @app.get("/api/3d-viewer/map/{map_name}/{cache_key}")
     def three_d_map_status(map_name: str, cache_key: str):
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+|[0-9]+-[0-9]+)", cache_key):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}(?:-r[1-4])?|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+|[0-9]+-[0-9]+)", cache_key):
             raise HTTPException(400, "Некорректный идентификатор подготовки карты")
         job_key = f"{map_name}:{cache_key}"
         cache = dirs["data"] / "3d_maps" / map_name / cache_key
-        scene = cache / "maps" / f"{map_name}.gltf"
-        marker = cache / ".extraction-complete"
-        if scene_valid(scene, marker):
-            return _map_result(map_name, cache_key)
+        ready = _cached_map(cache, map_name)
+        if ready:
+            return _map_result(map_name, ready.name)
         with map_preparation_lock:
             job = map_preparation_jobs.get(job_key)
             if job is None or job.get("status") == "ready":
@@ -1296,12 +1345,15 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
 
     @app.get("/api/3d-viewer/maps/{map_name}/{cache_key}/{asset_path:path}")
     def serve_3d_map_asset(map_name: str, cache_key: str, asset_path: str):
-        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key):
+        if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name) or not re.fullmatch(r"(?:v4-[0-9a-f]{20}(?:-r[1-4])?|v3-[0-9]+-[0-9]+|v2-[0-9]+-[0-9]+)", cache_key):
             raise HTTPException(400, "Некорректный путь к ресурсу карты")
-        root = (dirs["data"] / "3d_maps" / map_name / cache_key).resolve()
-        target = (root / asset_path).resolve()
-        if not target.is_relative_to(root) or not target.is_file():
-            raise HTTPException(404, "Ресурс карты не найден")
+        try:
+            root = map_path(dirs["data"], dirs["data"] / "3d_maps" / map_name / cache_key)
+            target = map_path(root, root / asset_path)
+            if not map_complete(root, map_name) or not target.is_file() or target.name.startswith("."):
+                raise ValueError
+        except (OSError, ValueError) as exc:
+            raise HTTPException(404, "Ресурс карты не найден") from exc
         return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @app.get("/3d-viewer", include_in_schema=False)

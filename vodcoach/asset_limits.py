@@ -20,14 +20,14 @@ class AssetLimit(RuntimeError):
     """A hard failure for the request, never a missing optional clip."""
 
 
-def _size(root: Path, limit: int, message: str) -> int:
+def _size(root: Path, limit: int, message: str, *, entries_limit=50000, maps=False) -> int:
     total = entries = 0
     pending = [root]
     while pending:
         with os.scandir(pending.pop()) as items:
             for entry in items:
                 entries += 1
-                if entries > 50000:
+                if entries > entries_limit:
                     raise AssetLimit("Слишком много файлов в кэше ресурсов 3D.")
                 try:
                     info = entry.stat(follow_symlinks=False)
@@ -39,6 +39,9 @@ def _size(root: Path, limit: int, message: str) -> int:
                 if stat.S_ISDIR(info.st_mode):
                     pending.append(entry.path)
                 elif stat.S_ISREG(info.st_mode):
+                    if maps and (info.st_nlink != 1 or
+                                 (entry.name.lower().endswith(".gltf") and info.st_size > GLTF_BYTES)):
+                        raise AssetLimit("Недопустимая ссылка или слишком большой glTF карты.")
                     total += info.st_size
                     if total > limit:
                         raise AssetLimit(message)
@@ -78,6 +81,38 @@ class ExportBudget:
         _size(self.root, CACHE_BYTES - 32, _CACHE_FULL)
         if self.shutdown is not None and self.shutdown.is_set():
             raise AssetLimit("Экспорт отменён при закрытии приложения.")
+
+
+MAP_BYTES = 2 << 30
+MAP_CACHE_BYTES = 16 << 30
+MAP_ENTRIES = 20000
+GLTF_BYTES = 16 << 20
+MAP_START_BYTES = 256 << 20
+_MAP_FULL = "Кэш карт заполнен (16 ГиБ). Сохранённые карты доступны. Проверьте место перед повтором."
+
+
+class MapBudget(ExportBudget):
+    """The stage is part of the shared map tree. Reserve room for normalization too."""
+    def __init__(self, root, temp, shutdown):
+        self.root, self.temp, self.shutdown = root, temp, shutdown
+        remaining = MAP_CACHE_BYTES - _size(root, MAP_CACHE_BYTES, _MAP_FULL, entries_limit=150000)
+        if remaining < MAP_START_BYTES:
+            raise AssetLimit(_MAP_FULL)
+        self.limit = min(MAP_BYTES, remaining)
+        self._disk(MAP_START_BYTES)
+
+    def check(self, extra=0):
+        if self.shutdown.is_set():
+            raise AssetLimit("Подготовка карты остановлена при закрытии приложения.")
+        self._disk(extra)
+        _size(self.temp, self.limit - extra,
+              _MAP_FULL if self.limit < MAP_BYTES else "Экспорт карты превышает 2 ГиБ.",
+              entries_limit=MAP_ENTRIES, maps=True)
+
+    def finish(self):
+        self.check()
+        _size(self.root, MAP_CACHE_BYTES, _MAP_FULL, entries_limit=150000)
+        self.check()
 
 
 def collect(process, args, timeout, shutdown, check=None):
