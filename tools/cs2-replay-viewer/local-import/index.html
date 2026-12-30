@@ -16,13 +16,19 @@
 <div class="view-switch" role="group" aria-label="Статистика">
 <button id="showOverview" aria-controls="teamTable">Обзор матча</button>
 <button id="showStats" aria-controls="individual">Статистика игрока</button>
-<button id="showWeapons" aria-controls="weaponPanel">Оружие</button></div>
+<button id="showWeapons" aria-controls="weaponPanel">Оружие</button>
+<button id="showUtility" aria-controls="utilityPanel">Гранаты</button></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div></div>
 <div id="individual" hidden>
 <div id="metrics"></div>
 <p id="participation"></p>
 <small>ADR по событиям до исхода раунда. Табло может включать более поздний урон.</small>
 <p id="splitNote"></p><div id="bySide"></div><div id="roundStats"></div>
+</div>
+<div id="utilityPanel" hidden>
+<div id="utilityMetrics"></div><div id="utilityTeam"></div><div id="utilityGroups"></div>
+<small>Личные показатели за матч. Урон от HE, Молотова и зажигательных. События по союзникам и себе исключены из итогов по врагам.</small>
+<p id="utilityNote"></p><div id="utilityEvents"></div>
 </div>
 <div id="weaponPanel" hidden>
 <table><thead><tr><th>Оружие</th><th>K</th><th>HS</th><th>D</th><th>Выстрелы</th></tr></thead><tbody id="weaponRows"></tbody></table>

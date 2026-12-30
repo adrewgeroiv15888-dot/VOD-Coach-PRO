@@ -15,7 +15,16 @@ import (
 
 const playerFrameSampleRate = 16 // target player samples per second; cadence adapts to the demo tick rate.
 
+// ThrowEvidence records the projectile creation callback, not destruction or detonation.
+// Private local report only. No protobuf or Clean fields.
+type ThrowEvidence struct {
+	Tick     int
+	SteamID  uint64
+	Kind     string
+	Position *[3]float32
+}
 type ReplayData struct {
+	Throws           []ThrowEvidence `json:"-"`
 	VoicePackets     int
 	DamageMeasured   bool
 	Header           DemoHeader
@@ -494,6 +503,7 @@ type frameRecorder struct {
 	smokeIndices              map[int]int
 	smokeRoundStart           int
 	grenadeTrajectories       map[int64][]TrajectoryPoint
+	throws                    []ThrowEvidence
 	utilityThrowIDs           map[int64]struct{}
 	activeDroppedEquipment    map[int]activeDroppedEquipment
 	activeDroppedDefuseKits   []int
@@ -756,6 +766,7 @@ func (r *frameRecorder) resetPreMatchStats() {
 	clear(r.roundStats)
 	clear(r.damageMap)
 	clear(r.utilityThrowIDs)
+	r.throws = nil
 }
 
 func (r *frameRecorder) rollbackIncompleteRound() {
@@ -1090,6 +1101,17 @@ func (r *frameRecorder) recordGrenadeProjectileThrow(e events.GrenadeProjectileT
 	r.utilityThrowIDs[projectileID] = struct{}{}
 	stats := r.ensureStats(r.playerID(proj.Thrower))
 	stats.utilityThrows++
+	// demoinfocs records the initial trajectory sample immediately before dispatch.
+	// Keep one overflow sentinel so the local view can reject a truncated stream.
+	if len(r.throws) <= 4096 && len(proj.Trajectory) > 0 {
+		sample := proj.Trajectory[0]
+		v := sample.Position
+		entry := ThrowEvidence{Tick: sample.FrameID, SteamID: r.playerID(proj.Thrower), Kind: nadeTypeString(proj.WeaponInstance.Type)}
+		if v.X != 0 || v.Y != 0 || v.Z != 0 {
+			entry.Position = &[3]float32{float32(v.X), float32(v.Y), float32(v.Z)}
+		}
+		r.throws = append(r.throws, entry)
+	}
 	if r.currentRound != nil && stats.lastUtilityRound != r.currentRound.RoundNumber {
 		stats.utilityRoundsWithThrows++
 		stats.lastUtilityRound = r.currentRound.RoundNumber
@@ -2678,6 +2700,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	replay.DamageMeasured = len(r.damageEvents) > 0
 	replay.DamageEvents = r.damageEvents
 	replay.ShotEvents = r.shotEvents
+	replay.Throws = r.throws
 	replay.Nades = r.nades
 	replay.Flashes = r.flashes
 	replay.Noises = r.noises

@@ -1,3 +1,4 @@
+import {mountUtility} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
 import {validateOverview,overview,mountOverview} from './overview.mjs';
@@ -125,7 +126,11 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const weapons=mountWeapons(data,model,meta.Weapons,who,rounds,(index,tick)=>{
     rounds.value=String(index);openRound(tick);
   });
-  updateOverview=()=>{summary();player();weapons()};
+  const utility=mountUtility(data,model,meta.Utility,who,rounds,(index,tick)=>{
+    if(!space.hidden)mode.click();
+    rounds.value=String(index);openRound(tick);
+  });
+  updateOverview=()=>{summary();player();weapons();utility()};
   el('report').hidden=false;rounds.onchange();
 }
 rounds.onchange=()=>openRound();

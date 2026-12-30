@@ -28,26 +28,101 @@ type weaponReport struct {
 	Events []weaponEvent
 	Shots  map[byte]map[string]int
 }
+type utilityEvent struct {
+	Tick    int
+	By      byte
+	Kind    string
+	Target  byte        `json:",omitempty"`
+	HP      int         `json:",omitempty"`
+	Seconds float32     `json:",omitempty"`
+	XYZ     *[3]float32 `json:",omitempty"`
+}
+type utilityTotals struct{ Throws, Damage, Blinds, FlashAssists int }
+type utilityReport struct {
+	Events []utilityEvent
+	Totals map[byte]utilityTotals
+}
 type report struct {
-	Weapons *weaponReport `json:",omitempty"`
+	Utility *utilityReport `json:",omitempty"`
+	Weapons *weaponReport  `json:",omitempty"`
 	Map     string
 	Rate    int
 	Players []row
 	Rounds  []round
 }
 
+func recorded(r *parser.ReplayData, tick int) bool {
+	i := sort.Search(len(r.Rounds), func(i int) bool { return r.Rounds[i].StartTick > tick })
+	return i > 0 && tick <= r.Rounds[i-1].EndTick
+}
+
+func utility(r *parser.ReplayData, ids map[uint64]byte) *utilityReport {
+	if len(ids) != len(r.Players) || ids[0] != 0 || len(r.Throws) > 4096 || len(r.Flashes) > 4096 {
+		return nil
+	}
+	u := &utilityReport{Events: []utilityEvent{}, Totals: map[byte]utilityTotals{}}
+	for _, p := range r.Players {
+		if p.StatsAvailable && p.RoundsPlayed > 0 {
+			u.Totals[ids[p.SteamID]] = utilityTotals{p.UtilityThrows, p.UtilityDamage, p.EnemiesFlashed, p.FlashAssists}
+		}
+	}
+	for _, a := range r.Throws {
+		if !recorded(r, a.Tick) || ids[a.SteamID] == 0 {
+			continue
+		}
+		pos := a.Position
+		if pos != nil {
+			for _, v := range *pos {
+				if math.IsNaN(float64(v)) || math.Abs(float64(v)) > 1e6 {
+					pos = nil
+					break
+				}
+			}
+		}
+		u.Events = append(u.Events, utilityEvent{Tick: a.Tick, By: ids[a.SteamID], Kind: a.Kind, XYZ: pos})
+	}
+	for _, d := range r.DamageEvents {
+		if !recorded(r, d.Tick) || ids[d.AttackerSteamID] == 0 {
+			continue
+		}
+		// Same three weapon types as recordPlayerHurt's utilityDamage.
+		switch d.Weapon {
+		case "HE Grenade", "Molotov", "Incendiary Grenade":
+		default:
+			continue
+		}
+		e := utilityEvent{Tick: d.Tick, By: ids[d.AttackerSteamID], Target: ids[d.VictimSteamID], Kind: d.Weapon}
+		if d.HealthBefore != nil && *d.HealthBefore-d.HealthAfter == d.DamageHealthTaken && d.DamageHealthTaken > 0 && d.DamageHealthTaken <= 100 {
+			e.HP = d.DamageHealthTaken
+		}
+		if len(u.Events) >= 4096 {
+			return nil
+		}
+		u.Events = append(u.Events, e)
+	}
+	for _, f := range r.Flashes {
+		if !recorded(r, f.Tick) || ids[f.AttackerSteamID] == 0 {
+			continue
+		}
+		if !(f.DurationSeconds > 0 && f.DurationSeconds <= 60) || len(u.Events) >= 4096 {
+			return nil
+		}
+		u.Events = append(u.Events, utilityEvent{Tick: f.Tick, By: ids[f.AttackerSteamID], Target: ids[f.PlayerSteamID], Kind: "blind", Seconds: f.DurationSeconds})
+	}
+	if len(u.Events) == 0 {
+		return nil
+	}
+	sort.SliceStable(u.Events, func(i, j int) bool { return u.Events[i].Tick < u.Events[j].Tick })
+	return u
+}
 func weapons(r *parser.ReplayData, ids map[uint64]byte) *weaponReport {
 	if len(r.Kills) > 8192 || len(ids) != len(r.Players) || ids[0] != 0 {
 		return nil
 	}
 	// Match the stored round windows, including the recorded tail after the outcome.
-	inRound := func(tick int) bool {
-		i := sort.Search(len(r.Rounds), func(i int) bool { return r.Rounds[i].StartTick > tick })
-		return i > 0 && tick <= r.Rounds[i-1].EndTick
-	}
 	out := &weaponReport{Events: []weaponEvent{}}
 	for _, k := range r.Kills {
-		if !inRound(k.Tick) {
+		if !recorded(r, k.Tick) {
 			continue
 		}
 		if len(k.Weapon) > 80 || ids[k.VictimSteamID] == 0 {
@@ -59,7 +134,7 @@ func weapons(r *parser.ReplayData, ids map[uint64]byte) *weaponReport {
 	groups := 0
 	for _, s := range r.ShotEvents {
 		id := ids[s.PlayerSteamID]
-		if id == 0 || !inRound(s.Tick) {
+		if id == 0 || !recorded(r, s.Tick) {
 			continue
 		}
 		if len(s.Weapon) > 80 {
@@ -119,7 +194,12 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 		}
 	}
 	m.Weapons = weapons(r, ids)
+	m.Utility = utility(r, ids)
 	meta, err := json.Marshal(m)
+	if len(meta) > 128<<10 && m.Utility != nil {
+		m.Utility = nil
+		meta, err = json.Marshal(m)
+	}
 	if len(meta) > 128<<10 && m.Weapons != nil {
 		m.Weapons = nil
 		meta, err = json.Marshal(m)

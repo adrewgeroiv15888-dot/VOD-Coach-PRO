@@ -39,3 +39,38 @@ func TestPrivateWeapons(t *testing.T) {
 		t.Fatal("oversized optional data displaced core report")
 	}
 }
+
+func TestUtilityPrivateEvidence(t *testing.T) {
+	const id = 76561198000000042
+	hp := 20
+	r := &parser.ReplayData{
+		Header:       parser.DemoHeader{TickRate: 64, MapName: "de_test"},
+		Players:      []parser.PlayerInfo{{SteamID: id, StatsAvailable: true, RoundsPlayed: 1, UtilityThrows: 1, UtilityDamage: 8, EnemiesFlashed: 1}, {SteamID: 2}},
+		PlayerFrames: []parser.PlayerFrame{{Tick: 20, SteamID: id, Team: 3, IsAlive: true}},
+		Rounds:       []parser.RoundData{{RoundNumber: 1, StartTick: 10, EndTick: 30}},
+		Nades:        []parser.NadeEvent{{Tick: 14, ThrowerSteamID: id, NadeType: "molotov", DetonationTick: 18}},
+		Throws:       []parser.ThrowEvidence{{Tick: 9, SteamID: id, Kind: "decoy"}, {Tick: 12, SteamID: id, Kind: "hegrenade", Position: &[3]float32{1, 2, 3}}},
+		DamageEvents: []parser.DamageEvent{{Tick: 17, AttackerSteamID: id, VictimSteamID: 2, Weapon: "HE Grenade", HealthBefore: &hp, HealthAfter: 12, DamageHealthTaken: 8}, {Tick: 17, AttackerSteamID: id, VictimSteamID: 2, Weapon: "Molotov", DamageHealthTaken: 9}, {Tick: 17, AttackerSteamID: id, VictimSteamID: 2, Weapon: "Smoke Grenade", DamageHealthTaken: 2}},
+		Flashes:      []parser.FlashEvent{{Tick: 17, AttackerSteamID: id, PlayerSteamID: 2, DurationSeconds: 1.5}, {Tick: 31, AttackerSteamID: id, PlayerSteamID: 2, DurationSeconds: 1}},
+	}
+	b, _, err := project(r)
+	var m report
+	if err != nil || json.Unmarshal(b, &m) != nil || m.Utility == nil || bytes.Contains(b, []byte("76561198000000042")) {
+		t.Fatal("missing or unsafe report")
+	}
+	a := m.Utility.Events
+	if len(a) != 4 || a[0].Tick != 12 || a[0].XYZ[2] != 3 || a[1].HP != 8 || a[2].HP != 0 || a[3].Seconds != 1.5 || a[3].Target != 2 || m.Utility.Totals[1].Throws != 1 {
+		t.Fatal("incorrect projection")
+	}
+	before, err := serialize.Clean(r)
+	r.Throws = nil
+	after, err2 := serialize.Clean(r)
+	if err != nil || err2 != nil || !bytes.Equal(before, after) {
+		t.Fatal("Clean changed with private throws")
+	}
+	r.Throws = make([]parser.ThrowEvidence, 4097)
+	b, _, err = project(r)
+	if err != nil || bytes.Contains(b, []byte("Utility")) || !bytes.Contains(b, []byte("Weapons")) {
+		t.Fatal("overflow displaced report")
+	}
+}
