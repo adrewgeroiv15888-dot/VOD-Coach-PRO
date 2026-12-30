@@ -1,0 +1,199 @@
+"""Offline-only exporter for the user's own trusted desktop cache (Python 3.10+)."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import struct
+import tempfile
+
+MIB = 1 << 20
+CAP = 384 * MIB
+KEY = r"(?:v4-[a-f0-9]{20}|v[23]-[0-9]+-[0-9]+)"
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("Неподдерживаемая структура, путь или размер кэша")
+
+
+def plain(path, directory=False):
+    for p in [*reversed(path.parents), path]:
+        s = p.lstat()
+        require(not (getattr(s, "st_file_attributes", 0) & 1024))
+        if p != path or directory:
+            require(stat.S_ISDIR(s.st_mode))
+        else:
+            require(stat.S_ISREG(s.st_mode) and s.st_nlink == 1)
+    return s
+
+
+def read(path, limit):
+    s = plain(path)
+    require(0 < s.st_size <= limit)
+    with path.open("rb") as f:
+        require(os.path.samestat(s, os.fstat(f.fileno())))
+        data = f.read(s.st_size + 1)
+        require(len(data) == s.st_size and os.fstat(f.fileno()).st_mtime_ns == s.st_mtime_ns)
+    return data
+
+
+def ref(path, uri, suffix, limit):
+    require(isinstance(uri, str) and re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,239}", uri))
+    require(uri.lower().endswith(suffix))
+    return read(path.parent / uri, limit)
+
+
+def candidates(root, pattern):
+    if not root.exists():
+        return []
+    plain(root, True)
+    paths = []
+    with os.scandir(root) as items:
+        for index, entry in enumerate(items):
+            require(index < 128)
+            if re.fullmatch(pattern, entry.name):
+                paths.append(root / entry.name)
+    return sorted(paths)
+
+
+def choose(paths, key):
+    if key:
+        paths = [p for p in paths if p.name == key]
+    if len(paths) > 1:
+        raise ValueError("Несколько версий. Укажите ключ из списка: " + ", ".join(p.name for p in paths))
+    return paths[0] if paths else None
+
+
+def resolve(data, name, map_key=None, agent_key=None):
+    plain(data, True)
+    require(re.fullmatch("de_[a-z0-9_]{2,40}", name))
+    maps = []
+    for p in candidates(data / "3d_maps" / name, r"v4-[0-9a-f]{20}(?:-r[1-4])?"):
+        if map_key and p.name != map_key:
+            continue
+        marker = p / ".extraction-complete"
+        path = p / "maps" / (name + ".gltf")
+        if marker.exists() and read(marker, 64) == name.encode() and path.exists():
+            if json.loads(read(path, 8*MIB), object_hook=strip_extras).get("images"):
+                maps.append(p)
+    root = choose(maps, map_key)
+    if not root:
+        raise ValueError("Нет готовой карты с текстурами. Подготовьте её в настольной версии.")
+    files = {"map": root / "maps" / (name + ".gltf")}
+    agents = [d for d in candidates(data / "3d_agents", KEY)
+              if any((d / f).exists() for f in ("ct.glb", "t.glb", "ct.current", "t.current"))]
+    cache = choose(agents, agent_key)
+    if cache:
+        for side in ("ct", "t"):
+            directory = cache
+            marker = cache / (side + ".current")
+            if marker.exists():
+                k = read(marker, 32).decode("ascii")
+                require(re.fullmatch(KEY, k))
+                directory = cache.parent / k
+            model = directory / (side + ".glb")
+            if model.exists():
+                files[side] = model
+    return files
+
+
+def strip_extras(obj):
+    obj.pop("extras", None)
+    return obj
+
+
+def align(data, pad=b"\0"):
+    data.extend(pad * (-len(data) % 4))
+
+
+def build(path, limit):
+    if path.suffix == ".gltf":
+        doc = json.loads(read(path, 8*MIB), object_hook=strip_extras)
+        require(len(doc["buffers"]) == 1)
+        binary = bytearray(ref(path, doc["buffers"][0]["uri"], ".bin", limit))
+        require(len(binary) == doc["buffers"][0]["byteLength"])
+    else:
+        raw = read(path, limit)
+        magic, version, size, n, kind = struct.unpack_from("<4sIII4s", raw)
+        require((magic, version, size, kind) == (b"glTF", 2, len(raw), b"JSON") and n <= 8*MIB)
+        doc = json.loads(raw[20:20+n], object_hook=strip_extras)
+        length, kind = struct.unpack_from("<I4s", raw, 20+n)
+        require(kind == b"BIN\0" and length == size-28-n and len(doc["buffers"]) == 1)
+        require("uri" not in doc["buffers"][0] and 0 <= length-doc["buffers"][0]["byteLength"] <= 3)
+        binary = bytearray(raw[28+n:])
+    require(doc["asset"]["version"] == "2.0" and doc.get("meshes") and not doc.get("extensionsRequired"))
+    require(set(doc.pop("extensionsUsed", [])) <= {"KHR_lights_punctual"})
+    for obj in [doc, *doc.get("nodes", [])]:
+        require(set(obj.pop("extensions", {})) <= {"KHR_lights_punctual"})
+    # Embed only the exact PNG dependencies. No filenames or links to other files.
+    views = doc["bufferViews"]
+    require(len(doc.get("images", [])) <= 512)
+    for image in doc.get("images", []):
+        if "uri" in image:
+            png = ref(path, image.pop("uri"), ".png", min(24*MIB, limit-len(binary)))
+            require(png.startswith(b"\x89PNG\r\n\x1a\n"))
+            align(binary)
+            image.update(bufferView=len(views), mimeType="image/png")
+            views.append(dict(buffer=0, byteOffset=len(binary), byteLength=len(png)))
+            binary.extend(png)
+    align(binary)
+    doc["buffers"] = [{"byteLength": len(binary)}]
+    head = bytearray(json.dumps(doc, separators=(",", ":"), allow_nan=False).encode())
+    require(b'"uri":' not in head and b'"extensions":' not in head)
+    align(head, b" ")
+    total = 28+len(head)+len(binary)
+    require(total <= limit and len(head) <= 8*MIB)
+    yield struct.pack("<4sIII4s", b"glTF", 2, total, len(head), b"JSON")
+    yield head
+    yield struct.pack("<I4s", len(binary), b"BIN\0")
+    yield binary
+
+
+def export(data, name, output, map_key=None, agent_key=None):
+    files = resolve(data, name, map_key, agent_key)
+    plain(output.parent, True)
+    require(output.suffix == ".zqa" and not output.exists() and not output.is_relative_to(data))
+    parts = []
+    with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
+        path = Path(tmp.name)
+    try:
+        with path.open("r+b") as f:
+            f.write(bytes(4096))
+            for role, src in files.items():
+                start = f.tell()
+                sha = hashlib.sha256()
+                for b in build(src, min((256 if role=="map" else 64)*MIB, CAP-start)):
+                    require(shutil.disk_usage(output.parent).free >= len(b)+128*MIB)
+                    f.write(b)
+                    sha.update(b)
+                parts.append([role, f.tell()-start, sha.hexdigest()])
+                print(role, "OK")
+            header = json.dumps([1,name,parts],separators=(",",":")).encode()
+            require(len(header)<4096)
+            f.seek(0)
+            f.write(header.ljust(4096))
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(path, output)
+    finally:
+        path.unlink(missing_ok=True)
+    return parts
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--data", type=Path, required=True)
+    cli.add_argument("--map", required=True)
+    cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--map-key")
+    cli.add_argument("--agent-key")
+    cli.add_argument("--personal-use", required=True, action="store_true")
+    args = cli.parse_args()
+    try:
+        export(args.data.absolute(), args.map, args.out.absolute(), args.map_key, args.agent_key)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, struct.error) as exc:
+        cli.error(str(exc))
