@@ -229,3 +229,26 @@ func TestCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestArchivedVolumesRequireSameRevisionAndBounds(t *testing.T) {
+	for part, size := range map[uint16]int64{3: 118745676, 366: 102404699, 502: 103323780, 545: 99637610} {
+		v := entry{Part: part, off: size - 8, stamp: stamp{Size: 8}}
+		if !archived(reference, v) || archived("other", v) {
+			t.Fatal("revision", part)
+		}
+		v.off++
+		if archived(reference, v) {
+			t.Fatal("bounds", part)
+		}
+		v.off = 0
+		v.pre = []byte{1}
+		if archived(reference, v) {
+			t.Fatal("preload", part)
+		}
+	}
+	for _, part := range []uint16{80, 85, 151, 161, 188, 244, 246, 257, 368, 32767} {
+		if archived(reference, entry{Part: part, stamp: stamp{Size: 1}}) {
+			t.Fatal("unrelated part", part)
+		}
+	}
+}

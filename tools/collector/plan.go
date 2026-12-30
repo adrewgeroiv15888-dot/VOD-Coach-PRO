@@ -128,6 +128,17 @@ func (a *item) existing(dst *os.Root, n string) bool {
 	return true
 }
 
+// The earlier archive paired four volumes with the reference directory.
+// A volume number alone has no meaning after a Steam update. Only use this
+// metadata to suppress copies. Continue validating and following RERL.
+func archived(h string, v entry) bool {
+	if h != reference || len(v.pre) != 0 || v.Size <= 0 || v.off < 0 {
+		return false
+	}
+	length := map[uint16]int64{3: 118745676, 366: 102404699, 502: 103323780, 545: 99637610}[v.Part]
+	return v.Size <= length && v.off <= length-v.Size
+}
+
 func inventory(src, dst *os.Root) (*report, error) {
 	x, h, e := readIndex(src, pak)
 	if e != nil {
@@ -242,6 +253,10 @@ func inventory(src, dst *os.Root) (*report, error) {
 		if old[n] || root && prior == v.stamp {
 			a.PreviousMatch = true
 			a.Status = "known"
+		} else if archived(h, v) {
+			a.PreviousMatch = true
+			a.Status = "archived"
+			a.Reason = "reference volume (metadata)"
 		} else if !r.SameIndex && !root {
 			a.Status = "unknown"
 			a.Reason = "changed index, dependency not compared"
