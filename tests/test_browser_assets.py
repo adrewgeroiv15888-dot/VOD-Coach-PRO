@@ -85,3 +85,24 @@ def test_side_markers_are_not_confused_with_their_own_revisions(tmp_path):
         (base / (side+".current")).write_bytes(leaf.name.encode())
     files = pack.resolve(tmp_path, "de_demo")
     assert files["ct"].parent != files["t"].parent
+
+
+@pytest.mark.parametrize("gun", ["snip_awp", "pist_deagle"])
+def test_pov_marker_without_side_models(tmp_path, gun):
+    fixture(tmp_path)
+    base = tmp_path / "3d_agents" / ("v4-" + "0"*20)
+    base.mkdir(parents=True)
+    leaf = base.parent / ("v4-" + "1"*20)
+    leaf.mkdir()
+    (base / (gun + ".current")).write_bytes(leaf.name.encode())
+    for name in ("arms.glb", gun + ".glb", gun + ".v2.json"):
+        (leaf / name).touch()
+    for key in (None, base.name):
+        files = pack.resolve(tmp_path, "de_demo", agent_key=key)
+        assert set(files) == {"map", gun, gun + "_arms", gun + "_idle"}
+        assert files[gun].parent == leaf
+    other = base.parent / ("v4-" + "2"*20)
+    other.mkdir()
+    (other / "ct.current").write_bytes(("v4-" + "3"*20).encode())
+    with pytest.raises(ValueError, match="Несколько версий"):
+        pack.resolve(tmp_path, "de_demo")

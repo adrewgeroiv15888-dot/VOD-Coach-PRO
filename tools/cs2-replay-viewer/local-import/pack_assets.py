@@ -12,6 +12,7 @@ import tempfile
 
 MIB = 1 << 20
 CAP = 384 * MIB
+POV_MODELS = ("snip_awp", "pist_deagle")
 KEY = r"(?:v4-[a-f0-9]{20}|v[23]-[0-9]+-[0-9]+)"
 
 
@@ -84,13 +85,14 @@ def resolve(data, name, map_key=None, agent_key=None):
     if not root:
         raise ValueError("Нет готовой карты с текстурами. Подготовьте её в настольной версии.")
     files = {"map": root / "maps" / (name + ".gltf")}
-    agents = [d for d in candidates(data / "3d_agents", KEY)
-              if any((d / f).exists() for f in ("ct.glb", "t.glb", "ct.current", "t.current"))]
-    # Published leaf revisions also contain ct.glb or t.glb. Prefer the
-    # primary folder carrying the current markers, not an arbitrary leaf.
-    if not agent_key:
-        primaries = [d for d in agents if any((d / f).exists() for f in ("ct.current", "t.current"))]
-        agents = primaries or agents
+    # Desktop can publish POV independently of either side. Prefer marker
+    # directories over their GLB leaves, even when only a weapon is ready.
+    markers = tuple(tag + ".current" for tag in ("ct", "t", *POV_MODELS))
+    folders = candidates(data / "3d_agents", KEY)
+    primaries = [d for d in folders if any((d / f).exists() for f in markers)]
+    agents = primaries
+    if agent_key or not primaries:
+        agents = [d for d in folders if d in primaries or (d / "ct.glb").exists() or (d / "t.glb").exists()]
     cache = choose(agents, agent_key)
     if agent_key and not cache:
         raise ValueError("Не найден выбранный кэш агентов")
@@ -105,7 +107,7 @@ def resolve(data, name, map_key=None, agent_key=None):
             model = directory / (side + ".glb")
             if model.exists():
                 files[side] = model
-        for gun in ("snip_awp", "pist_deagle"):
+        for gun in POV_MODELS:
             marker = cache / (gun + ".current")
             folder = cache
             if marker.exists():
