@@ -183,3 +183,15 @@ test('quick plan does not invent absent weapons or report a missing WAV as ready
   assert.equal(ui.calls.length,1);
   assert.equal(ui.nodes['plan-coverage'].textContent,'');
 });
+
+test('cached M4A1 audio does not establish a matching shot variant',async()=>{
+  const nodes={},signal=new AbortController().signal;
+  const doc={createElement:element,getElementById:id=>nodes[id]??=element()};
+  const panel=assetPanel(doc,async(_,body)=>({identity:'rev',items:body.effects.map(key=>({
+    kind:'effect',names:[key],key,status:'ready',detail:'PCM WAV',selectable:false
+  }))}),assert.fail);
+  await panel.refresh({},[],new Map([['m4a1','M4A1']]),signal);
+  assert.match(nodes['plan-coverage'].textContent,/M4A1 · звук предположительный/);
+  await panel.refresh({},[],new Map([['awp','AWP']]),signal);
+  assert.doesNotMatch(nodes['plan-coverage'].textContent,/M4A1/);
+});

@@ -28,6 +28,9 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         (partial.length?' · частично: '+partial.join(', '):'')+
         ' · прочие позиции: '+(group.length-ready.length-partial.length);
     }).join('\n'):'';
+    if(identity && entries.some(e=>e.item.kind==='effect' && e.item.key==='m4a1')){
+      coverage.textContent+='\nM4A1 · звук предположительный. Вариант выстрела и состояние глушителя не подтверждены.';
+    }
     const choices=selected();
     start.disabled=!identity||!choices.length||choices.length>limit;
     summary.textContent=choices.length

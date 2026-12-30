@@ -87,17 +87,48 @@ func auto() string {
 func summary(r *report) {
 	fmt.Println("Статусы:", r.Counts, "• неизвестно дополнительно:", len(r.Unknown))
 }
+
+const eventPath = "soundevents/game_sounds_weapons.vsndevts_c"
+const eventOutput = "Aqviro-Metadata/game_sounds_weapons.vsndevts_c"
+
+// A separate, opt-in path. Never run inventory, traverse references or
+// fall back to a different revision when the requested table is unavailable.
+func eventTable(src, dst *os.Root, expectedHash string, expected stamp, offset int64) error {
+	entries, hash, err := readIndex(src, pak)
+	v, found := entries[eventPath]
+	if err != nil || hash != expectedHash || !found || v.Part != 262 ||
+		v.off != offset || len(v.pre) != 0 || v.stamp != expected {
+		return fmt.Errorf("индекс CS2 не совпал с проверенной ревизией. Ничего не записано")
+	}
+	data, err := v.read(src, pak)
+	if err != nil || len(data) < 16 || int(le.Uint32(data)) != len(data) || le.Uint16(data[4:]) != 12 {
+		return fmt.Errorf("проверьте pak01_262.vpk. Таблица недоступна или не прошла проверку размера, заголовка и CRC")
+	}
+	if err = save(dst, eventOutput, data); err != nil {
+		return fmt.Errorf("файл уже существует или папка недоступна. Перезапись запрещена")
+	}
+	return nil
+}
+
 func run(in *bufio.Scanner, base string) error {
 	fmt.Println("Aqviro 3D Resource Collector  •  Windows x64\nЗакройте игру и приостановите обновления Steam. Только локальная работа.")
 	p := auto()
 	if p != "" {
 		fmt.Println("Найдено:", p, "\nEnter — принять найденную папку.")
 	}
-	fmt.Println("Или вставьте полный путь к папке CS2 либо game\\csgo и нажмите Enter:")
+	fmt.Println("Для одной таблицы звуков оружия введите 3 и нажмите Enter. Будет записано 50 712 байт без аудио.")
+	fmt.Println("Для обычного плана вставьте полный путь к папке CS2 либо game\\csgo и нажмите Enter:")
 	if !in.Scan() {
 		return nil
 	}
-	if s := strings.Trim(strings.TrimSpace(in.Text()), "\""); s != "" {
+	metadata := strings.TrimSpace(in.Text()) == "3"
+	if metadata && p == "" {
+		fmt.Println("Введите полный путь к папке CS2 или game\\csgo и нажмите Enter:")
+		if !in.Scan() {
+			return nil
+		}
+		p = locate(strings.Trim(strings.TrimSpace(in.Text()), "\""))
+	} else if s := strings.Trim(strings.TrimSpace(in.Text()), "\""); !metadata && s != "" {
 		p = locate(s)
 	}
 	if p == "" {
@@ -121,6 +152,13 @@ func run(in *bufio.Scanner, base string) error {
 		return invalid
 	}
 	defer dst.Close()
+	if metadata {
+		if err := eventTable(src, dst, reference, stamp{CRC: 0x3629ddc2, Size: 50712}, 116226016); err != nil {
+			return err
+		}
+		fmt.Println("Сохранена только таблица, 50 712 байт, CRC 3629ddc2:", filepath.Join(base, eventOutput))
+		return nil
+	}
 	fmt.Println("Проверка индекса и карт без записи. Это может занять несколько минут…")
 	r, e := inventory(src, dst)
 	if e != nil {

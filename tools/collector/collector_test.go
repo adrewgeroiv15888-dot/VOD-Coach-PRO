@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"hash/crc32"
 	"os"
 	"os/exec"
@@ -202,6 +204,17 @@ func TestCLI(t *testing.T) {
 	}
 	put(t, d, pak, fixture(2, true, "sounds/weapons/awp"))
 	put(t, d, part, []byte("!cd"))
+	// An unsupported revision must exit before the ordinary inventory or report.
+	cmd := exec.Command(n)
+	cmd.Env = append(os.Environ(), "ProgramFiles(x86)="+d, "ProgramFiles="+d)
+	cmd.Stdin = strings.NewReader("3\n" + d + "\n1\n")
+	output, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "индекс CS2 не совпал") {
+		t.Fatal(err, string(output))
+	}
+	if files, err := os.ReadDir(o); err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
 	for j, answer := range []string{"", "2", "1", "1"} {
 		cmd := exec.Command(n)
 		cmd.Stdin = strings.NewReader(d + "\n" + answer + "\n\n")
@@ -250,5 +263,61 @@ func TestArchivedVolumesRequireSameRevisionAndBounds(t *testing.T) {
 		if archived(reference, entry{Part: part, stamp: stamp{Size: 1}}) {
 			t.Fatal("unrelated part", part)
 		}
+	}
+}
+
+func TestIsolatedEventTable(t *testing.T) {
+	d, o := t.TempDir(), t.TempDir()
+	src, dst := root(t, d), root(t, o)
+	data := make([]byte, 64)
+	le.PutUint32(data, 64)
+	le.PutUint16(data[4:], 12)
+	expected := stamp{crc32.ChecksumIEEE(data), 64}
+	var tree, idx bytes.Buffer
+	tree.WriteString("vsndevts_c\x00soundevents\x00game_sounds_weapons\x00")
+	for _, v := range []any{expected.CRC, uint16(0), uint16(262), uint32(3), uint32(64), uint16(65535)} {
+		if err := binary.Write(&tree, le, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree.WriteString("\x00\x00\x00")
+	for _, v := range []uint32{0x55aa1234, 2, uint32(tree.Len()), 0, 0, 0, 0} {
+		binary.Write(&idx, le, v)
+	}
+	idx.Write(tree.Bytes())
+	put(t, d, pak, idx.Bytes())
+	hash := fmt.Sprintf("%x", sha256.Sum256(idx.Bytes()))
+	export := func() error { return eventTable(src, dst, hash, expected, 3) }
+	if export() == nil {
+		t.Fatal("missing part")
+	}
+	vol := "pak01_262.vpk"
+	put(t, d, vol, data)
+	if export() == nil {
+		t.Fatal("truncated record")
+	}
+	chunk := append([]byte("abc"), data...)
+	chunk[9]++
+	put(t, d, vol, chunk)
+	if export() == nil {
+		t.Fatal("bad CRC")
+	}
+	chunk[9]--
+	put(t, d, vol, append(chunk, []byte("other records")...))
+	if eventTable(src, dst, hash, expected, 4) == nil || eventTable(src, dst, reference, expected, 3) == nil {
+		t.Fatal("wrong offset or revision")
+	}
+	if files, err := os.ReadDir(o); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+	if err := export(); err != nil {
+		t.Fatal(err)
+	}
+	if export() == nil {
+		t.Fatal("overwrite")
+	}
+	out, err := dst.ReadFile(eventOutput)
+	if err != nil || !bytes.Equal(data, out) {
+		t.Fatal(err, len(out))
 	}
 }
