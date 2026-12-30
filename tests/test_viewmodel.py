@@ -467,3 +467,53 @@ def test_m4a1_old_cache_requires_opt_in_rebuild_without_replacing_m4a4(tmp_path,
         seed(wrong, "m4a4")
         vm.publish(cache, wrong, model)
         assert c.post(url, json=body).status_code == 404
+
+
+@pytest.mark.parametrize("key,folder,stem,variants", [
+    ("glock", "glock18", "glock_", "2"),
+    ("galilar", "galilar", "galil_", "1"),
+    ("usp", "usp", "usp_unsilenced_", "123"),
+    ("usps", "usp", "usp_", "123"),
+    ("m4a4", "m4a1", "m4a1_", "12"),
+    ("m4a1", "m4a1", "m4a1_", "1234"),
+    ("m4a1s", "m4a1", "m4a1_silencer_", "1"),
+    ("hegrenade", "hegrenade", "hegrenade_detonate_", "23"),
+])
+def test_weapon_event_filters_and_untrusted_legacy_cache(tmp_path, key, folder, stem, variants):
+    import re
+    import wave
+    from subprocess import CompletedProcess
+
+    from vodcoach import viewmodel as vm
+
+    prefix, pattern = vm.EFFECTS[key]
+    allowed = re.compile(re.escape(prefix) + pattern + r"\.vsnd_c")
+    for number in range(10):
+        name = f"sounds/weapons/{folder}/{stem}0{number}.vsnd_c"
+        assert bool(allowed.fullmatch(name)) == (str(number) in variants)
+    cache = tmp_path / "assets" / "revision"
+    cache.mkdir(parents=True)
+    # A valid but unversioned WAV must not bypass the new event filter.
+    with wave.open(str(cache / (key + ".wav")), "wb") as old:
+        old.setparams((1, 2, 44100, 0, "NONE", ""))
+        old.writeframes(bytes(40))
+    wrong = ["glock18/glock_01", "glock/glock_02", "galilar/galilar_01",
+             "m4a1/m4a1_05", "m4a4/m4a4_01", "usp/usp_04", "hegrenade/hegrenade_detonate_01",
+             "hegrenade/hegrenade_explode", "smokegrenade/smoke_emit", "glock18/../glock18/glock_02"]
+    if key in ("m4a4", "m4a1"):
+        wrong.append("m4a1/m4a1_silencer_01")
+    if key == "m4a4":
+        wrong.append("m4a1/m4a1_03")
+    if key == "m4a1s":
+        wrong.append("m4a1/m4a1_01")
+    if key in ("usp", "usps"):
+        wrong.append("usp/usp_01" if key == "usp" else "usp/usp_unsilenced_01")
+
+    def list_only(args, **kwargs):
+        assert "-l" in args and args[-1] == prefix
+        rows = [f"sounds/weapons/{path}.vsnd_c CRC:01 size:10" for path in wrong]
+        return CompletedProcess(args, 0, "\n".join(rows), "")
+
+    with pytest.raises(ValueError, match="VSND"):
+        vm.sound_sample(key, tmp_path / "pak01_dir.vpk", cache, tmp_path / "cli", list_only)
+    assert not (cache / vm.effect_filename(key)).exists()

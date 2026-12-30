@@ -192,6 +192,10 @@ test('cached M4A1 audio does not establish a matching shot variant',async()=>{
   }))}),assert.fail);
   await panel.refresh({},[],new Map([['m4a1','M4A1']]),signal);
   assert.match(nodes['plan-coverage'].textContent,/M4A1 · звук предположительный/);
+  await panel.refresh({},[],new Map([['usps','USP-S'],['smoke','smoke'],['hegrenade','HE']]),signal);
+  assert.match(nodes['plan-coverage'].textContent,/Состояние глушителя не записано/);
+  assert.match(nodes['plan-coverage'].textContent,/нет подтверждённого WAV для SmokeGrenade/);
+  assert.match(nodes['plan-coverage'].textContent,/пример детонации/);
   await panel.refresh({},[],new Map([['awp','AWP']]),signal);
   assert.doesNotMatch(nodes['plan-coverage'].textContent,/M4A1/);
 });

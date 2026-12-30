@@ -43,9 +43,17 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         (partial.length?' · частично: '+partial.join(', '):'')+
         ' · прочие позиции: '+(group.length-ready.length-partial.length);
     }).join('\n'):'';
-    if(identity && entries.some(e=>e.item.kind==='effect' && e.item.key==='m4a1')){
-      coverage.textContent+='\nM4A1 · звук предположительный. Вариант выстрела и состояние глушителя не подтверждены.';
+    const hasEffect=(key:string)=>identity && entries.some(e=>e.item.kind==='effect' && e.item.key===key);
+    if(entries.some(e=>e.item.kind==='effect') && identity){
+      coverage.textContent+='\nWAV — образец. Вариант звука в матче неизвестен. Без образца событие беззвучно.';
     }
+    const silencerKeys=['m4a1','m4a1s','usps','usp'].filter(hasEffect);
+    if(silencerKeys.length){
+      coverage.textContent+='\n'+silencerKeys.map(k=>k.toUpperCase()).join(', ')+
+        ' · звук предположительный. Состояние глушителя не записано.';
+    }
+    if(hasEffect('hegrenade'))coverage.textContent+='\nHE · пример детонации BaseGrenade.Explode.';
+    if(hasEffect('smoke'))coverage.textContent+='\nДым · нет подтверждённого WAV для SmokeGrenade.Explode.';
     const choices=selected();
     start.disabled=!identity||!choices.length||choices.length>limit;
     summary.textContent=choices.length

@@ -1139,7 +1139,7 @@ function showAssets() {
   const keys=[...new Set([...samples.keys(),...cachedEffects.samples.keys()])];
   $('asset-live').textContent=mapStatus
     ? [mapStatus,scene.agentCoverage(),audioEnabled
-        ? 'Звук включён · декодированы WAV: '+(keys.map(k=>k==='m4a1'?'m4a1 (предположительно)':k).join(', ')||'нет')
+        ? 'Звук включён · декодированы WAV: '+(keys.map(k=>['m4a1','m4a1s','usp','usps'].includes(k)?k+' (предположительно)':k).join(', ')||'нет')
         : 'Звук выключен'].join('\n')
     : 'Карта ещё не загружена';
 }

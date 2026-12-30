@@ -1114,7 +1114,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         except ASSET_ERRORS:
             if kind == "pov" and key == "aug":
                 return {**item, "detail": "AUG · путь основной модели не подтверждён"}
-            files = [tag + ".current", tag + ".v2.json"] if tag else [key + ".wav"]
+            files = [tag + ".current", tag + ".v2.json"] if tag else [vm.effect_filename(key)]
             invalid = any((cache / f).exists() or (cache / f).is_symlink() for f in files)
             detail = vm.LIMITS.get(key, "") if tag else ""
             return {
@@ -1224,10 +1224,11 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         remaining = 12 << 20
         results = {}
         for key in dict.fromkeys(req.keys):
-            target = cache / (key + ".wav")
             if key not in vm.EFFECTS:
                 results[key] = "unsupported"
-            elif not target.exists() and not target.is_symlink():
+                continue
+            target = cache / vm.effect_filename(key)
+            if not target.exists() and not target.is_symlink():
                 results[key] = "missing"
             else:
                 try:

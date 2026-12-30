@@ -24,12 +24,14 @@ def make_game(root):
     data = struct.pack("<HBBiIf6Ii", 44100, 0, 1, -1, 4410, 0.1, 0, 0, 0, len(pcm), 0, 0, 0)
     resource = struct.pack("<IHHII4sII", 28 + len(data), 12, 4, 8, 1, b"DATA", 8, len(data)) + data + pcm
     # Split VPK v2. Reading the index alone cannot produce the expected WAV.
-    tree = (b"vsnd_c\0sounds/player/footsteps\0concrete1\0"
-            + struct.pack("<IHHIIH", zlib.crc32(resource), 0, 1, 0, len(resource), 65535)
-            + bytes(3))
+    # The first Glock entry is a decoy with no sound. Only Single (02) is valid.
+    entry = struct.pack("<IHHIIH", zlib.crc32(resource), 0, 1, 0, len(resource), 65535)
+    decoy = struct.pack("<IHHIIH", zlib.crc32(b"x"), 0, 1, len(resource), 1, 65535)
+    tree = (b"vsnd_c\0sounds/player/footsteps\0concrete1\0" + entry + b"\0"
+            + b"sounds/weapons/glock18\0glock_01\0" + decoy + b"glock_02\0" + entry + bytes(3))
     (game / "pak01_dir.vpk").write_bytes(struct.pack("<7I", 0x55AA1234, 2, len(tree), 0, 0, 0, 0) + tree)
     part = game / "pak01_001.vpk"
-    part.write_bytes(resource)
+    part.write_bytes(resource + b"x")
     return part, pcm
 
 
@@ -71,7 +73,10 @@ def smoke(url, root):
     assert not inventory["cached"] and inventory["source"]["idle"] == "не найден"
     post("effect", 422, weapon="ak47", **job)
     assert post("effect", weapon="step", **job)["status"] == "ready"
-    cached = post("effects/cache", keys=["step"])
+    assert post("effect", weapon="glock", **job)["status"] == "ready"
+    post("effect", 400, weapon="smoke", **job)
+    cached = post("effects/cache", keys=["step", "glock", "smoke"])
+    assert cached["smoke"] == "unsupported" and cached["glock"] == cached["step"]
     with wave.open(io.BytesIO(base64.b64decode(cached["step"]["pcm"], validate=True))) as wav:
         assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()) == (44100, 1, 2, 4410)
         assert wav.readframes(4410) == pcm
@@ -79,7 +84,7 @@ def smoke(url, root):
     part.unlink()
     post("effect", 409, weapon="step", **job)
     assert post("effects/cache", keys=["step"])["step"] == "missing"
-    print("Portable cold cache OK: split VPK -> 4410 silent PCM frames, missing assets and stale identity rejected")
+    print("Portable cold cache OK: split VPK -> 4410 silent PCM frames (step + Glock 02), missing assets and stale identity rejected")
 
 
 if __name__ == "__main__":

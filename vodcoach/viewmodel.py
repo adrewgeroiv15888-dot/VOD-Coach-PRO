@@ -411,26 +411,44 @@ def inventory(cli, pak, weapon, run):
 
 
 # Only event-specific game effects. No generic sound-bank export or user-supplied VPK filters.
-EFFECTS = {
-    "m4a1s": ("sounds/weapons/m4a1_silencer/", r"m4a1(?:_silencer)?[_-](?:fire|single|shot|silenced)[_0-9]*"),
-    "usps": ("sounds/weapons/usp_silencer/", r"usp(?:_silencer)?[_-](?:fire|single|shot|silenced)[_0-9]*"),
-    "step": ("sounds/player/footsteps/", r"(?:[a-z]+/)?(?:concrete|tile|dirt)(?:_?(?:walk|run|step))?[_0-9]+"),
-    "hegrenade": ("sounds/weapons/hegrenade/", r"(?:hegrenade_)?explode[_0-9]*"),
-    "flashbang": ("sounds/weapons/flashbang/", r"(?:flashbang_)?explode[_0-9]*"),
-    "smoke": ("sounds/weapons/smokegrenade/", r"(?:smokegrenade_)?(?:explode|emit)[_0-9]*"),
+# game_sounds_weapons (CRC 3629ddc2). Single and silenced events are
+# separate choices. A PB weapon label cannot identify the actual shot variant.
+EVENT_EFFECTS = {
+    "glock": ("sounds/weapons/glock18/", "glock_02"),
+    "galilar": ("sounds/weapons/galilar/", "galil_01"),
+    "usp": ("sounds/weapons/usp/", "usp_unsilenced_0[123]"),
+    "usps": ("sounds/weapons/usp/", "usp_0[123]"),
+    "m4a4": ("sounds/weapons/m4a1/", "m4a1_0[12]"),
+    "m4a1": ("sounds/weapons/m4a1/", "m4a1_0[1234]"),
+    "m4a1s": ("sounds/weapons/m4a1/", "m4a1_silencer_01"),
+    # Representative BaseGrenade.Explode sample for an explicit HE detonation.
+    "hegrenade": ("sounds/weapons/hegrenade/", "hegrenade_detonate_0[23]"),
 }
-for gun in ("ak47", "awp", "m4a1", "m4a4", "deagle", "glock", "usp", "mp9", "mac10",
-            "aug", "galilar", "famas", "ssg08", "p250", "tec9", "mp7", "scar20", "mag7",
+# No proven SmokeGrenade.Explode -> BaseSmokeEffect.Sound link.
+EFFECTS = {
+    **EVENT_EFFECTS,
+    "step": ("sounds/player/footsteps/", r"(?:[a-z]+/)?(?:concrete|tile|dirt)(?:_?(?:walk|run|step))?[_0-9]+"),
+    "flashbang": ("sounds/weapons/flashbang/", r"(?:flashbang_)?explode[_0-9]*"),
+}
+for gun in ("ak47", "awp", "deagle", "mp9", "mac10",
+            "aug", "famas", "ssg08", "p250", "tec9", "mp7", "scar20", "mag7",
             "xm1014", "negev", "fiveseven", "elite"):
     EFFECTS[gun] = (f"sounds/weapons/{gun}/",
                     rf"(?:{gun}[_-][0-9]+|(?:{gun}[_-])?(?:fire|single|shot|shoot)(?:[_-](?:single|shot|fire|close|[0-9]+))*[0-9]*)")
+
+
+def effect_filename(key):
+    # Old broad filters could have cached a different event under the same key.
+    if key not in EFFECTS:
+        raise ValueError("Нет подтверждённого эффекта")
+    return key + (".event1.wav" if key in EVENT_EFFECTS else ".wav")
 
 
 def cached_pcm(folder, key):
     import io
     import wave
 
-    file = local_file(folder, key + ".wav", 4 << 20)
+    file = local_file(folder, effect_filename(key), 4 << 20)
     with file.open("rb") as stream:
         data = stream.read((4 << 20) + 1)
     if len(data) > 4 << 20:
@@ -449,7 +467,7 @@ def sound_sample(key, pak, cache, cli, run, shutdown=None):
     import wave
 
     prefix, pattern = EFFECTS[key]
-    target = cache / (key + ".wav")
+    target = cache / effect_filename(key)
 
     def validate(folder):
         cached_pcm(folder, key)

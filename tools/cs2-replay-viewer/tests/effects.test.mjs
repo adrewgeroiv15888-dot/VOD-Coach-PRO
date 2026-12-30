@@ -82,3 +82,11 @@ test('projectile teardown is silent and quantized flash copies play once per sou
   assert.equal(firstCueAfter(cues,80),4);
   assert.equal(firstCueAfter(cues,79),0);
 });
+
+test('PB display labels and raw item names keep separate shot event keys',()=>{
+  for(const [name,key] of Object.entries({
+    'M4A1':'m4a1','M4A4':'m4a4','weapon_m4a1':'m4a4','M4A1-S':'m4a1s',
+    'weapon_m4a1_silencer':'m4a1s','USP':'usp','USP-S':'usps','weapon_usp_silencer':'usps',
+    'Glock-18':'glock','Galil AR':'galilar',
+  }))assert.equal(effectKey(name),key);
+});

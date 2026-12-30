@@ -4,6 +4,9 @@ export type AudioCue = { player?: bigint; tick: number; kind: 'shot' | 'step' | 
   x: number; y: number; effect?: string };
 
 export function effectKey(name: string) {
+  // demoinfocs displays item 16 as M4A4 and item 60 as M4A1.
+  // The internal item-16 classname is not the PB display label.
+  if (name.toLowerCase()==='weapon_m4a1') return 'm4a4';
   const id = name.toLowerCase().replace(/^weapon_/, '').replace(/[^a-z0-9]/g, '');
   const aliases: Record<string,string> = {
     m4a1silencer:'m4a1s', uspsilencer:'usps', glock18:'glock',

@@ -1,5 +1,24 @@
 # Локальные ресурсы 3D Replay · PARTIAL
 
+## Локальные WAV · выбор представительного образца
+
+Для portable сопоставлены индекс 6125854e и таблица game_sounds_weapons CRC 3629ddc2. Пути относительно sounds/weapons, расширение .vsnd_c. Из разрешённого списка берётся первый по имени. Поле PB — оружие живого игрока из предшествующего кадра в этом раунде, не старше четверти секунды. Выбор эффекта не восстанавливает дорожку матча.
+
+| Ключ | Событие | Допустимые имена | Том |
+|---|---|---|---|
+| glock | Weapon_Glock.Single | glock18/glock_02 | 080 |
+| galilar | Weapon_GalilAR.Single | galilar/galil_01 | 201 |
+| usp | Weapon_USP.Single | usp/usp_unsilenced_01…03 | 246 |
+| usps | Weapon_USP.SilencedShot | usp/usp_01…03 | 197 |
+| m4a4 | Weapon_M4A4.Single | m4a1/m4a1_01…02 | 244 |
+| m4a1 | Weapon_M4A1.Single | m4a1/m4a1_01…04 | 244 |
+| m4a1s | Weapon_M4A1.Silenced | m4a1/m4a1_silencer_01 | 007 |
+| hegrenade | BaseGrenade.Explode | hegrenade/hegrenade_detonate_02…03 | 080 |
+
+В demoinfocs предмет 16 выводится как M4A4, 60 как M4A1, 61 как USP-S. Выбор Single для метки M4A1 и SilencedShot для USP-S предположительный. У M4A4 нет подстановки 03/04 или Silenced. Ранее выбранные WAV по старым фильтрам сохраняются отдельно. После обновления запустите «Быстрый тест».
+
+В scripts/explosion_types.vdata_c (545, CRC fe87d5e7) указаны Grenade.Explode и SmokeGrenade.Explode. Для явного события HeExplode используем пример HE из BaseGrenade.Explode. Точная цепочка наследования не подтверждена. Для дыма нет доказанной связи с BaseSmokeEffect.Sound, поэтому smokegrenade/smoke_emit из 211 не выбирается. Отсутствующие файлы не заменяются другим оружием.
+
 ## Приёмка D · PARTIAL
 
 Фактическая выборка Linux. В CT и T по 26 клипов, без смерти. Для AWP и Desert Eagle подтверждены idle/draw/shoot1/reload, для ножа idle/draw. В каждой связке присутствуют wpn, weapon и 56 из 56 имён костей. В локальном частичном pak01 нет индексированных VSND по путям оружия и шагов. В проверенном кэше нет WAV. Это не характеризует полную установку. Для нового профиля проверяется SteamPath текущего пользователя Windows и локальные libraryfolders.vdf. После обновления пакетов или CLI кэш иной версии может не подходить.
