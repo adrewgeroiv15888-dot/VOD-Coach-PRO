@@ -9,15 +9,28 @@ export async function replay(clean,expected){
   const stats=inspect(manifest);
   const index=new TextEncoder().encode(JSON.stringify(manifest));
   if(index.length>98304||stats.frames!==expected)throw Error('index');
+  const {frames,events,hashes}=await decode(manifest,stats,i=>chunks[i]);
+  const blob=new Blob([index,...chunks],{type:'application/octet-stream'});
+  return {frames,archive:{blob,root:await digest(index),index:index.length,
+    sha:await digest(new Uint8Array(await blob.arrayBuffer())),parts:chunks.length,
+    rawRoot:await digest(new TextEncoder().encode(hashes.join(''))),...events,...stats}};
+}
+
+async function decode(manifest,stats,read){
   const frames=new ArrayBuffer(stats.frames*20),view=new DataView(frames);
   const hashes=[];
-  let at=0,events;
-  for(let i=0;i<chunks.length;i++){
-    const raw=await verifyPart(manifest,i,chunks[i]);
+  let at=0,events,meta;
+  for(let i=0;i<manifest.parts.length;i++){
+    const raw=await verifyPart(manifest,i,await read(i));
     hashes.push(await digest(raw));
     const data=fromBinary(ReplayDataSchema,raw,{readUnknownFields:false});
     if(!i){
       events={kills:data.kills.length,bombs:data.bombs.length,rounds:data.rounds.length};
+      if(!data.rounds.length||data.rounds.length>100)throw Error('rounds');
+      meta={Map:data.header.mapName,Rate:data.header.tickRate,
+        Players:data.players.map(p=>({Name:p.name})),
+        Rounds:data.rounds.map(r=>({Number:r.roundNumber,Start:r.startTick,End:r.endTick,
+          Live:r.freezetimeEndTick,Winner:r.winnerTeam}))};
       continue;
     }
     for(const f of data.frames){
@@ -28,8 +41,33 @@ export async function replay(clean,expected){
     }
   }
   if(at!==frames.byteLength)throw Error('frames');
-  const blob=new Blob([index,...chunks],{type:'application/octet-stream'});
-  return {frames,archive:{blob,root:await digest(index),index:index.length,
-    sha:await digest(new Uint8Array(await blob.arrayBuffer())),parts:chunks.length,
-    rawRoot:await digest(new TextEncoder().encode(hashes.join(''))),...events,...stats}};
+  return {meta,frames,events,hashes};
+}
+
+// Canonical v2 has one JSON object with flat ASCII strings and nested arrays.
+// Its first closing brace is the boundary. Never guess a boundary from gzip.
+export async function reopen(file,progress=()=>{}){
+  const maxIndex=98304;
+  if(!Number.isSafeInteger(file.size)||file.size<2||file.size>maxIndex+513*132096)throw Error('size');
+  async function slice(start,n){
+    const bytes=new Uint8Array(await file.slice(start,start+n).arrayBuffer());
+    if(bytes.length!==n)throw Error('short');
+    return bytes;
+  }
+  const prefix=await slice(0,Math.min(file.size,maxIndex));
+  let offset=prefix.indexOf(125)+1;
+  if(!offset)throw Error('index');
+  const index=prefix.subarray(0,offset);
+  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(index);
+  const m=JSON.parse(text);
+  if(JSON.stringify({v:m.v,meta:m.meta,parts:m.parts})!==text)throw Error('canonical');
+  const stats=inspect(m);
+  if(stats.frames>800000||offset+stats.bytes!==file.size)throw Error('size');
+  const {meta,frames}=await decode(m,stats,async i=>{
+    const bytes=await slice(offset,m.parts[i][1]);
+    offset+=bytes.length;
+    progress(Math.floor(100*i/m.parts.length));
+    return bytes;
+  });
+  return {meta,frames,reopened:await digest(index)};
 }

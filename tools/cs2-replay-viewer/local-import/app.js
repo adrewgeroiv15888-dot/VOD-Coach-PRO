@@ -6,7 +6,7 @@ const el=id=>document.getElementById(id);
 const file=el('file'),start=el('start'),stop=el('stop'),progress=el('progress');
 const rounds=el('round'),seek=el('seek'),play=el('play'),flat=document.querySelector('canvas');
 const ctx=flat.getContext('2d');
-const errors={size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
+const errors={archive:'Не удалось проверить ZQ2. Файл повреждён, несовместим или превышает лимит. Выберите исходный экспорт.',size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
   parse:'Не удалось разобрать запись. Проверьте целостность файла и доступную память.',
   limit:'Превышен лимит распаковки, раундов или кадров.',incomplete:'Нет полного набора раундов и позиций.',
   runtime:'Не удалось запустить WASM. Проверьте доступность файлов приложения.',
@@ -18,6 +18,8 @@ el('save').onclick=()=>{
   const url=URL.createObjectURL(archive.blob),a=document.createElement('a');
   a.href=url;a.download='replay.zq2';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 };
+const originLabel=el('origin').textContent;
+const isCopy=()=>/\.zq2$/i.test(file.files[0]?.name);
 let job,animation,model,rate,current,samples;
 function pause(){
   cancelAnimationFrame(animation);animation=0;play.textContent='Пуск';
@@ -30,7 +32,7 @@ function finish(task,message){
 }
 stop.onclick=()=>{if(job)finish(job,errors.cancel)};
 file.onchange=()=>{
-  stop.onclick();pause();start.disabled=!file.files.length;
+  stop.onclick();pause();start.textContent=isCopy()?"Открыть ZQ2":"Разобрать";start.disabled=!file.files.length;
   el('status').textContent=el('report').hidden?'Выберите «Разобрать».':'Отображается прежний отчёт до успешного разбора.';
 };
 start.onclick=()=>{
@@ -41,14 +43,14 @@ start.onclick=()=>{
   const task=job={worker};
   task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
   start.disabled=true;stop.disabled=false;progress.hidden=false;progress.value=0;
-  el('status').textContent='Запуск локального парсера…';
+  el('status').textContent=isCopy()?'Проверка ZQ2…':'Запуск локального парсера…';
   worker.onerror=()=>finish(task,errors.parse);
   worker.onmessage=({data})=>{
     if(task!==job)return;
     if(data.packing){el('status').textContent='Локальная упаковка и проверка окон v2…';return}
     if(data.percent!=null){
       progress.value=data.percent;
-      el('status').textContent='Прочитано '+data.percent+' % · разбор на процессоре устройства';
+      el('status').textContent=isCopy()?'Проверка ZQ2 · '+data.percent+' %':'Прочитано '+data.percent+' % · разбор на процессоре устройства';
       return;
     }
     if(data.code)return finish(task,errors[data.code]||errors.parse);
@@ -56,7 +58,9 @@ start.onclick=()=>{
       render(data.meta,data.frames);
       archive=data.archive;
       el('save').hidden=!archive;
-      el('archive').textContent=archive?
+      el('definitions').hidden=!!data.reopened;
+      el('origin').textContent=data.reopened?'Номера участников из копии. Исходные имена и подтверждение полноты статистики отсутствуют.':originLabel;
+      el('archive').textContent=data.reopened?'Пакеты проверены. SHA-256 индекса для сверки с оригиналом: '+data.reopened:archive?
         ' v2 · '+archive.parts+' пакетов · '+archive.kills+' убийств · событий C4 '+archive.bombs+
         ' · индекс '+archive.index+' Б · SHA-256 файла '+archive.sha+' · SHA-256 индекса '+archive.root:
         'Экспорт v2 недоступен. Не удалось подтвердить схему, состав или лимиты. Доступен локальный отчёт Go.';

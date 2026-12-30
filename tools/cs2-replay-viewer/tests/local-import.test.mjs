@@ -48,7 +48,7 @@ import {create,toBinary} from '@bufbuild/protobuf';
 import {ReplayDataSchema} from '../src/lib/types/replay/replay_pb.ts';
 import {sanitize} from '../share/sanitize.mjs';
 import {verifyPart,digest} from '../share/windows.mjs';
-import {replay} from '../local-import/replay.mjs';
+import {replay,reopen} from '../local-import/replay.mjs';
 
 test('local v2 validates every window, rejects private fields, count mismatch and damage',async()=>{
   const original=toBinary(ReplayDataSchema,create(ReplayDataSchema,{
@@ -78,6 +78,18 @@ test('local v2 validates every window, rejects private fields, count mismatch an
     offset+=part[1];
   }
   assert.equal(offset,bytes.length);
+  const reopened=await reopen(a.blob);
+  assert.equal(reopened.reopened,a.root);
+  assert.deepEqual(reopened.frames,frames);
+  assert.deepEqual(reopened.meta.Players,[{Name:'Игрок 1'}]);
+  assert.equal(reopened.meta.Rounds[0].Number,1);
+  await assert.rejects(reopen(a.blob.slice(0,-1)));
+  await assert.rejects(reopen(new Blob([a.blob,'x'])));
+  await assert.rejects(reopen(new Blob([' ',a.blob])));
+  bytes[bytes.length-1]^=1;
+  await assert.rejects(reopen(new Blob([bytes])));
+  await assert.rejects(reopen({size:100e6,slice(){throw Error('read')}}),/size/);
+  await assert.rejects(reopen(new Blob([new Uint8Array(98305)])),/index/);
 });
 
 test('browser report distinguishes event ratios from external and missing data',()=>{

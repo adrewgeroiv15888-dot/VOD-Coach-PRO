@@ -1,7 +1,15 @@
 'use strict';
-importScripts('./wasm_exec.js');
+
 
 self.onmessage = async ({data:file}) => {
+  if(/\.zq2$/i.test(file.name)){
+    try{
+      const data=await LocalV2.reopen(file,percent=>postMessage({percent}));
+      postMessage(data,[data.frames]);
+    }catch{postMessage({code:'archive'})}
+    return;
+  }
+  importScripts('./wasm_exec.js');
   let offset=0, mark=-1;
   const reader=new FileReaderSync();
   self.failed=code=>postMessage({code:code||'parse'});
