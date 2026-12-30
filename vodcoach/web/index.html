@@ -448,7 +448,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <section class="hidden" id="page-economy"><div id="ti-economy"></div></section>
 <section id="page-performance" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Прогресс</h1><p>Только показатели, которые можно подтвердить данными демки. Неизмеримые игровые навыки не оцениваются.</p></div></div><div class="card"><div id="performanceMetrics" class="empty">Загрузи демку и выполни анализ игрока.</div></div><div class="card"><h2>Стрельба и движение</h2><div id="microMetrics" class="empty">Механический анализ появится после обработки DEM.</div></div><div class="card" style="display:none"><div id="performanceRounds"></div></div></section>
 <section id="page-tactical" class="hidden"><div class="intro"><div><div class="eyebrow">TACTICAL REVIEW</div><h1>Тактический анализ</h1><p>Причины изменения преимущества: первые контакты, размены, численность, закупки, гранаты и решения по ходу раунда.</p></div></div><div class="card"><h2>Что повлияло на матч</h2><div id="tacticalInsights" class="empty">После анализа появятся выводы с привязкой к раундам и событиям.</div></div><div class="card"><h2>Раунды и разбор решений</h2><div id="roundStrip" class="rounds"><div class="empty">Загрузи демку и запусти анализ.</div></div><div id="roundDetails" class="round-details"><div class="empty">Выбери раунд после анализа демки.</div></div></div></section>
-<section id="page-episodes" class="hidden"><div class="intro"><div><div class="eyebrow">KEY MOMENTS</div><h1>Ключевые моменты</h1><p>Выбери момент. Настроенный AI получит события и позиции вокруг контакта.</p></div></div><div class="card"><h2>Кандидаты на разбор</h2><div id="deathReviews"></div></div></section>
+<section id="page-episodes" class="hidden"><div class="intro"><div><div class="eyebrow">KEY MOMENTS</div><h1>Ключевые моменты</h1><p>Разбор раунда работает локально. При разборе эпизода настроенный AI может получить события и позиции вокруг контакта.</p></div></div><div class="card"><h2>Кандидаты на разбор</h2><div id="deathReviews"></div></div></section>
 <section id="page-compare" class="hidden"><div class="intro"><div><div class="eyebrow">TEAM COMPARISON</div><h1>Сравнение игроков</h1><p>Сопоставление игроков обеих команд в рамках текущей демки.</p></div></div><div class="card"><div class="row"><div class="field"><label>Игрок A</label><select id="compareA"></select></div><div class="field"><label>Игрок B</label><select id="compareB"></select></div></div><div id="compareResult" class="empty">Загрузи демку и запусти анализ, чтобы сравнить игроков.</div></div></section>
 <section id="page-replay" class="hidden"><div class="intro"><div><div class="eyebrow">SPATIAL REVIEW</div><h1>2D Replay</h1><p>Радар сохраняет исходные пропорции; игроки и события накладываются в той же системе координат.</p></div><span class="pill" id="replayMap">Карта не загружена</span></div>
 <div class="card map-card"><div class="map-head"><div><h2 id="replayTitle">Ожидание демки</h2><div class="muted small" id="replayMeta">Сначала просканируй демку и выбери игрока.</div></div></div>
@@ -461,7 +461,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <details class="replay-loadout"><summary>Экипировка в конце заморозки</summary><div id="replayBuys"></div></details></section>
 <section id="page-3d" class="hidden"><div class="intro"><div><div class="eyebrow">SPATIAL REVIEW</div><h1>3D Replay</h1><p>Просмотр демки внутри zequant.</p></div><button class="btn" id="close3d">← 2D Replay</button></div><div class="card"><div id="viewerEmpty" class="empty">Загрузи демку, чтобы открыть 3D Replay.</div><iframe id="viewerFrame" class="viewer hidden" title="CS2 3D Replay" src="about:blank"></iframe></div></section>
 <section id="page-coach" class="hidden"><div class="intro"><div><div class="eyebrow">EVIDENCE-BASED COACHING</div><h1>AI Coach</h1><p>Выводы привязаны к событиям демки. Исторические pro-примеры — контекст сравнения, не доказательство текущего эпизода.</p></div><span class="pill" id="coachState">Ожидает анализа</span></div>
-<div class="card"><div class="row"><div><h2>Разбор матча и план тренировки</h2><p class="muted small">Роли и эпизоды подбираются автоматически. AI получает сводку матча и выбирает до трёх эпизодов из выборки по разным раундам (до 128 фрагов и смертей игрока). Без ключа доступны локальные подсказки.</p></div><input id="coachQuery" maxlength="400" placeholder="На чём сосредоточиться?"><button class="btn primary" id="coachBtn">Разобрать матч</button></div><div id="coachOutput" class="ai-output"><div class="empty">После анализа нажми «Разобрать матч».</div></div></div><div class="card"><h2>Разборы с доказательствами</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
+<div class="card"><div class="row"><div><h2>Разбор всего матча</h2><p class="muted small">Автоматически по всем доступным раундам. Выводы и время рассчитываются по DEM. При доступном AI он выделяет до трёх эпизодов из выборки. Без ключа работает локальный разбор.</p></div><input id="coachQuery" maxlength="400" placeholder="Вопрос для AI (необязательно)"><button class="btn primary" id="coachBtn">Разобрать матч</button></div><div id="coachOutput" class="ai-output"><div class="empty">После анализа нажми «Разобрать матч».</div></div></div><div class="card"><h2>Разборы с доказательствами</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
 </section>
 <section id="page-training" class="hidden"><div class="intro"><div><div class="eyebrow">PERSONAL TRAINING</div><h1>Тренировка</h1><p>План по повторяющимся событиям и отдельные наблюдения текущего матча.</p></div></div><div class="grid"><div class="card span-8"><h2>Упражнения текущего матча</h2><div id="trainingPlan" class="empty">Сначала проанализируй демку.</div></div><div class="card span-4"><h2>Приоритеты</h2><div id="trainingFocus" class="empty">Нет данных.</div></div></div></section>
 <section id="page-goals" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Цели на следующий матч</h1><p>Измеримые цели по результатам матча.</p></div></div><div class="card"><h2>Цели на следующий матч</h2><div id="goalContent" class="empty">После анализа появятся цели.</div></div></section>
@@ -1199,12 +1199,12 @@ async function reviewMoment(item,button){
    grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
    evidence:round_kills.filter(k=>k.tick===Number(item.tick)&&[String(k.attacker),String(k.victim)].includes(sid))
     .map(k=>({...k,source:"kills",player:sid})),alternatives:[]};
-  if(!position_samples.length&&!finding.evidence.length&&!shots.length&&!hits.length)throw Error("Недостаточно данных для разбора этого эпизода");
+  if(!roundOnly&&!position_samples.length&&!finding.evidence.length&&!shots.length&&!hits.length)throw Error("Недостаточно данных для разбора этого эпизода");
   const result=await api("/api/explain-moment",{method:"POST",body:{finding}});
   if(!request.valid())return;
   checkCoachAnswer(result);
   if(!episodeResults.has(key))episodeResults.set(key,new Map());
-  episodeResults.get(key).set(roundOnly?"round:"+item.round:item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>'+(finding.evidence.length?'Подтверждённые факты DEM':'Контекст раунда')+' · R'+Number(item.round)+' · '+esc(finding.evidence.map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon+(k.thrusmoke?" · через дым по DEM, видимость неизвестна":"")).join(", ")||"см. события раунда")+'</p><p>Что проверить в демке · '+esc(item.summary)+'</p><p style="white-space:pre-wrap">'+(result.facts?esc('По DEM · '+result.facts)+'<br>':'')+esc(result.local?'Локально · ':result.cache_hit?'Упражнение AI из кэша · ':'Упражнение AI · ')+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><p>Следующее действие · проверь вывод по записи</p><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
+  episodeResults.get(key).set(roundOnly?"round:"+item.round:item.round+":"+item.tick,'<article class="evidence"><b>'+esc(button.dataset.label)+'</b><p>'+(finding.evidence.length?'Подтверждённые факты DEM':'Контекст раунда')+' · R'+Number(item.round)+' · '+esc(finding.evidence.map(k=>(analysis.players[k.attacker]?.name||"—")+" → "+(analysis.players[k.victim]?.name||"—")+" · "+k.weapon+(k.thrusmoke?" · через дым по DEM, видимость неизвестна":"")).join(", ")||"см. события раунда")+'</p><p style="white-space:pre-wrap">'+(result.facts?esc('По DEM · '+result.facts)+'<br>':'')+esc(result.local?'Локально · ':result.cache_hit?'Упражнение AI из кэша · ':'Упражнение AI · ')+esc(result.text)+'</p><small>'+esc(result.model||"")+esc(result.context_sources?.length?" · Контекст Captain Knowledge · "+result.context_sources.join(", "):"")+'</small><button class="secondary" data-coach-flat="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">2D</button> <button class="secondary" data-coach-episode-tick="'+Number(item.tick)+'" data-round="'+Number(item.round)+'">3D Replay</button></article>');
   renderCoachEpisodes();button.textContent="Разобрать снова";out.innerHTML='<button class="secondary">Открыть разбор у тренера</button>';
   out.insertAdjacentHTML("beforeend",'<p style="white-space:pre-wrap">'+(result.facts?esc('По DEM · '+result.facts)+'<br>':'')+esc(result.local?'Локально · ':result.cache_hit?'Упражнение AI из кэша · ':'Упражнение AI · ')+esc(result.text)+'</p>');out.firstChild.onclick=()=>{if(!button.isConnected||key!==reviewKey())return;page("coach");$("#coachEpisodes").scrollIntoView()};
  }catch(e){if(request.valid()){button.textContent="Повторить";out.textContent=e.message}}finally{request.finish()}
@@ -1219,8 +1219,8 @@ function renderDeathReviews(){
   events.sort((a,b)=>Number(a.tick||0)-Number(b.tick||0));
   const ownKills=events.filter(k=>String(k.attacker)===String(selected));
   const first=duels.filter(k=>Number(k.round)===round).sort((a,b)=>Number(a.tick||0)-Number(b.tick||0))[0];
-  if(first&&(String(first.attacker)===String(selected)||String(first.victim)===String(selected)))moments.push({round,tick:first.tick,title:"Первая дуэль раунда",summary:String(first.attacker)===String(selected)?"Выигран первый зарегистрированный контакт. Проверь, какое пространство и информацию это дало команде.":"Первый зарегистрированный контакт закончился твоей смертью. Сам по себе этот факт ещё не доказывает ошибку."});
-  if(ownKills.length>=2){const last=ownKills[ownKills.length-1];moments.push({round,tick:last.tick,title:ownKills.length>=5?"Эйс":"Мультикилл",summary:"Зафиксировано "+ownKills.length+" убийства выбранного игрока в одном раунде. Пересмотри, как команда использовала полученное преимущество."})}
+  if(first&&(String(first.attacker)===String(selected)||String(first.victim)===String(selected)))moments.push({round,tick:first.tick,title:"Первый фраг раунда",summary:String(first.attacker)===String(selected)?"Ты сделал первый зарегистрированный фраг раунда.":"Первый зарегистрированный обмен закончился твоей смертью. Сам по себе этот факт ещё не доказывает ошибку."});
+  if(ownKills.length>=2){const last=ownKills[ownKills.length-1];moments.push({round,tick:last.tick,title:ownKills.length===5&&new Set(ownKills.map(k=>String(k.victim))).size===5?"Эйс":"Мультикилл",summary:analysis.local_coach?.reviews?.find(c=>c.round===round)?.reason||"Фрагов за раунд — "+ownKills.length+"."})}
   if(analysis.personal_stats?.situations?.clutch_round_numbers?.includes(round)){
    moments.push({category:3,round,tick:events.at(-1).tick,title:"Клатч",summary:"Последняя дуэль игрока в раунде с ситуацией 1vX."});
   }
@@ -1252,8 +1252,9 @@ function renderDeathReviews(){
  }}
  const rows=[...unique.values()].sort((a,b)=>Number(a.round||0)-Number(b.round||0)||Number(a.tick||0)-Number(b.tick||0));
  host.innerHTML=rows.map((item,i)=>{
- const rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round)),t=Math.max(0,Math.floor((item.tick-(rd?.freeze_end_tick??rd?.start_tick??0))/(analysis.tick_rate||64)));
- const label="Раунд "+item.round+" · "+Math.floor(t/60)+":"+String(t%60).padStart(2,"0")+" · "+(analysis.players?.[selected]?.name||selected)+" · "+item.title;
+ const rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
+ const t=rd?.time_known!==false&&rd?.freeze_end_tick>rd?.start_tick&&rd.freeze_end_tick<=item.tick&&analysis.tick_rate>0?Math.floor((item.tick-rd.freeze_end_tick)/analysis.tick_rate):null;
+ const label="Раунд "+item.round+" · "+(t==null?"время неизвестно":"+"+Math.floor(t/60)+":"+String(t%60).padStart(2,"0"))+" · "+(analysis.players?.[selected]?.name||selected)+" · "+item.title;
  return `<div class="evidence ti-moment" data-kind="${esc(item.title)}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><div class="moment-actions"><button class="btn" aria-label="Разобрать эпизод" data-review="${i}" data-label="${esc(label)}">Разобрать эпизод</button> <button class="secondary" data-review="${i}" data-round-review data-label="Раунд ${Number(item.round)} · локально">Разобрать раунд</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}" data-round="${esc(item.round)}">Смотреть в 3D</button></div><output aria-live="polite"></output><output class="round-answer" aria-live="polite"></output></div>`
  }).join("")||"Нет подтверждённых эпизодов.";
  window.tactical?.catalog(host);
@@ -1656,16 +1657,55 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
  const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{match_id:current.match_id,steamid:String(selected),analysis_version:current.analysis_version,personal_stats:current.personal_stats,kills:current.kills,structured_review:true,round_roles:window.tactical.roundRoles(),weapon_roles:window.tactical.weaponRoles(),question:$("#coachQuery").value.trim()}}});
  if(!request.valid())return;
  checkCoachAnswer(r);
- renderCoachAnswer(r.facts?{...r,text:r.facts+"\n\n"+r.text}:r);
+ renderCoachAnswer(r.facts?{...r,text:r.facts}:r);
+ if(r.facts&&r.text){
+   const appendix=document.createElement("details"),title=document.createElement("summary"),body=document.createElement("p");
+   title.textContent="Что проверить в демке · "+(r.local?"локальный подбор и ограничения":"подбор AI и упражнения");
+   body.style.whiteSpace="pre-wrap";body.textContent=r.text;appendix.append(title,body);$("#coachOutput").append(appendix);
+ }
  for(const d of r.episodes||[]){
   const k=current.kills?.[d.index];
   if(d.source!=="kills"||d.player!==String(selected)||!k||k.round!==d.round||k.tick!==d.tick||![k.attacker,k.victim].map(String).includes(d.player))continue;
-  const line=document.createElement("p");line.textContent="Раунд "+d.round+" · "+(d.action==="death"?"Гибель":"Фраг")+" ";line.title="Кадр "+d.tick;
+  const card=r.round_reviews?.find(c=>c.round===d.round);
+  const eventIndex=card?.events.findIndex(e=>e.index===d.index&&e.tick===d.tick);
+  const line=document.createElement("p");line.textContent="Раунд "+d.round+" · "+(card?.timeline[eventIndex]|| (d.action==="death"?"Гибель":"Фраг"))+" ";line.title="Кадр "+d.tick;
   for(const [text,fn] of [["2D",()=>jump2D(d,d.player,true)],["3D",()=>coach3D(d.round,d.tick)]]){
     const button=document.createElement("button");button.textContent=text;button.onclick=()=>{if(button.isConnected&&current===analysis&&identity===reviewKey())fn()};line.append(button)
   }
+  if(card?.alternative){
+    const reason=document.createElement("span");reason.textContent=" "+card.reason+" "+card.alternative;line.append(reason);
+  }
   $("#coachOutput").append(line);
- }$("#coachState").textContent=r.local?"Локально · без ответа AI":r.cache_hit?"AI · кэш":"AI · выбор эпизодов"}catch(e){if(!request.valid())return;$("#coachOutput").textContent="AI-разбор не выполнен: "+e.message;$("#coachState").textContent="Ошибка · нажми «Разобрать матч» для повтора"}finally{request.finish()}}
+ }
+ if(r.round_reviews?.length){
+   const details=document.createElement("details"),summary=document.createElement("summary");
+   summary.textContent="По раундам · "+r.round_reviews.length+" из "+current.rounds.length+" · время от конца заморозки";
+   details.append(summary);
+   for(const c of r.round_reviews){
+     const rd=current.rounds.find(x=>x.round===c.round);
+     if(!rd)continue;
+     const row=document.createElement("article");row.className="evidence";
+     const heading=document.createElement("b");heading.textContent="Раунд "+c.round;row.append(heading);
+     for(const text of [c.reason,...c.replies,c.alternative&&"Следующее действие · "+c.alternative].filter(Boolean)){
+       const p=document.createElement("p");p.textContent=text;row.append(p);
+     }
+     c.events.forEach((e,i)=>{
+       const k=current.kills?.[e.index];
+       if(!k||e.source!=="kills"||e.player!==String(selected)||e.round!==rd.round||k.round!==rd.round||e.tick!==k.tick||
+          k.tick<rd.start_tick||k.tick>rd.end_tick||String(e.action==="kill"?k.attacker:k.victim)!==e.player)return;
+       const line=document.createElement("div");line.textContent=c.timeline[i]+" ";
+       for(const mode of ["2D","3D"]){
+         const b=document.createElement("button");b.textContent=mode;b.className="secondary";
+         b.onclick=()=>{if(b.isConnected&&current===analysis&&identity===reviewKey())mode==="2D"?jump2D(e,e.player,true):coach3D(e.round,e.tick)};
+         line.append(b);
+       }
+       row.append(line);
+     });
+     details.append(row);
+   }
+   $("#coachOutput").append(details);
+ }
+ $("#coachState").textContent=r.local?"Локально · без ответа AI":r.cache_hit?"AI · кэш":"AI · выбор эпизодов"}catch(e){if(!request.valid())return;$("#coachOutput").textContent="AI-разбор не выполнен: "+e.message;$("#coachState").textContent="Ошибка · нажми «Разобрать матч» для повтора"}finally{request.finish()}}
 async function loadHistory(){
  const seq=++historySequence,signal=reportIntent.signal;
  try{

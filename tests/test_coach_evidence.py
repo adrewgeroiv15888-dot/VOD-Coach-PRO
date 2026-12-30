@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from vodcoach import coach_evidence, llm, server
@@ -280,3 +281,58 @@ def test_same_frame_awp_series_does_not_infer_shot_count():
     text = coach_evidence.duel_review(data, 1, 35)
     assert "убийств 5" in text and "№ 2 и № 3 записаны в одном кадре" in text
     assert "10 выходов с AWP" in text and "пауза" not in text
+
+
+def test_full_review_offline_same_frame_victims_trade_and_sparse_rounds(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    monkeypatch.setattr(server, "_configured_ai_key", lambda cfg: "")
+    monkeypatch.setattr(llm, "_cloud_text", lambda *a: pytest.fail("unexpected provider"))
+    data = report()
+    data["tick_rate"] = 20
+    data["rounds"] = [
+        {"round": n, "start_tick": n * 100, "freeze_end_tick": n * 100 + 10, "end_tick": n * 100 + 99}
+        for n in range(1, 42)
+    ]
+    data["kills"] = [
+        {"round": 8, "tick": t, "attacker": "1", "victim": str(i+2), "weapon": "awp",
+         "is_duel": True, "attacker_side": "CT", "victim_side": "T", "penetrated": int(i == 2)}
+        for i, t in enumerate([830, 840, 840, 860, 890])
+    ]
+    data["kills"].append({"round": 8, "tick": 875, "attacker": "6", "victim": "7",
+                          "attacker_side": "T", "victim_side": "CT", "is_duel": True})
+    data["damage_events"] = [
+        {"event": "player_hurt", "tick": 840, "round": 8,
+         "fields": {"attacker_steamid": "1", "victim_steamid": v, "health_before": hp, "health_after": 0}}
+        for v, hp in [("3", 42), ("4", 93), ("4", 92), ("5", 70)]
+    ]
+    store = Store(tmp_path / "coach.db")
+    store.save(data)
+    with TestClient(server.create_app(store)) as c:
+        response = c.post("/api/explain-demo", json={"analysis": {
+            "match_id": "m", "steamid": "1", "structured_review": True}})
+        result = response.json()
+        assert result["local"]
+        assert [x["round"] for x in result["round_reviews"]] == list(range(1, 42))
+        assert not result["round_reviews"][-1]["events"]
+        assert "0.75 с" in result["facts"] and "с пробитием" in result["facts"]
+        card = result["round_reviews"][7]
+        assert "42 HP" in card["timeline"][1] and "HP" not in card["timeline"][2]
+        assert "+0:01" in card["reason"] and "AWP" in card["alternative"]
+    data["rounds"][7].pop("freeze_end_tick")
+    assert "время неизвестно" in coach_evidence.duel_review(data, 8)
+    data["timeline"] = {"status": "partial"}
+    assert coach_evidence.round_reviews(data) == []
+
+
+def test_coach_round_no_personal_frag_keeps_assist_and_excludes_freeze_post():
+    data = report()
+    data["rounds"][0]["freeze_end_tick"] = 20
+    data["tick_rate"] = 10
+    event = {"round": 1, "tick": 40, "attacker": "3", "victim": "2", "assister": "1", "is_duel": True}
+    data["kills"] = [event, {**event, "tick": 12, "attacker": "1"},
+                     {**event, "tick": 70, "phase": "post", "attacker": "1"}]
+    card, = coach_evidence.round_reviews(data)
+    assert not card["events"]
+    assert "помощником · +0:02" in coach_evidence.duel_review(data, 1)
+    data["rounds"] *= 2
+    assert not coach_evidence.round_reviews(data)

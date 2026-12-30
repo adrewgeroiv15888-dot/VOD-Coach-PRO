@@ -1879,7 +1879,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
                 if not f.get("match_id"):
                     raise
                 return {"local": True, "cache_hit": False, "text": facts + "\nAI недоступен или ответ не проверен. "
-                        "Сверь кадр и позиции с Replay. Видимость и намерения неизвестны."}
+                        "Показан локальный разбор по событиям DEM."}
             result = {**result, "facts": facts, "cache_hit": cached}
             result["context_sources"] = [ref["source_title"] for ref in payload["finding"]["coach_method_references"][:4]]
             return result
@@ -1939,7 +1939,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             else:
                 result, cached = ai_cache.get_or_compute("demo", identity, compute)
             if structured:
-                result = {**result, "facts": coach_evidence.duel_review(saved)}
+                cards = coach_evidence.round_reviews(saved)
+                result = {**result, "round_reviews": cards, "facts": coach_evidence.duel_review(saved, cards=cards)}
             return {**result, "cache_hit": cached}
         except llm.InvalidReview as exc:
             return coach_evidence.fallback(source, str(exc))

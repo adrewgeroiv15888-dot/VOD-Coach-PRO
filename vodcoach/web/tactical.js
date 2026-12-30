@@ -69,6 +69,8 @@
       <label>Начальная скорость 2D<select id="ti-speed">${all(".replay-speed").map(b=>`<option value="${b.dataset.speed}">×${b.dataset.speed}</option>`).join("")}</select></label>
     </div><small role="status">Настройки действуют на этом устройстве.</small>`;
   q("#page-settings .intro").after(display);
+  const roleSettings=document.createElement("div");
+  display.after(roleSettings);
   const preference = key => {
     try { return localStorage.getItem("ti." + key); } catch { return null; }
   };
@@ -633,6 +635,17 @@
   document.addEventListener("pointerover",graphHint);
   document.addEventListener("focusin",graphHint);
   function reviewParagraphs() {
+    const cards=analysis.local_coach?.reviews||[];
+    const ranked=cards.filter(c=>c.events.length).sort((a,b)=>
+      b.events.filter(e=>e.action==="kill").length-a.events.filter(e=>e.action==="kill").length);
+    if(ranked.length){
+      const picks=[ranked[0],ranked.find(c=>c!==ranked[0]&&c.quick),
+        ranked.find(c=>c!==ranked[0]&&!c.quick&&c.replies.length)].filter(Boolean);
+      return picks.map(c=>`<section class="review-copy"><b>Раунд ${c.round} · от конца заморозки</b>
+        <p>${esc(c.reason)}</p>${c.replies.map(r=>note(r)).join("")}
+        <p>${esc(c.alternative)}</p></section>`).join("");
+    }
+    if(analysis.local_coach)return note("Недостаточно подтверждённых эпизодов для вывода.");
     return Array.from(document.querySelectorAll("#hudRecommendations .aim-recommendation"), el=>
       `<section class="review-copy"><b>${esc(el.querySelector(".aim-rec-title span")?.textContent||"")}</b>
       <p>${esc(el.querySelector("p")?.textContent||"")}</p></section>`).join("");
@@ -685,8 +698,7 @@
         ),
         box(
           "Что пересмотреть",
-          note(q("#hudStrength").textContent) +
-            reviewParagraphs() +
+          reviewParagraphs() +
             go("coach"),
         ),
       )
@@ -1265,9 +1277,9 @@
       const action=step.action==="kill"?"Фраг":"Гибель";
       const effect=step.through_smoke===true?" · через дым по DEM":step.flash===true?" · стрелявший ослеплён по DEM":"";
       return `<article class="evidence"><b>R${step.round} · ${roundTimeLabel(analysis,step.round,step.tick)} · ${action}${effect}</b>
-        <p>${esc(step.exercise)}</p><button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
+        <p>${esc(plan.reviews?.find(c=>c.round===step.round)?.reason||step.exercise)}</p><button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
     }).join("");
-    return box("Что тренировать · локально",timelineWarning(analysis)+
+    return box("Моменты матча · локально",timelineWarning(analysis)+
       (steps?grid(steps)+note("Выборка событий DEM без вызова AI. Видимость и намерения не установлены."):
       note("Нет подтверждённых эпизодов выбранного игрока. Проверь отчёт и телеметрию.")));
   }
@@ -1288,7 +1300,7 @@
     nextIntent();
     q("#coachState").textContent = "Роли обновлены";
     q("#coachOutput").textContent = "Запусти новый разбор с выбранными ролями.";
-    route("coach");
+    route(active);
     q("#round-roles").open = expanded;
     renderCoachEpisodes();
     renderDeathReviews();
@@ -1312,8 +1324,7 @@
           "Фокус тренировки",
           note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
         ),
-      ) +
-      roleControls()
+      )
     );
   }
   function preview(item) {
@@ -2071,6 +2082,7 @@
       b.setAttribute("aria-current", b.dataset.page === name ? "page" : "false");
     if (name === "knowledge")
       slot(name).innerHTML = go("history") + " <button data-library>Captain Knowledge · источники</button>";
+    if(name==="coach" || name==="settings")roleSettings.innerHTML=analysis?roleControls():"";
     if (!views[name]) return;
     const host = slot(name);
     host.innerHTML = analysis
@@ -2085,6 +2097,7 @@
     if (loaded !== analysis) {
       const reopened = loaded && loaded.match_id === analysis.match_id;
       loaded = analysis;
+      roleSettings.replaceChildren();
       q("#coachOutput").textContent = reopened ? "Прежний обзор может быть устаревшим. Проверь разбор заново." : "Для текущего отчёта запусти AI-разбор.";
       q("#coachState").textContent = "";
       mapScope = roleScope = "";

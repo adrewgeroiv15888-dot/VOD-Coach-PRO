@@ -440,3 +440,26 @@ test('economy distinguishes selected cash debit from team valuation and free spa
   for(const entry of a.item_events)assert.match(w.tactical.loadout(entry.fields),/бесплатно \(\$0\)/);
   assert.doesNotMatch(w.tactical.loadout({side:'CT',weapons:['Glock-18']}),/бесплатно/);
 });
+
+test('whole-match Coach needs no role or episode and all-round links check the selected player',async t=>{
+  const {w,$,click,latest,requests}=await coach(t);
+  assert.equal($('#page-coach [data-assignment]'),null);
+  assert.equal(requests('explain-demo').length,0);
+  click('#coachBtn');
+  const req=latest('explain-demo');
+  assert.equal(req.body.analysis.structured_review,true);
+  const event={round:1,tick:100,index:0,source:'kills',action:'kill',player:'1'};
+  req.resolve({local:true,text:'offline',facts:'match facts',round_reviews:[
+    {round:1,reason:'round facts',alternative:'option',replies:[],
+      events:[event,{...event,player:'2'}],timeline:['+0:01 AWP','foreign']}
+  ]});
+  await flush();
+  const card=$('#coachOutput article');
+  assert.match(card.textContent,/round facts.*option.*AWP/);
+  assert.doesNotMatch(card.textContent,/foreign/);
+  assert.equal(card.querySelectorAll('button').length,2);
+  assert.match($('#coachState').textContent,/Локально/);
+  w.state().analysis.revision='changed';
+  card.querySelector('button').click();await flush();
+  assert.equal($('#page-replay').hidden,true);
+});
