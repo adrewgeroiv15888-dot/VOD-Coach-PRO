@@ -27,7 +27,7 @@ WEAPONS = {
     "dual berettas": ("elite", "pist_elite", "pistol/pistol_elite", "elite"),
     "ak-47": ("ak47", "rif_ak47", "rifle/rifle_ak", "ak"),
     "glock-18": ("glock18", "pist_glock18", "pistol/pistol_glock18", "glock"),
-    "m4a1-s": ("m4a1_silencer", "rif_m4a1_silencer", "rifle/rifle_m4a4", "m4a4"),
+    "m4a1-s": ("m4a1_silencer", "rif_m4a1_silencer", "rifle/_default_rifle", "rifle"),
     "usp-s": ("usp_silencer", "pist_usp_silencer", "pistol/pistol_hkp2000", "hkp"),
 }
 for label, name in (
@@ -89,7 +89,7 @@ LIMITS = {
     "zeus x27": "Перезарядка не подтверждена.",
     "smoke grenade": "Тип броска неизвестен.",
     "knife": "Типовой нож CT, вариант и удар не определены.",
-    "m4a1-s": "Клипы семейства M4A4, совпадение варианта не проверено.",
+    "m4a1-s": "Состояние глушителя неизвестно. Показана основная анимация рук.",
     "usp-s": "Клипы семейства P2000, совпадение варианта не проверено.",
 }
 # Clip directories alone cannot establish geometry or attachment compatibility.
@@ -188,6 +188,10 @@ def decode(data, names):
     }
 
 
+class LegacyRifleClips(ValueError):
+    """The original M4A1-S cache used the M4A4 graph."""
+
+
 def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
     if weapon=="aug":
         raise ValueError("Основная модель AUG не подтверждена")
@@ -254,10 +258,10 @@ def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
                 if action == "idle":
                     raise
                 warnings.append(action)
-        content = json.dumps(
-            {"names": names, "clips": clips, "model": model, "missing": warnings},
-            allow_nan=False,
-        )
+        payload = {"names": names, "clips": clips, "model": model, "missing": warnings}
+        if weapon == "m4a1-s":
+            payload["clip_sources"] = {action: clip_path(weapon, action) for action in clips}
+        content = json.dumps(payload, allow_nan=False)
         temp = manifest.with_suffix(".tmp")
         temp.write_text(content, encoding="utf-8")
         temp.replace(manifest)
@@ -322,6 +326,11 @@ def read_manifest(cache, weapon):
     data["missing"] = [a for a in actions(weapon) if a not in clips]
     geometry(cache, "arms.glb")
     geometry(cache, model + ".glb")
+    if weapon == "m4a1-s":
+        if "clip_sources" not in data:
+            raise LegacyRifleClips("Обновите клипы M4A1-S в полном плане")
+        if data.pop("clip_sources") != {action: clip_path(weapon, action) for action in clips}:
+            raise ValueError("Несовместимые клипы M4A1-S")
     return data
 
 

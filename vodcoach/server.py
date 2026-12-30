@@ -1109,6 +1109,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                     )
                 ),
             }
+        except vm.LegacyRifleClips as exc:
+            return {**item, "status": "missing", "selectable": True, "detail": str(exc)}
         except ASSET_ERRORS:
             if kind == "pov" and key == "aug":
                 return {**item, "detail": "AUG · путь основной модели не подтверждён"}
