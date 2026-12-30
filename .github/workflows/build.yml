@@ -10,6 +10,34 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  collector:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.12"
+          cache: false
+      - name: Exercise standalone x64 collector against synthetic VPKs
+        working-directory: tools/collector
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          $env:COLLECTOR_EXE = Join-Path $env:RUNNER_TEMP "Aqviro-3D-Resource-Collector.exe"
+          go build -trimpath -buildvcs=false -ldflags="-s -w" -o $env:COLLECTOR_EXE .
+          if ($LASTEXITCODE) { throw "Collector build failed" }
+          go test -count=1 -v ./...
+          if ($LASTEXITCODE) { throw "Collector tests failed" }
+          python package.py $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { throw "Collector packaging failed" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Aqviro-3D-Resource-Collector-x64
+          path: ${{ runner.temp }}/Aqviro-3D-Resource-Collector-x64.zip
+          if-no-files-found: error
   python-lint:
     runs-on: windows-latest
     timeout-minutes: 10
