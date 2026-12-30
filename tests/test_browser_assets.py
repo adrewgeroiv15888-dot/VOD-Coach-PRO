@@ -106,3 +106,50 @@ def test_pov_marker_without_side_models(tmp_path, gun):
     (other / "ct.current").write_bytes(("v4-" + "3"*20).encode())
     with pytest.raises(ValueError, match="Несколько версий"):
         pack.resolve(tmp_path, "de_demo")
+
+
+def test_nested_desktop_dependencies_pack_without_external_paths(tmp_path):
+    from vodcoach.replay_cache import normalize_export_paths, scene_valid
+
+    data = tmp_path / "data"
+    folder = fixture(data)
+    scene = folder / "de_demo.gltf"
+    doc = json.loads(scene.read_text())
+    doc.update(scenes=[{"nodes": [0]}], nodes=[{"mesh": 0}],
+               meshes=[{"primitives": [{"material": 0, "attributes": {"TEXCOORD_0": 0}}]}],
+               materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+               textures=[{"source": 0}])
+    for table, subdir in (("images", "materials/brick"), ("buffers", "geometry")):
+        entry = doc[table][0]
+        target = folder / subdir / entry["uri"]
+        target.parent.mkdir(parents=True)
+        (folder / entry["uri"]).rename(target)
+        entry["uri"] = target.relative_to(folder).as_posix()
+    scene.write_text(json.dumps(doc))
+    normalize_export_paths(scene)
+    assert scene_valid(scene)
+    out = tmp_path / "nested.zqa"
+    pack.export(data, "de_demo", out)
+    assert b'"uri":' not in out.read_bytes()
+
+
+@pytest.mark.parametrize("uri", [
+    "dir/../x.png", "dir//x.png", "dir/./x.png", "dir/%2e%2e/x.png", "dir/x.png:ads",
+    "dir\\x.png", "/dir/x.png", "//host/share/x.png", "dir./x.png", "CON/x.png",
+    "dir/nul.png", "dir/" * 16 + "x.png", "d/" + "a" * 235 + ".png",
+])
+def test_nested_paths_remain_confined(tmp_path, uri):
+    with pytest.raises(ValueError):
+        pack.dependency(tmp_path / "scene.gltf", uri, ".png")
+    with pytest.raises(ValueError):
+        pack.dependency(tmp_path / "agent.glb", "dir/x.png", ".png")
+
+
+def test_nested_link_rejected(tmp_path):
+    folder = fixture(tmp_path)
+    try:
+        (folder / "link").symlink_to(folder, target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory symlinks unavailable")
+    with pytest.raises(ValueError):
+        pack.ref(folder / "de_demo.gltf", "link/a.png", ".png", 32)

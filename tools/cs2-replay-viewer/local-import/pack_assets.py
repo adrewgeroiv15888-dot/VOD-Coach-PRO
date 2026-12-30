@@ -42,10 +42,20 @@ def read(path, limit):
     return data
 
 
+def dependency(path, uri, suffix):
+    # Only maps can reference subdirectories. Keep all components below
+    # the glTF directory and let plain() check each one before opening.
+    require(isinstance(uri, str) and 0 < len(uri) <= 240 and uri.lower().endswith(suffix))
+    parts = uri.split("/")
+    require(len(parts) <= (16 if path.suffix == ".gltf" else 1))
+    for part in parts:
+        require(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", part) and not part.endswith("."))
+        require(not re.fullmatch(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", part.split(".")[0], re.I))
+    return path.parent.joinpath(*parts)
+
+
 def ref(path, uri, suffix, limit):
-    require(isinstance(uri, str) and re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,239}", uri))
-    require(uri.lower().endswith(suffix))
-    return read(path.parent / uri, limit)
+    return read(dependency(path, uri, suffix), limit)
 
 
 def candidates(root, pattern):
