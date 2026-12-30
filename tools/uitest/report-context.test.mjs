@@ -612,3 +612,63 @@ test('a foreign tactical event cannot become a selected player link',async t=>{
   assert.equal($('#ti-evidence [data-tactic="0"]'),null);
   assert.ok($('#ti-evidence [data-tactic="1"]'));
 });
+
+test('Coach round switch isolates the timeline and rejects unknown actions',async t=>{
+  const {w,$,click,latest}=await coach(t);
+  const a=w.state().analysis;
+  a.rounds.push({round:2,start_tick:901,end_tick:1200,player_side:'T'});
+  a.kills.push({attacker:'9',victim:'1',round:2,tick:950});
+  click('#coachBtn');
+  const e={source:'kills',round:2,tick:950,index:1,player:'1',action:'death'};
+  latest('explain-demo').resolve({local:true,text:'offline',facts:'summary',round_reviews:[
+    {round:1,replies:[],events:[],timeline:[]},
+    {round:2,replies:[],events:[e,{...e,action:'missing'}],timeline:['confirmed','invalid']}
+  ]});
+  await flush();
+  const scope='#coachOutput .aq-rounds ';
+  assert.equal($(scope+'article:not([hidden]) b').textContent,'Раунд 1 · CT');
+  click(scope+'> .ti-row button:nth-child(2)');
+  const card=$(scope+'article:not([hidden])');
+  assert.match(card.textContent,/Раунд 2.*confirmed.*950/s);
+  assert.doesNotMatch(card.textContent,/invalid/);
+  assert.equal(card.querySelectorAll('button').length,2);
+});
+
+test('weekly checks require evidence and remain separate from completed drills',async t=>{
+  const {w,$,nav,click}=await coach(t);
+  const a=w.state().analysis;
+  a.personal_stats.opening={wins:2,attempts:1};
+  nav('training');
+  assert.equal($('[data-plan]'),null);
+  assert.match($('#ti-training').textContent,/недоступна/);
+  a.personal_stats.utility={available:true,throws:3};
+  nav('training');
+  assert.doesNotMatch($('#trainingPlan').textContent,/0 раундах/);
+  assert.equal($('#trainingPlan button'),null);
+  click('[data-plan]');
+  assert.equal($('#trainingFocus .ti-ring').textContent,'14%');
+  assert.equal($('[data-complete-drill]'),null);
+  nav('goals');nav('training');
+  assert.ok($('[data-plan]').checked);
+  a.personal_stats={};nav('training');
+  assert.equal($('[data-plan]'),null);
+  assert.match($('#trainingFocus').textContent,/Эта неделя · 1/);
+});
+
+test('owner catalogue combines map, type and evidence search and survives unavailable catalogue',async t=>{
+  const {w,$,nav}=await coach(t);
+  nav('knowledge');await flush();
+  await w.tactical.library(['alpha','beta'].flatMap(map=>['contact','round_context'].map(kind=>({
+    map,kind,round:1,start_tick:25,episode_id:map+kind,attacker:'<svg>',weapon:'awp',victim:'target'
+  }))));
+  const filter=(id,value)=>{const input=$(id);input.value=value;input.dispatchEvent(new w.Event('input',{bubbles:true}))};
+  filter('#ti-library-map','beta');filter('#ti-library-kind','contact');filter('#ti-query','AWP');
+  assert.equal($('#ti-found').textContent,'Показано · 1 из 4');
+  assert.equal($('[data-topic]:not([hidden])').dataset.mapName,'beta');
+  assert.equal($('[data-topic] svg'),null);
+  filter('#ti-query','nothing');
+  assert.match($('#ti-found').textContent,/Нет совпадений/);
+  await w.tactical.library(null);
+  assert.match($('#ti-knowledge').textContent,/Каталог недоступен/);
+  assert.ok($('#cap-create'));
+});

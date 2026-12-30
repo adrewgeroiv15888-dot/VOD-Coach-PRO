@@ -221,9 +221,11 @@ def test_captain_requires_isolated_owner_app(tmp_path, monkeypatch):
         assert client.get("/Aqviro-logo.png").content.startswith(b"\x89PNG")
         for route in ("/knowledge", "/coach-library.js", "/api/captain",
                       "/api/captain/card/source", "/api/pro-knowledge",
+                      "/api/pro-knowledge/episodes", "/api/pro-knowledge/notes",
                       "/api/shared-knowledge", "/api/coach-library"):
             assert client.get(route + "?captain_owner=true").status_code == 404
-        assert client.post("/api/coach-library/youtube", json={}).status_code == 404
+        for route in ("/api/captain", "/api/pro-knowledge/notes", "/api/coach-library/youtube"):
+            assert client.post(route, json={}).status_code == 404
         assert client.delete("/api/captain/card").status_code == 404
         assert not any(path.startswith(("/api/captain", "/api/coach-library",
                                         "/api/pro-knowledge", "/api/shared-knowledge"))

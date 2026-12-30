@@ -463,12 +463,12 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <section id="page-coach" class="hidden"><div class="intro"><div><div class="eyebrow">EVIDENCE-BASED COACHING</div><h1>AI Coach</h1><p>Выводы привязаны к событиям демки. Исторические pro-примеры — контекст сравнения, не доказательство текущего эпизода.</p></div><span class="pill" id="coachState">Ожидает анализа</span></div>
 <div class="card"><div class="row"><div><h2>Разбор всего матча</h2><p class="muted small">Автоматически по всем доступным раундам. Выводы и время рассчитываются по DEM. При доступном AI он выделяет до трёх эпизодов из выборки. Без ключа работает локальный разбор.</p></div><input id="coachQuery" maxlength="400" placeholder="Вопрос для AI (необязательно)"><button class="btn primary" id="coachBtn">Разобрать матч</button></div><div id="coachOutput" class="ai-output"><div class="empty">После анализа нажми «Разобрать матч».</div></div></div><div class="card"><h2>Разборы с доказательствами</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
 </section>
-<section id="page-training" class="hidden"><div class="intro"><div><div class="eyebrow">PERSONAL TRAINING</div><h1>Тренировка</h1><p>План по повторяющимся событиям и отдельные наблюдения текущего матча.</p></div></div><div class="grid"><div class="card span-8"><h2>Упражнения текущего матча</h2><div id="trainingPlan" class="empty">Сначала проанализируй демку.</div></div><div class="card span-4"><h2>Приоритеты</h2><div id="trainingFocus" class="empty">Нет данных.</div></div></div></section>
-<section id="page-goals" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Цели на следующий матч</h1><p>Измеримые цели по результатам матча.</p></div></div><div class="card"><h2>Цели на следующий матч</h2><div id="goalContent" class="empty">После анализа появятся цели.</div></div></section>
+<section id="page-training" class="hidden"><div class="intro"><div><div class="eyebrow">PERSONAL TRAINING</div><h1>Тренировка</h1><p>План по повторяющимся событиям и отдельные наблюдения текущего матча.</p></div></div><div id="trainingFocus"></div><div class="card"><h2>Упражнения текущего матча</h2><div id="trainingPlan">Сначала проанализируй демку.</div></div></section>
+<section id="page-goals" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Цели на следующий матч</h1><p>Измеримые цели по результатам матча.</p></div></div><div class="card"><h2>Исходные показатели и критерии · открытый матч</h2><div id="goalContent">После анализа появятся цели.</div></div></section>
 
 
 <section id="page-history" class="hidden"><div class="intro"><div><div class="eyebrow">LOCAL ARCHIVE</div><h1>История анализов</h1><p>Сохранённые результаты на этом компьютере.</p></div><button class="btn" id="refreshHistory">Обновить</button></div><div class="card"><div id="historyList" class="empty">Загрузка истории…</div></div></section>
-<section id="page-knowledge" class="hidden"><div class="intro"><div><div class="eyebrow">CAPTAIN KNOWLEDGE</div><h1>База знаний</h1><p>Локальные материалы, личные заметки и события DEM.</p></div><button class="btn" id="refreshKnowledge">Обновить</button></div><div class="grid"><div class="card span-6"><h2>Общая база</h2><div id="sharedStatus" class="empty">Загрузка…</div></div><div class="card span-6"><h2>Локальные демки</h2><div id="localKnowledge" class="empty">Загрузка…</div></div></div><div class="card"><h2>Что означает обучение</h2><p>Корпус хранит извлечённые игровые факты из доступных демок HLTV. Он используется для retrieval-сопоставления; это не автоматическое изменение весов LLM. Топ-30 определяется снимком HLTV ranking на момент сбора. Недоступные демки не считаются обработанными.</p></div></section>
+<section id="page-knowledge" class="hidden"><div class="intro"><div><div class="eyebrow">CAPTAIN KNOWLEDGE</div><h1>База знаний</h1><p>Локальные материалы, личные заметки и события DEM.</p></div><button class="btn" id="refreshKnowledge">Обновить</button></div><details class="card"><summary>Состав базы и синхронизация</summary><p id="sharedStatus"></p><p id="localKnowledge"></p><p>Импорт сам по себе не подтверждает профессиональный статус. Материалы используются для поиска примеров, веса модели не меняются.</p></details></section>
 <section id="page-settings" class="hidden"><details data-owner-only><summary>Администрирование</summary><button class="secondary" onclick="page('knowledge')">База знаний</button></details><div class="intro"><div><div class="eyebrow">CONFIGURATION</div><h1>Настройки</h1><p>Провайдер AI и параметры локального анализа.</p></div></div><article class="card" id="localStoragePanel">
 <div class="storageHeader"><h2>Локальное хранилище</h2><span id="storageStatus" class="muted small" role="status">Проверка только по кнопке</span><button type="button" class="btn" id="storageRefresh">Обновить</button></div>
 <div id="storageResult" hidden>
@@ -541,17 +541,29 @@ function renderMicroMechanics(){
 function renderTrainingPages(){
  const ps=analysis?.personal_stats||{},opening=ps.opening||{},situ=ps.situations||{},utility=ps.utility||{},micro=analysis?.micro_analysis||{},priorities=[];
  if(!analysis){$("#trainingPlan").innerHTML='<div class="empty">Сначала загрузи DEM и выполни анализ игрока.</div>';$("#trainingFocus").innerHTML='<div class="empty">План появится после анализа.</div>';$("#goalContent").innerHTML='<div class="empty">Цели появятся после фиксации исходных показателей.</div>';return}
- if(Number(opening.attempts)>0&&Number.isFinite(opening.wins))priorities.push({title:"Первые дуэли",evidence:"Победы: "+Number(opening.wins||0)+" из "+Number(opening.attempts)+" первых дуэлей.",exercise:"В DM отработай первые контакты с заранее выбранной дистанцией и укрытием. После каждой серии отмечай, был ли у тебя путь отхода.",target:"В следующей демке сравнить результат минимум с "+Number(opening.attempts)+" попытками из текущей.",tick:(ps.death_reviews||[]).find(r=>r.opening_death&&r.tick!=null)?.tick});
+ if(Number.isInteger(opening.attempts)&&opening.attempts>0&&Number.isInteger(opening.wins)&&opening.wins>=0&&opening.wins<=opening.attempts)priorities.push({title:"Первые дуэли",evidence:"Победы: "+Number(opening.wins||0)+" из "+Number(opening.attempts)+" первых дуэлей.",exercise:"В DM отработай первые контакты с заранее выбранной дистанцией и укрытием. После каждой серии отмечай, был ли у тебя путь отхода.",target:"В следующем матче сравни долю побед при выборке от "+opening.attempts+" дуэлей. Ориентир — достичь или превысить "+opening.wins+"/"+opening.attempts+".",tick:(ps.death_reviews||[]).find(r=>r.opening_death&&r.tick!=null)?.tick});
  if(Number(situ.untraded_deaths)>0)priorities.push({title:"Размены и поддержка",evidence:""+Number(situ.untraded_deaths)+" смертей не сопровождались зарегистрированным ответным фрагом в доступном окне.",exercise:"В VOD пересмотри эти эпизоды: где находился ближайший союзник, мог ли он поддержать контакт и не был ли размен невозможен по таймингу.",target:"Сократить число подтверждённых неразменянных смертей относительно "+Number(situ.untraded_deaths)+".",tick:(ps.death_reviews||[]).find(r=>r.trade_status==="untraded"&&r.tick!=null)?.tick});
- if(Number(micro.summary?.multi_shot_sequences)>0)priorities.push({title:"Контекст серий стрельбы",evidence:"Зафиксировано "+Number(micro.summary.multi_shot_sequences)+" серий с несколькими событиями выстрела.",exercise:"Пересмотри эти моменты в 2D/3D Replay и оцени дистанцию, оружие, движение цели и результат дуэли. Не меняй tap/burst/spray по одному счётчику.",target:"Сформировать 3 конкретных эпизода с подтверждённым выводом, а не гнаться за абстрактным процентом.",tick:micro.sequences?.find(x=>x.first_tick!=null)?.first_tick});
- if(utility.available&&Number(utility.throws)>0)priorities.push({title:"Результат utility",evidence:"Зафиксировано "+Number(utility.throws)+" бросков в "+Number(utility.rounds_with_throws||0)+" раундах.",exercise:"Проверь каждый важный бросок по таймингу, траектории и следующему действию команды. Отдельно помечай гранаты, после которых команда заняла пространство.",target:"Для следующих матчей сохранять по 2 примера полезной и неэффективной utility с контекстом.",tick:(analysis.grenade_trajectories||[]).find(x=>String(x.thrower_steamid||"")===String(analysis.steamid||"")&&x.start_tick!=null)?.start_tick});
- if(!priorities.length)priorities.push({title:"Сначала собрать базовую выборку",evidence:"Текущая DEM не содержит достаточно подтверждённых сигналов для персонального тренировочного плана.",exercise:"Сохрани ещё 3–5 демок на одной роли и сравни повторяющиеся ситуации. Не делай вывод по одному матчу.",target:"Получить устойчивый baseline на нескольких матчах."});
- const item=x=>'<div class="priority-item"><div><b>'+esc(x.title)+'</b><p>'+esc(x.evidence)+'</p><p><b>Упражнение:</b> '+esc(x.exercise)+'</p><p class="muted small"><b>Проверка результата:</b> '+esc(x.target)+'</p>'+(x.tick!=null?'<button class="secondary" data-training-tick="'+esc(x.tick)+'">Открыть пример в 3D Replay</button>':'<p class="muted small">Нет точного tick для привязки упражнения к эпизоду.</p>')+'</div></div>';
- $("#trainingPlan").innerHTML='<div class="priority-list">'+priorities.map(item).join("")+'</div><p class="muted small">Это тренировочные задания, привязанные к измеренным событиям. Они не сохраняются как фиктивное «обучение» и не означают, что модель изменила свои веса.</p>';
- $("#trainingFocus").innerHTML=priorities.slice(0,3).map((x,i)=>'<div class="priority-item"><b>'+(i+1)+'. '+esc(x.title)+'</b><p>'+esc(x.evidence)+'</p></div>').join("");
-  $("#goalContent").innerHTML='<div class="priority-list">'+priorities.slice(0,3).map((x,i)=>'<div class="priority-item"><b>Цель '+(i+1)+': '+esc(x.title)+'</b><p>'+esc(x.target)+'</p><p class="muted small">Исходная точка: '+esc(x.evidence)+'</p>'+(x.tick!=null?'<button class="secondary" data-training-tick="'+esc(x.tick)+'">Открыть исходный эпизод</button>':'<p class="muted small">Исходный эпизод в DEM не установлен.</p>')+'</div>').join("")+'</div><p class="muted small">Цели здесь — проверяемые задачи на следующий матч. Для статистически надёжной динамики нужно сравнивать несколько демок, а не делать вывод по одной.</p>';
- $("#trainingPlan").querySelectorAll("[data-training-tick]").forEach(button=>button.addEventListener("click",()=>openReplayAtTick(button.dataset.trainingTick)));
- $("#goalContent").querySelectorAll("[data-training-tick]").forEach(button=>button.addEventListener("click",()=>openReplayAtTick(button.dataset.trainingTick)));
+ if(Number(micro.summary?.multi_shot_sequences)>0)priorities.push({title:"Контекст серий стрельбы",evidence:"Зафиксировано "+Number(micro.summary.multi_shot_sequences)+" серий с несколькими событиями выстрела.",exercise:"Пересмотри эти моменты в 2D/3D Replay и оцени дистанцию, оружие, движение цели и результат дуэли. Не меняй tap/burst/spray по одному счётчику.",target:"Разбери до трёх серий. Для каждой отметь дистанцию и исход, если они известны.",tick:micro.sequences?.find(x=>x.first_tick!=null)?.first_tick});
+ if(utility.available&&Number(utility.throws)>0)priorities.push({title:"Результат utility",evidence:"Зафиксировано "+Number(utility.throws)+" бросков."+(Number.isInteger(utility.rounds_with_throws)?" Раундов с бросками · "+utility.rounds_with_throws:""),exercise:"Проверь каждый важный бросок по таймингу, траектории и следующему действию команды. Отдельно помечай гранаты, после которых команда заняла пространство.",target:"В следующем матче разбери два броска. Запиши цель и наблюдаемый результат каждого.",tick:(analysis.grenade_trajectories||[]).find(x=>String(x.thrower_steamid||"")===String(analysis.steamid||"")&&x.start_tick!=null)?.start_tick});
+ const cards=goals=>priorities.map((x,i)=>{
+   const matches=Number.isSafeInteger(x.tick)?analysis.rounds.filter(r=>r.start_tick<=x.tick&&x.tick<=r.end_tick):[];
+   const links=matches.length===1?`<div class="ti-row"><span>R${Number(matches[0].round)} · тик ${x.tick}</span>
+     <button data-training-tick="${x.tick}" data-mode="2D">Открыть исходный эпизод · 2D</button>
+     <button data-training-tick="${x.tick}" data-mode="3D">3D</button></div>`:'<small>Привязка к раунду недоступна.</small>';
+   return `<article class="priority-item"><div><small>0${i+1} / ${goals?"ЦЕЛЬ":"НАВЫК"}</small><b>${esc(x.title)}</b>
+     <p>${esc(x.evidence)}</p><p>${esc(goals?x.target:x.exercise)}</p>${links}</div></article>`;
+ }).join("")||'<p>Недостаточно наблюдений. Сохрани следующий разбор по этой роли.</p>';
+ const source=analysis,player=selected;
+ for(const host of [$("#trainingPlan"),$("#goalContent")]){
+   host.innerHTML=cards(host.id==="goalContent");
+   host.querySelectorAll("[data-training-tick]").forEach(button=>button.onclick=()=>{
+     if(source!==analysis||player!==selected||!button.isConnected)return;
+     const tick=Number(button.dataset.trainingTick),round=source.rounds.find(r=>r.start_tick<=tick&&tick<=r.end_tick).round;
+     if(button.dataset.mode==="2D")jump2D({round,tick},player,true);else coach3D(round,tick);
+   });
+ }
+ $("#trainingFocus").innerHTML=window.tactical.weeklyPlan();
+
 }
 let compareIdentity=null;
 function clearComparison(message){
@@ -1743,6 +1755,14 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
    title.textContent="Что проверить в демке · "+(r.local?"локальный подбор и ограничения":"подбор AI и упражнения");
    body.style.whiteSpace="pre-wrap";body.textContent=r.text;appendix.append(title,body);$("#coachOutput").append(appendix);
  }
+ const output=$("#coachOutput");
+ let picks=output;
+ if(r.round_reviews?.length){
+   const facts=document.createElement("details");
+   facts.innerHTML="<summary>Сводка матча · "+(r.facts||r.local?"локальный разбор":"ответ AI")+"</summary>";
+   facts.append(output.querySelector(".coach-answer"));output.prepend(facts);
+   picks=document.createElement("details");picks.innerHTML="<summary>"+(r.local?"Локальная подборка":"Эпизоды по выбору AI")+"</summary>";
+ }
  for(const d of r.episodes||[]){
   const k=current.kills?.[d.index];
   if(d.source!=="kills"||d.player!==String(selected)||!k||k.round!==d.round||k.tick!==d.tick||![k.attacker,k.victim].map(String).includes(d.player))continue;
@@ -1755,25 +1775,37 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
   if(card?.alternative){
     const reason=document.createElement("span");reason.textContent=" "+card.reason+" "+card.alternative;line.append(reason);
   }
-  $("#coachOutput").append(line);
+  picks.append(line);
  }
  if(r.round_reviews?.length){
-   const details=document.createElement("details"),summary=document.createElement("summary");
+   if(picks.childElementCount>1)output.append(picks);
+   const details=document.createElement("section"),summary=document.createElement("h3");
+   details.className="aq-rounds";
+   const choices=document.createElement("div");choices.className="ti-row";
    summary.textContent="По раундам · "+r.round_reviews.length+" из "+current.rounds.length+" · время от конца заморозки";
-   details.append(summary);
+   details.append(summary,choices);
    for(const c of r.round_reviews){
      const rd=current.rounds.find(x=>x.round===c.round);
      if(!rd)continue;
      const row=document.createElement("article");row.className="evidence";
-     const heading=document.createElement("b");heading.textContent="Раунд "+c.round;row.append(heading);
+     const tab=document.createElement("button");
+     tab.textContent="R"+c.round;
+     row.hidden=!!choices.childElementCount;
+     tab.setAttribute("aria-pressed",String(!row.hidden));
+     tab.onclick=()=>{
+       for(const sibling of details.querySelectorAll("article"))sibling.hidden=sibling!==row;
+       for(const button of choices.children)button.setAttribute("aria-pressed",String(tab===button));
+     };
+     choices.append(tab);
+     const heading=document.createElement("b");heading.textContent="Раунд "+c.round+" · "+(rd.player_side||"сторона неизвестна");row.append(heading);
      for(const text of [c.reason,...c.replies,c.alternative&&"Следующее действие · "+c.alternative,c.drill&&"Упражнение по DEM · "+c.drill].filter(Boolean)){
        const p=document.createElement("p");p.textContent=text;row.append(p);
      }
      c.events.forEach((e,i)=>{
        const k=current.kills?.[e.index];
-       if(!k||e.source!=="kills"||e.player!==String(selected)||e.round!==rd.round||k.round!==rd.round||e.tick!==k.tick||
+       if(!k||!["kill","death"].includes(e.action)||e.source!=="kills"||e.player!==String(selected)||e.round!==rd.round||k.round!==rd.round||e.tick!==k.tick||
           k.tick<rd.start_tick||k.tick>rd.end_tick||String(e.action==="kill"?k.attacker:k.victim)!==e.player)return;
-       const line=document.createElement("div");line.textContent=c.timeline[i]+" ";
+       const line=document.createElement("div");line.className="ti-row";line.textContent=(c.timeline[i]||"Событие")+" · тик "+e.tick+" ";
        for(const mode of ["2D","3D"]){
          const b=document.createElement("button");b.textContent=mode;b.className="secondary";
          b.onclick=()=>{if(b.isConnected&&current===analysis&&identity===reviewKey())mode==="2D"?jump2D(e,e.player,true):coach3D(e.round,e.tick)};
@@ -1783,7 +1815,7 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
      });
      details.append(row);
    }
-   $("#coachOutput").append(details);
+   output.prepend(details);
  }
  $("#coachState").textContent=r.local?"Локально · без ответа AI":r.cache_hit?"AI · кэш":"AI · выбор эпизодов"}catch(e){if(!request.valid())return;$("#coachOutput").textContent="AI-разбор не выполнен: "+e.message;$("#coachState").textContent="Ошибка · нажми «Разобрать матч» для повтора"}finally{request.finish()}}
 async function loadHistory(){
@@ -1794,7 +1826,17 @@ async function loadHistory(){
  $("#historyList").innerHTML=window.tactical?window.tactical.history(rows):rows.length?rows.map(r=>'<div class="evidence"><b>'+esc(r.map_name||r.match_id||"Матч")+'</b><p class="muted small">'+esc(r.player_name||r.steamid||"Игрок")+'</p><button class="btn smallbtn" data-match="'+esc(r.match_id)+'" data-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История пока пуста.</div>';$$("[data-match]").forEach(b=>b.onclick=()=>openSaved(b,b.dataset.match,b.dataset.player,true))
  }catch(e){if(!signal.aborted&&seq===historySequence)$("#historyList").textContent=e.message}}
 $("#refreshHistory").onclick=loadHistory;
-async function loadKnowledge(){try{const [shared,episodes]=await Promise.all([api("/api/shared-knowledge"),api("/api/pro-knowledge/episodes?limit=100")]);$("#sharedStatus").innerHTML='<div class="kpi"><label>Матчей в общей базе</label><strong>'+esc(shared.matches??0)+'</strong></div><p class="muted small">Состояние синхронизации: '+esc(shared.remote_sync?.status||"ожидает")+'</p><p class="muted small">Локальные демки не отправляются автоматически.</p>'+(Number(shared.matches||0)===0?'<p class="muted small">Публичный корпус пока пуст: неподтверждённые матчи не добавляются.</p>':'');const rows=Array.isArray(episodes)?episodes:episodes.episodes||[];window.tactical?.library(rows);$("#localKnowledge").innerHTML='<div class="kpi"><label>Локальные эпизоды в выборке</label><strong>'+rows.length+'</strong></div>'+(rows.length?'<div class="local-episodes">'+rows.slice(0,12).map(ep=>'<div class="evidence"><b>'+esc(ep.map||"Карта неизвестна")+' · раунд '+esc(ep.round??"—")+'</b><p>'+esc(ep.kind||"Эпизод")+' · '+esc(ep.duration_seconds??"—")+' сек.</p></div>').join("")+'</div>':'<p class="muted small">Пока нет локальных эпизодов. Импортируй проверенные демки в локальную базу.</p>')}catch(e){$("#sharedStatus").textContent=e.message;$("#localKnowledge").textContent=e.message}}
+let knowledgeSequence=0;
+async function loadKnowledge(){
+ if(document.body.dataset.captain==="off")return;
+ const seq=++knowledgeSequence;
+ const [shared,catalog]=await Promise.allSettled([api("/api/shared-knowledge"),api("/api/pro-knowledge/episodes?limit=100")]);
+ if(seq!==knowledgeSequence)return;
+ const rows=Array.isArray(catalog.value)?catalog.value:catalog.value?.episodes;
+ $("#sharedStatus").textContent=shared.status==="fulfilled"?"Матчей в общей базе · "+(shared.value?.matches??"—")+" · синхронизация · "+(shared.value?.remote_sync?.status||"нет данных"):"Общая база недоступна";
+ $("#localKnowledge").textContent=Array.isArray(rows)?"Локальных эпизодов в выборке · "+rows.length:"Каталог недоступен";
+ await window.tactical.library(Array.isArray(rows)?rows:null,()=>seq===knowledgeSequence);
+}
 $("#refreshKnowledge").onclick=()=>loadKnowledge();
 function syncModelField(){const provider=$("#provider").value;const local=provider==="ollama";const openai=provider==="openai";const fallback=openai?"gpt-6.2-sol":"deepseek-flash";const current=settingsSnapshot.ai_model||fallback;$("#model").value=local?(settingsSnapshot.ollama_model||"qwen2.5:7b-instruct"):(openai?(current.startsWith("gpt-")?current:fallback):"deepseek-flash");$("#model").placeholder=local?"qwen3:8b":fallback;$("#apiKeyLabel").textContent=local?"Cloud API key (не используется Ollama)":openai?"OpenAI API key (шифруется Windows DPAPI)":"DeepSeek API key (шифруется Windows DPAPI)"}
 async function loadSettings(){try{const s=await api("/api/settings");settingsSnapshot=s;$("#coachConsent").checked=!!s.coach_context_enabled;$("#provider").value=s.ai_provider||"deepseek";$("#faceitApiKey").placeholder=s.faceit_key_configured?"Ключ сохранён (не отображается)":"Для FACEIT-ников игроков";$("#apiKey").placeholder=s.ai_key_configured?"Ключ сохранён (не отображается)":"API-ключ выбранного провайдера";syncModelField();$("#ollamaUrl").value=s.ollama_url||"http://127.0.0.1:11434";$("#databaseMode").value="local";$("#cloudDatabaseUrl").value="";$("#cs2GamePath").value=s.cs2_game_path||"";const sys=await api("/api/system");$("#databaseFolder").value=(s.database_path||sys.configured_database||sys.db||"").replace(/[\\\\/][^\\\\/]+$/,"");$("#systemInfo").textContent=JSON.stringify(sys,null,2);await loadLocalTrainingStatus()}catch(e){$("#systemInfo").textContent=e.message}}

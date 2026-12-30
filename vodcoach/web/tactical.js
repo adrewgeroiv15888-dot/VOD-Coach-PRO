@@ -1701,6 +1701,8 @@
     api("/api/development/"+encodeURIComponent(sid))
       .then(data=>{
         if (seq!==pendingSeries || current!==analysis || sid!==selected) return;
+        if(data?.steamid!==sid||!Array.isArray(data.groups)||!Array.isArray(data.history))
+          throw Error("История выбранного игрока недоступна.");
         series=data;
         refresh();
       })
@@ -1927,7 +1929,7 @@
           return box(c.title,note([c.status==="stale"&&c.kind==="fact"?"Контакт не подтверждён":kinds[c.kind],topics[c.category],c.map_name,c.role,c.position,c.situation].filter(Boolean).join(" · "))+
             (c.note?"<p>"+esc(c.note)+"</p>":"")+note("Источник · "+c.source)+source);
         }))+row(offset?'<button data-offset="'+(offset-40)+'">Назад</button>':"",offset+40<total?'<button data-offset="'+(offset+40)+'">Дальше</button>':"");
-      }catch(err){out.textContent=err.message}
+      }catch(err){if(request===seq)out.textContent=err.message}
     }
     filter.onsubmit=e=>{e.preventDefault();search()};
     q("#cap-transcripts").onclick=async()=>{
@@ -1985,8 +1987,12 @@
     };
     search();
   }
-  async function library(rows) {
+  async function library(catalog, valid=()=>true) {
+    if(!captainAllowed)return;
+    const rows=catalog||[];
     const notes = await api("/api/pro-knowledge/notes").catch(() => null);
+    if(!valid()||active!=="knowledge")return;
+    const maps=[...new Set(rows.map(r=>r.map).filter(Boolean))].sort();
     const editor = (id) =>
       !notes
         ? note("Личные заметки недоступны")
@@ -1996,24 +2002,52 @@
         .join("")}</select>
       <textarea maxlength="2000">${esc(notes[id]?.note || "")}</textarea>
       <button data-annotate="${esc(id)}">Сохранить</button><output></output></details>`;
-    q("#ti-knowledge").innerHTML = captainPanel(rows) + box(
-      "Каталог ситуаций · " + rows.length,
+    const category=k=>k==="contact"?"Контакт":k==="round_context"?"Контекст раунда":k||"Без категории";
+    const situation=r=>{
+      const source=r.origin==="player_analysis"?"Личный анализ":r.origin==="library_import"?"Импорт библиотеки":"Источник не классифицирован";
+      const evidence=r.kind==="contact"
+        ? [r.attacker||"Игрок неизвестен",r.weapon||"Оружие неизвестно",r.victim||"Цель неизвестна"]
+        : [r.duration_seconds==null?null:r.duration_seconds+" с",r.kills==null?null:"Фраги · "+r.kills,r.grenades==null?null:"Гранаты · "+r.grenades];
+      const label=r.provenance?.label||"Происхождение не подтверждено";
+      const proof=r.provenance?.sha256?note("Права заявлены пользователем · профессиональный статус не проверен · "+
+        (r.provenance.quality==="limited"?"данные ограничены":"разобрано")+" · SHA-256 "+r.provenance.sha256):"";
+      return `<div class="evidence" data-map-name="${esc(r.map||"")}" data-topic="${esc(r.kind||"")}">
+        <div class="map-label ${coverClass(r.map)}">${esc(r.map||"Карта неизвестна")} · R${esc(r.round??"—")}</div>
+        <small>${source}</small><h2>${esc(category(r.kind))}</h2>
+        ${esc([r.team,...evidence].filter(Boolean).join(" · "))}
+        ${note("Тик "+(r.start_tick??"—")+" · "+label)}${proof}${editor(r.episode_id)}</div>`;
+    };
+    q("#ti-knowledge").innerHTML = metrics({
+      "Ситуации · до 100":catalog?rows.length:null,
+      "Карт в выборке":catalog?maps.length:null,
+      "С хешем источника":catalog?rows.filter(r=>r.provenance?.sha256).length:null,
+      "С заметкой":catalog&&notes?rows.filter(r=>notes[r.episode_id]?.note).length:null
+    }) + '<div class="aq-library">'+captainPanel(rows) + box(
+      "Каталог ситуаций",
       row(
         '<input id="ti-query" type="search" placeholder="Карта, ситуация, команда" aria-label="Поиск ситуаций">',
-        `<select id="ti-library-kind" aria-label="Тип ситуации"><option value="">Все категории</option>${[...new Set(rows.map((r) => r.kind).filter(Boolean))].map((k) => `<option>${esc(k)}</option>`).join("")}</select>`,
-        "<button data-library>Добавить и проверить источники</button>",
+        `<select id="ti-library-kind" aria-label="Тип ситуации"><option value="">Все категории</option>${[...new Set(rows.map((r) => r.kind).filter(Boolean))].map((k) => `<option value="${esc(k)}">${esc(category(k))}</option>`).join("")}</select>`,
+        `<select id="ti-library-map" aria-label="Карта каталога"><option value="">Все карты</option>${maps.map(k=>`<option>${esc(k)}</option>`).join("")}</select>`,
+        "<button data-library>Источники</button>",
       ) +
-        (!rows.length
-          ? `<div class="library-empty"><strong>Соберите библиотеку тактик</strong><p>Добавьте демки через источники. Для каждого эпизода можно сохранить наблюдение, гипотезу или принцип.</p><button data-library>Открыть источники ↗</button></div>`
+        '<output id="ti-found" aria-live="polite"></output>'+
+        (!catalog ? note("Каталог недоступен. Обнови страницу базы.") : !rows.length
+          ? `<div class="library-empty"><strong>Соберите библиотеку тактик</strong><p>Добавьте демки через источники. Для каждого эпизода можно сохранить наблюдение, гипотезу или принцип.</p><button data-library>Открыть источники</button></div>`
           : "") +
-        grid(
-          ...rows.map(
-            (r) =>
-              `<div class="evidence" data-topic="${esc(r.kind)}"><div class="map-label ${coverClass(r.map)}">${esc(r.map)} · R${esc(r.round)}</div><small>${r.origin === "player_analysis" ? "Личный анализ" : r.origin === "library_import" ? "Импорт библиотеки" : "Источник не классифицирован"}</small><h2>${esc(r.kind)}</h2>${esc(r.team)} · ${esc(r.duration_seconds)} с<p>R${esc(r.round)} · кадр ${esc(r.start_tick)} · ${esc(r.provenance?.label||"Происхождение не подтверждено")}</p>${r.provenance?.sha256?note("Права заявлены пользователем · профессиональный статус не проверен · "+(r.provenance.quality==="limited"?"данные ограничены":"разобрано")+" · SHA-256 "+r.provenance.sha256):""}${editor(r.episode_id)}</div>`,
-          ),
-        ),
-    );
+        grid(...rows.map(situation)),
+    )+"</div>";
+    filterCatalog();
     mountCaptain();
+  }
+  function filterCatalog(){
+    const rows=all("#ti-knowledge [data-topic]");
+    const term=q("#ti-query").value.trim().toLowerCase(),kind=q("#ti-library-kind").value,map=q("#ti-library-map").value;
+    let count=0;
+    for(const r of rows){
+      r.hidden=!r.textContent.toLowerCase().includes(term)||!!kind&&r.dataset.topic!==kind||!!map&&r.dataset.mapName!==map;
+      if(!r.hidden)count++;
+    }
+    q("#ti-found").textContent=rows.length?(count?"Показано · "+count+" из "+rows.length:"Нет совпадений"):"";
   }
   function plan() {
     if (seriesError) return note(seriesError) + "<button data-reload-series>Повторить</button>";
@@ -2030,17 +2064,18 @@
         note(why)+links+"<p>"+esc(p.exercise)+"</p>"+note("Критерий · снизить долю «"+p.metric+"».")+
         (p.done ? note("Занятие отмечено в истории.") : row('<button data-complete-drill="'+esc(p.id)+'" data-snapshot="'+esc(p.snapshot)+'" data-pending="'+Number(p.pending)+'">'+(p.pending?"Эпизоды не проверены · проверить оба":"Отметить выполнение")+'</button>',"<output></output>")));
     });
-    const history = series.history.map(p=>{
+    const ratio=(name,v,tone)=>v.total?
+      `<div class="ti-bar"><span>${name}</span><i style="--fill:${pct(v.hits,v.total)}%;--tone:var(--${tone})"></i><b>${esc(rate(v))}</b></div>`:note(name+" · нет наблюдений");
+    const history = series.history.map((p,index)=>{
       const verdict = p.after.matches<2 ? "Для оценки нужны два новых сопоставимых матча." :
         p.after.lower ? "Доля ниже исходной." : "Снижения доли пока нет.";
-      return "<details><summary>"+esc(new Date(p.completed*1000).toLocaleString("ru")+" · "+p.map+" · "+p.role+" · "+p.side+" · "+p.goal)+"</summary>"+
-        note(p.verified_pair?"Два эпизода сверены при отметке.":"Архивная отметка без подтверждения пары эпизодов.")+note(p.exercise+" · "+p.minutes+" мин")+note(p.metric)+note("До · "+rate(p.baseline)+". После · "+rate(p.after)+". "+verdict)+"</details>";
+      return (index?"<details>":"<details open>")+"<summary>"+esc(new Date(p.completed*1000).toLocaleString("ru")+" · "+p.map+" · "+p.role+" · "+p.side+" · "+p.goal)+"</summary>"+
+        note(p.verified_pair?"Два эпизода сверены при отметке.":"Архивная отметка без подтверждения пары эпизодов.")+note(p.exercise+" · "+p.minutes+" мин")+note(p.metric)+ratio("До",p.baseline,"orange")+ratio("После",p.after,"blue")+note(verdict)+"</details>";
     }).join("");
-    return row(group ? groupSelect(group) : "",go("performance"),"<button data-reload-series>Обновить</button>")+
+    return box("План по серии матчей",row(group ? groupSelect(group) : "",go("performance"),"<button data-reload-series>Обновить</button>")+
       note("Порядок по числу разных матчей. Повтор события даёт тему для проверки, но не доказывает ошибку. Эпизоды из сводок проверяются при открытии.")+
-      (tasks.length ? grid(...tasks) : note("Для плана нужны одинаковые наблюдения в двух матчах на одной карте, роли и стороне."))+
-      box("История занятий игрока",note("До 50 последних отметок. После занятия учитываются впервые добавленные матчи из текущей выборки динамики. Это дата импорта, а не игры. Повторный импорт исключён. Изменение доли не доказывает эффект тренировки.")+(history||note("Пока нет отметок.")))+
-      "<details><summary>Недельный список по открытому отчёту</summary>"+weeklyPlan()+"</details>";
+      (tasks.length ? grid(...tasks) : note("Для плана нужны одинаковые наблюдения в двух матчах на одной карте, роли и стороне.")))+
+      box("История занятий игрока",note("До 50 последних отметок. После занятия учитываются впервые добавленные матчи из текущей выборки динамики. Это дата импорта, а не игры. Повторный импорт исключён. Изменение доли не доказывает эффект тренировки.")+(history||note("Пока нет отметок.")));
   }
   async function completeDrill(button){
     const current=analysis,sid=selected;
@@ -2067,7 +2102,7 @@
     const tasks = all("#trainingPlan .priority-item")
       .map((x) => x.querySelector("b")?.textContent)
       .filter(Boolean);
-    if (!tasks.length || !selected) return "";
+    if (!selected) return "";
     const today = new Date(),
       monday = new Date(today);
     monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
@@ -2076,7 +2111,7 @@
       try {
         const entries = JSON.parse(localStorage.getItem(storageKey) || "[]");
         if (Array.isArray(entries))
-          return [...new Set(entries.filter((x) => typeof x === "string" && /^[0-6]-/.test(x)))];
+          return [...new Set(entries.filter((x) => typeof x === "string" && /^[0-6]-.+/.test(x) && x.slice(2)!=="Сначала собрать базовую выборку"))];
       } catch {}
       return [];
     }
@@ -2088,7 +2123,7 @@
       const completedTasks = completed(key + "-" + start.toDateString());
       if (completedTasks.length) weeks.push([start.toLocaleDateString("ru"), completedTasks.length]);
     }
-    const list = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day, i) => {
+    const list = !tasks.length?[]:["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day, i) => {
       const title = tasks[i % tasks.length],
         value = i + "-" + title;
       return `<label><input type="checkbox" data-plan="${esc(id)}" value="${esc(value)}" ${done.includes(value) ? "checked" : ""}> ${day} · ${esc(title)}</label>`;
@@ -2096,20 +2131,20 @@
     return grid(
       box(
         "Неделя с " + monday.toLocaleDateString("ru"),
-        row(
+        (list.length?row(
           ring(list.filter((_, i) => done.includes(i + "-" + tasks[i % tasks.length])).length, 7),
           `<div class="ti-week">${list.join("")}</div>`,
-        ) + note("Отметки сохраняются на этом устройстве для выбранного игрока."),
+        ):note("Для недельного плана нужны упражнения из отчёта.")) + note("Самооценка по открытому отчёту. Отметки остаются на устройстве и не засчитываются в журнал по серии матчей."),
       ),
       box(
-        "Завершённые занятия",
+        "Самооценка · отметки за 6 недель",
         (weeks.length > 1
           ? chart(
               weeks.map(([, v]) => v),
               "blue",
             )
           : "") +
-          bars(weeks, "blue") +
+          (weeks.length?bars(weeks, "blue"):note("Нет отметок за этот период.")) +
           note("Последние шесть недель с учётом всех планов игрока. Показаны недели с отметками.") +
           (done.length
             ? `<details><summary>Эта неделя · ${done.length}</summary><ul>${done.map((v) => "<li>" + esc(v.slice(2)) + "</li>").join("")}</ul></details>`
@@ -2125,7 +2160,8 @@
       host.id = "ti-" + name;
       const parent = q("#page-" + name);
       const anchor = name==="coach"?parent.querySelector("#coachBtn")?.closest(".card"):parent.querySelector(".intro,.aim-main-head");
-      if (anchor) anchor.after(host);
+      if (name==="goals"||name==="training")parent.append(host);
+      else if (anchor) anchor.after(host);
       else parent.prepend(host);
     }
     return host;
@@ -2290,7 +2326,7 @@
           note: host.querySelector("textarea").value,
         },
       })
-        .then(() => (out.textContent = "Сохранено локально"))
+        .then(() => (out.textContent = "Сохранено локально. Обнови базу для пересчёта заметок."))
         .catch((e) => (out.textContent = e.message));
     }
     if (b.dataset.localStep !== undefined) {
@@ -2356,12 +2392,7 @@
       }
       q("#ti-history-summary").innerHTML=historySummary(visible);
     }
-    if (["ti-query", "ti-library-kind"].includes(e.target.id)) {
-      for (const r of all("[data-topic]"))
-        r.hidden =
-          !r.textContent.toLowerCase().includes(q("#ti-query").value.toLowerCase()) ||
-          (!!q("#ti-library-kind").value && r.dataset.topic !== q("#ti-library-kind").value);
-    }
+    if (["ti-query","ti-library-kind","ti-library-map"].includes(e.target.id)) filterCatalog();
     if (e.target.dataset.plan) {
       try {
         const values = JSON.parse(localStorage.getItem(e.target.dataset.plan) || "[]");
@@ -2370,14 +2401,14 @@
         if (e.target.checked) done.add(e.target.value);
         else done.delete(e.target.value);
         localStorage.setItem(e.target.dataset.plan, JSON.stringify([...done]));
-        route(active);
+        q("#trainingFocus").innerHTML=weeklyPlan();
       } catch {
         e.target.checked = !e.target.checked;
         alert("Не удалось сохранить отметку");
       }
     }
   });
-  window.tactical = { awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
   else route("review");
 })();

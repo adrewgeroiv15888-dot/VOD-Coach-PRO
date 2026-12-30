@@ -1242,8 +1242,13 @@
 #ti .library-empty p {
   max-width: 52ch;
 }
+#ti [data-topic] .map-label:not(.mirage,.panorama) {
+  min-height: 0;
+  padding: 7px 0;
+  color: var(--blue);
+}
 #ti [data-topic] .map-label {
-  min-height: 110px;
+  min-height: 72px;
   display: flex;
   align-items: flex-end;
 }
@@ -1647,3 +1652,44 @@
 #ti .aq-feed {margin-top:10px;max-height:42%;overflow:auto;font-size:12px}
 #ti .aq-feed div {background:#080b10de;border-left:2px solid var(--orange);padding:4px 8px;margin:3px 0;overflow-wrap:anywhere}
 #ti .aq-feed em {color:var(--gold);margin-inline:5px;font-weight:700}
+
+/* Round evidence, training log and owner catalogue */
+#ti #page-coach .card:has(#coachBtn)>.row {display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,25%) auto;gap:14px}
+#ti #coachOutput {margin-top:14px}
+#ti #coachOutput details,#ti #cap-editor,#ti :is(#ti-training,#ti-goals) details {border-top:1px solid var(--edge);padding:10px 0}
+#ti .aq-rounds h3 {color:var(--dim);font-size:13px;font-weight:500}
+#ti .aq-rounds>.ti-row {gap:5px}
+#ti .aq-rounds>.ti-row button {min-width:36px;padding:6px;font-variant-numeric:tabular-nums}
+#ti .aq-rounds button[aria-pressed=true] {background:var(--orange)!important;color:var(--base)!important}
+#ti .aq-rounds article {margin:12px 0;background:var(--sub);border-left:2px solid var(--orange);padding:14px}
+#ti .aq-rounds article>b,#ti .priority-item small,#ti #ti-found {color:var(--gold)}
+#ti .aq-rounds article>.ti-row {border-top:1px solid var(--edge);padding:6px 0;font-variant-numeric:tabular-nums}
+#ti .aq-rounds article button:first-of-type {margin-left:auto}
+#ti :is(#trainingPlan,#goalContent) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px}
+#ti :is(#trainingPlan,#goalContent) .priority-item {padding:16px;background:var(--sub);border-top:2px solid var(--orange);display:grid;align-items:stretch}
+#ti :is(#trainingPlan,#goalContent) .priority-item>div {display:flex;flex-direction:column;gap:10px}
+#ti .priority-item small {font-size:11px;letter-spacing:1px}
+#ti .priority-item b {font-size:17px;color:var(--fg)}
+#ti .priority-item p {line-height:1.5;margin:0}
+#ti .priority-item p:first-of-type {color:var(--blue)}
+#ti .priority-item .ti-row {margin-top:auto;font-size:12px}
+#ti #trainingFocus>.ti-grid {grid-template-columns:1.35fr 1fr}
+#ti #trainingFocus .ti-ring {width:112px;height:112px}
+#ti .ti-week label {margin:0;cursor:pointer}
+#ti :is(#ti-training,#ti-goals) {margin-top:var(--gap)}
+#ti :is(#ti-training,#ti-goals) details .ti-bar {grid-template-columns:58px 1fr auto}
+#ti .aq-library {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:var(--gap);align-items:start}
+#ti #ti-knowledge .aq-library>.ti-box {margin:0;min-width:0}
+#ti .aq-library>.ti-box:first-child {border-top:2px solid var(--orange)}
+#ti .aq-library>.ti-box:last-child {border-top:2px solid var(--blue)}
+#ti .aq-library :is(input,select) {flex:1 1 130px;width:100%;max-width:100%}
+#ti #ti-library-kind {flex-basis:160px}
+#ti .aq-library .ti-row {margin-bottom:10px}
+#ti #ti-knowledge .ti-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+#ti #ti-knowledge .evidence {margin:0;overflow-wrap:anywhere}
+#ti #cap-results .ti-grid {max-height:44vh;grid-template-columns:1fr}
+#ti #cap-results .ti-box {background:var(--sub);margin:0;border-left:2px solid var(--gold)}
+#ti #cap-editor summary {color:var(--orange)}
+@media(max-width:1050px){
+ #ti #page-coach .card:has(#coachBtn)>.row,#ti .aq-library,#ti #trainingFocus>.ti-grid {grid-template-columns:minmax(0,1fr)}
+}
