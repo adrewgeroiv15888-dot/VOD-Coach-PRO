@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -180,7 +181,207 @@ def check_image_pixels(doc, binary, role):
         raise ValueError(f"Превышен лимит ZQA для {role}: пиксели PNG {pixels}>{limit}")
 
 
-def build(path, limit, role):
+def item(table, index):
+    require(isinstance(table, list) and type(index) is int and 0 <= index < len(table))
+    return table[index]
+
+
+def rest_matrix(node, matrix):
+    """Apply an unscaled joint's local transform to a column-major bind matrix."""
+    require(set(node) <= {"name", "rotation", "translation", "children"})
+    x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+    require(abs(x*x + y*y + z*z + w*w - 1) < 1e-6)
+    tx, ty, tz = node.get("translation", [0, 0, 0])
+    result = []
+    for i in range(0, 16, 4):
+        a, b, c, d = matrix[i:i+4]
+        # Rotate by q using t = 2 cross(q.xyz, v), v' = v + q.w t + cross(q.xyz,t).
+        u, v, r = 2*(y*c-z*b), 2*(z*a-x*c), 2*(x*b-y*a)
+        result.extend((a+w*u+y*r-z*v+tx*d, b+w*v+z*u-x*r+ty*d, c+w*r+x*v-y*u+tz*d, d))
+    return result
+
+
+def rigid_props(doc, binary):
+    """Map skins are forbidden in ZQA. Accept only a provably rigid rest pose."""
+    skins = doc["skins"]
+    require(not doc.get("animations") and len(doc["scenes"]) == 1 and len(skins) <= 512)
+    nodes, roots = doc["nodes"], doc["scenes"][0]["nodes"]
+    require(len(nodes) <= 16000)
+    parents = {}
+    pending = [(root, None) for root in roots]
+    while pending:
+        index, parent = pending.pop()
+        node = item(nodes, index)
+        require(index not in parents)
+        parents[index] = parent
+        pending.extend((child, index) for child in node.get("children", []))
+
+    def packed(index, kind, component, stride, count):
+        a = item(doc["accessors"], index)
+        v = item(doc["bufferViews"], a["bufferView"])
+        require(a["type"] == kind and a["componentType"] == component and a["count"] == count
+                and not a.get("sparse") and not a.get("byteOffset") and v["buffer"] == 0
+                and v.get("byteStride", stride) == stride and v["byteLength"] == stride * count)
+        start = v.get("byteOffset", 0)
+        require(type(start) is int and 0 <= start <= len(binary) - v["byteLength"])
+        return memoryview(binary)[start:start + v["byteLength"]]
+
+    rigid, other, moved = {}, set(), set()
+    for i, node in enumerate(nodes):
+        if "skin" not in node:
+            if "mesh" in node:
+                other.add(node["mesh"])
+            continue
+        skin = item(skins, node["skin"])
+        require(set(node) <= {"mesh", "name", "skin"} and i in roots and set(skin) == {"joints", "inverseBindMatrices"})
+        joints = skin["joints"]
+        count = len(joints)
+        require(0 < count <= 512 and len(set(joints)) == count)
+        raw = packed(skin["inverseBindMatrices"], "MAT4", 5126, 64, count)
+        # In the common parent space every joint * inverseBind must agree.
+        # Normalized weights then give the same transform for every vertex.
+        require(all(j in parents for j in joints))
+        common = parents[joints[0]]
+        for k, joint in enumerate(joints):
+            matrix = struct.unpack_from("<16f", raw, k*64)
+            require(matrix[3::4] == (0, 0, 0, 1))
+            local = matrix
+            for _ in range(64):
+                local = rest_matrix(item(nodes, joint), local)
+                joint = parents[joint]
+                if joint == common:
+                    break
+            else:
+                raise ValueError("Слишком глубокая иерархия карты")
+            if k == 0:
+                reference = local
+                node["matrix"] = matrix
+            elif not all(abs(a-b) <= 1e-6 for a, b in zip(reference, local)):
+                raise ValueError("Разные матрицы позы карты")
+        del node["skin"]
+        nodes[joints[0]].setdefault("children", []).append(i)
+        moved.add(i)
+        mesh = node["mesh"]
+        rigid[mesh] = min(count, rigid.get(mesh, count))
+    require(not other.intersection(rigid))
+    for mesh, joint_count in rigid.items():
+        for prim in item(doc["meshes"], mesh)["primitives"]:
+            attrs = prim["attributes"]
+            count = item(doc["accessors"], attrs["POSITION"])["count"]
+            require(type(count) is int and 0 < count <= 5000000 and "JOINTS_1" not in attrs and "WEIGHTS_1" not in attrs)
+            joints, weights = attrs.pop("JOINTS_0"), attrs.pop("WEIGHTS_0")
+            require(item(doc["accessors"], weights).get("normalized") is True)
+            require(max(packed(joints, "VEC4", 5121, 4, count)) < joint_count)
+            values = packed(weights, "VEC4", 5121, 4, count)
+            require(all(sum(row) == 255 for row in struct.iter_unpack("4B", values)))
+    roots[:] = [i for i in roots if i not in moved]
+    del doc["skins"]
+    return len(moved)
+
+
+def shrink_png(data, size, color):
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise ValueError("Для уменьшения PNG установите Pillow") from exc
+    import io
+    with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
+        require(image.mode in ("RGB", "RGBA", "L", "LA") and not image.is_animated and
+                max(image.size) <= 4096 and "transparency" not in image.info)
+        # Alpha in a data map is independent of RGB, unlike a color texture.
+        if color:
+            small = image.resize(size, Image.Resampling.LANCZOS)
+        else:
+            small = Image.merge(image.mode, [band.resize(size, Image.Resampling.BOX) for band in image.split()])
+        out = io.BytesIO()
+        small.save(out, format="PNG")
+        return out.getvalue()
+
+
+def compact_images(path, doc, role, budget):
+    """VRF external PNGs only. Rebuild tables without changing any texCoord or sampler."""
+    images, textures = doc["images"], doc["textures"]
+    require(len(doc["materials"]) <= 4096)
+    for image in images:
+        require(isinstance(image, dict) and set(image) <= {"uri", "name", "mimeType"})
+        dependency(path, image["uri"], ".png")
+    uses = {}
+    for material in doc["materials"]:
+        for obj in (material, material.get("pbrMetallicRoughness", {})):
+            require(isinstance(obj, dict) and "extensions" not in obj)
+            for key, info in obj.items():
+                if key.endswith("Texture"):
+                    require(key in ("baseColorTexture", "metallicRoughnessTexture", "normalTexture",
+                                    "occlusionTexture", "emissiveTexture") and isinstance(info, dict))
+                    index = info["index"]
+                    item(textures, index)
+                    uses.setdefault(index, []).append((obj, key))
+    require(uses)
+    sources, groups, dims = {}, {}, {}
+    remaining = CAP
+    source_pixels = 0
+    for index, slots in uses.items():
+        texture = textures[index]
+        require(set(texture) <= {"source", "sampler", "name"})
+        sampler = texture.get("sampler")
+        if "sampler" in texture:
+            item(doc["samplers"], sampler)
+        source = texture["source"]
+        image = item(images, source)
+        if source not in sources:
+            png = ref(path, image["uri"], ".png", min(24*MIB, remaining))
+            remaining -= len(png)
+            require(len(png) >= 33 and png[:16] == b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+            w, h = struct.unpack_from(">II", png, 16)
+            require(0 < w <= 4096 and 0 < h <= 4096)
+            source_pixels += w * h
+            require(source_pixels <= 384*MIB)
+            sources[source] = png
+            dims[png] = (w, h)
+        groups.setdefault((sources[source], sampler), []).extend(slots)
+
+    # Keep every color, emissive and ORM binding. Drop only surplus normal-only groups.
+    excess = max(0, len(groups) - 512)
+    candidates = [k for k, slots in groups.items() if all(field == "normalTexture" for _, field in slots)]
+    require(len(candidates) >= excess)
+    dropped = 0
+    for key in sorted(candidates, key=lambda k: (len(groups[k]), len(k[0])))[:excess]:
+        for obj, field in groups.pop(key):
+            del obj[field]
+            dropped += 1
+    textures.clear()
+    used = {}
+    colors = set()
+    for (png, sampler), slots in groups.items():
+        for obj, field in slots:
+            obj[field]["index"] = len(textures)
+            if field in ("baseColorTexture", "emissiveTexture"):
+                colors.add(png)
+        texture = {"source": used.setdefault(png, len(used))}
+        if sampler is not None:
+            texture["sampler"] = sampler
+        textures.append(texture)
+
+    # Largest first, giving color four times the pixel allowance of a lighting map.
+    sizes = {png: dims[png] for png in used}
+    pixels = sum(w*h for w, h in sizes.values())
+    require(budget >= len(sizes))
+    while pixels > budget:
+        png = max((p for p in sizes if max(sizes[p]) > 1), key=lambda p: math.prod(sizes[p]) / (4 if p in colors else 1))
+        w, h = sizes[png]
+        # Avoid halving a large color texture when only slightly over budget.
+        scale = math.sqrt(max(0.25, 1 - (pixels - budget) / (w*h)))
+        sizes[png] = max(1, int(w*scale)), max(1, int(h*scale))
+        pixels -= w*h - math.prod(sizes[png])
+    changed = {p for p in sizes if sizes[p] != dims[p]}
+    print(f"{role}: PNG {len(images)} -> {len(used)}, pixels={pixels}, resized={len(changed)}, "
+          f"color_resized={len(changed & colors)}, normal_slots_removed={dropped}")
+    doc["images"] = [{} for _ in used]
+    for png in used:
+        yield shrink_png(png, sizes[png], png in colors) if png in changed else png
+
+
+def build(path, limit, role, compact_budget=None):
     if path.suffix == ".json":
         motion = json.loads(read(path, 24*MIB))
         require(path.name == motion["model"] + ".v2.json")
@@ -193,7 +394,10 @@ def build(path, limit, role):
         return
     if path.suffix == ".gltf":
         doc = json.loads(read(path, 8*MIB), object_hook=strip_extras)
-        check_texture_tables(doc)
+        if compact_budget is None:
+            check_texture_tables(doc)
+        else:
+            require(all(isinstance(doc.get(k), list) and len(doc[k]) <= 1024 for k in ("images", "textures")))
         require(len(doc["buffers"]) == 1)
         binary = bytearray(ref(path, doc["buffers"][0]["uri"], ".bin", limit))
         require(len(binary) == doc["buffers"][0]["byteLength"])
@@ -213,6 +417,18 @@ def build(path, limit, role):
         require(set(obj.pop("extensions", {})) <= {"KHR_lights_punctual"})
     # Embed only the exact PNG dependencies. No filenames or links to other files.
     views = doc["bufferViews"]
+    if compact_budget is not None and role == "map":
+        require(not doc.get("animations"))
+        if doc.get("skins"):
+            print("Static rigid props:", rigid_props(doc, binary))
+    if compact_budget is not None and doc.get("images"):
+        for i, png in enumerate(compact_images(path, doc, role, compact_budget)):
+            require(len(png) <= min(24*MIB, limit-len(binary)))
+            align(binary)
+            doc["images"][i].update(bufferView=len(views), mimeType="image/png")
+            views.append(dict(buffer=0, byteOffset=len(binary), byteLength=len(png)))
+            binary.extend(png)
+        check_texture_tables(doc)
     for image in doc.get("images", []):
         if "uri" in image:
             png = ref(path, image.pop("uri"), ".png", min(24*MIB, limit-len(binary)))
@@ -235,10 +451,11 @@ def build(path, limit, role):
     yield binary
 
 
-def export(data, name, output, map_key=None, agent_key=None):
+def export(data, name, output, map_key=None, agent_key=None, compact=False):
     files = resolve(data, name, map_key, agent_key)
     plain(output.parent, True)
     require(output.suffix == ".zqa" and not output.exists() and not output.is_relative_to(data))
+    models = sum(k != "map" and not k.endswith("_idle") for k in files)
     parts = []
     tmp = tempfile.NamedTemporaryFile(dir=output.parent, delete=False)
     path = Path(tmp.name)
@@ -248,7 +465,10 @@ def export(data, name, output, map_key=None, agent_key=None):
             for role, src in files.items():
                 start = f.tell()
                 sha = hashlib.sha256()
-                for b in build(src, min((256 if role=="map" else 64)*MIB, CAP-start), role):
+                budget = None
+                if compact and not role.endswith("_idle"):
+                    budget = 96*MIB if role == "map" else min(96*MIB // models, (56 if role == "pist_deagle" else 48)*MIB)
+                for b in build(src, min((256 if role=="map" else 64)*MIB, CAP-start), role, budget):
                     require(shutil.disk_usage(output.parent).free >= len(b)+128*MIB)
                     f.write(b)
                     sha.update(b)
@@ -274,8 +494,9 @@ if __name__ == "__main__":
     cli.add_argument("--map-key")
     cli.add_argument("--agent-key")
     cli.add_argument("--personal-use", required=True, action="store_true")
+    cli.add_argument("--compact", action="store_true", help="VRF PNG: уменьшить текстуры, при нехватке слотов убрать часть карт нормалей")
     args = cli.parse_args()
     try:
-        export(args.data.absolute(), args.map, args.out.absolute(), args.map_key, args.agent_key)
-    except (OSError, ValueError, KeyError, TypeError, RecursionError, struct.error) as exc:
+        export(args.data.absolute(), args.map, args.out.absolute(), args.map_key, args.agent_key, args.compact)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError, struct.error) as exc:
         cli.error(str(exc))

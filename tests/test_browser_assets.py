@@ -220,3 +220,110 @@ def test_invalid_png_header_never_published(tmp_path, png):
     with pytest.raises(ValueError):
         pack.export(root, "de_demo", tmp_path / "bad.zqa")
     assert list(tmp_path.iterdir()) == [root]
+
+
+def compact_doc(folder):
+    path = folder / "de_demo.gltf"
+    doc = json.loads(path.read_bytes())
+    doc.update(samplers=[{}, {"wrapS": 33071}], textures=[{"source": 0, "sampler": 0}],
+               materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "texCoord": 1}}}])
+    return path, doc
+
+
+def test_compact_remaps_bytes_without_merging_samplers_or_uv(tmp_path):
+    data = tmp_path / "data"
+    path, doc = compact_doc(fixture(data))
+    (path.parent / "other.png").write_bytes((path.parent / "a.png").read_bytes())
+    doc["images"] += [{"uri": "other.png"}, {"uri": "unused.png"}]
+    doc["textures"] += [{"source": 1, "sampler": 0}, {"source": 1, "sampler": 1}, {"source": 2}]
+    doc["materials"][0].update(normalTexture={"index": 1}, emissiveTexture={"index": 2})
+    path.write_text(json.dumps(doc))
+    out = tmp_path / "demo.zqa"
+    pack.export(data, "de_demo", out, compact=True)
+    b = out.read_bytes()[4096:]
+    result = json.loads(b[20:20+struct.unpack_from("<I", b, 12)[0]])
+    assert len(result["images"]) == 1
+    assert result["textures"] == [{"source": 0, "sampler": 0}, {"source": 0, "sampler": 1}]
+    m = result["materials"][0]
+    assert m["normalTexture"]["index"] == 0 and m["emissiveTexture"]["index"] == 1
+    assert m["pbrMetallicRoughness"]["baseColorTexture"] == {"index": 0, "texCoord": 1}
+    assert json.loads(path.read_bytes()) == doc
+
+
+def test_compact_table_pressure_spares_color(tmp_path):
+    path, doc = compact_doc(fixture(tmp_path))
+    doc["samplers"] = [{} for _ in range(513)]
+    doc["textures"] = [{"source": 0, "sampler": i} for i in range(513)]
+    doc["materials"] = [{"pbrMetallicRoughness": {"baseColorTexture": {"index": i}}} for i in range(513)]
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError):
+        list(pack.build(path, 256 << 20, "map", 96 << 20))
+    doc["materials"][0] = {"normalTexture": {"index": 0}}
+    path.write_text(json.dumps(doc))
+    result = json.loads(list(pack.build(path, 256 << 20, "map", 96 << 20))[1])
+    assert len(result["textures"]) == 512
+    assert "normalTexture" not in result["materials"][0]
+    assert all("baseColorTexture" in m["pbrMetallicRoughness"] for m in result["materials"][1:])
+
+
+@pytest.mark.parametrize("bad", ["../escape.png", "x%2fy.png", "https://example.org/a.png"])
+def test_compact_rejects_unsafe_even_unused(tmp_path, bad):
+    path, doc = compact_doc(fixture(tmp_path))
+    doc["images"].append({"uri": bad})
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError):
+        list(pack.build(path, 256 << 20, "map", 96 << 20))
+
+
+def test_compact_downscale_keeps_alpha_and_source(tmp_path):
+    image = pytest.importorskip("PIL.Image")
+    path, doc = compact_doc(fixture(tmp_path))
+    path.write_text(json.dumps(doc))
+    png = path.parent / "a.png"
+    image.new("RGBA", (8, 4), (10, 30, 70, 128)).save(png)
+    original = png.read_bytes()
+    parts = list(pack.build(path, 64 << 20, "snip_awp", 8))
+    import io
+    with image.open(io.BytesIO(parts[-1][4:])) as result:
+        assert result.size == (4, 2) and result.getpixel((0, 0))[3] == 128
+    assert png.read_bytes() == original
+
+
+@pytest.mark.parametrize("invalid", ["weights", "shared", "unreachable", "animated", "different", "equivalent", None])
+def test_compact_static_rigid_only(invalid):
+    matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1]
+    binary = struct.pack("<16fII", *matrix, 0, 254 if invalid == "weights" else 255)
+    doc = {
+        "skins": [{"joints": [1], "inverseBindMatrices": 0}],
+        "scenes": [{"nodes": [0] if invalid == "unreachable" else [0, 1]}],
+        "nodes": [{"mesh": 0, "skin": 0}, {}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 3, "JOINTS_0": 1, "WEIGHTS_0": 2}}]}],
+        "accessors": [{"bufferView": 0, "type": "MAT4", "componentType": 5126, "count": 1},
+                      {"bufferView": 1, "type": "VEC4", "componentType": 5121, "count": 1},
+                      {"bufferView": 2, "type": "VEC4", "componentType": 5121, "normalized": True, "count": 1},
+                      {"count": 1}],
+        "bufferViews": [{"buffer": 0, "byteOffset": i, "byteLength": n} for i, n in [(0, 64), (64, 4), (68, 4)]],
+    }
+    if invalid == "shared":
+        doc["nodes"].append({"mesh": 0})
+    if invalid == "animated":
+        doc["animations"] = [{}]
+    if invalid in ("different", "equivalent"):
+        doc["nodes"][1]["children"] = [2]
+        doc["nodes"].append({"translation": [2, 0, 0]})
+        doc["skins"][0]["joints"].append(2)
+        doc["accessors"][0]["count"] = 2
+        doc["bufferViews"][0]["byteLength"] = 128
+        for view in doc["bufferViews"][1:]:
+            view["byteOffset"] += 64
+        second = matrix.copy()
+        second[12] -= 2 if invalid == "equivalent" else 1
+        binary = binary[:64] + struct.pack("<16f", *second) + bytes([0, 1, 0, 0, 127, 128, 0, 0])
+    if invalid not in (None, "equivalent"):
+        with pytest.raises(ValueError):
+            pack.rigid_props(doc, binary)
+    else:
+        assert pack.rigid_props(doc, binary) == 1
+        assert doc["scenes"][0]["nodes"] == [1] and doc["nodes"][1]["children"][-1] == 0
+        assert list(doc["nodes"][0]["matrix"]) == matrix and "skin" not in doc["nodes"][0]
+        assert doc["meshes"][0]["primitives"][0]["attributes"] == {"POSITION": 3}
