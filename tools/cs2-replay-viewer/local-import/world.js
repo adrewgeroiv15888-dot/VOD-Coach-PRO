@@ -1,3 +1,4 @@
+import {bakeMap} from './frame-work.mjs';
 import {AnimationMixer,Box3,DirectionalLight,Group,HemisphereLight,LoadingManager,PerspectiveCamera,Vector3} from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -128,6 +129,7 @@ export function world(scene){
       ambient.layers.enable(1);sun.layers.enable(1);
       group.add(pack.items.get('map').scene,ambient,sun,...pack.rigs.values());
       scene.add(group);
+      bakeMap(pack.items.get('map').scene);
     }
     camera.aspect=aspect;camera.updateProjectionMatrix();
     const focus=points.find(p=>p.selected);

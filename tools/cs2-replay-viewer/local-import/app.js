@@ -1,3 +1,4 @@
+import {advance} from './frame-work.mjs';
 import {prepare} from './world.js';
 import {diagram} from './scene.js';
 import {indexReport} from './model.mjs';
@@ -190,8 +191,8 @@ play.onclick=()=>{
   const start=performance.now(),anchor=+seek.value>=current.End?current.Start:+seek.value;
   play.textContent='Пауза';
   function step(now){
-    seek.value=anchor+Math.floor(Math.max(0,now-start)*rate*Number(speed.value)/1000);draw();
-    if(+seek.value>=current.End)return pause();
+    const tick=anchor+Math.floor(Math.max(0,now-start)*rate*Number(speed.value)/1000);
+    if(advance(seek,tick,current.End,draw))return pause();
     animation=requestAnimationFrame(step);
   }
   animation=requestAnimationFrame(step);
