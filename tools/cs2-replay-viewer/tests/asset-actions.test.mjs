@@ -27,6 +27,7 @@ function viewer(){
     actions.reset();
     ctx.replay={header:{mapName:'de_nuke'}};
     ctx.assetPath=path;
+    ctx.assetMapKey="key-"+path;
     ctx.assetInfo.textContent=path;
     $('asset-controls').disabled=false;
   }
@@ -88,4 +89,14 @@ test('reset stops progress immediately, including while discarding WAV response 
   await old;
   assert.deepEqual(v.calls,[]);
   assert.equal(v.controls.disabled,false);
+});
+
+test('model preparation pins the map displayed after switching installation',async()=>{
+  const v=viewer();
+  const keys=[];
+  v.ctx.postJson=async(url,body)=>{keys.push(body.map_key);return results.pov};
+  await v.click('pov');
+  v.open('B');
+  await v.click('pov');
+  assert.deepEqual(keys,['key-A','key-B']);
 });

@@ -2,7 +2,7 @@ type Resource = {
   kind:'pov'|'effect'; key:string; names:string[]; detail:string; selectable:boolean;
   status:'ready'|'partial'|'invalid'|'missing'|'unknown'|'unsupported';
 };
-type Plan = {identity:string|null; items:Resource[]};
+type Plan = {detail?:string; identity:string|null; items:Resource[]};
 type Entry = {item:Resource; check:HTMLInputElement; text:HTMLElement; label:string};
 type Post = <T>(url:string, body:unknown, signal:AbortSignal)=>Promise<T>;
 
@@ -57,6 +57,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         describe(e);
       }
       preview();
+      if(!identity)summary.textContent=plan.detail||'Проверьте путь к CS2 и обновите план.';
     } catch(error) {
       if(!signal.aborted&&id===generation)summary.textContent='Кэш не проверен · '+String(error);
     }

@@ -114,7 +114,11 @@ class Map3DReq(BaseModel):
     game_path: str = ""
 
 
-class AssetReq(Map3DReq):
+class LocalResourcesReq(Map3DReq):
+    map_key: str | None = None
+
+
+class AssetReq(LocalResourcesReq):
     identity: str | None = None
     extract: StrictBool = False
 
@@ -123,12 +127,12 @@ class ViewModelReq(AssetReq):
     weapon: str
 
 
-class PlanReq(Map3DReq):
+class PlanReq(LocalResourcesReq):
     weapons: list[str]
     effects: list[str]
 
 
-class CachedEffectsReq(Map3DReq):
+class CachedEffectsReq(LocalResourcesReq):
     keys: list[str]
 
 
@@ -1029,7 +1033,16 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                     subprocess.SubprocessError, wave.Error, EOFError, struct.error, OverflowError)
     VIEWMODEL_FILES = {model + ".glb" for _, model, _, _ in vm.WEAPONS.values()}
 
-    def _local_assets(req: Map3DReq, *, readonly=False):
+    def _check_loaded_map(req: LocalResourcesReq, pak: Path):
+        if req.map_key is None:
+            return
+        # Only compare against server-derived keys. Never resolve a client key as a path.
+        asset = pak.parent / "maps" / f"{req.map_name.strip().lower()}.vpk"
+        if (not asset.is_file() or asset.resolve() != asset
+                or req.map_key not in {p.name for p in map_revisions(Path(_export_cache_key(asset)))}):
+            raise HTTPException(409, "Карта или установка CS2 изменилась. Откройте 3D заново.")
+
+    def _local_assets(req: LocalResourcesReq, *, readonly=False):
         name = req.map_name.strip().lower()
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", name):
             raise HTTPException(400, "Неподдерживаемое имя карты CS2")
@@ -1047,8 +1060,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             root = _resolve_cs2_root(req.game_path, name)
         pak = root / "game" / "csgo" / "pak01_dir.vpk"
         if not pak.is_file() or pak.resolve() != pak or str(pak).startswith(("//", "\\\\")):
-            raise HTTPException(404, "Не найден локальный pak01_dir.vpk CS2")
+            raise HTTPException(404, "Не найден локальный game/csgo/pak01_dir.vpk. Проверьте корневую папку CS2.")
         try:
+            _check_loaded_map(req, pak)
             cache = vm.asset_folder(dirs["data"], _export_cache_key(pak))
             if not readonly:
                 cache.mkdir(parents=True, exist_ok=True)
@@ -1118,10 +1132,13 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             not re.fullmatch(r"[a-zA-Z0-9 ._+-]{1,64}", v) for v in req.weapons + req.effects
         ):
             raise HTTPException(400, "Недопустимый список ресурсов")
+        detail = ""
         try:
             _, cache, _ = _local_assets(req, readonly=True)
-        except (HTTPException, OSError):
-            cache = None
+        except HTTPException as exc:
+            cache, detail = None, exc.detail
+        except OSError:
+            cache, detail = None, "Не удалось проверить локальные ресурсы CS2"
         if not plan_gate.acquire(False):
             raise HTTPException(409, "Проверка кэша уже выполняется. Обновите план.")
         try:
@@ -1133,11 +1150,12 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                     unique.setdefault(key, []).append(value)
                 for key, names in unique.items():
                     items.append({**_plan_item(cache, kind, key), "names": names})
-            return {"identity": cache.name if cache else None, "items": items}
+            return {"identity": cache.name if cache else None, "items": items, "detail": detail}
         finally:
             plan_gate.release()
 
     def _check_plan(req, pak, cache):
+        _check_loaded_map(req, pak)
         if req.identity is not None and (
             cache.name != req.identity or _export_cache_key(pak) != req.identity
         ):
@@ -1316,11 +1334,18 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 available[side] = f"/api/3d-viewer/agents/{current.name}/{side}.glb"
                 if not any("death" in c.lower() for c in previous):
                     warnings.append(side.upper() + " · нет клипа смерти в кэше")
+                    # Automatic plan reuses moving agents. Manual export can seek extra clips.
+                    if (req.identity is not None
+                            and any(re.search(r"idle|stand", c, re.IGNORECASE) for c in previous)
+                            and any(re.search(r"walk|run|move", c, re.IGNORECASE) for c in previous)):
+                        continue
                 else:
                     continue
             except ASSET_ERRORS:
                 if not req.extract:
-                    warnings.append(side.upper() + " · нет проверенного кэша. Откройте настройки 3D → Ресурсы CS2")
+                    present = any(os.path.lexists(cache / (side + ext)) for ext in (".current", ".glb"))
+                    reason = "модель или её зависимости не прошли проверку" if present else "нет модели для этой версии"
+                    warnings.append(f"{side.upper()} · {reason}. Откройте настройки 3D → Ресурсы CS2")
             if not req.extract:
                 continue
             export_deadline = time.monotonic() + 180

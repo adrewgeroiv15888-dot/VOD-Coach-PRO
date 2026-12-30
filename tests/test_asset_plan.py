@@ -147,3 +147,51 @@ def test_custom_steam_drive_and_separate_library(tmp_path, monkeypatch):
     roots = replay_cache.steam_cs2_candidates()
     assert library / "steamapps/common/Counter-Strike Global Offensive" in roots
     assert not any("remote/share" in p.as_posix() or not p.is_absolute() for p in roots)
+
+
+def test_incomplete_agent_profile(tmp_path, monkeypatch):
+    body = _game(tmp_path, monkeypatch)
+    pak = Path(body["game_path"]) / "game/csgo/pak01_dir.vpk"
+    cache = vm.asset_folder(tmp_path / "home/data", export_cache_key(pak))
+    cache.mkdir(parents=True)
+    (cache / "ct.current").write_text("../other")
+    with TestClient(create_app()) as c:
+        result = c.post("/api/3d-viewer/agents", json=body).json()
+        assert not result["available"] and not result["models"]
+        assert "не прошли проверку" in result["warnings"][0]
+        assert "нет модели" in result["warnings"][1]
+        pak.unlink()
+        assert c.post("/api/3d-viewer/agents", json=body).status_code == 404
+        plan = c.post("/api/3d-viewer/asset-plan", json=dict(body, weapons=[], effects=[])).json()
+        assert plan["identity"] is None and "pak01_dir.vpk" in plan["detail"]
+
+
+def test_ready_agents_reused_and_bound_to_loaded_map(tmp_path, monkeypatch):
+    import json
+    import struct
+
+    body = _game(tmp_path, monkeypatch)
+    cs = Path(body["game_path"]) / "game/csgo"
+    asset = cs / "maps/de_nuke.vpk"
+    body["map_key"] = export_cache_key(asset) + "-r1"
+    identity = export_cache_key(cs / "pak01_dir.vpk")
+    cache = vm.asset_folder(tmp_path / "home/data", identity)
+    cache.mkdir(parents=True)
+    clips = [{"name": name, "channels": [{}]} for name in ("idle_rifle", "run_n_rifle")]
+    chunk = json.dumps({"meshes": [{}], "animations": clips}).encode()
+    for side in ("ct", "t"):
+        (cache / f"{side}.glb").write_bytes(
+            struct.pack("<4sIIII", b"glTF", 2, 20 + len(chunk), len(chunk), 0x4E4F534A) + chunk
+        )
+    monkeypatch.setattr(vm, "vpk_entries", lambda *a: pytest.fail("unnecessary extraction"))
+    with TestClient(create_app()) as c:
+        req = dict(body, identity=identity, extract=True)
+        for _ in range(2):
+            result = c.post("/api/3d-viewer/agents", json=req).json()
+            assert set(result["models"]) == {"ct", "t"}
+            assert len(result["warnings"]) == 2
+        asset.write_bytes(b"changed map")
+        for endpoint in ("agents", "viewmodel"):
+            assert c.post("/api/3d-viewer/" + endpoint, json=req).status_code == 409
+        plan = c.post("/api/3d-viewer/asset-plan", json=dict(body, weapons=["awp"], effects=[])).json()
+        assert plan["identity"] is None and "3D" in plan["detail"]

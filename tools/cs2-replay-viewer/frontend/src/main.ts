@@ -529,6 +529,7 @@ async function loadReplay(demoPath: string, matchId = '') {
   assetInfo.textContent = assetStatus = '';
   planCheck=undefined;
   assetPath = undefined;
+  assetMapKey = undefined;
   indexedReplay = null;
   $<HTMLButtonElement>('share-copy').disabled=true;
   $('share-note').textContent='Локальный файл .zqr без имён, SteamID, карты и голосов. Движения и счёт могут раскрыть матч. Передавайте только с разрешения.';
@@ -655,7 +656,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     updateBroadcastHud(true);
     status.textContent = 'Демка разобрана · ' + replay.players.length + ' игроков. Загружаю карту…';
 
-    let map: { status: string; url?: string; map_name: string; job_id?: string; error?: string };
+    let map: { cache_key?: string; status: string; url?: string; map_name: string; job_id?: string; error?: string };
     const mapRequest = async (url:string, body:unknown) => {
       const result = await postJson<typeof map>(url,body,lifetime);
       lifetime.throwIfAborted();
@@ -720,10 +721,11 @@ async function loadReplay(demoPath: string, matchId = '') {
     if(foreground)canvas.focus();
 
     assetPath = mapGamePath;
+    assetMapKey = map.cache_key;
     soundButton.disabled = false;
     const povMap = replay.header.mapName;
     scene.viewModel.request = weapon => postJson('/api/3d-viewer/viewmodel', {
-      map_name: povMap, game_path: mapGamePath, weapon
+      map_name: povMap, game_path: mapGamePath, map_key:map.cache_key, weapon
     },lifetime);
     // Player-agent models are exported from the user's own CS2 pak01 VPK.
     // Preserve original CS2 meshes even when this game build exposes no usable clips.
@@ -733,7 +735,7 @@ async function loadReplay(demoPath: string, matchId = '') {
         available: boolean;
         models: { ct?: string; t?: string };
         warnings: string[];
-      }>('/api/3d-viewer/agents', { map_name: replay.header.mapName, game_path:mapGamePath },lifetime);
+      }>('/api/3d-viewer/agents', { map_name: replay.header.mapName, game_path:mapGamePath, map_key:map.cache_key },lifetime);
       if (lifetime.aborted) return;
       if (agents.available && (agents.models.ct || agents.models.t)) {
         const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null,lifetime);
@@ -899,6 +901,7 @@ const weaponChoice = $<HTMLSelectElement>('asset-weapon');
 const effectChoice = $<HTMLSelectElement>('asset-effect');
 const assetInfo = $('asset-info');
 let assetPath: string | undefined;
+let assetMapKey: string | undefined;
 let indexedReplay: ReplayData | null = null;
 function assetChoices() {
   if (!replay || indexedReplay === replay) return;
@@ -925,7 +928,7 @@ function localAction(id: string, title: string, task: (signal:AbortSignal) => Pr
     });
   };
 }
-const assetBody = () => ({map_name:replay?.header?.mapName,game_path:assetPath});
+const assetBody = () => ({map_name:replay?.header?.mapName,game_path:assetPath,map_key:assetMapKey});
 localAction('asset-check','Проверка VPK',async signal=>{
   const weapon = weaponChoice.value;
   const r = await postJson<{source:Record<string,string>;cached:string[]}>('/api/3d-viewer/viewmodel?inspect_only=true',

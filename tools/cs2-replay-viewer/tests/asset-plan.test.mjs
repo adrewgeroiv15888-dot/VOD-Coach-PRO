@@ -142,3 +142,12 @@ test('resource limits stop the automatic queue immediately',async()=>{
   assert.equal(ui.calls.length,1);
   assert.match(ui.nodes['plan-summary'].textContent,/Остановлено/);
 });
+
+test('missing index remains visible and stops automatic preparation',async()=>{
+  const nodes={},signal=new AbortController().signal;
+  const doc={createElement:element,getElementById:id=>nodes[id]??=element()};
+  const panel=assetPanel(doc,async()=>({identity:null,items:[],detail:'Нет pak01_dir.vpk'}),assert.fail);
+  await panel.refresh({},[],new Map(),signal);
+  assert.match(nodes['plan-summary'].textContent,/pak01_dir\.vpk/);
+  await assert.rejects(panel.run({},signal,true,assert.fail),/pak01_dir\.vpk/);
+});
