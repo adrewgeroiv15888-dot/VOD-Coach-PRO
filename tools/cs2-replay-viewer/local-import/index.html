@@ -18,13 +18,20 @@
 <button id="showStats" aria-controls="individual">Статистика игрока</button>
 <button id="showWeapons" aria-controls="weaponPanel">Оружие</button>
 <button id="showUtility" aria-controls="utilityPanel">Гранаты</button>
-<button id="showTactics" aria-controls="tacticPanel">Тактика</button></div>
+<button id="showTactics" aria-controls="tacticPanel">Тактика</button>
+<button id="showEpisodes" aria-controls="episodePanel">Эпизоды</button></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div></div>
 <div id="individual" hidden>
 <div id="metrics"></div>
 <p id="participation"></p>
 <small>ADR по событиям до исхода раунда. Табло может включать более поздний урон.</small>
 <p id="splitNote"></p><div id="bySide"></div><div id="roundStats"></div>
+</div>
+<div id="episodePanel" hidden>
+<h3>Ключевые эпизоды</h3>
+<div id="episodeFilters" role="group" aria-label="Тип эпизода"></div>
+<p id="episodeNote"></p><div id="episodeList"></div>
+<small>2K и выше — фраги по соперникам за раунд. Открытие — участие в первой дуэли. 1vX — один в живых против X по событиям и кадрам. Исход относится к команде. Здесь доступен переход в 2D с паузой. Ссылок на 3D и оценок ИИ нет.</small>
 </div>
 <div id="tacticPanel" hidden>
 <div id="tacticSides"></div>

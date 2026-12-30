@@ -47,5 +47,20 @@ export function indexReport(meta,buffer,pose,gear){
     for(const list of result.values())list.sort((a,b)=>a.tick-b.tick);
     return result;
   }
-  return {low,high,rounds,teams,score:known?second+' : '+first:'—',samples,left,right,bottom,top};
+  // Require a single complete sample. Never stitch together players from different ticks.
+  function confirmsAlive(round,start,end,alive){
+    const frames=new Map();
+    for(const i of round.offsets){
+      const tick=view.getUint32(i,true);
+      if(tick<start||tick>end)continue;
+      if(!frames.has(tick))frames.set(tick,new Set());
+      const ids=frames.get(tick),id=view.getUint8(i+16);
+      if(!ids)continue;
+      if(ids.has(id)||round.roster.get(id)!==view.getUint8(i+17)||Number(alive.has(id))!==view.getUint8(i+18))
+        frames.set(tick,null);
+      else ids.add(id);
+    }
+    return [...frames.values()].some(ids=>ids?.size===round.roster.size);
+  }
+  return {low,high,rounds,teams,confirmsAlive,score:known?second+' : '+first:'—',samples,left,right,bottom,top};
 }

@@ -116,6 +116,19 @@ try {
    assert.equal(await p.isVisible('#space'),false);
    await p.locator('#outcomes button').nth(7).click();
  }
+ await p.click('#showEpisodes');
+ const episode=p.locator('#episodeList section').first();
+ if(await episode.count()){
+   const event=episode.locator('button').first();
+   const tick=await event.getAttribute('data-tick');
+   await event.click();
+   assert.equal(await p.inputValue('#round'),await episode.getAttribute('data-round'));
+   assert.equal(await p.inputValue('#seek'),tick);
+   assert.equal(await p.inputValue('#who'),selected);
+   assert.equal(await p.textContent('#play'),'Пуск');
+   assert.equal(await p.isVisible('#space'),false);
+   await p.locator('#outcomes button').nth(7).click();
+ }
  await p.click('#showOverview');
  await p.click('#play');await p.waitForTimeout(300);await p.click('#play');
  assert.ok(+await p.inputValue('#seek')>native.Rounds[7].Live);

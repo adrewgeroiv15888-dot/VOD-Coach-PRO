@@ -14,14 +14,16 @@ export function tacticsView(player,model,meta){
   if(!split)return null;
   const rows=split.rows.map((line,i)=>{
     const r=model.rounds[i];
-    return {...line,won:validSide(r.Winner)?line.side===r.Winner:null,duels:[],openings:[],responses:[],throws:null};
+    return {...line,won:validSide(r.Winner)?line.side===r.Winner:null,eliminations:[],duels:[],openings:[],responses:[],throws:null};
   });
   const id=player.id,windowTicks=Math.floor(meta.Rate*5.25);
   for(const e of events.sort((a,b)=>a.tick-b.tick)){
     const index=model.rounds.findIndex(r=>r.Start<=e.tick&&e.tick<=r.End);
     const r=model.rounds[index];
     if(!r)return null;
-    if(e.tick<(r.Live||r.Start)||!e.by||e.by===e.victim)continue;
+    if(e.tick<(r.Live||r.Start))continue;
+    rows[index].eliminations.push(e);
+    if(!e.by||e.by===e.victim)continue;
     const side=r.roster.get(e.by),other=r.roster.get(e.victim);
     if(!validSide(side)||!validSide(other)||r.conflicts?.has(e.by)||r.conflicts?.has(e.victim))return null;
     if(side===other)continue;
@@ -110,5 +112,6 @@ export function mountTactics(data,model,meta,who,round,jump){
       group.classList.toggle('current',i===+round.value);
     }
     scrollToRound();
+    return view;
   };
 }

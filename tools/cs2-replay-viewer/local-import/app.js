@@ -1,3 +1,4 @@
+import {mountEpisodes} from './episodes.mjs';
 import {mountTactics} from './tactics.mjs';
 import {mountUtility} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
@@ -133,7 +134,8 @@ function render(meta,buffer,pose,gear,hud,reopened){
   };
   const utility=mountUtility(data,model,meta.Utility,who,rounds,jump2D);
   const tactics=mountTactics(data,model,meta,who,rounds,jump2D);
-  updateOverview=()=>{summary();player();weapons();utility();tactics()};
+  const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump2D);
+  updateOverview=()=>{summary();player();weapons();utility();episodes(tactics())};
   el('report').hidden=false;rounds.onchange();
 }
 rounds.onchange=()=>openRound();
