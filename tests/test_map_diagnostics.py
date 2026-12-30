@@ -17,7 +17,7 @@ def run(*args, code=0):
 
 def scene(tmp_path):
     (tmp_path / "a.bin").write_bytes(bytes(24))
-    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + (1).to_bytes(4, "big") * 2 + bytes(9))
     (tmp_path / ".extraction-complete").write_bytes(b"de_demo")
     return tmp_path / "de_demo.gltf", {
         "asset": {"version": "2.0"},

@@ -161,7 +161,26 @@ def align(data, pad=b"\0"):
     data.extend(pad * (-len(data) % 4))
 
 
-def build(path, limit):
+def check_image_pixels(doc, binary, role):
+    # Same per-section IHDR budget as assets.mjs validated(), including repeated views.
+    limit = {"map": 96, "pist_deagle": 56}.get(role, 48) * MIB
+    pixels = 0
+    for image in doc.get("images", []):
+        index = image["bufferView"]
+        require(image["mimeType"] == "image/png" and type(index) is int and 0 <= index < len(doc["bufferViews"]))
+        view = doc["bufferViews"][index]
+        start, size = view.get("byteOffset", 0), view["byteLength"]
+        require(view["buffer"] == 0 and type(start) is int and type(size) is int and
+                start >= 0 and 33 <= size <= 24*MIB and start + size <= len(binary))
+        signature, chunk, width, height = struct.unpack_from(">8s4x4sII", binary, start)
+        require(signature == b"\x89PNG\r\n\x1a\n" and chunk == b"IHDR" and
+                0 < width <= 4096 and 0 < height <= 4096)
+        pixels += width * height
+    if pixels > limit:
+        raise ValueError(f"Превышен лимит ZQA для {role}: пиксели PNG {pixels}>{limit}")
+
+
+def build(path, limit, role):
     if path.suffix == ".json":
         motion = json.loads(read(path, 24*MIB))
         require(path.name == motion["model"] + ".v2.json")
@@ -203,6 +222,7 @@ def build(path, limit):
             views.append(dict(buffer=0, byteOffset=len(binary), byteLength=len(png)))
             binary.extend(png)
     align(binary)
+    check_image_pixels(doc, binary, role)
     doc["buffers"] = [{"byteLength": len(binary)}]
     head = bytearray(json.dumps(doc, separators=(",", ":"), allow_nan=False).encode())
     require(b'"uri":' not in head and b'"extensions":' not in head)
@@ -228,7 +248,7 @@ def export(data, name, output, map_key=None, agent_key=None):
             for role, src in files.items():
                 start = f.tell()
                 sha = hashlib.sha256()
-                for b in build(src, min((256 if role=="map" else 64)*MIB, CAP-start)):
+                for b in build(src, min((256 if role=="map" else 64)*MIB, CAP-start), role):
                     require(shutil.disk_usage(output.parent).free >= len(b)+128*MIB)
                     f.write(b)
                     sha.update(b)

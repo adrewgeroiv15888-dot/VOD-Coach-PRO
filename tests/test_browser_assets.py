@@ -17,7 +17,7 @@ def fixture(root):
     folder.mkdir(parents=True)
     (cache / ".extraction-complete").write_bytes(b"de_demo")
     (folder / "test.bin").write_bytes(bytes(4))
-    (folder / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (folder / "a.png").write_bytes(png_header(1, 1))
     (folder / "de_demo.gltf").write_text(json.dumps({
         "asset": {"version": "2.0"}, "meshes": [{}], "bufferViews": [],
         "buffers": [{"uri": "test.bin", "byteLength": 4}], "images": [{"uri": "a.png"}]
@@ -69,7 +69,7 @@ def test_local_pov_current_revision_requires_complete_set(tmp_path):
     (target / "arms.glb").touch()
     files = pack.resolve(tmp_path, "de_demo")
     assert files["snip_awp_arms"].parent == target
-    assert json.loads(next(pack.build(files["snip_awp_idle"], 4096))) == [["wpn"], [0]*7]
+    assert json.loads(next(pack.build(files["snip_awp_idle"], 4096, "snip_awp_idle"))) == [["wpn"], [0]*7]
     (base / "snip_awp.current").write_bytes(b"../escape")
     with pytest.raises(ValueError):
         pack.resolve(tmp_path, "de_demo")
@@ -171,3 +171,52 @@ def test_glb_texture_limit_before_publication(tmp_path):
     with pytest.raises(pack.TextureTableLimit, match="textures=513>512"):
         pack.export(data, "de_demo", out)
     assert list(tmp_path.iterdir()) == [data]
+
+
+def png_header(width, height):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", width, height) + bytes(9)
+
+
+@pytest.mark.parametrize("role,cap", [("snip_awp", 48), ("pist_deagle", 56), ("map", 96)])
+def test_pixel_budget_matches_browser(tmp_path, role, cap):
+    root = tmp_path / "data"
+    folder = fixture(root)
+    scene = folder / "de_demo.gltf"
+    doc = json.loads(scene.read_bytes())
+    (folder / "a.png").write_bytes(png_header(4096, 2048))
+    doc["images"] *= cap // 8
+    scene.write_text(json.dumps(doc))
+    assert b"".join(pack.build(scene, 256 << 20, role))
+    (folder / "one.png").write_bytes(png_header(1, 1))
+    doc["images"].append({"uri": "one.png"})
+    scene.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match=f"{role}.*{cap * pack.MIB + 1}>{cap * pack.MIB}"):
+        list(pack.build(scene, 256 << 20, role))
+
+
+def test_embedded_model_pixels_abort_publication(tmp_path):
+    data = tmp_path / "data"
+    fixture(data)
+    base = data / "3d_agents" / ("v4-" + "0"*20)
+    base.mkdir(parents=True)
+    binary = png_header(4096, 4096) + bytes(3)
+    doc = {"asset": {"version": "2.0"}, "meshes": [{}], "buffers": [{"byteLength": len(binary)}],
+           "bufferViews": [{"buffer": 0, "byteLength": 33}],
+           "images": [{"bufferView": 0, "mimeType": "image/png"}] * 4}
+    head = bytearray(json.dumps(doc).encode())
+    pack.align(head, b" ")
+    raw = struct.pack("<4sIII4s", b"glTF", 2, 28 + len(head) + len(binary), len(head), b"JSON")
+    (base / "ct.glb").write_bytes(raw + head + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+    with pytest.raises(ValueError, match="ct.*67108864>50331648"):
+        pack.export(data, "de_demo", tmp_path / "test.zqa")
+    assert list(tmp_path.iterdir()) == [data]
+
+
+@pytest.mark.parametrize("png", [png_header(0, 1), png_header(4097, 1),
+                                 png_header(1, 1)[:32], png_header(1, 1).replace(b"IHDR", b"IDAT")])
+def test_invalid_png_header_never_published(tmp_path, png):
+    root = tmp_path / "data"
+    (fixture(root) / "a.png").write_bytes(png)
+    with pytest.raises(ValueError):
+        pack.export(root, "de_demo", tmp_path / "bad.zqa")
+    assert list(tmp_path.iterdir()) == [root]
