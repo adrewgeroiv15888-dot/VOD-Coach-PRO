@@ -5,9 +5,14 @@ const here=path=>fileURLToPath(new URL(path,import.meta.url));
 const lattice=process.env.ZEQUANT_SYNTHETIC==='2'?JSON.parse(readFileSync(here('../../share/paid/pin.json'),'utf8')):false;
 const stage=!!lattice||process.env.ZEQUANT_SYNTHETIC==='1';
 export default defineConfig({
-  define:{__LATTICE__:JSON.stringify(lattice),__SYNTHETIC__:JSON.stringify(stage)},
-  plugins:lattice?[{name:'synthetic-labels',transformIndexHtml(html){
-    return html.replace('ПРОСМОТР МАТЧА','СИНТЕТИЧЕСКИЙ СТЕНД V2')
+  define:{
+    __AQ_LOGO__:JSON.stringify(lattice?readFileSync(here('../../../../vodcoach/web/Aqviro-logo.png'),'base64'):''),
+    __LATTICE__:JSON.stringify(lattice),__SYNTHETIC__:JSON.stringify(stage)},
+  plugins:lattice?[{name:'synthetic-labels',transformIndexHtml:{order:'pre',handler(html){
+    return html.replace('</head>','<link rel="stylesheet" href="./lattice.css"></head>')
+      .replace('zequant · Просмотр матча','Aqviro · de_lattice')
+      .replace('<strong>zequant</strong>','<strong>Aqviro</strong>')
+      .replace('ПРОСМОТР МАТЧА','СИНТЕТИЧЕСКИЙ СТЕНД V2')
       .replace('позиции по DEM','синтетические позиции')
       .replace('Разрешаю передачу позиций и событий этого матча. По игре участников могут узнать.',
         'Подтверждаю загрузку синтетического теста. Настоящие повторы здесь запрещены.')
@@ -15,7 +20,7 @@ export default defineConfig({
         '24 синтетических раунда. Окна загружаются по мере просмотра.')
       .replace('accept=".zqr"','accept=".zq2"')
       .replace(/В desktop[^<]+/,'Только fixture.zq2 из комплекта стенда.');
-  }}]:[],
+  }}}]:[],
   root:here('.'),publicDir:false,
   resolve:{alias:{'$lib':here('../../src/lib')}},
   build:{outDir:here(lattice?'../../share/paid/dist':stage?'../../share/stage-dist':'../../share/dist'),target:'es2022',emptyOutDir:true}

@@ -1,3 +1,5 @@
+import {mountLattice} from './lattice';
+import {pin} from './paid';
 import {windowPlayer} from './window-player';
 import {validate} from '../../share/validate.mjs';
 import {hudTimeline} from '$lib/replay/hud-clock';
@@ -18,6 +20,7 @@ if(!location.hash){
 }
 const token=location.hash.slice(1);
 history.replaceState(null,'','/');
+if(pin)mountLattice(!!token,pin);
 const el=(id:string)=>document.getElementById(id)!;
 const select=(id:string)=>el(id) as HTMLSelectElement;
 const open=el('open') as HTMLButtonElement;
@@ -43,7 +46,7 @@ async function start(onlyFlat=false){
     for(const id of ['play','mode','player','camera','round','tick']){
       const node=el(id);node.onclick=node.oninput=node.onchange=null;
     }
-    el('flat').hidden=true;el('scene').parentElement?.classList.remove('waiting');
+    el('flat').hidden=true;el('scene').parentElement?.classList.remove('waiting','holding');
     if(scene){
       scene.dispose();scene=undefined;
       const canvas=el('scene');
@@ -100,7 +103,9 @@ async function start(onlyFlat=false){
       camera.value==='free'?null:BigInt(player.value));
     const pause=()=>{playing=false;if(viewer)viewer.playback=false;play.textContent='Играть';cancelAnimationFrame(raf);clock.reset()};
     let waiting=false;
-    function loadingWindow(value:boolean){
+    function loadingWindow(value:boolean,hold=false){
+      // During linear playback keep the last verified frame. Never show it as a sought frame.
+      if(pin)canvas.parentElement!.classList.toggle('holding',value&&hold);
       if(value===waiting)return;
       waiting=value;
       const host=canvas.parentElement!;
@@ -108,7 +113,7 @@ async function start(onlyFlat=false){
       viewer?.setRendering(!waiting&&flat.hidden&&!document.hidden);
     }
     function draw(){
-      if(!ctx||!frames||flat.hidden)return;
+      if(!ctx||!frames||flat.hidden||waiting)return;
       if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
       if(flat.height!==flat.clientHeight)flat.height=flat.clientHeight;
       ctx.clearRect(0,0,flat.width,flat.height);
@@ -127,6 +132,7 @@ async function start(onlyFlat=false){
       }
     }
     el('mode').onclick=()=>{
+      canvas.parentElement!.classList.remove('holding');
       flat.hidden=!flat.hidden;canvas.hidden=!flat.hidden;
       camera.disabled=!flat.hidden;
       el('mode').textContent=flat.hidden?'2D · XY':'3D';
@@ -139,9 +145,11 @@ async function start(onlyFlat=false){
       if(windows&&!windows.contains(n)){
         const request=pending=new AbortController();
         const active=AbortSignal.any([controller.signal,request.signal]);
-        tick=n;slider.value=String(Math.floor(n));
+        const hold=!!pin&&playing&&!waiting&&windows.contains(tick);
+        if(!hold){tick=n;slider.value=String(Math.floor(n))}
+        if(pin&&!hold)el('position').textContent='—';
         el('time').textContent='Загрузка окна…';
-        loadingWindow(true);
+        loadingWindow(true,hold);
         void windows.load(n,active).then(()=>{
           if(active.aborted)return;
           pending=undefined;
@@ -150,7 +158,8 @@ async function start(onlyFlat=false){
           if(playing)raf=requestAnimationFrame(advance);
         }).catch(()=>{
           if(active.aborted)return;
-          pending=undefined;pause();
+          pending=undefined;pause();loadingWindow(true);tick=n;slider.value=String(Math.floor(n));
+          if(pin)el('position').textContent='—';
           el('time').textContent='Окно недоступно. Повторите переход.';
         });
         return false;
@@ -158,6 +167,7 @@ async function start(onlyFlat=false){
       if(windows)loadingWindow(false);
       tick=n;slider.value=String(Math.floor(n));viewer?.setTick(n);draw();
       const c=hud(n).clock;
+      if(pin)el('position').textContent='Тик '+slider.value;
       el('time').textContent=c.label+' '+c.time;
       return true;
     };
@@ -180,7 +190,7 @@ async function start(onlyFlat=false){
       clock.reset(performance.now());playing=true;if(viewer)viewer.playback=true;play.textContent='Пауза';raf=requestAnimationFrame(advance);
     };
     slider.oninput=()=>{pause();seek(Number(slider.value))};
-    player.onchange=camera.onchange=()=>{focus();draw()};rounds.onchange=jump;
+    player.onchange=camera.onchange=()=>{canvas.parentElement!.classList.remove('holding');focus();draw()};rounds.onchange=jump;
     document.onvisibilitychange=()=>{pause();viewer?.setRendering(!waiting&&flat.hidden&&!document.hidden)};
     viewer?.setPlayerSelectHandler(id=>{if(id){player.value=String(id);focus()}});
     jump();focus();viewer?.setRendering(!waiting&&!document.hidden);

@@ -1,6 +1,6 @@
 import {inspect,type Manifest} from '../../share/windows.mjs';
 
-declare const __LATTICE__: false | {root:string;file:string;size:number;index:number;scene:string;sceneBytes:number;count:number};
+declare const __LATTICE__: false | {map:string;frames:number;root:string;file:string;size:number;index:number;scene:string;sceneBytes:number;count:number};
 export const pin=typeof __LATTICE__!=='undefined'&&__LATTICE__;
 
 export async function uploadFixture(file:File,signal:AbortSignal,

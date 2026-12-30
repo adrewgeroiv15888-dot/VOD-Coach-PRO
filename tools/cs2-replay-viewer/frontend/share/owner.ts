@@ -50,7 +50,7 @@ export function owner(){
     const host=get('history');host.replaceChildren();
     for(const row of rows){
       const line=document.createElement('article');
-      line.textContent=row.map+(row.windows?' · v2':'')+' · '+new Date(row.created*1000).toLocaleString()+' · '+(row.size/1048576).toFixed(2)+' МиБ · ';
+      line.textContent=row.map+(row.windows?' · v2':'')+' · '+new Date(row.created*1000).toLocaleString(pin?'ru':undefined)+(pin?' · пакеты без индекса · ':' · ')+(row.size/1048576).toFixed(2)+' МиБ · ';
       const action=(title:string,route:string)=>{
         const b=document.createElement('button');b.textContent=title;
         b.onclick=()=>run(async()=>{
