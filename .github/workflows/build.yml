@@ -150,6 +150,7 @@ jobs:
         run: |
           $home_ = Join-Path $env:RUNNER_TEMP "gui_home"; $env:VODCOACH_HOME = $home_
           $env:VODCOACH_REQUIRE_WEBVIEW = "1"
+          $probePython = (Get-Command python -CommandType Application | Select-Object -First 1).Source
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $proc = Start-Process -FilePath "dist\zequant.exe" -PassThru
           $log = Join-Path $home_ "logs\vodcoach.log"; $url = $null
@@ -163,6 +164,9 @@ jobs:
             $viewer = Invoke-RestMethod ($url + "api/3d-viewer/status"); $viewer | ConvertTo-Json
             # The independent demoparser2 cross-check is optional and intentionally excluded from the release build.
             foreach ($part in "frontend","parser","extractor","icons") { if (-not $viewer.$part) { throw "3D replay package missing: $part" } }
+            # Python drives loopback requests only. The GUI and its CLI inherit the clean PATH.
+            & $probePython -I tools/smoke_portable_assets.py $url
+            if ($LASTEXITCODE -ne 0) { throw "Bundled Source2Viewer cold-cache probe failed" }
             foreach ($art in "covers.webp","mirage.webp") {
               $cover = Invoke-WebRequest ($url + $art) -UseBasicParsing
               if ($cover.StatusCode -ne 200 -or $cover.RawContentLength -lt 1024) { throw "Missing embedded artwork $art" }
