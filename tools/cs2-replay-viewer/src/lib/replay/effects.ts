@@ -21,10 +21,22 @@ export function eventCues(data: ReplayData): AudioCue[] {
     if (kind) cues.push({tick: n.tick, player:n.steamId, kind, x: n.x, y: n.y});
   }
   for (const b of data.bombs) cues.push({tick: b.tick, kind: 'bomb', x: b.x, y: b.y});
+  const flashes = new Map<string, ReplayData['nades'][number]>();
   for (const n of data.nades) {
-    // A projectile record can carry the same tick as the explicit effect.
-    if (n.detonationTick > 0 && n.effectRadius > 0 && ['smoke','hegrenade','flashbang'].includes(n.nadeType))
-      cues.push({tick:n.detonationTick, kind:'nade', effect:n.nadeType, x:n.endX, y:n.endY});
+    // Projectile destruction also has a radius and may be recorded seconds after
+    // the actual explosion. Only standalone effect records can trigger a cue.
+    if (n.trajectory?.length || n.trajectory3d?.length || !(n.detonationTick > 0 && n.effectRadius > 0) ||
+        !['smoke','hegrenade','flashbang'].includes(n.nadeType)) continue;
+    if (n.nadeType === 'flashbang' && n.throwerSteamId) {
+      // The same flash can arrive twice, once rounded to the 1/32-unit grid.
+      // Keep distinct players, positions and ticks, even in the same frame.
+      const key = n.throwerSteamId + ':' + n.detonationTick;
+      const prev = flashes.get(key);
+      if (prev && Math.max(Math.abs(n.endX-prev.endX), Math.abs(n.endY-prev.endY),
+                           Math.abs(n.endZ-prev.endZ)) <= 1/64) continue;
+      flashes.set(key,n);
+    }
+    cues.push({tick:n.detonationTick, kind:'nade', effect:n.nadeType, x:n.endX, y:n.endY});
   }
   return cues.sort((a,b) => a.tick - b.tick);
 }

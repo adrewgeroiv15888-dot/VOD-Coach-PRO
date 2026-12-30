@@ -66,3 +66,19 @@ test('mute and replay switch invalidate in-flight decode, seek and pause consume
   assert.equal(resetSoundCursor(true,true,100,103,64),false);
   assert.equal(firstCueAfter([{tick:101},{tick:103},{tick:104}],103),2);
 });
+
+test('projectile teardown is silent and quantized flash copies play once per source and tick',()=>{
+  const flash={tick:80,detonationTick:80,fadeTick:83,throwerSteamId:1n,nadeType:'flashbang',
+    effectRadius:400,endX:-12.61,endY:8.01,endZ:-3.01,trajectory:[],trajectory3d:[]};
+  const rounded={...flash,endX:-12.625,endY:8,endZ:-3};
+  const he={...flash,nadeType:'hegrenade',effectRadius:250};
+  const nades=[flash,rounded,{...rounded,trajectory:[{}]},he,
+    {...he,tick:400,detonationTick:400,trajectory3d:[{}]},
+    {...flash,throwerSteamId:2n},{...flash,endZ:4},
+    {...flash,tick:81,detonationTick:81},{...flash,nadeType:'smoke',trajectory:[{}]}];
+  const cues=eventCues({noises:[],bombs:[],nades});
+  assert.deepEqual(cues.map(c=>[c.tick,c.effect]),[
+    [80,'flashbang'],[80,'hegrenade'],[80,'flashbang'],[80,'flashbang'],[81,'flashbang']]);
+  assert.equal(firstCueAfter(cues,80),4);
+  assert.equal(firstCueAfter(cues,79),0);
+});
