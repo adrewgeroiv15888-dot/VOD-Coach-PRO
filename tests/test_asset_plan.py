@@ -123,6 +123,10 @@ def test_auto_steam_plan_pins_agents_without_export(tmp_path, monkeypatch):
     with TestClient(create_app(Store(tmp_path / "db"))) as c:
         plan = c.post("/api/3d-viewer/asset-plan", json=dict(req, weapons=["AWP"], effects=[]))
         identity = plan.json()["identity"]
+        # A bad explicit path must not silently select the valid auto-detected library.
+        wrong = dict(req, game_path=str(tmp_path / "unrelated"))
+        bad = c.post("/api/3d-viewer/map?status_only=true", json=wrong)
+        assert bad.status_code == 404 and bad.headers["X-Map-Error"] == "game-path"
         pak = root / "game/csgo/pak01_dir.vpk"
         assert identity == export_cache_key(pak)
         pak.write_bytes(b"changed installation")

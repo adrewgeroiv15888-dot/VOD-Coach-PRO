@@ -24,6 +24,8 @@ type Post = <T>(url:string, body:unknown, signal:AbortSignal)=>Promise<T>;
 const states = {ready:'В кэше',partial:'Частично',invalid:'Ошибка кэша',missing:'Нет в кэше',
   unknown:'Не проверено',unsupported:'Не поддерживается'};
 const limit=6;
+// Never copy arbitrary DEM labels or server details into the inline readout.
+const sounds=new Set('step hegrenade flashbang m4a1 m4a1s m4a4 usps usp ak47 awp glock galilar deagle mp9 mac10 aug famas ssg08 p250 tec9 mp7 scar20 mag7 xm1014 negev fiveseven elite'.split(' '));
 
 export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void) {
   const list=doc.getElementById('plan-list')!;
@@ -61,7 +63,17 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
       : 'Позиции: '+entries.length+' · выберите до '+limit;
     for(const e of entries)e.check.disabled=!e.item.selectable||!identity||(!e.check.checked&&choices.length>=limit);
   }
-  let check='не проверен', lastRun='не запускалась';
+  let check='не проверен', lastRun='не запускалась', progress='';
+  const quickItem=(e:Entry)=>e.item.kind==='effect'||e.item.key==='awp'||e.item.key==='desert eagle';
+  function brief(){
+    const effects=entries.filter(e=>e.item.kind==='effect');
+    const gun=(key:string)=>entries.find(e=>e.item.kind==='pov'&&e.item.key===key)?.item.status;
+    return {identified:!!identity,check,progress,lastRun,stopping:!!progress&&stopping,
+      awp:gun('awp'),deagle:gun('desert eagle'),
+      wav:effects.filter(e=>e.item.status==='ready').length,
+      unsupported:effects.filter(e=>['unknown','unsupported'].includes(e.item.status)).length,
+      needsQuick:entries.some(e=>quickItem(e)&&e.item.selectable&&e.item.status!=='ready')};
+  }
   function snapshot(){
     const cache=(kind:Resource['kind'])=>entries.filter(e=>e.item.kind===kind&&e.item.status==='ready').length;
     const gun=(key:string)=>states[entries.find(e=>e.item.kind==='pov'&&e.item.key===key)?.item.status??'unknown'];
@@ -70,6 +82,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
   }
   function reset(newReplay=true){
     if(newReplay)lastRun='не запускалась';
+    progress='';
     check='не проверен';
     generation++;
     entries=[]; identity=null;
@@ -119,10 +132,10 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
   };
   async function run(body:object, signal:AbortSignal, automatic:boolean|'quick'=false, agents?:(key:string)=>Promise<void>){
     // Scope only server-canonical entries already observed in this replay.
-    const inScope=(e:Entry)=>automatic!=='quick'||e.item.kind==='effect'||
-      e.item.key==='awp'||e.item.key==='desert eagle';
+    const inScope=(e:Entry)=>automatic!=='quick'||quickItem(e);
     const id=generation, key=identity, tasks=automatic
-      ? entries.filter(e=>inScope(e) && e.item.selectable && ['missing','partial'].includes(e.item.status))
+      ? entries.filter(e=>inScope(e) && e.item.selectable &&
+        (['missing','partial'].includes(e.item.status)||(automatic==='quick'&&e.item.status==='invalid')))
       : selected();
     if(!key){
       lastRun='нет ревизии';
@@ -144,7 +157,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     const stale=()=>signal.aborted||id!==generation;
     try {
       if(automatic && agents && !stale()){
-        summary.textContent='Подготовка агентов CT/T…';
+        progress=summary.textContent='Подготовка агентов CT/T…';
         try { await agents(key); }
         catch(error){
           failures.add('CT/T '+failureCode(error));
@@ -156,7 +169,10 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
       for(const e of tasks){
         if(stale()||stopping)break;
         const {item}=e;
-        summary.textContent=(++position)+' / '+tasks.length+' · '+e.label;
+        const label=item.kind==='effect'?(sounds.has(item.key)?'WAV · '+item.key:'WAV'):
+          item.key==='awp'?'AWP':item.key==='desert eagle'?'Deagle':'POV';
+        progress=(++position)+' / '+tasks.length+' · '+label;
+        summary.textContent=position+' / '+tasks.length+' · '+e.label;
         e.text.textContent='Подготовка…';
         try{
           const endpoint=item.kind==='pov'?'viewmodel':'effect';
@@ -181,9 +197,11 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
       }
     } finally {
       if(!stale()){
+        progress='';
         if(!identity)check='обновите план';
         lastRun=(automatic==='quick'?'быстрая':automatic?'полная':'ручная')+
-          (stopping?' остановлена':' завершена')+' · POV/WAV '+done+'/'+tasks.length+
+          (stopping?' остановлена':failed?' частично':' завершена')+
+          (tasks.length?' · POV/WAV '+done+'/'+tasks.length:' · без задач POV/WAV')+
           (failures.size?' · '+[...failures].slice(0,6).join(', '):'');
         stop.hidden=true;
         preview();
@@ -195,5 +213,5 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     }
     return {sound:!stale()&&!!identity&&sound};
   }
-  return {reset,refresh,run,snapshot};
+  return {reset,refresh,run,snapshot,brief};
 }

@@ -295,11 +295,21 @@ def export_cache_key(asset: Path) -> str:
 
 
 def installed_map_root(name: str, game_path: str, saved: str) -> Path | None:
-    candidates = [Path(p).expanduser() for p in (game_path, saved) if p and p.strip()]
-    for root in candidates + steam_cs2_candidates():
-        folder = root.resolve() / "game" / "csgo"
+    # An explicit installation pins the source. Never substitute another Steam library.
+    if game_path:
+        if not game_path.strip() or game_path.startswith(("//", "\\\\")):
+            return None
+        candidates = [Path(game_path)]
+    else:
+        candidates = ([Path(saved)] if saved and saved.strip() else []) + steam_cs2_candidates()
+    for root in candidates:
+        try:
+            root = root.expanduser().resolve()
+        except (ValueError, RuntimeError, OSError):
+            continue
+        folder = root / "game" / "csgo"
         if (folder / "maps" / f"{name}.vpk").is_file() and (folder / "gameinfo.gi").is_file():
-            return root.resolve()
+            return root
     return None
 
 

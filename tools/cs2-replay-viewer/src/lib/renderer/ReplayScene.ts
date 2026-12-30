@@ -313,12 +313,17 @@ export class ReplayScene {
     this.resize();
   }
 
-  portableModels() {
+  modelState() {
     let bound=0, fallback=0;
     for (const v of this.playerVisuals.values()) {
       if(v.body.visible) v.agentModel ? bound++ : fallback++;
     }
-    return 'CT/T загружены '+[3,2].map(side=>this.agentTemplates.has(side)?'да':'нет').join('/')+
+    return {ct:this.agentTemplates.has(3),t:this.agentTemplates.has(2),bound,fallback};
+  }
+
+  portableModels() {
+    const {ct,t,bound,fallback}=this.modelState();
+    return 'CT/T загружены '+[ct,t].map(ok=>ok?'да':'нет').join('/')+
       ' · модели/фигуры в кадре '+bound+'/'+fallback+' · POV '+this.viewModel.portableStatus();
   }
 

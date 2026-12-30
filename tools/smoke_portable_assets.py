@@ -13,6 +13,20 @@ import zlib
 from pathlib import Path
 
 
+# Synthetic VPK names only. Each allowed entry references the same generated silence.
+SAMPLES = {
+    "step": "player/footsteps/concrete1",
+    "glock": "weapons/glock18/glock_02",
+    "galilar": "weapons/galilar/galil_01",
+    "usp": "weapons/usp/usp_unsilenced_02",
+    "usps": "weapons/usp/usp_03",
+    "m4a1": "weapons/m4a1/m4a1_04",
+    "m4a4": "weapons/m4a1/m4a1_02",
+    "m4a1s": "weapons/m4a1/m4a1_silencer_01",
+    "hegrenade": "weapons/hegrenade/hegrenade_detonate_02",
+}
+
+
 def make_game(root):
     game = root / "game/csgo"
     (game / "maps").mkdir(parents=True)
@@ -27,8 +41,17 @@ def make_game(root):
     # The first Glock entry is a decoy with no sound. Only Single (02) is valid.
     entry = struct.pack("<IHHIIH", zlib.crc32(resource), 0, 1, 0, len(resource), 65535)
     decoy = struct.pack("<IHHIIH", zlib.crc32(b"x"), 0, 1, len(resource), 1, 65535)
-    tree = (b"vsnd_c\0sounds/player/footsteps\0concrete1\0" + entry + b"\0"
-            + b"sounds/weapons/glock18\0glock_01\0" + decoy + b"glock_02\0" + entry + bytes(3))
+    folders = {"weapons/glock18": {"glock_01": decoy}}
+    for path in SAMPLES.values():
+        folder, name = path.rsplit("/", 1)
+        folders.setdefault(folder, {})[name] = entry
+    tree = bytearray(b"vsnd_c\0")
+    for folder, names in folders.items():
+        tree.extend(f"sounds/{folder}\0".encode())
+        for name, record in names.items():
+            tree.extend(name.encode() + b"\0" + record)
+        tree.append(0)
+    tree.extend(bytes(2))
     (game / "pak01_dir.vpk").write_bytes(struct.pack("<7I", 0x55AA1234, 2, len(tree), 0, 0, 0, 0) + tree)
     part = game / "pak01_001.vpk"
     part.write_bytes(resource + b"x")
@@ -72,11 +95,11 @@ def smoke(url, root):
     inventory = post("viewmodel?inspect_only=true", weapon="awp", **job)
     assert not inventory["cached"] and inventory["source"]["idle"] == "не найден"
     post("effect", 422, weapon="ak47", **job)
-    assert post("effect", weapon="step", **job)["status"] == "ready"
-    assert post("effect", weapon="glock", **job)["status"] == "ready"
+    for key in SAMPLES:
+        assert post("effect", weapon=key, **job)["status"] == "ready", key
     post("effect", 400, weapon="smoke", **job)
-    cached = post("effects/cache", keys=["step", "glock", "smoke"])
-    assert cached["smoke"] == "unsupported" and cached["glock"] == cached["step"]
+    cached = post("effects/cache", keys=[*SAMPLES, "smoke"])
+    assert cached["smoke"] == "unsupported" and all(cached[k] == cached["step"] for k in SAMPLES)
     with wave.open(io.BytesIO(base64.b64decode(cached["step"]["pcm"], validate=True))) as wav:
         assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()) == (44100, 1, 2, 4410)
         assert wav.readframes(4410) == pcm
@@ -84,7 +107,7 @@ def smoke(url, root):
     part.unlink()
     post("effect", 409, weapon="step", **job)
     assert post("effects/cache", keys=["step"])["step"] == "missing"
-    print("Portable cold cache OK: split VPK -> 4410 silent PCM frames (step + Glock 02), missing assets and stale identity rejected")
+    print("Portable cold cache OK: split VPK -> 4410 silent PCM frames (step + 8 groups including Glock 02), missing assets and stale identity rejected")
 
 
 if __name__ == "__main__":

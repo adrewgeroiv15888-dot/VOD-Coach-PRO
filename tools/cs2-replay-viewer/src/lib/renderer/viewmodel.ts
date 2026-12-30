@@ -114,6 +114,10 @@ export class ViewModel {
     this.rig = this.previous = undefined;
   }
 
+  missingQuickRig() {
+    return !this.rig && !this.pending && /^(awp|desert eagle|deagle)$/i.test(this.wanted);
+  }
+
   retryMissing() {
     if (this.wanted && !this.rig && !this.pending) this.retry(this.wanted);
   }

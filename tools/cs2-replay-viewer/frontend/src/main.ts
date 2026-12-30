@@ -539,6 +539,8 @@ async function loadReplay(demoPath: string, matchId = '') {
   paintHudClock(hudClock,hudPhase,scene.hudAt(0).clock);
   $('hud-round').textContent = 'ROUND —';
   plan.reset();
+  prepareBar.hidden=true;
+  prepareError='';
   agentSource='не проверен';
   $('asset-hint').textContent='';
   playbackSample.reset();
@@ -785,11 +787,15 @@ async function loadReplay(demoPath: string, matchId = '') {
     status.textContent = assetStatus;
     controls.disabled = false;
     showAssets();
-    if(graphics.open)refreshPlan();
+    prepareBar.hidden=false;
+    refreshPlan(); // Read-only inventory. Extraction always requires a button press.
+    paintPreparation();
     renderModeButton.disabled = false;
   } catch (error) {
     if (lifetime.aborted) return;
-    showError(error instanceof Error ? error.message : String(error));
+    showError(error instanceof MissingGamePath
+      ? 'Steam → CS2 → Управление → Просмотреть локальные файлы. Выберите папку Counter-Strike Global Offensive с game/csgo/maps и game/csgo/gameinfo.gi.'
+      : error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -953,8 +959,15 @@ function localAction(id: string, title: string, task: (signal:AbortSignal) => Pr
   $(id).onclick = () => {
     if (controls.disabled) return;
     const signal=actions.signal;
-    return actions.run(title,task,text=>assetInfo.textContent=text,busy=>controls.disabled=busy).then(()=>{
-      if(!signal.aborted && (id==='asset-pov'||id==='asset-sound') && graphics.open)refreshPlan();
+    prepareError='';
+    return actions.run(title,async signal=>{
+      try{return await task(signal)}
+      catch(error){if(!signal.aborted)prepareError=failureCode(error);throw error}
+    },text=>assetInfo.textContent=text,busy=>{
+      controls.disabled=busy;
+      paintPreparation();
+    }).then(()=>{
+      if(!signal.aborted && (id==='asset-pov'||id==='asset-sound'))refreshPlan();
     });
   };
 }
@@ -1014,10 +1027,10 @@ const graphics = $('graphics-panel') as HTMLDialogElement;
 const plan = assetPanel(document,postJson,w=>scene.viewModel.retry(w));
 let planCheck:Promise<void>|undefined;
 function refreshPlan(){
-  if(!replay||controls.disabled)return;
+  if(!replay||controls.disabled||planCheck)return;
   const check=readPlan(actions.signal);
   planCheck=check;
-  return check.finally(()=>{if(planCheck===check)planCheck=undefined});
+  return check.finally(()=>{if(planCheck===check){planCheck=undefined;paintPreparation()}});
 }
 function readPlan(signal:AbortSignal){
   assetChoices();
@@ -1041,6 +1054,8 @@ function prepareReplay(scope:true|'quick') {
     await (planCheck??readPlan(signal));
     signal.throwIfAborted();
     await plan.run(body,signal,scope,async identity=>{
+      const models=scene.modelState();
+      if(scope==='quick' && models.ct && models.t && !models.fallback)return;
       agentSource='подготовка';
       try { agents=await prepareAgents(signal,identity); }
       catch(error){
@@ -1057,6 +1072,50 @@ function prepareReplay(scope:true|'quick') {
 }
 localAction('plan-auto','Подготовка CS2',prepareReplay(true));
 localAction('plan-quick','Быстрый тест',prepareReplay('quick'));
+
+const prepareBar=$('prepare-bar'), prepareButton=$<HTMLButtonElement>('prepare-inline');
+const prepareStop=$<HTMLButtonElement>('prepare-stop');
+let prepareError='';
+prepareButton.onclick=()=>{
+  if(controls.disabled||planCheck)return;
+  if(!plan.brief().identified){refreshPlan();paintPreparation();return}
+  $('plan-quick').click();
+};
+prepareStop.onclick=()=>{$('plan-stop').click();paintPreparation()};
+
+function paintPreparation(){
+  if(prepareBar.hidden||document.hidden)return;
+  const p=plan.brief(), m=scene.modelState();
+  const ready=m.ct&&m.t&&!m.fallback;
+  const active=scene.viewModel.portableStatus();
+  const retryPov=scene.viewModel.missingQuickRig();
+  const busy=controls.disabled;
+  const cache=(v:typeof p.awp)=>!v?'—':v==='ready'?'есть':v==='partial'?'частично':v==='invalid'?'ошибка':'нет';
+  const text=(id:string,value:string)=>{const node=$(id);if(node.textContent!==value)node.textContent=value};
+  const sound=audioEnabled?(audio?.state==='running'?'вкл':'пауза'):'выкл';
+  const report=p.lastRun==='не запускалась'?'':p.lastRun;
+  text('prepare-state',[
+    ready?'CT/T загружены':('CT '+(m.ct?'есть':'нет')+' · T '+(m.t?'есть':'нет')+' · фигур в кадре '+m.fallback+' · API '+agentSource),
+    'POV '+active,'Звук '+sound+' · WAV в кэше '+(p.identified?p.wav:'—')+' · декодировано '+(cachedEffects.samples.size+samples.size)
+  ].join('   /   '));
+  text('prepare-detail',p.identified?
+    'Кэш POV · AWP '+cache(p.awp)+' · Deagle '+cache(p.deagle)+' · без образца '+p.unsupported+
+    '   /   Другие модели → Графика → полный план':
+    p.check==='проверка'?'Проверяю локальный кэш…':
+    p.check+' · Steam → CS2 → Управление → Просмотреть локальные файлы. Проверьте game/csgo/pak01_dir.vpk и откройте 3D заново.');
+  text('prepare-progress',busy?(p.stopping?'Остановка после текущей позиции…':p.progress||'Проверяю ресурсы…'):
+    [report&&'Очередь '+report,prepareError].filter(Boolean).join(' · ')||
+      (p.identified&&(!ready||p.needsQuick)?'CT/T, AWP, Deagle и эффекты из установленной CS2 · только на этом ПК':''));
+  prepareStop.hidden=!p.progress;
+  prepareStop.disabled=p.stopping;
+  prepareButton.hidden=!!p.progress||(p.identified&&ready&&!p.needsQuick&&!retryPov&&!prepareError);
+  prepareButton.disabled=busy||!!planCheck;
+  text('prepare-inline',!p.identified?'Проверить кэш CS2':report?'Повторить подготовку':'Подготовить модели и звуки CS2');
+}
+// Sample live scene state without touching the playback clock or queue.
+const prepareTimer=setInterval(paintPreparation,500);
+window.addEventListener('pagehide',event=>{if(!event.persisted)clearInterval(prepareTimer)});
+
 localAction('plan-start','Подготовка очереди',async signal=>{
   const result=await plan.run(assetBody(),signal);
   signal.throwIfAborted();

@@ -104,6 +104,14 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
 .hud-player[aria-pressed=true]{background:#35271f;outline:1px solid var(--t);color:white}
 .ct .hud-score{color:var(--ct)}.t .hud-score,label[for=tick]{color:var(--t)}
 #tick{accent-color:var(--accent);padding:0;min-width:0}
+#prepare-bar:not([hidden]){grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;
+  gap:10px;padding:7px 11px;border-left:3px solid #ff782e;border-radius:4px;background:#202630;
+  font-size:12px;line-height:1.35;overflow-wrap:anywhere;color:#c8d3e0}
+#prepare-state{color:#fff;font-size:13px}
+#prepare-progress{color:#ffbb79}
+#prepare-bar button{flex:none;max-width:40%;background:#ff782e;color:#11151a;border:0;font-size:13px;font-weight:750}
+#prepare-bar button:hover{background:#ffaa55}
+#prepare-bar button:disabled{opacity:.65;cursor:wait}
 #status{grid-column:1/-1;max-height:3em;overflow:auto;overflow-wrap:anywhere;font-size:12px}
 @media(min-width:721px){.bottom{grid-template-columns:auto minmax(0,1fr)}}
 .hud-side.ct{border-top:2px solid var(--ct);background:linear-gradient(90deg,#203957,#141d28)}
@@ -152,6 +160,12 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
       <div class="loading" id="loading">Загружаю демку и 3D-карту…</div>
     </div>
     <div class="bottom">
+      <section id="prepare-bar" hidden aria-label="Локальные ресурсы CS2">
+        <div><strong id="prepare-state"></strong><div id="prepare-detail"></div>
+          <div id="prepare-progress" role="status"></div></div>
+        <button id="prepare-inline" disabled>Подготовить модели и звуки CS2</button>
+        <button id="prepare-stop" hidden>Остановить после текущей позиции</button>
+      </section>
       <div class="transport">
         <button id="return2d" hidden>← 2D</button><button id="play">▶</button>
         <button id="back">−1с</button>

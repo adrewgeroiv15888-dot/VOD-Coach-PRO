@@ -156,7 +156,14 @@ test('quick test requests only observed core POV and effects, then full plan can
   const ui=setup(success);
   await ui.refresh(['ak-47','awp','desert eagle','step','p250']);
   const agents=[];
-  await ui.panel.run({},ui.actions.signal,'quick',async key=>agents.push(key));
+  assert.equal(ui.panel.brief().needsQuick,true);
+  await ui.panel.run({},ui.actions.signal,'quick',async key=>{
+    assert.match(ui.panel.brief().progress,/CT\/T/);
+    agents.push(key);
+  });
+  assert.equal(ui.panel.brief().progress,'');
+  assert.equal(ui.panel.brief().needsQuick,false);
+  assert.equal(ui.panel.brief().wav,1);
   assert.deepEqual(agents,['v4-A']);
   assert.deepEqual(ui.calls.map(c=>c.weapon),['awp','desert eagle','step']);
   assert.ok(ui.calls.every(c=>c.identity==='v4-A'&&c.extract));
@@ -208,6 +215,7 @@ test('portable report preserves previous failure across reopening without echoin
   await ui.panel.run({},ui.actions.signal,'quick',async()=>{throw Error(secret)});
   await ui.refresh(['step',secret]);
   assert.match(ui.panel.snapshot(),/CT\/T сбой, WAV 422 нет VSND/);
+  assert.doesNotMatch(JSON.stringify(ui.panel.brief()),/private|Player_123|dem/);
   assert.doesNotMatch(ui.panel.snapshot(),/private|Player_123|dem/);
   ui.panel.reset();
   assert.doesNotMatch(ui.panel.snapshot(),/422/);

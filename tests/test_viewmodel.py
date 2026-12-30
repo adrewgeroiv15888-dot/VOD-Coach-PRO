@@ -482,6 +482,7 @@ def test_m4a1_old_cache_requires_opt_in_rebuild_without_replacing_m4a4(tmp_path,
 def test_weapon_event_filters_and_untrusted_legacy_cache(tmp_path, key, folder, stem, variants):
     import re
     import wave
+    import zlib
     from subprocess import CompletedProcess
 
     from vodcoach import viewmodel as vm
@@ -509,11 +510,18 @@ def test_weapon_event_filters_and_untrusted_legacy_cache(tmp_path, key, folder, 
     if key in ("usp", "usps"):
         wrong.append("usp/usp_01" if key == "usp" else "usp/usp_unsilenced_01")
 
+    # Match Source2Viewer's ten hexadecimal CRC digits and decimal byte count.
+    dummy = bytes(4096)
+    suffix = f"CRC:{zlib.crc32(dummy):010x} size:{len(dummy)}"
+
     def list_only(args, **kwargs):
         assert "-l" in args and args[-1] == prefix
-        rows = [f"sounds/weapons/{path}.vsnd_c CRC:01 size:10" for path in wrong]
+        rows = [f"sounds/weapons/{path}.vsnd_c {suffix}" for path in wrong]
         return CompletedProcess(args, 0, "\n".join(rows), "")
 
+    parsed = vm.vpk_entries(tmp_path / "cli", tmp_path / "pak01_dir.vpk", [prefix], list_only)
+    assert parsed == {f"sounds/weapons/{path}.vsnd_c": len(dummy) for path in wrong if ".." not in path}
+    assert any(name.startswith(prefix) for name in parsed)
     with pytest.raises(ValueError, match="VSND"):
         vm.sound_sample(key, tmp_path / "pak01_dir.vpk", cache, tmp_path / "cli", list_only)
     assert not (cache / vm.effect_filename(key)).exists()
