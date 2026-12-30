@@ -279,11 +279,23 @@ def rigid_props(doc, binary):
     return len(moved)
 
 
+# Populate only after a fixed release passes audit and the real codec regression.
+REVIEWED_PILLOW = frozenset()
+
+
 def shrink_png(data, size, color):
+    from importlib.metadata import PackageNotFoundError, version
+
+    error = "Уменьшение PNG недоступно: нет проверенной версии Pillow (CVE-2026-137940)."
     try:
-        from PIL import Image
-    except ImportError as exc:
-        raise ValueError("Для уменьшения PNG установите Pillow") from exc
+        installed = version("Pillow")
+        if installed not in REVIEWED_PILLOW:
+            raise ValueError(error)
+        from PIL import Image, __version__
+        if __version__ != installed:
+            raise ValueError(error)
+    except (PackageNotFoundError, ImportError) as exc:
+        raise ValueError(error) from exc
     import io
     with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
         require(image.mode in ("RGB", "RGBA", "L", "LA") and not image.is_animated and
@@ -374,8 +386,8 @@ def compact_images(path, doc, role, budget):
         sizes[png] = max(1, int(w*scale)), max(1, int(h*scale))
         pixels -= w*h - math.prod(sizes[png])
     changed = {p for p in sizes if sizes[p] != dims[p]}
-    print(f"{role}: PNG {len(images)} -> {len(used)}, pixels={pixels}, resized={len(changed)}, "
-          f"color_resized={len(changed & colors)}, normal_slots_removed={dropped}")
+    print(f"{role}: PNG {len(images)} -> {len(used)}, pixels={pixels}, resize_planned={len(changed)}, "
+          f"color_resize_planned={len(changed & colors)}, normal_slots_removed={dropped}")
     doc["images"] = [{} for _ in used]
     for png in used:
         yield shrink_png(png, sizes[png], png in colors) if png in changed else png
@@ -494,7 +506,7 @@ if __name__ == "__main__":
     cli.add_argument("--map-key")
     cli.add_argument("--agent-key")
     cli.add_argument("--personal-use", required=True, action="store_true")
-    cli.add_argument("--compact", action="store_true", help="VRF PNG: уменьшить текстуры, при нехватке слотов убрать часть карт нормалей")
+    cli.add_argument("--compact", action="store_true", help="VRF PNG: дедупликация, возможна потеря карт нормалей. Уменьшение PNG временно недоступно")
     args = cli.parse_args()
     try:
         export(args.data.absolute(), args.map, args.out.absolute(), args.map_key, args.agent_key, args.compact)

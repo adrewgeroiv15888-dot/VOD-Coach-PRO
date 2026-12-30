@@ -275,19 +275,91 @@ def test_compact_rejects_unsafe_even_unused(tmp_path, bad):
         list(pack.build(path, 256 << 20, "map", 96 << 20))
 
 
-def test_compact_downscale_keeps_alpha_and_source(tmp_path):
+def rgba_png(width, height):
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    rows = (b"\0" + bytes((10, 30, 70, 128)) * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+@pytest.mark.parametrize("budget,expected", [(32, (8, 4)), (31, (7, 3)), (8, (4, 2))])
+def test_compact_downscale_contract_keeps_alpha_and_source(tmp_path, monkeypatch, budget, expected):
+    """Exercise sizing and GLB packaging with a known uniform PNG, independent of the codec."""
+    import zlib
+
+    scene, doc = compact_doc(fixture(tmp_path))
+    scene.write_text(json.dumps(doc))
+    png = scene.parent / "a.png"
+    original = rgba_png(8, 4)
+    png.write_bytes(original)
+    calls = []
+
+    def uniform_resize(data, size, color):
+        assert data == original and color and size == expected
+        calls.append(size)
+        return rgba_png(*size)
+
+    monkeypatch.setattr(pack, "shrink_png", uniform_resize)
+    parts = list(pack.build(scene, 64 << 20, "snip_awp", budget))
+    assert calls == ([] if budget == 32 else [expected])
+    model = json.loads(parts[1])
+    view = model["bufferViews"][model["images"][0]["bufferView"]]
+    offset = view["byteOffset"]
+    payload = bytes(parts[-1][offset:offset + view["byteLength"]])
+    assert payload == rgba_png(*expected)
+    assert struct.unpack_from(">IIBB", payload, 16) == (*expected, 8, 6)
+    rows = zlib.decompress(payload[41:-16])  # single IDAT, filter byte 0 on each row
+    width, height = expected
+    stride = 1 + 4*width
+    assert len(rows) == height*stride
+    for i in range(0, len(rows), stride):
+        assert rows[i+4:i+stride:4] == bytes([128]) * width
+    assert png.read_bytes() == original
+
+
+def test_compact_codec_policy_and_real_alpha():
+    import io
+
+    original = rgba_png(8, 4)
+    if not pack.REVIEWED_PILLOW:
+        with pytest.raises(ValueError, match="CVE-2026-137940"):
+            pack.shrink_png(original, (4, 2), True)
+        return
+    # Enabling an audited release also requires the real codec in the test environment.
+    result = pack.shrink_png(original, (4, 2), True)
     from PIL import Image
 
-    path, doc = compact_doc(fixture(tmp_path))
-    path.write_text(json.dumps(doc))
-    png = path.parent / "a.png"
-    Image.new("RGBA", (8, 4), (10, 30, 70, 128)).save(png)
-    original = png.read_bytes()
-    parts = list(pack.build(path, 64 << 20, "snip_awp", 8))
-    import io
-    with Image.open(io.BytesIO(parts[-1][4:])) as result:
-        assert result.size == (4, 2) and result.getpixel((0, 0))[3] == 128
-    assert png.read_bytes() == original
+    with Image.open(io.BytesIO(result)) as image:
+        assert image.size == (4, 2) and image.getchannel("A").getextrema() == (128, 128)
+
+
+@pytest.mark.parametrize("version", ["13.0.0", "99.0.0"])
+def test_compact_unreviewed_codec_aborts_before_publication(tmp_path, monkeypatch, version):
+    import importlib.metadata
+
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: version)
+    root = tmp_path / "data"
+    scene, doc = compact_doc(fixture(root))
+    # Seven distinct 4096² headers exceed the map pixel budget. No decoder should run.
+    for i in range(7):
+        uri = f"{i}.png"
+        (scene.parent / uri).write_bytes(png_header(4096, 4096) + bytes([i]))
+        if i == 0:
+            doc["images"][0]["uri"] = uri
+        else:
+            doc["images"].append({"uri": uri})
+            doc["textures"].append({"source": i})
+            doc["materials"].append({"pbrMetallicRoughness": {"baseColorTexture": {"index": i}}})
+    scene.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="CVE-2026-137940"):
+        pack.export(root, "de_demo", tmp_path / "bad.zqa", compact=True)
+    assert list(tmp_path.iterdir()) == [root]
+    assert json.loads(scene.read_bytes()) == doc
 
 
 @pytest.mark.parametrize("invalid", ["weights", "shared", "unreachable", "animated", "different", "equivalent", None])

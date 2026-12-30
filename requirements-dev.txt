@@ -5,6 +5,3 @@ pyinstaller
 
 httpx2>=2.18.1
 ruff>=0.11.0
-
-# Compact exporter PNG regression tests only
-Pillow>=12.2.0
