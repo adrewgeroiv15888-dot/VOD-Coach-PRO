@@ -12,6 +12,7 @@ import { voiceSession } from '$lib/replay/voice-session';
 import { replayBody } from '$lib/replay/replay-body';
 import { matchClock, paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
+import { deathDisplayFrames } from './death-timing';
 import { hudFrameAt, radarFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
 import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
@@ -141,6 +142,7 @@ let sightVisible = false;
 let activeDemoPath = '';
 let lastHudUpdate = 0;
 let framesByPlayer = new Map<bigint, PlayerFrame[]>();
+let displayFrames = framesByPlayer;
 const playerNames = new Map<bigint, string>();
 
 function escapeHtml(value: unknown): string {
@@ -193,7 +195,7 @@ function updateBroadcastHud(force = false) {
   if (!force && activeRound === round.roundNumber && currentTick <= Number(tickInput.max)
       && now - lastHudUpdate < 80) {
     if(selectedPlayer && $('pov').classList.contains('active') && !$('pov-game').hidden){
-      const sample=(id:bigint)=>radarFrameAt(framesByPlayer.get(id)??[],currentTick,round.startTick,round.endTick,tickRate);
+      const sample=(id:bigint)=>radarFrameAt(displayFrames.get(id)??[],currentTick,round.startTick,round.endTick,tickRate);
       const focus=sample(selectedPlayer);
       if(focus?.isAlive)paintRadar(replay.header?.mapName??'',focus,replay.players.map(p=>sample(p.steamId)),
         playerNames.get(selectedPlayer),()=>updateBroadcastHud(true));
@@ -210,7 +212,7 @@ function updateBroadcastHud(force = false) {
   tickInput.value=String(Math.floor(currentTick));
   $('round-time').textContent=(clip?'Эпизод · событие '+roundTime(clip.event-clip.start)+' · ':'')+roundTime(currentTick-Number(tickInput.min))+' / '+roundTime(Number(tickInput.max)-Number(tickInput.min));
   const hudFrames = new Map(replay.players.map(player => [
-    player.steamId, radarFrameAt(framesByPlayer.get(player.steamId) ?? [], currentTick, round.startTick, round.endTick, tickRate)
+    player.steamId, radarFrameAt(displayFrames.get(player.steamId) ?? [], currentTick, round.startTick, round.endTick, tickRate)
   ]));
   for(const opt of Array.from(playerSelect.options)){
     if(!opt.value)continue;
@@ -614,7 +616,8 @@ async function loadReplay(demoPath: string, matchId = '') {
     const firstRound = sortedRounds[0];
     indexSides(replay);
     audioCues = eventCues(replay);
-    scene.setReplay(replay, framesByPlayer);
+    displayFrames = deathDisplayFrames(replay, framesByPlayer);
+    scene.setReplay(replay, displayFrames);
     $<HTMLButtonElement>('share-copy').disabled=false;
     scene.setAnalysisMode(false);
     analysisView = false;
