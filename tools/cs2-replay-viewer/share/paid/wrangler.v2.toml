@@ -1,0 +1,38 @@
+name = "zequant-lattice-v2"
+main = "entry.mjs"
+compatibility_date = "2025-10-01"
+workers_dev = false
+preview_urls = false
+[limits]
+cpu_ms = 100
+[assets]
+directory = "./dist"
+binding = "ASSETS_V2"
+run_worker_first = true
+[[d1_databases]]
+binding = "DB_V2"
+database_name = "zequant-lattice-v2-db"
+database_id = "00000000-0000-4000-8000-000000000022"
+[[r2_buckets]]
+binding = "MATCHES_V2"
+bucket_name = "zequant-lattice-v2-matches"
+[[r2_buckets]]
+binding = "GEOMETRY_V2"
+bucket_name = "zequant-lattice-v2-geometry"
+[vars]
+STAGE_HOST = "closed.invalid"
+ACCESS_AUD = ""
+ACCESS_ISSUER = ""
+ACCESS_PUBLIC_KEYS = "[]"
+[[ratelimits]]
+name = "EDGE_V2"
+namespace_id = "82211"
+simple = { limit = 360, period = 60 }
+[[ratelimits]]
+name = "API_V2"
+namespace_id = "82212"
+simple = { limit = 300, period = 60 }
+[[ratelimits]]
+name = "LOGIN_V2"
+namespace_id = "82213"
+simple = { limit = 5, period = 60 }

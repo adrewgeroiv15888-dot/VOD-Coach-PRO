@@ -403,3 +403,39 @@ test('v2 direct reads respect backing offsets, per-record bounds and missing def
   assert.throws(()=>segment('de_fixture',view.subarray(0,-1),context));
   assert.throws(()=>segment('de_fixture',new Uint8Array(131073),context));
 });
+
+test('pinned synthetic v2 rejects v1, alternate replay, altered windows and mismatched D1 without R2',async t=>{
+  const {env,db,a,b,send,calls}=await accountFixture(t);
+  const {manifest,chunks}=await pack(body);
+  const index=JSON.stringify(manifest);
+  env.PAID_PIN={root:sha(index),map:'de_fixture',scene:sha('glb'),sceneBytes:3,
+    bytes:inspect(manifest).bytes,index:index.length};
+  const start=()=>send(a,'windows',index);
+  assert.equal((await send(a,'start','{}')).status,404);
+  assert.equal((await send(a,'windows',index.replace('fixture','another'))).status,422);
+  const {id}=await (await start()).json();
+  assert.ok(id);
+  assert.equal((await send(b,id+'/part/0',chunks[0])).status,404);
+  const bad=chunks[0].slice();bad[10]^=1;
+  assert.equal((await send(a,id+'/part/0',bad)).status,422);
+  assert.deepEqual(calls,[]);
+  assert.equal((await send(a,id+'/part/0',chunks[0])).status,200);
+  assert.equal((await send(a,id+'/part/0',chunks[0])).status,409);
+  assert.equal((await (await start()).json()).done,1);
+  db.exec("UPDATE meters SET used=10000 WHERE kind LIKE 'a%'");
+  assert.equal((await send(a,id+'/part/1',chunks[1])).status,429);
+  assert.deepEqual(calls,['put']);
+  db.exec("UPDATE meters SET used=1 WHERE kind LIKE 'a%'");
+  assert.equal((await send(a,id+'/part/1',chunks[1])).status,200);
+  assert.equal((await send(a,id+'/finish')).status,200);
+  const {link}=await (await send(a,id+'/link')).json();
+  assert.equal((await send(link,'private/window/1')).status,404); // missing stored checksum
+  assert.deepEqual(calls,['put','put','get']);
+  db.prepare('UPDATE uploads SET chunks=? WHERE id=?').run(index.replace('fixture','another'),id);
+  assert.equal((await send(link,'private/replay')).status,404);
+  assert.equal((await send(link,'private/window/0')).status,404);
+  db.prepare('UPDATE uploads SET chunks=? WHERE id=?').run(index,id);
+  db.exec('UPDATE links SET expires=unixepoch()-1');
+  assert.equal((await send(link,'private/window/0')).status,404);
+  assert.deepEqual(calls,['put','put','get']);
+});

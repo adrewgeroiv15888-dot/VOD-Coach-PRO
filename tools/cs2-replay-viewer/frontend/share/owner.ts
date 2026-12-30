@@ -1,3 +1,4 @@
+import {pin,uploadFixture} from './paid';
 import {pack} from '../../share/windows.mjs';
 declare const __SYNTHETIC__:boolean;
 import {validate} from '../../share/validate.mjs';
@@ -12,6 +13,10 @@ async function hash(data:Uint8Array<ArrayBuffer>){
 }
 export function owner(){
   if(__SYNTHETIC__)get('account').querySelector('p')!.textContent='Изолированный стенд. Выберите только синтетический fixture.zqr.';
+  if(pin){
+    get('account').querySelector('p')!.textContent='Синтетический стенд v2 · только fixture.zq2 из комплекта. 24 раунда, около двух минут на загрузку. При остановке выберите тот же файл.';
+    input('prepared').accept='.zq2';
+  }
   const localV2=!__SYNTHETIC__&&['127.0.0.1','localhost'].includes(location.hostname);
   get('v2-option').hidden=!localV2;
   const controls=get('owner-actions') as HTMLFieldSetElement;
@@ -87,6 +92,11 @@ export function owner(){
   get('refresh').onclick=()=>run(history);
   get('send').onclick=()=>run(async()=>{
     const file=input('prepared').files?.[0];
+    if(pin){
+      if(!file||!input('consent').checked)throw Error('Выберите fixture.zq2 и подтвердите передачу.');
+      await uploadFixture(file,current!.signal,hash,post,say);
+      input('consent').checked=false;await history();say('Окна матча проверены. Создайте ссылку.');return;
+    }
     if(!file||!file.name.endsWith('.zqr')||!file.size||file.size>32*unit||!input('consent').checked)
       throw Error('Выберите .zqr до 256 МиБ и подтвердите право передачи.');
     say('Проверяю локальную копию…');

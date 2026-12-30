@@ -1,10 +1,22 @@
 import {defineConfig} from 'vite';
 import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
 const here=path=>fileURLToPath(new URL(path,import.meta.url));
-const stage=process.env.ZEQUANT_SYNTHETIC==='1';
+const lattice=process.env.ZEQUANT_SYNTHETIC==='2'?JSON.parse(readFileSync(here('../../share/paid/pin.json'),'utf8')):false;
+const stage=!!lattice||process.env.ZEQUANT_SYNTHETIC==='1';
 export default defineConfig({
-  define:{__SYNTHETIC__:JSON.stringify(stage)},
+  define:{__LATTICE__:JSON.stringify(lattice),__SYNTHETIC__:JSON.stringify(stage)},
+  plugins:lattice?[{name:'synthetic-labels',transformIndexHtml(html){
+    return html.replace('ПРОСМОТР МАТЧА','СИНТЕТИЧЕСКИЙ СТЕНД V2')
+      .replace('позиции по DEM','синтетические позиции')
+      .replace('Разрешаю передачу позиций и событий этого матча. По игре участников могут узнать.',
+        'Подтверждаю загрузку синтетического теста. Настоящие повторы здесь запрещены.')
+      .replace('Загрузка повтора и отдельной сцены может занять до 384 МиБ.',
+        '24 синтетических раунда. Окна загружаются по мере просмотра.')
+      .replace('accept=".zqr"','accept=".zq2"')
+      .replace(/В desktop[^<]+/,'Только fixture.zq2 из комплекта стенда.');
+  }}]:[],
   root:here('.'),publicDir:false,
   resolve:{alias:{'$lib':here('../../src/lib')}},
-  build:{outDir:here(stage?'../../share/stage-dist':'../../share/dist'),target:'es2022',emptyOutDir:true}
+  build:{outDir:here(lattice?'../../share/paid/dist':stage?'../../share/stage-dist':'../../share/dist'),target:'es2022',emptyOutDir:true}
 });

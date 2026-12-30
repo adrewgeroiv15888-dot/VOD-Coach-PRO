@@ -70,13 +70,19 @@ async function serve(req,env,path){
   if(!token)fail(403);
   await reserve(db,'request');
   const digest=await hash(token);
-  const localV2=env.WINDOWS_LOCAL==='1';
+  const pin=env.PAID_PIN;
+  const localV2=env.WINDOWS_LOCAL==='1'||!!pin;
+  async function checkPinned(row){
+    if(pin&&(!row||row.sha!==pin.root||row.map!==pin.map||row.scene!==pin.scene||
+       row.size!==pin.bytes||row.chunks.length!==pin.index||await hash(row.chunks)!==pin.root))fail(404);
+  }
   const packet=/^\/private\/window\/(0|[1-9]\d{0,2})$/.exec(path);
   if(localV2&&req.method==='GET'&&packet){
-    const row=await first(`SELECT u.id,u.chunks FROM links l JOIN uploads u ON l.upload=u.id
+    const row=await first(`SELECT u.id,u.chunks,u.sha,u.map,u.size,u.scene FROM links l JOIN uploads u ON l.upload=u.id
       JOIN verified_windows v ON v.upload=u.id AND v.sha=u.sha AND v.map=u.map
       JOIN owners o ON o.uid=u.uid JOIN scenes s ON s.map=u.map AND s.hash=u.scene
       WHERE l.digest=? AND l.revoked=0 AND l.expires>unixepoch() AND u.state='ready' AND o.enabled=1 AND s.enabled=1`,digest);
+    await checkPinned(row);
     const i=Number(packet[1]),part=row&&JSON.parse(row.chunks).parts[i];
     if(!part||!hex.test(row.id))fail(404);
     if(!await first(`UPDATE window_reads SET left_count=left_count-1 WHERE grant_hash=? AND left_count>0
@@ -85,6 +91,7 @@ async function serve(req,env,path){
     await reserve(db,'b');
     const obj=await env.PRIVATE.get(key(row.id,i));
     if(!obj||obj.size!==part[1])fail(404);
+    if(pin&&encode(obj.checksums?.sha256)!==part[0])fail(404);
     return new Response(obj.body,{headers:{'Content-Type':'application/octet-stream',
       'Content-Length':String(part[1]),'X-Content-SHA256':part[0]}});
   }
@@ -95,6 +102,8 @@ async function serve(req,env,path){
     const row=await first(`SELECT u.*,s.bytes FROM uploads u JOIN approved_replays v ON v.upload=u.id AND v.sha=u.sha AND v.map=u.map JOIN scenes s ON s.map=u.map AND s.hash=u.scene
       JOIN owners o ON o.uid=u.uid WHERE u.id=? AND u.state='ready' AND s.enabled=1 AND o.enabled=1`,grant.upload);
     if(!row||![row.sha,row.id,row.scene].every(x=>hex.test(x)))fail(404);
+    await checkPinned(row);
+    if(pin&&row.bytes!==pin.sceneBytes)fail(404);
     const scene=path.endsWith('scene'),count=scene?1:Math.ceil(row.size/unit);
     if(!localV2&&row.chunks.startsWith('{'))fail(404);
     if(!scene&&row.chunks.startsWith('{')){
@@ -106,6 +115,11 @@ async function serve(req,env,path){
     if(scene){
       const obj=await env.SCENES.get('approved/'+row.scene);
       if(!obj||obj.size!==row.bytes)fail(404);
+      if(pin){
+        const body=await obj.arrayBuffer();
+        if(await hash(body)!==pin.scene)fail(404);
+        return new Response(body,{headers});
+      }
       return new Response(obj.body,{headers});
     }
     let i=0,reader;
@@ -156,10 +170,12 @@ async function serve(req,env,path){
     return ok(rows.results);
   }
   const windows=path==='/owner/windows';
+  if(pin&&path==='/owner/start')fail(404);
   if(windows&&!localV2)fail(403);
   if(windows||path==='/owner/start'){
     let data;
-    const raw=await read(req,windows?98304:4096);
+    const raw=await read(req,pin?pin.index:windows?98304:4096);
+    if(pin&&(raw.length!==pin.index||await hash(raw)!==pin.root))fail(422);
     try{data=JSON.parse(new TextDecoder().decode(raw))}catch{fail(400)}
     let {size,sha,map,chunks}=data||{};
     let fields;
@@ -178,8 +194,8 @@ async function serve(req,env,path){
          chunks.length!==Math.ceil(size/unit)||!chunks.every(x=>typeof x==='string'&&hex.test(x)))fail(400);
       fields=JSON.stringify(chunks);
     }
-    const asset=await first('SELECT hash FROM scenes WHERE map=? AND enabled=1',map);
-    if(!asset||!hex.test(asset.hash))fail(422);
+    const asset=await first('SELECT hash,bytes FROM scenes WHERE map=? AND enabled=1',map);
+    if(!asset||!hex.test(asset.hash)||(pin&&(asset.hash!==pin.scene||asset.bytes!==pin.sceneBytes)))fail(422);
     await first(`INSERT OR IGNORE INTO uploads(id,uid,map,scene,sha,size,chunks)
       SELECT ?,?,?,?,?,?,? WHERE
       (SELECT coalesce(sum(size),0) FROM uploads)+(SELECT coalesce(sum(bytes),0) FROM scenes)+?<=8589934592 AND
@@ -197,6 +213,7 @@ async function serve(req,env,path){
   const [,id,op,number]=match;
   const row=await first('SELECT * FROM uploads WHERE id=? AND uid=?',id,uid);
   if(!row)fail(404);
+  await checkPinned(row);
   const manifest=row.chunks.startsWith('{')?JSON.parse(row.chunks):null;
   if(manifest&&!localV2)fail(404);
   const count=manifest?manifest.parts.length:Math.ceil(row.size/unit);
