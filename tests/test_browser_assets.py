@@ -287,65 +287,68 @@ def rgba_png(width, height):
             chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-@pytest.mark.parametrize("budget,expected", [(32, (8, 4)), (31, (7, 3)), (8, (4, 2))])
-def test_compact_downscale_contract_keeps_alpha_and_source(tmp_path, monkeypatch, budget, expected):
-    """Exercise sizing and GLB packaging with a known uniform PNG, independent of the codec."""
-    import zlib
+def test_compact_real_codec_and_packed_alpha(tmp_path):
+    import subprocess
 
     scene, doc = compact_doc(fixture(tmp_path))
     scene.write_text(json.dumps(doc))
     png = scene.parent / "a.png"
     original = rgba_png(8, 4)
     png.write_bytes(original)
-    calls = []
-
-    def uniform_resize(data, size, color):
-        assert data == original and color and size == expected
-        calls.append(size)
-        return rgba_png(*size)
-
-    monkeypatch.setattr(pack, "shrink_png", uniform_resize)
-    parts = list(pack.build(scene, 64 << 20, "snip_awp", budget))
-    assert calls == ([] if budget == 32 else [expected])
-    model = json.loads(parts[1])
-    view = model["bufferViews"][model["images"][0]["bufferView"]]
-    offset = view["byteOffset"]
-    payload = bytes(parts[-1][offset:offset + view["byteLength"]])
-    assert payload == rgba_png(*expected)
-    assert struct.unpack_from(">IIBB", payload, 16) == (*expected, 8, 6)
-    rows = zlib.decompress(payload[41:-16])  # single IDAT, filter byte 0 on each row
-    width, height = expected
-    stride = 1 + 4*width
-    assert len(rows) == height*stride
-    for i in range(0, len(rows), stride):
-        assert rows[i+4:i+stride:4] == bytes([128]) * width
-    assert png.read_bytes() == original
+    samples = []
+    for budget, expected in [(32, (8, 4)), (31, (7, 3)), (8, (4, 2))]:
+        parts = list(pack.build(scene, 64 << 20, "snip_awp", budget))
+        model = json.loads(parts[1])
+        view = model["bufferViews"][model["images"][0]["bufferView"]]
+        offset = view["byteOffset"]
+        payload = bytes(parts[-1][offset:offset + view["byteLength"]])
+        assert struct.unpack_from(">IIBB", payload, 16) == (*expected, 8, 6)
+        if budget == 32:
+            assert payload == original
+        assert png.read_bytes() == original
+        sample = tmp_path / f"{budget}.png"
+        sample.write_bytes(payload)
+        samples.append(sample)
+    subprocess.run(["go", "test", "main.go", "main_test.go", "-args", "--", *samples],
+                   cwd=path.parent / "pngresize", check=True, timeout=180)
 
 
-def test_compact_codec_policy_and_real_alpha():
-    import io
-
-    original = rgba_png(8, 4)
-    if not pack.REVIEWED_PILLOW:
-        with pytest.raises(ValueError, match="CVE-2026-137940"):
-            pack.shrink_png(original, (4, 2), True)
-        return
-    # Enabling an audited release also requires the real codec in the test environment.
-    result = pack.shrink_png(original, (4, 2), True)
-    from PIL import Image
-
-    with Image.open(io.BytesIO(result)) as image:
-        assert image.size == (4, 2) and image.getchannel("A").getextrema() == (128, 128)
+@pytest.mark.parametrize("width,height,target", [(4097, 1, (1, 1)), (1, 4097, (1, 1)), (1, 1, (2, 1))])
+def test_resize_refuses_unsafe_dimensions(width, height, target):
+    with pytest.raises(ValueError):
+        pack.shrink_png(rgba_png(width, height), target, True)
 
 
-@pytest.mark.parametrize("version", ["13.0.0", "99.0.0"])
-def test_compact_unreviewed_codec_aborts_before_publication(tmp_path, monkeypatch, version):
-    import importlib.metadata
+def test_resize_rejects_corrupt_and_excess_bytes():
+    png = rgba_png(8, 4)
+    for data in (png[:-1], png + b"x", png + bytes(24 << 20)):
+        with pytest.raises(ValueError):
+            pack.shrink_png(data, (4, 2), False)
 
-    monkeypatch.setattr(importlib.metadata, "version", lambda name: version)
+
+def test_resize_rejects_animation_control():
+    import zlib
+
+    png = rgba_png(8, 4)
+    chunk = b"acTL" + struct.pack(">II", 1, 0)
+    animated = png[:33] + struct.pack(">I", 8) + chunk + struct.pack(">I", zlib.crc32(chunk)) + png[33:]
+    with pytest.raises(ValueError):
+        pack.shrink_png(animated, (4, 2), True)
+
+
+def test_compact_rejects_ambiguous_color_data_resize(tmp_path):
+    scene, doc = compact_doc(fixture(tmp_path))
+    doc["materials"][0]["normalTexture"] = {"index": 0}
+    scene.write_text(json.dumps(doc))
+    (scene.parent / "a.png").write_bytes(rgba_png(8, 4))
+    with pytest.raises(ValueError):
+        list(pack.build(scene, 64 << 20, "snip_awp", 8))
+
+
+def test_compact_bad_png_aborts_before_publication(tmp_path):
     root = tmp_path / "data"
     scene, doc = compact_doc(fixture(root))
-    # Seven distinct 4096² headers exceed the map pixel budget. No decoder should run.
+    # Seven distinct 4096² headers exceed the map pixel budget. Decode must fail before publication.
     for i in range(7):
         uri = f"{i}.png"
         (scene.parent / uri).write_bytes(png_header(4096, 4096) + bytes([i]))
@@ -356,7 +359,7 @@ def test_compact_unreviewed_codec_aborts_before_publication(tmp_path, monkeypatc
             doc["textures"].append({"source": i})
             doc["materials"].append({"pbrMetallicRoughness": {"baseColorTexture": {"index": i}}})
     scene.write_text(json.dumps(doc))
-    with pytest.raises(ValueError, match="CVE-2026-137940"):
+    with pytest.raises(ValueError, match="уменьшить PNG"):
         pack.export(root, "de_demo", tmp_path / "bad.zqa", compact=True)
     assert list(tmp_path.iterdir()) == [root]
     assert json.loads(scene.read_bytes()) == doc

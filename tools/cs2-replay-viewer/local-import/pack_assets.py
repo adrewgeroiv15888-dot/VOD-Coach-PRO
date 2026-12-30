@@ -1,5 +1,6 @@
 """Offline-only exporter for the user's own trusted desktop cache (Python 3.10+)."""
 import argparse
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -9,6 +10,7 @@ import re
 import shutil
 import stat
 import struct
+import subprocess
 import tempfile
 
 MIB = 1 << 20
@@ -279,35 +281,35 @@ def rigid_props(doc, binary):
     return len(moved)
 
 
-# Populate only after a fixed release passes audit and the real codec regression.
-REVIEWED_PILLOW = frozenset()
+@lru_cache(maxsize=1)
+def png_helper():
+    """Build trusted sibling source once, offline, outside the asset tree."""
+    folder = tempfile.TemporaryDirectory(prefix="zqa-")
+    exe = Path(folder.name) / "resize.exe"
+    source = Path(__file__).resolve().parent / "pngresize" / "main.go"
+    env = dict(os.environ, GO111MODULE="off", GOWORK="off", GOFLAGS="", GOENV="off",
+               GOTOOLCHAIN="local", GOPROXY="off", CGO_ENABLED="0")
+    go = shutil.which("go")
+    if not go or not os.path.isabs(go) or not source.is_file():
+        raise ValueError("Для уменьшения PNG нужны Go и pngresize/main.go")
+    try:
+        subprocess.run([go, "build", "-trimpath", "-o", exe, source], cwd=folder.name,
+                       env=env, timeout=120, check=True, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Не удалось собрать pngresize. Проверьте установку Go.") from exc
+    return folder, exe
 
 
 def shrink_png(data, size, color):
-    from importlib.metadata import PackageNotFoundError, version
-
-    error = "Уменьшение PNG недоступно: нет проверенной версии Pillow (CVE-2026-137940)."
+    require(0 < len(data) <= 24*MIB and all(0 < n <= 4096 for n in size))
+    folder, exe = png_helper()
     try:
-        installed = version("Pillow")
-        if installed not in REVIEWED_PILLOW:
-            raise ValueError(error)
-        from PIL import Image, __version__
-        if __version__ != installed:
-            raise ValueError(error)
-    except (PackageNotFoundError, ImportError) as exc:
-        raise ValueError(error) from exc
-    import io
-    with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
-        require(image.mode in ("RGB", "RGBA", "L", "LA") and not image.is_animated and
-                max(image.size) <= 4096 and "transparency" not in image.info)
-        # Alpha in a data map is independent of RGB, unlike a color texture.
-        if color:
-            small = image.resize(size, Image.Resampling.LANCZOS)
-        else:
-            small = Image.merge(image.mode, [band.resize(size, Image.Resampling.BOX) for band in image.split()])
-        out = io.BytesIO()
-        small.save(out, format="PNG")
-        return out.getvalue()
+        result = subprocess.run([exe, *map(str, size), "color" if color else "data"],
+                                input=data, cwd=folder.name, capture_output=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Не удалось уменьшить PNG") from exc
+    require(33 <= len(result.stdout) <= 24*MIB and struct.unpack_from(">II", result.stdout, 16) == size)
+    return result.stdout
 
 
 def compact_images(path, doc, role, budget):
@@ -363,12 +365,14 @@ def compact_images(path, doc, role, budget):
             dropped += 1
     textures.clear()
     used = {}
-    colors = set()
+    colors, maps = set(), set()
     for (png, sampler), slots in groups.items():
         for obj, field in slots:
             obj[field]["index"] = len(textures)
             if field in ("baseColorTexture", "emissiveTexture"):
                 colors.add(png)
+            else:
+                maps.add(png)
         texture = {"source": used.setdefault(png, len(used))}
         if sampler is not None:
             texture["sampler"] = sampler
@@ -386,6 +390,7 @@ def compact_images(path, doc, role, budget):
         sizes[png] = max(1, int(w*scale)), max(1, int(h*scale))
         pixels -= w*h - math.prod(sizes[png])
     changed = {p for p in sizes if sizes[p] != dims[p]}
+    require(not (changed & colors & maps))  # ambiguous color space
     print(f"{role}: PNG {len(images)} -> {len(used)}, pixels={pixels}, resize_planned={len(changed)}, "
           f"color_resize_planned={len(changed & colors)}, normal_slots_removed={dropped}")
     doc["images"] = [{} for _ in used]
@@ -506,7 +511,7 @@ if __name__ == "__main__":
     cli.add_argument("--map-key")
     cli.add_argument("--agent-key")
     cli.add_argument("--personal-use", required=True, action="store_true")
-    cli.add_argument("--compact", action="store_true", help="VRF PNG: дедупликация, возможна потеря карт нормалей. Уменьшение PNG временно недоступно")
+    cli.add_argument("--compact", action="store_true", help="VRF PNG: дедупликация, возможна потеря карт нормалей. Для уменьшения PNG нужен Go")
     args = cli.parse_args()
     try:
         export(args.data.absolute(), args.map, args.out.absolute(), args.map_key, args.agent_key, args.compact)
