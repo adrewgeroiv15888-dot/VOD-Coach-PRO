@@ -19,13 +19,24 @@
 <button id="showWeapons" aria-controls="weaponPanel">Оружие</button>
 <button id="showUtility" aria-controls="utilityPanel">Гранаты</button>
 <button id="showTactics" aria-controls="tacticPanel">Тактика</button>
-<button id="showEpisodes" aria-controls="episodePanel">Эпизоды</button></div>
+<button id="showEpisodes" aria-controls="episodePanel">Эпизоды</button>
+<button id="showComparison" aria-controls="comparePanel">Сравнение игроков</button></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div></div>
 <div id="individual" hidden>
 <div id="metrics"></div>
 <p id="participation"></p>
 <small>ADR по событиям до исхода раунда. Табло может включать более поздний урон.</small>
 <p id="splitNote"></p><div id="bySide"></div><div id="roundStats"></div>
+</div>
+<div id="comparePanel" hidden>
+<div id="compareControls">
+<label>Игрок повтора<select id="compareFirst"></select></label>
+<label>Второй игрок<select id="compareSecond"></select></label>
+<label>Период<select id="compareScope"><option value="0">Матч</option><option value="3">CT</option><option value="2">T</option></select></label>
+</div>
+<p id="compareNote" role="status"></p>
+<table aria-label="Сравнение игроков"><tbody id="compareRows"></tbody></table>
+<small>Открытия учитывают все фраги противников на первом таком тике. Размены — ответы за союзника за 5,25 с. ADR до исхода и KAST доступны только за матч. Прочерк означает, что данных недостаточно.</small>
 </div>
 <div id="episodePanel" hidden>
 <h3>Ключевые эпизоды</h3>

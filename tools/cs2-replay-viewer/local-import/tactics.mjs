@@ -49,7 +49,7 @@ export function tacticsView(player,model,meta){
       kills:first.filter(e=>e.by===id).length,deaths:first.filter(e=>e.victim===id).length,
       trades:group.flatMap(row=>row.responses).filter(e=>e.reply.by===id).length};
   });
-  return {rows,sides};
+  return {rows,sides,personal:split.sides};
 }
 
 export function mountTactics(data,model,meta,who,round,jump){

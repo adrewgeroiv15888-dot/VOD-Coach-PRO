@@ -122,3 +122,11 @@ main{padding:0 2vw}
 #episodeList button{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-top:4px}
 #episodeList button:hover{background:#303845}
 #episodeList small{display:inline-block;min-width:78px;color:#9ecaff}
+#showComparison{grid-column:1/-1}
+.board:has(#showComparison[aria-pressed=true]) .focus{display:none}
+#compareControls:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 85px;gap:6px;color:#abb8ca}
+#compareControls select{display:block;width:100%;margin-top:5px;padding:8px 4px}
+#comparePanel table{table-layout:fixed;margin:10px 0}
+#compareRows th{width:38%;text-align:left;white-space:normal}
+#compareRows td{text-align:center;width:auto;font-weight:700;background:#171c23}
+#compareRows td:nth-child(2){color:#ffaa55;background:#28201d}
