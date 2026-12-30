@@ -1090,7 +1090,7 @@ function paintPreparation(){
   const active=scene.viewModel.portableStatus();
   const retryPov=scene.viewModel.missingQuickRig();
   const busy=controls.disabled;
-  const cache=(v:typeof p.awp)=>!v?'—':v==='ready'?'есть':v==='partial'?'частично':v==='invalid'?'ошибка':'нет';
+  const cache=(v:typeof p.guns[number]['status'])=>!v?'—':v==='ready'?'есть':v==='partial'?'частично':v==='invalid'?'ошибка':'нет';
   const text=(id:string,value:string)=>{const node=$(id);if(node.textContent!==value)node.textContent=value};
   const sound=audioEnabled?(audio?.state==='running'?'вкл':'пауза'):'выкл';
   const report=p.lastRun==='не запускалась'?'':p.lastRun;
@@ -1099,13 +1099,13 @@ function paintPreparation(){
     'POV '+active,'Звук '+sound+' · WAV в кэше '+(p.identified?p.wav:'—')+' · декодировано '+(cachedEffects.samples.size+samples.size)
   ].join('   /   '));
   text('prepare-detail',p.identified?
-    'Кэш POV · AWP '+cache(p.awp)+' · Deagle '+cache(p.deagle)+' · без образца '+p.unsupported+
+    'Кэш POV · '+(p.guns.map(g=>g.label+' '+cache(g.status)).join(' · ')||'—')+' · без образца '+p.unsupported+
     '   /   Другие модели → Графика → полный план':
     p.check==='проверка'?'Проверяю локальный кэш…':
     p.check+' · Steam → CS2 → Управление → Просмотреть локальные файлы. Проверьте game/csgo/pak01_dir.vpk и откройте 3D заново.');
   text('prepare-progress',busy?(p.stopping?'Остановка после текущей позиции…':p.progress||'Проверяю ресурсы…'):
     [report&&'Очередь '+report,prepareError].filter(Boolean).join(' · ')||
-      (p.identified&&(!ready||p.needsQuick)?'CT/T, AWP, Deagle и эффекты из установленной CS2 · только на этом ПК':''));
+      (p.identified&&(!ready||p.needsQuick)?'CT/T, оружие POV и эффекты из установленной CS2 · только на этом ПК':''));
   prepareStop.hidden=!p.progress;
   prepareStop.disabled=p.stopping;
   prepareButton.hidden=!!p.progress||(p.identified&&ready&&!p.needsQuick&&!retryPov&&!prepareError);

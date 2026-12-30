@@ -154,7 +154,7 @@ test('missing index remains visible and stops automatic preparation',async()=>{
 
 test('quick test requests only observed core POV and effects, then full plan can resume',async()=>{
   const ui=setup(success);
-  await ui.refresh(['ak-47','awp','desert eagle','step','p250']);
+  await ui.refresh(['ak-47','awp','desert eagle','step','p250','m4a1-s','m4a4']);
   const agents=[];
   assert.equal(ui.panel.brief().needsQuick,true);
   await ui.panel.run({},ui.actions.signal,'quick',async key=>{
@@ -165,13 +165,14 @@ test('quick test requests only observed core POV and effects, then full plan can
   assert.equal(ui.panel.brief().needsQuick,false);
   assert.equal(ui.panel.brief().wav,1);
   assert.deepEqual(agents,['v4-A']);
-  assert.deepEqual(ui.calls.map(c=>c.weapon),['awp','desert eagle','step']);
+  assert.deepEqual(ui.calls.map(c=>c.weapon),['ak-47','awp','desert eagle','step','m4a1-s','m4a4']);
+  assert.deepEqual(ui.retry,['ak-47','awp','desert eagle','m4a1-s','m4a4']);
   assert.ok(ui.calls.every(c=>c.identity==='v4-A'&&c.extract));
-  assert.match(ui.nodes['plan-coverage'].textContent,/POV в кэше · awp, desert eagle.*2\nWAV в кэше · step/);
+  assert.match(ui.nodes['plan-coverage'].textContent,/POV в кэше · ak-47, awp, desert eagle, m4a1-s, m4a4.*1\nWAV в кэше · step/);
   await ui.panel.run({},ui.actions.signal,'quick');
-  assert.equal(ui.calls.length,3);
+  assert.equal(ui.calls.length,6);
   await ui.panel.run({},ui.actions.signal,true);
-  assert.deepEqual(ui.calls.slice(3).map(c=>c.weapon),['ak-47','p250']);
+  assert.deepEqual(ui.calls.slice(6).map(c=>c.weapon),['p250']);
   ui.panel.reset();
   assert.equal(ui.nodes['plan-coverage'].textContent,'');
 });
@@ -229,4 +230,26 @@ test('portable report identifies fatal stop before POV and WAV, no raw CLI outpu
   }));
   assert.match(ui.panel.snapshot(),/остановлена · POV\/WAV 0\/2 · CT\/T лимит CLI/);
   assert.doesNotMatch(ui.panel.snapshot(),/user/);
+});
+
+test('quick retry uses the active PB label, not the canonical M4 cache key',async()=>{
+  const nodes={},retry=[],calls=[];
+  const doc={createElement:element,getElementById:id=>nodes[id]??=element()};
+  const signal=new AbortController().signal;
+  const panel=assetPanel(doc,async(url,body)=>{
+    if(url.endsWith('/asset-plan'))return {identity:'v4-A',items:[
+      {kind:'pov',key:'m4a1-s',names:['M4A1'],status:'invalid',selectable:true},
+      {kind:'pov',key:'m4a4',names:['M4A4'],status:'ready',selectable:false}
+    ]};
+    calls.push(body.weapon);
+    return {...success(body),status:'partial',selectable:false};
+  },w=>retry.push(w));
+  await panel.refresh({},['M4A1','M4A4'],new Map(),signal);
+  assert.equal(panel.brief().needsQuick,true);
+  await panel.run({},signal,'quick');
+  assert.equal(panel.brief().needsQuick,false);
+  assert.match(panel.snapshot(),/M4A1-S Частично · M4A4 В кэше/);
+  await panel.run({},signal,'quick');
+  assert.deepEqual(calls,['m4a1-s']);
+  assert.deepEqual(retry,['M4A1']);
 });

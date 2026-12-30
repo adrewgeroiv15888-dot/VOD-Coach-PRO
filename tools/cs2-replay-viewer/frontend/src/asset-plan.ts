@@ -25,6 +25,9 @@ const states = {ready:'В кэше',partial:'Частично',invalid:'Ошиб
   unknown:'Не проверено',unsupported:'Не поддерживается'};
 const limit=6;
 // Never copy arbitrary DEM labels or server details into the inline readout.
+const quickGuns=new Map([
+  ['awp','AWP'],['desert eagle','Deagle'],['ak-47','AK-47'],['m4a1-s','M4A1-S'],['m4a4','M4A4']
+]);
 const sounds=new Set('step hegrenade flashbang m4a1 m4a1s m4a4 usps usp ak47 awp glock galilar deagle mp9 mac10 aug famas ssg08 p250 tec9 mp7 scar20 mag7 xm1014 negev fiveseven elite'.split(' '));
 
 export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void) {
@@ -64,21 +67,25 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     for(const e of entries)e.check.disabled=!e.item.selectable||!identity||(!e.check.checked&&choices.length>=limit);
   }
   let check='не проверен', lastRun='не запускалась', progress='';
-  const quickItem=(e:Entry)=>e.item.kind==='effect'||e.item.key==='awp'||e.item.key==='desert eagle';
+  const quickItem=(e:Entry)=>e.item.kind==='effect'||quickGuns.has(e.item.key);
+  function quickCache(){
+    return [...quickGuns].flatMap(([key,label])=>{
+      const gun=entries.find(e=>e.item.kind==='pov'&&e.item.key===key);
+      return gun?[{label,status:gun.item.status}]:[];
+    });
+  }
   function brief(){
     const effects=entries.filter(e=>e.item.kind==='effect');
-    const gun=(key:string)=>entries.find(e=>e.item.kind==='pov'&&e.item.key===key)?.item.status;
     return {identified:!!identity,check,progress,lastRun,stopping:!!progress&&stopping,
-      awp:gun('awp'),deagle:gun('desert eagle'),
+      guns:quickCache(),
       wav:effects.filter(e=>e.item.status==='ready').length,
       unsupported:effects.filter(e=>['unknown','unsupported'].includes(e.item.status)).length,
       needsQuick:entries.some(e=>quickItem(e)&&e.item.selectable&&e.item.status!=='ready')};
   }
   function snapshot(){
     const cache=(kind:Resource['kind'])=>entries.filter(e=>e.item.kind===kind&&e.item.status==='ready').length;
-    const gun=(key:string)=>states[entries.find(e=>e.item.kind==='pov'&&e.item.key===key)?.item.status??'unknown'];
     return 'План · '+check+' · POV '+cache('pov')+' · WAV '+cache('effect')+
-      '\nAWP '+gun('awp')+' · Deagle '+gun('desert eagle')+'\nОчередь · '+lastRun;
+      '\n'+quickCache().map(g=>g.label+' '+states[g.status]).join(' · ')+'\nОчередь · '+lastRun;
   }
   function reset(newReplay=true){
     if(newReplay)lastRun='не запускалась';
@@ -170,7 +177,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         if(stale()||stopping)break;
         const {item}=e;
         const label=item.kind==='effect'?(sounds.has(item.key)?'WAV · '+item.key:'WAV'):
-          item.key==='awp'?'AWP':item.key==='desert eagle'?'Deagle':'POV';
+          (quickGuns.get(item.key)??'POV');
         progress=(++position)+' / '+tasks.length+' · '+label;
         summary.textContent=position+' / '+tasks.length+' · '+e.label;
         e.text.textContent='Подготовка…';
@@ -190,7 +197,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         }catch(error){
           if(stale())break;
           failed++;
-          failures.add((item.kind==='effect'?'WAV':item.key==='awp'?'AWP':item.key==='desert eagle'?'Deagle':'POV')+' '+failureCode(error));
+          failures.add((item.kind==='effect'?'WAV':(quickGuns.get(item.key)??'POV'))+' '+failureCode(error));
           e.text.textContent='Ошибка · '+(error instanceof Error?error.message:String(error));
           if(fatal(error))stopping=true;
         }

@@ -47,3 +47,16 @@ export function clipAt(clips: {idle:{duration:number};draw?:{duration:number};sh
   if (clips.draw && drawAge >= 0 && drawAge < clips.draw.duration) return ['draw',drawAge] as const;
   return ['idle',time % (clips.idle.duration || 1)] as const;
 }
+
+// Replay display names, including the reader's label for item 60.
+// Keep the diagnostic restricted to fixed labels, even for imported replays.
+export function quickWeaponLabel(weapon: string) {
+  switch (weapon.toLowerCase()) {
+    case 'awp': return 'AWP';
+    case 'deagle': case 'desert eagle': return 'Deagle';
+    case 'ak47': case 'ak-47': return 'AK-47';
+    case 'm4a1': case 'm4a1-s': return 'M4A1-S';
+    case 'm4a4': return 'M4A4';
+    default: return '';
+  }
+}

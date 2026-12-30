@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionAge } from '../src/lib/renderer/pov-time.ts';
+import { actionAge, quickWeaponLabel } from '../src/lib/renderer/pov-time.ts';
 
 const frames = [0, 8, 16, 24, 32, 40, 100].map(tick => ({
   tick, isAlive:true, weapon:tick < 8 ? 'Knife' : 'AK-47', isReloading:tick >= 24,
@@ -40,4 +40,9 @@ test('missing eye channel on one side preserves the measured endpoint', async ()
   assert.deepEqual(eyeAt(a,b,0),[2,4,52]);
   assert.deepEqual(eyeAt(a,b,.5),[3,5,49]);
   assert.deepEqual(eyeAt(b,a,1),[2,4,52]);
+});
+
+test('active quick POV distinguishes reader M4 labels and hides arbitrary names',()=>{
+  assert.deepEqual(['AK-47','M4A1','M4A1-S','M4A4','AWP','Desert Eagle','M4A1 private','P250']
+    .map(quickWeaponLabel),['AK-47','M4A1-S','M4A1-S','M4A4','AWP','Deagle','','']);
 });

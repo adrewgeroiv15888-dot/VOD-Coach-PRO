@@ -1,4 +1,4 @@
-import { clipAt } from './pov-time';
+import { clipAt, quickWeaponLabel } from './pov-time';
 import { AmbientLight, DirectionalLight, Group, LoadingManager, Mesh, Object3D, PerspectiveCamera, Quaternion, Vector3, Scene, Texture, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -55,7 +55,7 @@ export class ViewModel {
   drawnClip = '';
   portableStatus() {
     if(!this.wanted)return 'не активен';
-    const kind=/^awp$/i.test(this.wanted)?'AWP':/^(desert eagle|deagle)$/i.test(this.wanted)?'Deagle':'другой предмет';
+    const kind=quickWeaponLabel(this.wanted)||'другой предмет';
     return kind+' · '+(this.rig?this.coverage():this.pending?'загрузка':'нет модели');
   }
   coverage() {
@@ -115,7 +115,7 @@ export class ViewModel {
   }
 
   missingQuickRig() {
-    return !this.rig && !this.pending && /^(awp|desert eagle|deagle)$/i.test(this.wanted);
+    return !this.rig && !this.pending && !!quickWeaponLabel(this.wanted);
   }
 
   retryMissing() {
