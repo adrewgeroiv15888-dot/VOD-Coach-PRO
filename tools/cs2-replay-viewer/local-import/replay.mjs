@@ -9,14 +9,14 @@ export async function replay(clean,expected){
   const stats=inspect(manifest);
   const index=new TextEncoder().encode(JSON.stringify(manifest));
   if(index.length>98304||stats.frames!==expected)throw Error('index');
-  const {frames,events,hashes,pose,hud}=await decode(manifest,stats,i=>chunks[i]);
+  const {frames,events,hashes,pose,hud}=await decode(manifest,stats,i=>chunks[i],true);
   const blob=new Blob([index,...chunks],{type:'application/octet-stream'});
   return {frames,pose,hud,archive:{blob,root:await digest(index),index:index.length,
     sha:await digest(new Uint8Array(await blob.arrayBuffer())),parts:chunks.length,
     rawRoot:await digest(new TextEncoder().encode(hashes.join(''))),...events,...stats}};
 }
 
-async function decode(manifest,stats,read){
+async function decode(manifest,stats,read,direct=false){
   const frames=new ArrayBuffer(stats.frames*20),view=new DataView(frames);
   const hashes=[],pose=new Float32Array(stats.frames*8);
   let at=0,events,meta,hud;
@@ -25,7 +25,8 @@ async function decode(manifest,stats,read){
     hashes.push(await digest(raw));
     const data=fromBinary(ReplayDataSchema,raw,{readUnknownFields:false});
     if(!i){
-      hud={kills:data.kills.map(k=>({tick:k.tick,by:Number(k.killerSteamId),victim:Number(k.victimSteamId)})),
+      hud={kills:data.kills.map(k=>({tick:k.tick,by:Number(k.killerSteamId),victim:Number(k.victimSteamId),
+        ...(direct?{assist:Number(k.assisterSteamId)}:{})})),
         bombs:data.bombs.map(({tick,eventType})=>({tick,eventType}))};
       events={kills:data.kills.length,bombs:data.bombs.length,rounds:data.rounds.length};
       if(!data.rounds.length||data.rounds.length>100)throw Error('rounds');

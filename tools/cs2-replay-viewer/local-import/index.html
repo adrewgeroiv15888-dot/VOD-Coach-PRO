@@ -13,8 +13,17 @@
 <div class="results"><small>Победитель по стороне · выберите раунд</small><div id="outcomes"></div></div>
 </div>
 <div class="board">
+<div class="view-switch" role="group" aria-label="Статистика">
+<button id="showOverview" aria-controls="teamTable">Обзор матча</button>
+<button id="showStats" aria-controls="individual">Статистика игрока</button></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div></div>
-<table><thead><tr><th>Старт · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody></table>
+<div id="individual" hidden>
+<div id="metrics"></div>
+<p id="participation"></p>
+<small>ADR по событиям до исхода раунда. Табло может включать более поздний урон.</small>
+<p id="splitNote"></p><div id="bySide"></div><div id="roundStats"></div>
+</div>
+<table id="teamTable"><thead><tr><th>Старт · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody></table>
 <p id="origin">Команды по первой стороне CT / T. Расчёт по событиям DEM. Табло CS2 и FACEIT могут отличаться.</p>
 <details id="definitions"><summary>Как считаются показатели</summary>
 <p>Убийства, смерти и ассисты до исхода раунда. В ассисты входят и флеш-ассисты. ADR — потеря здоровья соперников до исхода за сыгранный раунд. Урон после исхода не входит.</p>

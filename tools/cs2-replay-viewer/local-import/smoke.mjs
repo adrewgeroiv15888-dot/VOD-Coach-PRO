@@ -73,6 +73,17 @@ try {
  assert.equal(await p.inputValue('#round'),'7');
  assert.equal(await p.inputValue('#who'),selected);
  assert.equal(+await p.inputValue('#seek'),native.Rounds[7].Live||native.Rounds[7].Start);
+ await p.click('#showStats');
+ assert.equal(await p.locator('#metrics b').count(),5);
+ assert.equal(await p.inputValue('#who'),selected);
+ if(await p.locator('#roundStats button').count()){
+   await p.locator('#roundStats button').first().click();
+   assert.equal(await p.inputValue('#round'),'0');
+   await p.locator('#roundStats button').nth(7).click();
+   assert.equal(await p.inputValue('#round'),'7');
+   assert.equal(await p.inputValue('#who'),selected);
+ }
+ await p.click('#showOverview');
  await p.click('#play');await p.waitForTimeout(300);await p.click('#play');
  assert.ok(+await p.inputValue('#seek')>native.Rounds[7].Live);
  assert.ok(await p.evaluate(()=>{const c=document.querySelector('canvas');return c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x)}));

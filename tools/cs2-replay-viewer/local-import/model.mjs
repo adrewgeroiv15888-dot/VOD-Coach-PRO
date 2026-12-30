@@ -3,14 +3,17 @@
 export function indexReport(meta,buffer,pose,gear){
   const view=new DataView(buffer);
   if(!view.byteLength || view.byteLength%20 || view.byteLength>16e6)throw Error();
-  const rounds=meta.Rounds.map(r=>({...r,roster:new Map(),offsets:[]}));
+  const rounds=meta.Rounds.map(r=>({...r,roster:new Map(),conflicts:new Set(),offsets:[]}));
   let low=Infinity,high=-Infinity,left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
   for(let i=0;i<view.byteLength;i+=20){
     const tick=view.getUint32(i,true),id=view.getUint8(i+16),team=view.getUint8(i+17);
     if(!id || id>meta.Players.length || ![2,3].includes(team))continue;
     const r=rounds.find(r=>tick>=r.Start && tick<=r.End);
     if(!r)continue;
-    if(tick>=r.Live && !r.roster.has(id))r.roster.set(id,team);
+    if(tick>=r.Live){
+      if(!r.roster.has(id))r.roster.set(id,team);
+      else if(r.roster.get(id)!==team)r.conflicts.add(id);
+    }
     r.offsets.push(i);
     if(!view.getUint8(i+18))continue;
     const x=view.getFloat32(i+4,true),y=view.getFloat32(i+8,true);

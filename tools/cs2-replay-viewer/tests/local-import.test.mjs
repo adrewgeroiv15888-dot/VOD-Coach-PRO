@@ -142,3 +142,45 @@ test('malformed overview cannot replace the previous report',()=>{
     {Rounds:[round,round]},{Rounds:[{...round,Live:21}]},{Rounds:[{...round,End:9}]}])
     assert.throws(()=>validateOverview({...meta,...bad}));
 });
+
+import {playerRounds} from '../local-import/player-stats.mjs';
+
+test('direct local events keep both victims on one tick, side switch and verified assists',()=>{
+  const rounds=[3,2].map((side,i)=>({Number:i+1,Start:10+i*10,End:19+i*10,
+    roster:new Map([[1,side],[2,5-side],[3,5-side],[4,side]])}));
+  const player={id:1,played:2,stats:[2,1,1]};
+  const events=[{tick:9,by:1,victim:2},{tick:12,by:1,victim:2,assist:4},
+    {tick:12,by:1,victim:3,assist:0},{tick:22,by:4,victim:3,assist:1},
+    {tick:23,by:2,victim:1,assist:0},{tick:30,by:1,victim:2}];
+  const split=playerRounds(player,rounds,events);
+  assert.deepEqual(split.sides,[
+    {side:3,played:1,kills:2,deaths:0,assists:0},
+    {side:2,played:1,kills:0,deaths:1,assists:1}
+  ]);
+  assert.equal(split.rows[0].kills,2);
+  assert.equal(playerRounds(player,rounds,events.map(({assist,...e})=>e)).rows[0].assists,'—');
+  assert.equal(playerRounds({...player,stats:[2,1,2]},rounds,events).sides[1].assists,'—');
+  for(const played of [1,null])assert.equal(playerRounds({...player,played},rounds,events),null);
+  for(const bad of [undefined,events.slice(2),[...events,events[2]]])
+    assert.equal(playerRounds(player,rounds,bad),null);
+  rounds[1].conflicts=new Set([1]);
+  assert.equal(playerRounds(player,rounds,events),null);
+  rounds[1].conflicts.clear();
+  rounds[0].roster.delete(3);
+  assert.equal(playerRounds(player,rounds,events),null);
+});
+
+test('only the direct DEM view exposes the local assist slot for the player breakdown',async()=>{
+  const clean=sanitize(toBinary(ReplayDataSchema,create(ReplayDataSchema,{
+    header:{mapName:'de_example',tickRate:64,totalTicks:200},
+    players:[1n,2n,3n].map(steamId=>({steamId})),
+    rounds:[{roundNumber:1,startTick:10,endTick:190,winnerTeam:2}],
+    kills:[{tick:20,killerSteamId:1n,victimSteamId:2n,assisterSteamId:3n}],
+    frames:[{steamId:1n,tick:10,team:2,isAlive:true}]
+  })));
+  const direct=await replay(clean,1);
+  assert.equal(direct.hud.kills[0].assist,3);
+  const copy=await reopen(direct.archive.blob);
+  assert.deepEqual(copy.hud.kills,[{tick:20,by:1,victim:2}]);
+  assert.ok(copy.meta.Players.every(p=>p.Played===undefined&&p.Available===undefined));
+});

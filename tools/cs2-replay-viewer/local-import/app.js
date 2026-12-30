@@ -1,3 +1,4 @@
+import {mountPlayerStats} from './player-stats.mjs';
 import {validateOverview,overview,mountOverview} from './overview.mjs';
 import {roundHud,paintHud} from './hud.mjs';
 import {advance} from './frame-work.mjs';
@@ -117,7 +118,10 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();model=next;rate=meta.Rate;assetState.textContent=plan();
-  updateOverview=mountOverview(overview(meta,model),who,rounds);
+  const data=overview(meta,model);
+  const summary=mountOverview(data,who,rounds);
+  const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
+  updateOverview=()=>{summary();player()};
   el('report').hidden=false;rounds.onchange();
 }
 rounds.onchange=()=>{
