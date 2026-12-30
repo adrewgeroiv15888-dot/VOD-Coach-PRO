@@ -13,12 +13,21 @@ const limit=6;
 export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void) {
   const list=doc.getElementById('plan-list')!;
   const summary=doc.getElementById('plan-summary')!;
+  const coverage=doc.getElementById('plan-coverage')!;
   const start=doc.getElementById('plan-start') as HTMLButtonElement;
   const stop=doc.getElementById('plan-stop') as HTMLButtonElement;
   let generation=0, stopping=false;
   let entries:Entry[]=[], identity:string|null=null;
   const selected=()=>entries.filter(e=>e.item.selectable && e.check.checked);
   function preview(){
+    coverage.textContent=identity?(['pov','effect'] as const).map(kind=>{
+      const group=entries.filter(e=>e.item.kind===kind);
+      const names=(state:string)=>group.filter(e=>e.item.status===state).map(e=>e.item.key);
+      const ready=names('ready'), partial=names('partial');
+      return (kind==='pov'?'POV':'WAV')+' в кэше · '+(ready.join(', ')||'нет')+
+        (partial.length?' · частично: '+partial.join(', '):'')+
+        ' · прочие позиции: '+(group.length-ready.length-partial.length);
+    }).join('\n'):'';
     const choices=selected();
     start.disabled=!identity||!choices.length||choices.length>limit;
     summary.textContent=choices.length
@@ -32,7 +41,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     stop.hidden=true;
     start.disabled=true;
     list.replaceChildren();
-    summary.textContent='';
+    summary.textContent=coverage.textContent='';
   }
   function describe(e:Entry){
     e.text.textContent=states[e.item.status]+(e.item.detail?' · '+e.item.detail:'');
@@ -67,9 +76,12 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     stop.disabled=true;
     summary.textContent='Остановка после текущей позиции…';
   };
-  async function run(body:object, signal:AbortSignal, automatic=false, agents?:(key:string)=>Promise<void>){
+  async function run(body:object, signal:AbortSignal, automatic:boolean|'quick'=false, agents?:(key:string)=>Promise<void>){
+    // Scope only server-canonical entries already observed in this replay.
+    const inScope=(e:Entry)=>automatic!=='quick'||e.item.kind==='effect'||
+      e.item.key==='awp'||e.item.key==='desert eagle';
     const id=generation, key=identity, tasks=automatic
-      ? entries.filter(e=>e.item.selectable && ['missing','partial'].includes(e.item.status))
+      ? entries.filter(e=>inScope(e) && e.item.selectable && ['missing','partial'].includes(e.item.status))
       : selected();
     if(!key)throw Error('Не найдена установка CS2 или кэш недоступен. Проверьте путь и обновите план. '+summary.textContent);
     if(automatic ? entries.length>96 : !tasks.length||tasks.length>limit)
@@ -124,9 +136,8 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         stop.hidden=true;
         preview();
         summary.textContent=(identity?(stopping?'Остановлено. ':''):'Обновите план. ')+
-          (automatic?Object.entries(states).map(([state,title])=>[title,entries.filter(e=>e.item.status===state).length])
-            .filter(([,n])=>n).map(([title,n])=>title+' '+n).join(' · ')+' · ':'')+
-          'Обработано: '+done+' · ошибок: '+failed+' · осталось: '+(automatic?entries.filter(e=>e.item.status==='missing'&&e.item.selectable).length:tasks.length-done-failed)+
+          (automatic==='quick'?'Быстрый тест · ':automatic?'Полный план · ':'')+
+          'POV и WAV обработано: '+done+' из '+tasks.length+' · ошибок: '+failed+
           (selected().length?' · выбрано: '+selected().map(e=>e.label).join(', '):'');
       }
     }

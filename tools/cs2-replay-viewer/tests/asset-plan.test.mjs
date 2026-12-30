@@ -151,3 +151,35 @@ test('missing index remains visible and stops automatic preparation',async()=>{
   assert.match(nodes['plan-summary'].textContent,/pak01_dir\.vpk/);
   await assert.rejects(panel.run({},signal,true,assert.fail),/pak01_dir\.vpk/);
 });
+
+test('quick test requests only observed core POV and effects, then full plan can resume',async()=>{
+  const ui=setup(success);
+  await ui.refresh(['ak-47','awp','desert eagle','step','p250']);
+  const agents=[];
+  await ui.panel.run({},ui.actions.signal,'quick',async key=>agents.push(key));
+  assert.deepEqual(agents,['v4-A']);
+  assert.deepEqual(ui.calls.map(c=>c.weapon),['awp','desert eagle','step']);
+  assert.ok(ui.calls.every(c=>c.identity==='v4-A'&&c.extract));
+  assert.match(ui.nodes['plan-coverage'].textContent,/POV в кэше · awp, desert eagle.*2\nWAV в кэше · step/);
+  await ui.panel.run({},ui.actions.signal,'quick');
+  assert.equal(ui.calls.length,3);
+  await ui.panel.run({},ui.actions.signal,true);
+  assert.deepEqual(ui.calls.slice(3).map(c=>c.weapon),['ak-47','p250']);
+  ui.panel.reset();
+  assert.equal(ui.nodes['plan-coverage'].textContent,'');
+});
+
+test('quick plan does not invent absent weapons or report a missing WAV as ready',async()=>{
+  const ui=setup(()=>{throw Object.assign(Error('missing'),{status:422})});
+  await ui.refresh(['other','step']);
+  await ui.panel.run({},ui.actions.signal,'quick');
+  assert.deepEqual(ui.calls.map(c=>c.weapon),['step']);
+  assert.match(ui.nodes['plan-coverage'].textContent,/WAV в кэше · нет/);
+  assert.match(ui.nodes['plan-summary'].textContent,/ошибок: 1/);
+  await ui.refresh(['awp','step']);
+  await assert.rejects(ui.panel.run({},ui.actions.signal,'quick',async()=>{
+    throw Object.assign(Error('changed'),{status:409});
+  }),/changed/);
+  assert.equal(ui.calls.length,1);
+  assert.equal(ui.nodes['plan-coverage'].textContent,'');
+});

@@ -381,6 +381,7 @@ function restoreEffects(first?:string) {
   }, data=>audio!.decodeAudioData(data), message=>{
     soundButton.title = message+' · Новые эффекты доступны через подготовку CS2.';
     status.textContent = soundButton.title;
+    showAssets();
   });
 }
 soundButton.addEventListener('click', async () => {
@@ -527,7 +528,7 @@ async function loadReplay(demoPath: string, matchId = '') {
   $('hud-round').textContent = 'ROUND —';
   plan.reset();
   controls.disabled = true;
-  assetInfo.textContent = assetStatus = '';
+  assetInfo.textContent = assetStatus = mapStatus = $('asset-live').textContent = '';
   planCheck=undefined;
   assetPath = undefined;
   assetMapKey = undefined;
@@ -712,6 +713,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     } catch (error) {
       throw new Error('Карта ' + replay.header.mapName + ' · ' + (error instanceof Error ? error.message : 'ошибка чтения ресурсов'));
     }
+    mapStatus = [replay.header.mapName+' · геометрия загружена',...scene.assetReport,cacheInfo].filter(Boolean).join(' · ');
     loading.hidden = true;
     const voiceMatch=response.headers.get('X-VOD-Match-ID');
     if(voiceMatch && (!matchId || matchId===voiceMatch))voice.bind(voiceMatch,demoPath,lifetime);
@@ -760,6 +762,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     assetStatus = [...scene.assetReport, cacheInfo, status.textContent].filter(Boolean).join(" · ");
     status.textContent = assetStatus;
     controls.disabled = false;
+    showAssets();
     if(graphics.open)refreshPlan();
     renderModeButton.disabled = false;
   } catch (error) {
@@ -785,7 +788,7 @@ function animationFrame(now: number) {
 }
 
 let analysisView = false;
-let assetStatus = "";
+let assetStatus = "", mapStatus = "";
 const renderModeButton = $('render-mode') as HTMLButtonElement;
 renderModeButton.classList.add('active');
 renderModeButton.addEventListener('click', () => {
@@ -952,7 +955,9 @@ async function prepareAgents(signal:AbortSignal,identity?:string){
   if (!result.models.ct && !result.models.t) throw Error(result.warnings.join(' · ') || 'Нет моделей CT/T');
   const loaded = await scene.loadPlayerModels(result.models.ct||null,result.models.t||null,signal,true);
   signal.throwIfAborted();
-  assetStatus = scene.agentCoverage().replace('\n',' · ') + ' · ' + result.warnings.join(' · ');
+  assetStatus = [mapStatus,scene.agentCoverage(),...result.warnings].filter(Boolean).join(' · ');
+  showAssets();
+  showCounters();
   status.textContent = assetStatus;
   return 'CT '+(loaded.ct?'загружена':'недоступна')+' · T '+(loaded.t?'загружена':'недоступна')+' · '+result.warnings.join(' · ');
 }
@@ -993,22 +998,26 @@ function readPlan(signal:AbortSignal){
   return plan.refresh(assetBody(),weapons,effects,signal);
 }
 $('plan-refresh').onclick=refreshPlan;
-localAction('plan-auto','Подготовка CS2',async signal=>{
-  if(!replay)throw Error('Сначала откройте повтор');
-  const body=assetBody();
-  let agents='';
-  await (planCheck??readPlan(signal));
-  signal.throwIfAborted();
-  await plan.run(body,signal,true,async identity=>{
-    try { agents=await prepareAgents(signal,identity); }
-    catch(error){agents='Агенты · '+String(error);throw error}
-  });
-  signal.throwIfAborted();
-  scene.viewModel.retryMissing();
-  if(audioEnabled)await restoreEffects();
-  signal.throwIfAborted();
-  return agents+' · '+$('plan-summary').textContent;
-});
+function prepareReplay(scope:true|'quick') {
+  return async (signal:AbortSignal)=>{
+    if(!replay)throw Error('Сначала откройте повтор');
+    const body=assetBody();
+    let agents='';
+    await (planCheck??readPlan(signal));
+    signal.throwIfAborted();
+    await plan.run(body,signal,scope,async identity=>{
+      try { agents=await prepareAgents(signal,identity); }
+      catch(error){agents='Агенты · '+String(error);throw error}
+    });
+    signal.throwIfAborted();
+    scene.viewModel.retryMissing();
+    if(audioEnabled)await restoreEffects();
+    signal.throwIfAborted();
+    return agents;
+  };
+}
+localAction('plan-auto','Подготовка CS2',prepareReplay(true));
+localAction('plan-quick','Быстрый тест',prepareReplay('quick'));
 localAction('plan-start','Подготовка очереди',async signal=>{
   const result=await plan.run(assetBody(),signal);
   signal.throwIfAborted();
@@ -1073,6 +1082,14 @@ measure.onclick = () => {
   });
 };
 
+function showAssets() {
+  const keys=[...new Set([...samples.keys(),...cachedEffects.samples.keys()])];
+  $('asset-live').textContent=mapStatus
+    ? [mapStatus,scene.agentCoverage(),audioEnabled
+        ? 'Звук включён · декодированы WAV: '+(keys.join(', ')||'нет')
+        : 'Звук выключен'].join('\n')
+    : 'Карта ещё не загружена';
+}
 function showCounters() {
   $('graphics-info').textContent = scene.diagnostics() + '\n' + scene.agentCoverage() + '\n\n' +
     rosterEvidence3D(replay, framesByPlayer, activeRound, currentTick, tickRate, selectedPlayer);
@@ -1081,7 +1098,7 @@ $('graphics').onclick = () => {
   pausePlayback();
   showCounters();
   assetChoices();
-  if (!assetInfo.textContent) assetInfo.textContent = 'Активные WAV: '+([...samples.keys(),...cachedEffects.samples.keys()].join(', ')||'нет');
+  showAssets();
   const current = selectedPlayer && latestFrameAt(framesByPlayer.get(selectedPlayer)||[],currentTick);
   if(current && current.weapon) weaponChoice.value = current.weapon;
   graphics.showModal();
