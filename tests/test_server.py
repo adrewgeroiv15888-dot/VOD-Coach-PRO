@@ -30,7 +30,7 @@ def client(tmp_path, match):
 def test_full_api_flow(tmp_path):
     f = tmp_path / "x.dem"; f.write_bytes(b"x")
     c = client(tmp_path, weak_opening_match())
-    assert c.get("/").status_code == 200 and "<title>zequant" in c.get("/").text
+    assert c.get("/").status_code == 200 and "<title>Aqviro" in c.get("/").text
     library = c.get("/api/grenade-lineups")
     assert library.status_code == 200
     lineups = library.json()["lineups"]

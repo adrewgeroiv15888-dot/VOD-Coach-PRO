@@ -1,4 +1,5 @@
 import hashlib
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,7 +29,7 @@ def test_captain_facts_are_scoped_and_rechecked(tmp_path, monkeypatch):
         "steamid": "1",
         "contact": anchor,
     }
-    with TestClient(create_app(s)) as c:
+    with TestClient(create_app(s, captain_owner=True)) as c:
         for bad in ({"tick": 55}, {"round": 2}, {"index": 2}):
             assert (
                 c.post(
@@ -51,7 +52,7 @@ def test_captain_facts_are_scoped_and_rechecked(tmp_path, monkeypatch):
             },
         ).is_success
     s = Store(path)
-    with TestClient(create_app(s)) as c:
+    with TestClient(create_app(s, captain_owner=True)) as c:
         assert (
             c.get(
                 "/api/captain",
@@ -82,7 +83,7 @@ def test_captain_facts_are_scoped_and_rechecked(tmp_path, monkeypatch):
 
 def test_reference_opt_in_quality_and_dedup(tmp_path, monkeypatch):
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
-    app = create_app(Store(tmp_path / "local.db"))
+    app = create_app(Store(tmp_path / "local.db"), captain_owner=True)
     service = app.state.pro_knowledge
     path = service.demo_dir / "one.dem"
     path.write_bytes(b"fixture")
@@ -139,7 +140,7 @@ def test_private_card_transfer_rebinds_only_selected_reports(tmp_path, monkeypat
     )
     store.save(match("m", "2"))
     request = {"path": str(tmp_path / "one.json"), "steamid": "1"}
-    with TestClient(create_app(store)) as c:
+    with TestClient(create_app(store, captain_owner=True)) as c:
         uid = c.post(
             "/api/captain",
             json={
@@ -163,7 +164,15 @@ def test_private_card_transfer_rebinds_only_selected_reports(tmp_path, monkeypat
         assert c.post("/api/export", json=request).json() == {"exported": 1}
         assert c.post("/api/export", json=request).status_code == 400
         assert "foreign" not in (tmp_path / "one.json").read_text(encoding="utf-8")
-    with TestClient(create_app(Store(tmp_path / "two.db"))) as c:
+    with TestClient(create_app(Store(tmp_path / "one.db"))) as ordinary:
+        target = tmp_path / "ordinary.json"
+        assert ordinary.post("/api/export", json={"path": str(target)}).is_success
+        assert json.loads(target.read_text(encoding="utf-8"))["cards"] == []
+    with TestClient(create_app(Store(tmp_path / "two.db"))) as ordinary:
+        response = ordinary.post("/api/import", json=request)
+        assert response.status_code == 400 and "Captain Knowledge" in response.text
+        assert ordinary.get("/api/analyses").json() == []
+    with TestClient(create_app(Store(tmp_path / "two.db"), captain_owner=True)) as c:
         assert c.post("/api/import", json=request).json() == {"imported": 1}
         assert c.post("/api/import", json=request).status_code == 400
         assert (
@@ -174,7 +183,7 @@ def test_private_card_transfer_rebinds_only_selected_reports(tmp_path, monkeypat
 
 def test_local_fragment_is_not_a_generated_quote(tmp_path, monkeypatch):
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
-    with TestClient(create_app(Store(tmp_path / "db"))) as c:
+    with TestClient(create_app(Store(tmp_path / "db"), captain_owner=True)) as c:
         text = "Разбираем тайминг контакта на карте и проверяем расстояние до союзника."
         source = c.post(
             "/api/coach-library/transcript",
@@ -200,3 +209,25 @@ def test_local_fragment_is_not_a_generated_quote(tmp_path, monkeypatch):
         )
         assert c.delete("/api/coach-library/" + source["source_id"]).is_success
         assert c.get(url).status_code == 409
+
+
+def test_captain_requires_isolated_owner_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    app = create_app()
+    with TestClient(app, headers={"X-Role": "owner", "X-Admin": "true"}) as client:
+        html = client.get("/").text
+        assert 'data-captain="off"' in html
+        assert "/coach-library.js" not in html
+        assert client.get("/Aqviro-logo.png").content.startswith(b"\x89PNG")
+        for route in ("/knowledge", "/coach-library.js", "/api/captain",
+                      "/api/captain/card/source", "/api/pro-knowledge",
+                      "/api/shared-knowledge", "/api/coach-library"):
+            assert client.get(route + "?captain_owner=true").status_code == 404
+        assert client.post("/api/coach-library/youtube", json={}).status_code == 404
+        assert client.delete("/api/captain/card").status_code == 404
+        assert not any(path.startswith(("/api/captain", "/api/coach-library",
+                                        "/api/pro-knowledge", "/api/shared-knowledge"))
+                       for path in app.openapi()["paths"])
+    with TestClient(create_app(captain_owner=True)) as client:
+        assert "/coach-library.js" in client.get("/knowledge").text
+        assert client.get("/coach-library.js").status_code == 200

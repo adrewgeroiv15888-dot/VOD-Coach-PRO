@@ -5,7 +5,7 @@ from vodcoach.store import Store
 
 
 def test_pro_knowledge_api_and_dashboard(tmp_path):
-    client = TestClient(create_app(Store(tmp_path / "store.sqlite")))
+    client = TestClient(create_app(Store(tmp_path / "store.sqlite"), captain_owner=True))
     page = client.get("/")
     assert page.status_code == 200
     assert 'id="page-knowledge"' in page.text

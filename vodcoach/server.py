@@ -215,17 +215,22 @@ def _configured_ai_model(config: dict, task: str = "demo") -> str:
 
 
 def create_app(store: Store | None = None, loader=None, *, loader_spec: str | None = None,
-               max_job_seconds: float | None = None) -> FastAPI:
+               max_job_seconds: float | None = None, captain_owner: bool = False) -> FastAPI:
+    """One isolated profile per server. Only the trusted owner process may opt in.
+
+    Never share an owner process or its data directory with ordinary users.
+    HTTP inputs, Steam IDs and browser settings cannot grant access.
+    """
     from contextlib import nullcontext
 
     from .profile_upgrade import protect_profile
 
     dirs = ensure_dirs()
     with protect_profile(dirs) if store is None else nullcontext():
-        return _build_app(dirs, store, loader, loader_spec, max_job_seconds)
+        return _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner is True)
 
 
-def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
+def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner):
     @asynccontextmanager
     async def lifespan(_app):
         try:
@@ -244,11 +249,11 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     coach_library = CoachLibrary(dirs["data"] / "coach_library.sqlite3", dirs["data"] / "coach_media")
     if loader is not None:      # injected loader (tests/dev): thread mode, cannot be interrupted mid-parse
         manager = JobManager(store, dirs, mode="thread", loader=loader,
-                             on_analysis_saved=pro_knowledge.learn_file, **kw)
+                             on_analysis_saved=pro_knowledge.learn_file if captain_owner else None, **kw)
     else:                       # production: separate worker process
         manager = JobManager(store, dirs, mode="process",
                              loader_spec=loader_spec or "vodcoach.parser:load_demo",
-                             on_analysis_saved=pro_knowledge.learn_file, **kw)
+                             on_analysis_saved=pro_knowledge.learn_file if captain_owner else None, **kw)
     app.state.jobs = manager
 
     def shutdown_resources():
@@ -297,11 +302,14 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     ai_cache = AICache(dirs["data"] / "ai_cache.sqlite3")
     app.state.ai_cache = ai_cache
     app.state.shared_knowledge = shared_knowledge
-    register_shared_knowledge_routes(app, shared_knowledge)
-    register_captain(app, store, pro_knowledge, coach_library)
+    if captain_owner:
+        register_shared_knowledge_routes(app, shared_knowledge)
+        register_captain(app, store, pro_knowledge, coach_library)
 
     def attach_shared_examples(payload: dict, *, sync=True) -> dict:
         enriched = dict(payload)
+        if not captain_owner:
+            return {**enriched, "shared_reference_cases": [], "coach_method_references": []}
         cfg = settings.get()
         if sync and cfg.get("shared_knowledge_auto_sync", False):
             shared_knowledge.sync_if_due(cfg.get("shared_knowledge_url"))
@@ -1566,12 +1574,13 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             os.startfile(path)
         return {"path": str(path)}
 
-    @app.get("/pro-knowledge.js")
-    def pro_knowledge_script():
-        path = web_dir() / "pro_knowledge.js"
-        if not path.exists():
-            raise HTTPException(404, "Pro Knowledge UI не найдена")
-        return FileResponse(path, media_type="application/javascript")
+    if captain_owner:
+        @app.get("/pro-knowledge.js")
+        def pro_knowledge_script():
+            path = web_dir() / "pro_knowledge.js"
+            if not path.exists():
+                raise HTTPException(404, "Pro Knowledge UI не найдена")
+            return FileResponse(path, media_type="application/javascript")
 
     @app.get("/covers.webp")
     def map_covers():
@@ -1581,6 +1590,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     def mirage_banner():
         return FileResponse(web_dir() / "mirage.webp", media_type="image/webp")
 
+    @app.get("/Aqviro-logo.png", include_in_schema=False)
+    def aqviro_logo():
+        return FileResponse(web_dir() / "Aqviro-logo.png", media_type="image/png")
+
     @app.get("/tactical.css")
     def tactical_styles():
         return FileResponse(web_dir() / "tactical.css", media_type="text/css")
@@ -1589,90 +1602,99 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
     def tactical_components():
         return FileResponse(web_dir() / "tactical.js", media_type="application/javascript")
 
-    @app.get("/coach-library.js")
-    def coach_library_script():
-        path = web_dir() / "coach-library.js"
-        if not path.is_file():
-            raise HTTPException(404, "Coach Library UI не найдена")
-        return FileResponse(path, media_type="application/javascript")
+    if captain_owner:
+        @app.get("/coach-library.js")
+        def coach_library_script():
+            path = web_dir() / "coach-library.js"
+            if not path.is_file():
+                raise HTTPException(404, "Coach Library UI не найдена")
+            return FileResponse(path, media_type="application/javascript")
 
     @app.get("/", response_class=HTMLResponse)
     def index():
         # Keep the main UI self-contained and load the optional Captain Knowledge panel.
         html = (web_dir() / "index.html").read_text(encoding="utf-8")
-        html = html.replace("</body>", '<script src="/coach-library.js"></script></body>')
-        return HTMLResponse(html)
+        if captain_owner:
+            html = html.replace("</body>", '<script src="/coach-library.js"></script></body>')
+        else:
+            html = html.replace('<body id="ti">', '<body id="ti" data-captain="off">')
+        return HTMLResponse(html, headers={"Cache-Control": "private, no-store"})
 
-    @app.get("/api/coach-library")
-    def coach_library_status():
-        return coach_library.status()
+    if captain_owner:
+        @app.get("/knowledge", response_class=HTMLResponse)
+        def captain_workspace():
+            return index()
 
-    @app.post("/api/coach-library/youtube")
-    def coach_library_youtube(req: CoachYouTubeReq):
-        try:
-            return coach_library.add_youtube(req.url)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
+        @app.get("/api/coach-library")
+        def coach_library_status():
+            return coach_library.status()
 
-    @app.post("/api/coach-library/video")
-    def coach_library_video(req: CoachVideoReq):
-        try:
-            return coach_library.add_mp4(req.path)
-        except (ValueError, OSError) as exc:
-            raise HTTPException(400, str(exc)) from exc
+        @app.post("/api/coach-library/youtube")
+        def coach_library_youtube(req: CoachYouTubeReq):
+            try:
+                return coach_library.add_youtube(req.url)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
 
-    @app.post("/api/coach-library/transcript")
-    def coach_library_transcript(req: CoachTranscriptReq):
-        try:
-            return coach_library.add_transcript(title=req.title, text=req.text,
-                source_url=req.source_url, segments=req.segments, tags=req.tags)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
+        @app.post("/api/coach-library/video")
+        def coach_library_video(req: CoachVideoReq):
+            try:
+                return coach_library.add_mp4(req.path)
+            except (ValueError, OSError) as exc:
+                raise HTTPException(400, str(exc)) from exc
 
-    @app.post("/api/coach-library/search")
-    def coach_library_search(req: CoachSearchReq):
-        return {"matches": coach_library.search(req.query, limit=req.limit)}
+        @app.post("/api/coach-library/transcript")
+        def coach_library_transcript(req: CoachTranscriptReq):
+            try:
+                return coach_library.add_transcript(title=req.title, text=req.text,
+                    source_url=req.source_url, segments=req.segments, tags=req.tags)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
 
-    @app.delete("/api/coach-library/{source_id}")
-    def coach_library_delete(source_id: str):
-        if not coach_library.delete_source(source_id):
-            raise HTTPException(404, "Источник не найден")
-        return {"deleted": True}
+        @app.post("/api/coach-library/search")
+        def coach_library_search(req: CoachSearchReq):
+            return {"matches": coach_library.search(req.query, limit=req.limit)}
 
-    @app.get("/api/pro-knowledge/notes")
-    def knowledge_notes():
-        return pro_knowledge.notes()
+        @app.delete("/api/coach-library/{source_id}")
+        def coach_library_delete(source_id: str):
+            if not coach_library.delete_source(source_id):
+                raise HTTPException(404, "Источник не найден")
+            return {"deleted": True}
 
-    @app.post("/api/pro-knowledge/notes")
-    def save_note(payload: dict[str, str]):
-        try:
-            pro_knowledge.annotate(payload["id"], payload["category"], payload["note"])
-        except (ValueError, KeyError) as exc:
-            raise HTTPException(422, str(exc)) from exc
-        return {"ok": True}
+        @app.get("/api/pro-knowledge/notes")
+        def knowledge_notes():
+            return pro_knowledge.notes()
 
-    @app.get("/api/pro-knowledge")
-    def pro_knowledge_status():
-        return pro_knowledge.status()
+        @app.post("/api/pro-knowledge/notes")
+        def save_note(payload: dict[str, str]):
+            try:
+                pro_knowledge.annotate(payload["id"], payload["category"], payload["note"])
+            except (ValueError, KeyError) as exc:
+                raise HTTPException(422, str(exc)) from exc
+            return {"ok": True}
 
-    @app.post("/api/pro-knowledge/import")
-    def pro_knowledge_import(req: ProImportReq):
-        if not req.rights or not req.source.strip():
-            raise HTTPException(400, "Укажи происхождение DEM и подтверди право локального использования.")
-        try:
-            return pro_knowledge.start_import(req.folder, source=req.source, rights=req.rights)
-        except RuntimeError as e:
-            raise HTTPException(409, str(e))
-        except ValueError as e:
-            raise HTTPException(400, str(e))
+        @app.get("/api/pro-knowledge")
+        def pro_knowledge_status():
+            return pro_knowledge.status()
 
-    @app.get("/api/pro-knowledge/episodes")
-    def pro_knowledge_episodes(map_name: str = "", kind: str = "", limit: int = 100):
-        return pro_knowledge.list_episodes(map_name, kind, limit)
+        @app.post("/api/pro-knowledge/import")
+        def pro_knowledge_import(req: ProImportReq):
+            if not req.rights or not req.source.strip():
+                raise HTTPException(400, "Укажи происхождение DEM и подтверди право локального использования.")
+            try:
+                return pro_knowledge.start_import(req.folder, source=req.source, rights=req.rights)
+            except RuntimeError as e:
+                raise HTTPException(409, str(e))
+            except ValueError as e:
+                raise HTTPException(400, str(e))
 
-    @app.post("/api/pro-knowledge/similar")
-    def pro_knowledge_similar(req: ProSearchReq):
-        return pro_knowledge.find_similar(req.context, req.limit)
+        @app.get("/api/pro-knowledge/episodes")
+        def pro_knowledge_episodes(map_name: str = "", kind: str = "", limit: int = 100):
+            return pro_knowledge.list_episodes(map_name, kind, limit)
+
+        @app.post("/api/pro-knowledge/similar")
+        def pro_knowledge_similar(req: ProSearchReq):
+            return pro_knowledge.find_similar(req.context, req.limit)
 
     @app.get("/api/system")
     def system():
@@ -1965,7 +1987,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
             export_status.update(done=done,total=total,bytes=size)
 
         try:
-            return {"exported": export_bundle(store, req.path, req.steamid, progress=progress)}
+            return {"exported": export_bundle(store, req.path, req.steamid, progress=progress,
+                                              allow_cards=captain_owner)}
         except (ValueError, OSError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
         finally:
@@ -2011,7 +2034,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds):
         try:
             warnings = {}
             count = import_bundle(store, req.path, req.steamid, progress=progress,
-                                  cancelled=cancel_import.is_set, warnings=warnings)
+                                  cancelled=cancel_import.is_set, warnings=warnings, allow_cards=captain_owner)
             return {"imported": count, **({"unverified": warnings} if warnings else {})}
         except ImportBusy as e:
             raise HTTPException(409, str(e)) from e

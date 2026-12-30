@@ -5,7 +5,7 @@ from vodcoach.store import Store
 
 
 def test_coach_library_api_accepts_transcript_and_searches(tmp_path):
-    client = TestClient(create_app(Store(tmp_path / "store.sqlite")))
+    client = TestClient(create_app(Store(tmp_path / "store.sqlite"), captain_owner=True))
     status = client.get("/api/coach-library")
     assert status.status_code == 200
     assert status.json()["chunks"] == 0
@@ -24,7 +24,7 @@ def test_coach_library_api_accepts_transcript_and_searches(tmp_path):
 
 
 def test_coach_library_rejects_non_youtube_urls(tmp_path):
-    client = TestClient(create_app(Store(tmp_path / "store.sqlite")))
+    client = TestClient(create_app(Store(tmp_path / "store.sqlite"), captain_owner=True))
     response = client.post("/api/coach-library/youtube", json={"url": "https://example.com/video"})
     assert response.status_code == 400
 
@@ -38,7 +38,7 @@ def test_moment_library_requires_explicit_consent(tmp_path, monkeypatch):
         return {"text": "OK"}
 
     monkeypatch.setattr(llm, "explain_moment", capture)
-    with TestClient(create_app(Store(tmp_path / "store.sqlite"))) as client:
+    with TestClient(create_app(Store(tmp_path / "store.sqlite"), captain_owner=True)) as client:
         assert client.post("/api/coach-library/transcript", json={
             "title": "Local", "text": "Mirage контроль карты и выход на точку A при поддержке"
         }).is_success

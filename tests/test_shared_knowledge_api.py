@@ -5,7 +5,7 @@ from vodcoach.store import Store
 
 def test_shared_knowledge_api_import_search_and_contribution(tmp_path, monkeypatch):
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "home"))
-    client=TestClient(create_app(Store(tmp_path/"store.sqlite")))
+    client=TestClient(create_app(Store(tmp_path/"store.sqlite"), captain_owner=True))
     assert client.get("/api/shared-knowledge").json()["matches"]==0
     corpus={"schema_version":1,"matches":[{"source":"HLTV","source_match_id":"hltv-1",
         "map":"de_mirage","rounds":[{"kind":"round_context","map":"de_mirage",

@@ -9,8 +9,8 @@
   --fg: #edf0f5;
   --dim: #a2abb9;
   --edge: #2b323d;
-  --gap: clamp(12px, 1vw, 20px);
-  --pad: clamp(16px, 1.65vw, 32px);
+  --gap: clamp(12px, 1vw, 18px);
+  --pad: clamp(16px, 1.4vw, 28px);
   --line: var(--edge);
   --accent: var(--orange);
   --muted: var(--dim);
@@ -31,7 +31,7 @@
 }
 #ti #appLayout {
   display: grid !important;
-  grid-template-columns: 184px minmax(0, 1fr) !important;
+  grid-template-columns: 172px minmax(0, 1fr) !important;
   height: 100dvh;
   max-width: none;
   margin: 0;
@@ -47,8 +47,9 @@
   opacity: 1 !important;
   visibility: visible !important;
   height: 100dvh !important;
+  max-height:none;
   overflow: auto;
-  background: var(--sub) !important;
+  background: linear-gradient(165deg,var(--sub),var(--base)) !important;
   border: 0 !important;
   border-right: 1px solid var(--edge) !important;
   border-radius: 0 !important;
@@ -97,32 +98,10 @@
   text-overflow: ellipsis;
   font-weight: 600;
 }
-#ti .aim-brand {
-  display: flex !important;
-  padding: 6px;
-  gap: 9px;
-  font-weight: 800;
-  font-size: 15px;
-  color: var(--fg);
-}
-#ti .aim-brand small {
-  display: block;
-  color: var(--dim);
-  font-size: 8px;
-  letter-spacing: 1px;
-}
-#ti .aim-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  flex-shrink: 0;
-  height: 30px;
-  border-radius: 9px;
-  transform: skew(-9deg);
-  color: #17100d;
-  background: var(--orange);
-  font-size: 17px;
-}
+#ti .aim-brand { display:flex !important; padding:0; justify-content:center }
+#ti .aim-brand img { width:min(100%, 168px); height:auto }
+#ti #primarySidebar { max-height:100dvh !important }
+#ti .folded .aim-brand {display:none !important}
 #ti .nav-label {
   display: block !important;
   font-size: 9px;
@@ -167,7 +146,8 @@
   color: white !important;
 }
 #ti #nav button.active {
-  background: #ff782e1a !important;
+  background: linear-gradient(90deg,#ff782e29,#ff782e0b) !important;
+  box-shadow:inset 3px 0 var(--orange) !important;
   color: var(--orange) !important;
   border-color: #ff782e36 !important;
 }
@@ -414,7 +394,7 @@
   white-space: nowrap;
 }
 #ti #ck-launch {
-  font-size: 12px;
+  background:var(--orange); color:#11151a; border-radius:6px; box-shadow:none; padding:8px 12px; font-size:12px;
 }
 #ti .aim-stat-strip {
   gap: var(--gap);
@@ -722,7 +702,7 @@
 }
 #ti .match-cover {
   background:
-    linear-gradient(90deg, #0d121afa 12%, #101722cf 47%, #080b1044),
+    linear-gradient(0deg,#080b10e8,transparent 80%), linear-gradient(90deg,#0d121a70,#080b1044,#080b1070),
     var(--cover, var(--ti-radar, none)) right 45% / cover;
   border-radius: 14px;
   border: 1px solid #354050;
@@ -735,7 +715,9 @@
 #ti .match-line {
   display: grid;
   grid-template-columns: 1fr 1.4fr 1fr;
-  width: min(670px, 75%);
+  width: min(800px, 93%);
+  margin-inline:auto;
+  text-shadow:0 2px 12px #000;
   align-items: center;
   text-align: center;
   gap: 12px;
@@ -816,6 +798,7 @@
 }
 #ti .match-cover > .ti-row {
   margin-top: 22px;
+  justify-content:center;
 }
 #ti .match-cover button[data-go="demo"] {
   background: var(--orange) !important;
@@ -872,7 +855,7 @@
   display: none;
 }
 #ti .ti-box {
-  background: linear-gradient(130deg, #161d27, #10151d 74%) !important;
+  background: linear-gradient(135deg,var(--card),var(--sub)) !important;
 }
 @media (max-width: 1100px) {
   #ti .match-stats {
@@ -1435,7 +1418,7 @@
     grid-template-columns: minmax(140px, 19%) minmax(0, 1fr) minmax(140px, 19%) !important;
   }
   #ti #page-replay .map-floor-panel .map-viewport {
-    height: max(215px, calc(100dvh - 332px));
+    height: max(215px, calc(100dvh - 376px));
   }
   #ti #mapHud button.map-hud-roster-player { padding: 4px 5px 6px; }
 }
@@ -1492,3 +1475,103 @@
 #ti .profile-name>div{min-width:0}
 #ti .round-player-buy .gear-list{gap:6px;min-height:22px}
 #ti .round-player-buy .gear-icon{width:38px;height:21px}
+
+
+/* Shared navigation, match context and drill-down controls */
+#ti .aq-shortcuts, #ti .aq-filter, #ti .aq-throws {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px;
+}
+#ti .aq-shortcuts, #ti .aq-filter {
+  padding:4px;
+  width:fit-content;
+  border:1px solid var(--edge);
+  background:var(--base);
+  border-radius:10px;
+}
+#ti .aq-shortcuts:empty {display:none !important}
+#ti .aq-filter, #ti .aq-source {margin-block:0 var(--gap)}
+#ti :is(.aq-shortcuts,.aq-filter) button {
+  background:transparent !important;
+  color:var(--dim) !important;
+  border:0 !important;
+  font-size:13px;
+  font-weight:600;
+  padding:7px 13px;
+  min-height:28px;
+}
+#ti :is(.aq-shortcuts,.aq-filter) button[aria-pressed=true] {
+  color:var(--gold) !important;
+  background:#ff782e24 !important;
+}
+#ti :is(.aq-shortcuts,.aq-filter) button:hover {color:var(--fg) !important}
+#ti .aq-throws {margin-top:12px;max-height:100px;overflow:auto}
+#ti .aq-throws button {font-size:12px;padding:5px 9px}
+#ti .aq-source {margin-top:12px;font-size:13px;color:var(--dim)}
+#ti .aq-source summary {cursor:pointer}
+#ti .ti-focus-name {text-overflow:ellipsis}
+#ti #ti-context strong {flex:none;letter-spacing:-.02em}
+#ti #ti-fold {background:transparent !important;border:none !important}
+#ti .ti-box>h2 {letter-spacing:-.015em;font-size:clamp(15px,1.02vw,20px)}
+#ti .ti-kpis strong {font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+#ti .match-cover.mirage {background-position:center 48%;background-size:cover}
+#ti .match-cover .result-line strong {font-weight:850;line-height:1.05}
+#ti .match-cover .squad strong {text-shadow:0 1px 4px #000}
+#ti .match-stats .ti-chart {background:linear-gradient(0deg,#ff782e08,transparent)}
+#ti .match-stats > article {min-width:0}
+#ti #ti-profile .profile-name {margin-block:10px 16px;gap:18px}
+#ti #ti-profile .profile-name small {color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+#ti #ti-profile > .ti-grid:first-child {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+#ti #ti-utility .ti-map {margin:auto;max-height:45vh;max-width:45vh}
+#ti #ti-weapons .weapon-stage {background:radial-gradient(ellipse,#32405266,transparent 70%),repeating-linear-gradient(120deg,transparent 0 12px,#ffffff03 12px 13px)}
+#ti #ti-weapons .weapon-stage em {font-weight:750;letter-spacing:.04em}
+#ti #ti-weapons .weapon-stage img {max-height:128px}
+#ti #ti-utility .legend img {max-height:30px}
+#ti #page-review:has(.match-cover) .aim-dashboard-grid {margin-top:var(--gap)}
+@media(max-height:820px) {
+  #ti #primarySidebar {gap:4px;padding:10px !important}
+  #ti #nav {gap:2px}
+  #ti #nav button {min-height:31px;padding:5px 10px !important}
+  #ti .nav-label {margin-block:5px 2px}
+  #ti .aim-profile {padding:8px}
+  #ti .aim-profile .aim-avatar {display:none}
+}
+@media(max-width:1200px) {
+  #ti .aq-shortcuts {display:none}
+}
+@media(max-width:900px) {
+  #ti #ti-profile > .ti-grid:first-child {grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:no-preference) {
+  #ti :is(.aq-filter,.aq-shortcuts,#nav) button {transition:background-color .15s,color .15s,box-shadow .15s}
+}
+
+/* Keep the current filters and evidence visible on long reports. */
+#ti #ti-categories {
+  position:sticky; top:0; z-index:3; padding-block:8px;
+  background:var(--card,#171c23); border-bottom:1px solid var(--edge)
+}
+#ti #ti-categories button {font-size:12px; padding:6px 9px}
+#ti .moment-actions [data-round-review] {
+  background:var(--sub) !important; color:var(--fg) !important;
+  border:1px solid var(--edge) !important;
+}
+#ti #coachState:empty {display:none}
+#ti #coachQuery {flex:1; min-width:min(300px,100%)}
+#ti #page-coach .card:has(#coachBtn) {border-left:3px solid var(--orange)}
+#ti #ti-tactical .side-rounds button {font-variant-numeric:tabular-nums}
+#ti #ti-tactical .ti-box:has(#ti-map-health) {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+#ti #ti-tactical .ti-box:has(#ti-map-health) h2 {margin:0}
+#ti #compareResult .ti-grid:first-child > article {border-top:2px solid var(--blue)}
+#ti #compareResult .ti-grid:first-child > article + article {border-color:var(--orange)}
+#ti #historyList tr[data-report]:hover {background:var(--sub)}
+#ti #historyList [data-match] {color:var(--orange) !important}
+#ti #historyList [data-delete-report]:not(:hover) {background:transparent !important;color:var(--dim) !important}
+#ti #page-knowledge input[type=search] {min-width:min(260px,100%)}
+@media(max-height:820px) {
+  #ti #nav {gap:1px}
+  #ti #nav button {min-height:28px; padding:4px 10px !important}
+  #ti .aim-brand img {max-width:140px}
+}

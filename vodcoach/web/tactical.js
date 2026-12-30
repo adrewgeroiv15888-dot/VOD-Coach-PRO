@@ -46,8 +46,11 @@
     const key = b.dataset.page;
     b.firstElementChild.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[key]}"/></svg>`;
   }
-  q(".aim-mark").textContent = "V";
-  q(".aim-brand small").textContent = "TACTICAL INTELLIGENCE";
+  const captainAllowed = document.body.dataset.captain !== "off";
+  if (!captainAllowed) {
+    q('#nav [data-page="knowledge"]').remove();
+    q("[data-owner-only]").remove();
+  }
   q(".hud-topbar").insertAdjacentHTML(
     "afterbegin",
     '<button id="ti-fold" title="Свернуть меню" aria-label="Свернуть меню" aria-expanded="true">☰</button><div id="ti-context"></div><button id="ti-open">＋ Импорт DEM</button>',
@@ -89,6 +92,7 @@
     }
     const header = q("#ti-context strong");
     if (header) header.textContent = labels[active];
+    for (const b of all(".aq-shortcuts button")) b.textContent = labels[b.dataset.go];
   }
   for (const key of ["lang","theme","speed"]) {
     const field = q("#ti-" + key);
@@ -114,6 +118,9 @@
   };
   if (preference("folded") === "true") toggleSidebar();
   q("#ti-open").before(q("#close3d"));
+  const shortcuts = document.createElement("div");
+  shortcuts.className = "aq-shortcuts";
+  q("#ti-open").before(shortcuts);
   q("#close3d").hidden = true;
   q("#ti-open").onclick = () => {
     page("review");
@@ -507,7 +514,7 @@
     return [...ids].map(id=>[id,a.player_stats?.[id] || {}]);
   }
 
-  function statSource(a) {
+  function statSource(a, warningsOnly = false) {
     const rows = scoreRows(a).map(([,row])=>row);
     const reported = rows.filter(row => row.scoreboard_tick != null &&
       ["kills", "deaths", "assists", "adr", "kast_rounds"].every(k => Number.isFinite(row[k])) &&
@@ -522,6 +529,9 @@
       a.rounds.every((r,i) => r.round === i+1 && typeof r.won === "boolean");
     const legacy = a.analysis_version !== REPORT_VERSION
       ? note("Устаревшая статистика. Если есть исходная DEM, открой историю, выбери «Импорт заново» и того же игрока.") : "";
+    if (warningsOnly) return legacy +
+      (complete ? "" : note("Неполная статистика · часть показателей не подтверждена табло.")) +
+      (standardFinish ? "" : note("Завершение MR12 не подтверждено. Показаны записанные раунды."));
     const ps = a.personal_stats || {};
     const hp = a.player_stats?.[a.steamid]?.damage_audit;
     const evidence = hp && !hp.coverage ? " Старый отчёт без проверки урона по игроку." : hp ? " Бой · ADR " + fmtOneDecimal(hp.event_adr) +
@@ -534,11 +544,16 @@
       fmt(ps.event_assists) + ", урон " + fmt(hp && !hp.coverage ? null : ps.event_damage_total) +
       "." + evidence + " Флеш-ассисты входят в ассисты по событиям."
     ) : "";
-    return legacy + audit + note((complete ? "K/D/A и ADR · табло CS2 на конец последнего раунда." :
+    return audit + note((complete ? "K/D/A и ADR · табло CS2 на конец последнего раунда." :
       "Неполная статистика · полные данные табло и раундов у " + reported.length +
       " из " + rows.length + " игроков. Значения без табло рассчитаны по событиям и не подтверждены.") +
       (standardFinish ? "" : " Завершение MR12 не подтверждено. Показаны записанные раунды.") +
       " KAST по DEM — доля сыгранных раундов с убийством, ассистом, выживанием или разменом. Когда союзник убивает противника, размен получают все товарищи, погибшие от него за предыдущие 5,25 с. Данные FACEIT не загружались.");
+  }
+
+  function sources(report, audit = false) {
+    return '<details class="aq-source"><summary>Источники метрик и сверка с табло</summary>' +
+      statSource(report) + (audit ? scoreAudit(report) : "") + "</details>";
   }
 
   function overview() {
@@ -566,7 +581,7 @@
       })
       .join("");
     return (
-      scoreboard(a, teams, w, l, known) + timelineWarning(a) + statSource(a) + scoreAudit(a) +
+      scoreboard(a, teams, w, l, known) + timelineWarning(a) + statSource(a, true) +
       '<div class="match-stats"><article class="ti-box">' +
       metrics({
         "K/D": p.kd,
@@ -603,7 +618,7 @@
             )
             .join("") || go("episodes"),
         ),
-      )
+      ) + sources(a, true)
     );
   }
   function playerRounds(a) {
@@ -661,8 +676,7 @@
       grid(
         box(
           "Профиль игрока",
-          statSource(a) +
-          `<div class="profile-name"><svg class="profile-sight" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3"><path d="M32 4 56 14v20L45 51 32 60 19 51 8 34V14Z" fill="#202630"/><circle cx="32" cy="30" r="13"/><path d="M32 12v10m0 16v10M14 30h10m16 0h10"/><circle cx="32" cy="30" r="2" fill="currentColor"/></svg><div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
+          statSource(a, true) + `<div class="profile-name"><svg class="profile-sight" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3"><path d="M32 4 56 14v20L45 51 32 60 19 51 8 34V14Z" fill="#202630"/><circle cx="32" cy="30" r="13"/><path d="M32 12v10m0 16v10M14 30h10m16 0h10"/><circle cx="32" cy="30" r="2" fill="currentColor"/></svg><div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
             metrics({
               "K/D": p.kd,
               ADR: p.adr,
@@ -670,7 +684,7 @@
               "HS %": p.hs_pct,
             }) +
             note("Убийства по раундам") +
-            roundGraph(series,"kills",en),
+            roundGraph(series,"kills",en) + sources(a),
         ),
         box(
           "Первые дуэли",
@@ -704,11 +718,29 @@
       )
     );
   }
+  // Scopes are local to the open report and never change the underlying statistics.
+  let weaponScope = "", utilityScope = "";
+  function filters(label, kind, choices, current) {
+    return `<div class="aq-filter" role="group" aria-label="${esc(label)}">` +
+      choices.map(([key,text]) => `<button data-scope-kind="${kind}" data-choice="${esc(key)}" aria-pressed="${key===current}">${esc(text)}</button>`).join("") + "</div>";
+  }
+  const weaponClasses = [
+    ["sniper","Снайперские",["awp","ssg08","scar20","g3sg1"]],
+    ["rifle","Винтовки",["ak47","m4a1","m4a1_silencer","aug","sg556","galilar","famas"]],
+    ["pistol","Пистолеты",["deagle","glock","usp_silencer","p2000","p250","tec9","cz75a","elite","fiveseven","revolver"]],
+    ["smg","ПП",["mac10","mp5sd","mp7","mp9","p90","ump45","bizon"]],
+  ];
+  function weaponClass(name) {
+    const key=normalize(name);
+    return weaponClasses.find(([, ,keys])=>keys.includes(aliases[key]||key))?.[0] || "other";
+  }
   function weaponView() {
-    const rows = arsenal(selected),
-      awp = evidenceRows(["awp_shot"]);
+    const rows = arsenal(selected).filter(x=>!weaponScope || weaponClass(x.name)===weaponScope);
+    const tabs = filters("Класс оружия","weapons", [["","Все"],...weaponClasses,["other","Другое"]],weaponScope);
+    if (!rows.length) return tabs + box("Оружие",note("Для этого класса нет событий в отчёте."));
+    const awp = !weaponScope || weaponScope==="sniper" ? evidenceRows(["awp_shot"]) : "";
     return (
-      grid(
+      tabs + grid(
         box(
           "Распределение фрагов",
           distribution(
@@ -790,9 +822,11 @@
   }
   function utility() {
     const u = analysis.personal_stats?.utility || {},
-      n = (analysis.grenade_trajectories || []).filter(
+      trajectories = (analysis.grenade_trajectories || []).filter(
         (x) => x.thrower_steamid === selected && x.points?.length,
       );
+    const kinds = [...new Set(trajectories.map(t=>t.type).filter(t=>typeof t==="string" && t))].sort();
+    const n = trajectories.filter(t=>!utilityScope || t.type===utilityScope);
     return grid(
       "<div>" +
         box("Использование", distribution(Object.entries(u.by_type || {}), "бросков")) +
@@ -812,13 +846,16 @@
         "</div>",
       box(
         "Траектории и последние точки",
+        filters("Тип траектории","utility",[["","Все"],...kinds.map(k=>[k,k])],utilityScope) +
         radar(n.map((x) => x.points)) +
           note(
             "Все раунды · " +
               n.length +
               " траекторий выбранного игрока. Для разделения этажей открой 2D Replay.",
           ) +
-          go("replay"),
+          go("replay") +
+          '<div class="aq-throws">' + n.filter(t=>Number.isInteger(t.round) && Number.isInteger(t.start_tick))
+            .map(t=>`<button data-throw="${trajectories.indexOf(t)}" title="Бросок в 2D · кадр ${t.start_tick}">R${t.round} · ${esc(t.type)}</button>`).join("") + "</div>",
       ),
     );
   }
@@ -904,7 +941,7 @@
       <td>R${Number(v.round)} · ${esc(v.side || "—")}</td><td>${esc(v.site || "—")}</td><td>${esc(v.ct ?? "—")} : ${esc(v.t ?? "—")}</td>
       <td>${v.alive == null ? "—" : v.alive ? "Жив" : "Погиб"}</td><td>${yes(v.kit)}</td><td>${v.first_damage_s == null ? "—" : Number(v.first_damage_s) + " с"}</td>
       <td>${v.side === "CT" && v.alive ? Number(v.defuse_starts) : "—"}</td><td>${v.won == null ? "—" : v.won ? "Победа" : "Поражение"}</td>
-      <td>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-report-id="${esc(analysis.match_id)}" data-round="${Number(v.round)}" data-tick="${Number(v.tick)}">${mode}</button>`).join(" ")} <button data-plant="${Number(v.round)}">Сравнить</button><output></output></td></tr>`,
+      <td>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-report-id="${esc(analysis.match_id)}" data-round="${Number(v.round)}" data-tick="${Number(v.tick)}">${mode}</button>`).join(" ")} ${captainAllowed ? `<button data-plant="${Number(v.round)}">Сравнить</button>` : ""}<output></output></td></tr>`,
           )
           .join("")}</tbody></table></div><div id="plant-examples" aria-live="polite"></div>`,
     );
@@ -1195,7 +1232,7 @@
         box(
           "Контакты",
           metrics({ Размены: u.trade_kills, Клатчи: u.clutch_rounds, "Победы 1vX": u.clutch_wins }) +
-            go("episodes"),
+            go("episodes") + (captainAllowed ? ' <button data-captain-context>База знаний по карте</button>' : ""),
         ),
       ) +
       tacticalEvidence() +
@@ -1313,7 +1350,7 @@
       `<div class="brief map-label ${coverClass(analysis.map_name)}">${ring(
         count(scored, (r) => r.won),
         scored.length,
-      )}<div><small>Доля выигранных раундов · ${esc(analysis.map_name)}</small><strong>${esc(analysis.player_name)}</strong>${go("episodes", "Ключевые эпизоды ↗")}</div></div>` +
+      )}<div><small>Доля выигранных раундов · ${esc(analysis.map_name)}</small><strong>${esc(analysis.player_name)}</strong>${go("episodes", "Ключевые эпизоды →")}</div></div>` +
       localSteps() + grid(
         box(
           "Результат игрока",
@@ -1702,7 +1739,7 @@
   function transferPanel(){
     if(activeTransfer)queueMicrotask(()=>activeTransfer?.render());
     return '<details id="profile-transfer"><summary>Локальный перенос истории · JSON</summary><div data-recovery role="status"></div>'+
-      note("При экспорте выбери игрока в фильтре или все профили. В файл входят личная статистика, телеметрия, локальные пути, занятия и карточки. Храни файл приватно. Исходные DEM и отдельная библиотека материалов не включены.")+
+      note("При экспорте выбери игрока в фильтре или все профили. В файл входят личная статистика, телеметрия, локальные пути, занятия" + (captainAllowed ? " и карточки" : "") + ". Храни файл приватно. Исходные DEM и отдельная библиотека материалов не включены.")+
       row('<input placeholder="Полный путь к файлу .json" aria-label="Файл переноса">',
         '<button data-bundle="export">Экспорт</button>','<button data-bundle="import">Импорт</button><button data-import-cancel hidden>Отменить импорт</button>',"<output></output>")+"</details>";
   }
@@ -1787,6 +1824,7 @@
       row(
         '<select id="sortReports" aria-label="Сортировка"><option value="analyzed_at">Сначала новые</option><option value="adr">ADR ↓</option><option value="kd">K/D ↓</option></select>',
         '<input id="ti-search" placeholder="Карта или игрок" type="search" aria-label="Поиск матчей">',
+        '<select id="ti-completeness" aria-label="Полнота отчёта"><option value="">Все отчёты</option><option value="complete">Текущие сводки</option><option value="partial">Неполные</option><option value="old">Старые версии</option></select>',
         '<select id="ti-result" aria-label="Результат"><option value="">Все результаты</option><option>Победа</option><option>Поражение</option><option>Ничья</option></select>',
       ) +
       `<div class="table-wrap"><table><thead><tr>${["Карта", "Игрок", "Счёт", "Результат", "Дата анализа", "Роль", "K/D", "Первые дуэли", "ADR", "Рейтинг", "Отчёт", ""].map((k) => "<th>" + k + "</th>").join("")}</tr></thead><tbody>${rows
@@ -1801,9 +1839,7 @@
   const topics={principle:"Принцип",role:"Роль",concept:"Концепция",map:"Карта",position:"Позиция",situation:"Ситуация",recommendation:"Рекомендация"};
   const kinds={general:"Общие знания",observation:"Личное наблюдение",hypothesis:"Гипотеза",fact:"Событие DEM"};
   let filterCaptain=false;
-  function captainLink(){
-    return '<button data-captain-context>Captain Knowledge · материалы по карте</button>';
-  }
+
   function captainPanel(episodes) {
     const sid=String(analysis?.steamid||"");
     const options=obj=>Object.entries(obj).map(([v,n])=>`<option value="${v}">${n}</option>`).join("");
@@ -2064,6 +2100,7 @@
     goals: plan,
   };
   function route(name) {
+    if (name === "knowledge" && !captainAllowed) return;
     if (active !== name) q("#page-" + name).scrollTop = 0;
     active = name;
     if (name === "replay" || name === "3d") {
@@ -2078,8 +2115,15 @@
     q("#ti-context").innerHTML =
       `<strong>${esc(labels[name] || name)}</strong>` +
       (map ? `<span class="ti-map-tag">${esc(map)}</span><span class="ti-focus-name">${esc(player || "")}</span>` : "");
+    shortcuts.innerHTML = analysis ? ["review","episodes","replay","3d"]
+      .map(key => `<button data-go="${key}" aria-pressed="${name===key}">${esc(labels[key])}</button>`).join("") : "";
     for (const b of all("#nav button"))
       b.setAttribute("aria-current", b.dataset.page === name ? "page" : "false");
+    if (name === "training" || name === "goals") {
+      const intro = q("#page-" + name + " .intro");
+      if (!intro.querySelector("[data-go]"))
+        intro.insertAdjacentHTML("beforeend", go(name === "training" ? "goals" : "training"));
+    }
     if (name === "knowledge")
       slot(name).innerHTML = go("history") + " <button data-library>Captain Knowledge · источники</button>";
     if(name==="coach" || name==="settings")roleSettings.innerHTML=analysis?roleControls():"";
@@ -2100,7 +2144,7 @@
       roleSettings.replaceChildren();
       q("#coachOutput").textContent = reopened ? "Прежний обзор может быть устаревшим. Проверь разбор заново." : "Для текущего отчёта запусти AI-разбор.";
       q("#coachState").textContent = "";
-      mapScope = roleScope = "";
+      mapScope = roleScope = weaponScope = utilityScope = "";
       loadSeries();
       q("#matchBadge").textContent = analysis.map_name + " · " + analysis.rounds.length + " раундов";
       mapData = null;
@@ -2135,8 +2179,21 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.scopeKind && b.dataset.scopeKind === active && analysis) {
+      if (active==="weapons") weaponScope=b.dataset.choice;
+      else if (active==="utility") utilityScope=b.dataset.choice;
+      else return;
+      route(active);
+      all("#ti-"+active+" [data-choice]").find(x=>x.dataset.choice===b.dataset.choice)?.focus({preventScroll:true});
+      return;
+    }
+    if (b.dataset.throw !== undefined && active==="utility") {
+      const t=analysis.grenade_trajectories.filter(x=>x.thrower_steamid===selected && x.points?.length)[Number(b.dataset.throw)];
+      if (t) jump2D({round:t.round,tick:t.start_tick},selected,true);
+      return;
+    }
     if (b.id === "ti-refresh-tactics") return tacticalMap(analysis, true);
-    if (b.dataset.plant) return comparePlant(b);
+    if (b.dataset.plant && captainAllowed) return comparePlant(b);
     if (b.dataset.proof) return replayProof(b);
     if (b.dataset.bundle) return transfer(b);
     if (b.dataset.completeDrill) return completeDrill(b);
@@ -2232,13 +2289,15 @@
     if (e.target.id === "decisionSide")
       for (const a of all(".decision-list article[data-side]"))
         a.hidden = !!e.target.value && a.dataset.side !== e.target.value;
-    if (["ti-search","ti-result"].includes(e.target.id) || e.target.dataset.historyFilter) {
+    if (["ti-search","ti-result","ti-completeness"].includes(e.target.id) || e.target.dataset.historyFilter) {
       const filters = all("[data-history-filter]").filter(el=>el.value);
       const query = q("#ti-search").value.trim().toLowerCase();
+      const status = q("#ti-completeness").value;
       const visible = [];
       for (const tr of all("[data-verdict]")) {
         const r = historyRows[tr.dataset.report];
         tr.hidden = ![r.map_name,r.player_name].some(x=>String(x||"").toLowerCase().includes(query)) ||
+          (status && status !== (r.incomplete ? "partial" : r.version === REPORT_VERSION ? "complete" : "old")) ||
           !tr.dataset.verdict.includes(q("#ti-result").value) ||
           filters.some(el=>r[el.dataset.historyFilter]!==el.value);
         if (!tr.hidden) visible.push(r);
@@ -2267,5 +2326,6 @@
     }
   });
   window.tactical = { awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
-  route("review");
+  if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
+  else route("review");
 })();

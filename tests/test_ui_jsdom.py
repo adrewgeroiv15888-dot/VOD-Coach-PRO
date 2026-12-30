@@ -26,7 +26,7 @@ def run(tmp_path, loader_spec, scenario):
     else:
         demo = tmp_path / "x.dem"; demo.write_bytes(b"x")
     s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
-    server = uvicorn.Server(uvicorn.Config(create_app(Store(tmp_path / "ui.sqlite"), loader_spec=loader_spec),
+    server = uvicorn.Server(uvicorn.Config(create_app(Store(tmp_path / "ui.sqlite"), loader_spec=loader_spec, captain_owner=scenario == "ok"),
                                            host="127.0.0.1", port=port, log_config=None))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):

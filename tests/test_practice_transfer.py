@@ -139,7 +139,7 @@ def test_legacy_contacts_and_practice(tmp_path, monkeypatch, change):
 
     monkeypatch.setenv("VODCOACH_HOME", str(tmp_path / "profile"))
     src = Store(tmp_path / "source")
-    with TestClient(create_app(src)) as c:
+    with TestClient(create_app(src, captain_owner=True)) as c:
         for mid in ("a", "b"):
             r = match(mid, "1")
             r["kills"][0]["victim"] = "2"
@@ -181,7 +181,7 @@ def test_legacy_contacts_and_practice(tmp_path, monkeypatch, change):
     path = tmp_path / "v2.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     target = Store(tmp_path / "restored")
-    with TestClient(create_app(target)) as c:
+    with TestClient(create_app(target, captain_owner=True)) as c:
         result = c.post("/api/import", json={"path": str(path)})
         if change not in ("replaced", "deleted", "unchanged"):
             assert result.status_code == 400
@@ -217,7 +217,7 @@ def test_legacy_contacts_and_practice(tmp_path, monkeypatch, change):
             )
             backup = tmp_path / "next.json"
             export_bundle(target, backup)
-            with TestClient(create_app(Store(tmp_path / "second"))) as again:
+            with TestClient(create_app(Store(tmp_path / "second"), captain_owner=True)) as again:
                 assert (
                     again.post("/api/import", json={"path": str(backup)}).json()
                     == result.json()

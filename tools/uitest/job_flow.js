@@ -49,6 +49,10 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   console.log(JSON.stringify({scenario,checks}));process.exit(checks.some(x=>!x.ok)?1:0);
  }
  d.querySelector("#demoPath").value=demo;
+ if(scenario!=="ok"){
+  w.page("knowledge");
+  check("ordinary workspace cannot enter Captain",!d.querySelector('[data-page="knowledge"]')&&d.querySelector("#page-knowledge").classList.contains("hidden"));
+ }
  const preAnalysisRoutes=[
   ["tactical","#roundStrip"],["episodes","#deathReviews"],["compare","#compareResult"],
   ["replay","#mapInner"],["coach","#coachOutput"],["performance","#performanceMetrics"],
@@ -56,7 +60,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  ];
  for(const [route,selector] of preAnalysisRoutes){d.querySelector('[data-page="'+route+'"]').click();check("pre-analysis "+route+" page explains required data",d.querySelector(selector).textContent.trim().length>0)}
  d.querySelector('[data-page="3d"]').click();
- for(const route of ["review","demo","profile","weapons","utility","economy","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history","knowledge","settings"]){
+ for(const route of ["review","demo","profile","weapons","utility","economy","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history",...(scenario==="ok"?["knowledge"]:[]),"settings"]){
   d.querySelector('[data-page="'+route+'"]').click();
   const visible=[...d.querySelectorAll("main > section[id^='page-']")].filter(x=>!x.hidden&&!x.classList.contains("hidden"));
   check("navigation selects exactly one workspace: "+route,visible.length===1&&visible[0].id==="page-"+route);

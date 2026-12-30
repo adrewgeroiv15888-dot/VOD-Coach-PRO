@@ -129,7 +129,7 @@ def _records(reader, table, steamid):
 
 
 def export_bundle(
-    store: Store, path: str | Path, steamid: str | None = None, *, progress=None
+    store: Store, path: str | Path, steamid: str | None = None, *, progress=None, allow_cards=True
 ) -> int:
     target = Path(path).expanduser()
     if target.exists() or target.is_symlink():
@@ -162,7 +162,8 @@ def export_bundle(
                     ("practice", "practice_history"),
                     ("cards", "captain_cards"),
                 ):
-                    writer.array(key, _records(reader, table, steamid))
+                    records = () if key == "cards" and not allow_cards else _records(reader, table, steamid)
+                    writer.array(key, records)
                 writer.array(
                     "analyses",
                     store.export_rows(
@@ -339,7 +340,7 @@ def _origin(stage, key, revision):
     }
 
 
-def _prepare(stage, reader, steamid, check, warnings):
+def _prepare(stage, reader, steamid, check, warnings, *, allow_cards=True):
     db = stage.db
     # Disposable database only. No WAL growth or rollback journal in staging.
     db.execute("PRAGMA journal_mode=OFF")
@@ -360,6 +361,8 @@ def _prepare(stage, reader, steamid, check, warnings):
     }
     last = count = findings = 0
     for name, index, (text, size) in reader.records(limits):
+        if name == "cards" and not allow_cards:
+            raise ValueError("Импорт карточек Captain Knowledge доступен только владельцу")
         check(size)
         row = decode(text)
         if name == "analyses":
@@ -513,6 +516,7 @@ def import_bundle(
     progress=None,
     cancelled=None,
     warnings=None,
+    allow_cards=True,
 ) -> int:
     source = Path(path).expanduser()
     if str(source).startswith(("//", "\\\\")):
@@ -549,7 +553,7 @@ def import_bundle(
                 with source.open("rb", buffering=0) as stream:
                     reader = Reader(stream, MAX_BUNDLE_BYTES, check)
                     stale = {}
-                    count = _prepare(stage, reader, steamid, check, stale)
+                    count = _prepare(stage, reader, steamid, check, stale, allow_cards=allow_cards)
                 phase = "Перенос"
                 check(Path(stage.path).stat().st_size)
                 if real:

@@ -516,3 +516,26 @@ test('five-frag round exposes the middle shared tick with both victims and exclu
   request.resolve({local:true,text:'offline evidence'});await flush();
   assert.match(item.querySelector('output').textContent,/offline evidence/);
 });
+
+test('weapon and trajectory filters stay within the current report and player',async t=>{
+  const {open,latest,nav,click,$,w}=await viewer(t);
+  const a=report('A');
+  const b=report("B","2");
+  for (const r of [a,b]) Object.assign(r.kills[0],{attacker_side:"CT",victim_side:"T"});
+  a.kills.push({...a.kills[0],weapon:'weapon_m4a1_silencer',tick:161});
+  const path={thrower_steamid:'1',points:[{x:1,y:2}],round:1,start_tick:18};
+  a.grenade_trajectories=[{...path,type:'smoke'},{...path,type:'flash'},
+    {...path,type:'enemy',thrower_steamid:'9'}];
+  open('A');latest('analyses/A').resolve(a);await flush();
+  nav('weapons');click('[data-choice=rifle]');
+  assert.match($('#ti-weapons').textContent,/m4a1/i);
+  assert.doesNotMatch($('#ti-weapons').textContent,/AWP/);
+  assert.equal(w.state().analysis.kills.length,2);
+  nav('utility');click('[data-choice=flash]');
+  assert.equal($('[data-choice=enemy]'),null);
+  assert.equal($('#ti-utility [data-throw]').dataset.throw,'1');
+  nav('history');await flush();open('B');latest('analyses/B').resolve(b);await flush();
+  nav('weapons');
+  assert.equal($('#ti-weapons [aria-pressed=true]').dataset.choice,'');
+  assert.match($('#ti-weapons').textContent,/AWP/);
+});
