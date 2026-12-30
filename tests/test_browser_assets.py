@@ -276,15 +276,16 @@ def test_compact_rejects_unsafe_even_unused(tmp_path, bad):
 
 
 def test_compact_downscale_keeps_alpha_and_source(tmp_path):
-    image = pytest.importorskip("PIL.Image")
+    from PIL import Image
+
     path, doc = compact_doc(fixture(tmp_path))
     path.write_text(json.dumps(doc))
     png = path.parent / "a.png"
-    image.new("RGBA", (8, 4), (10, 30, 70, 128)).save(png)
+    Image.new("RGBA", (8, 4), (10, 30, 70, 128)).save(png)
     original = png.read_bytes()
     parts = list(pack.build(path, 64 << 20, "snip_awp", 8))
     import io
-    with image.open(io.BytesIO(parts[-1][4:])) as result:
+    with Image.open(io.BytesIO(parts[-1][4:])) as result:
         assert result.size == (4, 2) and result.getpixel((0, 0))[3] == 128
     assert png.read_bytes() == original
 
