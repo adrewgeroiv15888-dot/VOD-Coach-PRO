@@ -27,7 +27,8 @@ for ($pass = 0; $pass -lt $passes; $pass++) {
             }
         }
         if (-not $url) { throw 'No local server for installed profile' }
-        python tools/check_profile_upgrade.py verify $url
+        $mode = if ($Upgraded) { 'verify-upgraded' } else { 'verify' }
+        python tools/check_profile_upgrade.py $mode $url
         if ($LASTEXITCODE -ne 0) { throw 'Offline profile verification failed' }
         if ($Upgraded) {
             $copies = @(Get-ChildItem $backups -Directory)

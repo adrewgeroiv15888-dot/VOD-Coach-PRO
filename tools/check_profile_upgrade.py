@@ -63,7 +63,7 @@ def seed(source):
     store.db.close()
 
 
-def verify(url, mid, sid, stat, value, kind, round_number, note="Проверка обновления"):
+def verify(url, mid, sid, stat, value, kind, round_number, note="Проверка обновления", *, upgraded=False):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
@@ -78,8 +78,22 @@ def verify(url, mid, sid, stat, value, kind, round_number, note="Проверк�
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(url)
         assert len(page.request.get(url + "api/analyses").json()) >= 2
-        notes = page.request.get(url + "api/pro-knowledge/notes").json()
-        assert any(n["note"] == note for n in notes.values())
+        response = page.request.get(url + "api/pro-knowledge/notes")
+        if upgraded:
+            # The ordinary EXE must preserve owner data without serving it.
+            import sqlite3
+            from contextlib import closing
+
+            assert response.status == 404
+            assert page.request.get(url + "knowledge").status == 404
+            page.wait_for_function("!!window.tactical")
+            assert page.locator('#nav [data-page="knowledge"]').count() == 0
+            path = Path(os.environ["VODCOACH_HOME"]) / "data/pro_knowledge.sqlite3"
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                assert db.execute("SELECT 1 FROM private_notes WHERE note=?", (note,)).fetchone()
+        else:
+            assert response.ok
+            assert any(n["note"] == note for n in response.json().values())
         page.locator('#nav [data-page="history"]').click()
         page.locator(f'[data-match="{mid}"][data-player="{sid}"]').click()
         page.wait_for_function(
@@ -151,4 +165,6 @@ if __name__ == "__main__":
                 == "Проверка обновления"
             )
     else:
-        verify(sys.argv[2], "0000000000000001", "1", "deaths", 2, "support", 1)
+        assert sys.argv[1] in ("verify", "verify-upgraded")
+        verify(sys.argv[2], "0000000000000001", "1", "deaths", 2, "support", 1,
+               upgraded=sys.argv[1] == "verify-upgraded")
