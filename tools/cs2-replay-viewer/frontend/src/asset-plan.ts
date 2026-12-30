@@ -84,7 +84,8 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
   }
   function snapshot(){
     const cache=(kind:Resource['kind'])=>entries.filter(e=>e.item.kind===kind&&e.item.status==='ready').length;
-    return 'План · '+check+' · POV '+cache('pov')+' · WAV '+cache('effect')+
+    const partial=entries.filter(e=>e.item.kind==='pov'&&e.item.status==='partial').length;
+    return 'План · '+check+' · POV полностью '+cache('pov')+' · частично '+partial+' · WAV '+cache('effect')+
       '\n'+quickCache().map(g=>g.label+' '+states[g.status]).join(' · ')+'\nОчередь · '+lastRun;
   }
   function reset(newReplay=true){

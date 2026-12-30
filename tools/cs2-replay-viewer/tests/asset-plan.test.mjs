@@ -248,6 +248,7 @@ test('quick retry uses the active PB label, not the canonical M4 cache key',asyn
   assert.equal(panel.brief().needsQuick,true);
   await panel.run({},signal,'quick');
   assert.equal(panel.brief().needsQuick,false);
+  assert.match(panel.snapshot(),/POV полностью 1 · частично 1/);
   assert.match(panel.snapshot(),/M4A1-S Частично · M4A4 В кэше/);
   await panel.run({},signal,'quick');
   assert.deepEqual(calls,['m4a1-s']);

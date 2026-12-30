@@ -409,19 +409,24 @@ def test_mirage_rifle_clips_match_distinct_viewmodel_graphs():
             )
 
 
-def test_m4a1_old_cache_requires_opt_in_rebuild_without_replacing_m4a4(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name,key,model,other_key,other_model", [
+    ("M4A1", "m4a1-s", "rif_m4a1_silencer", "m4a4", "rif_m4a4"),
+    ("USP-S", "usp-s", "pist_usp_silencer", "p2000", "pist_hkp2000"),
+])
+def test_old_clips_require_opt_in_rebuild_without_replacing_other_model(
+    tmp_path, monkeypatch, name, key, model, other_key, other_model
+):
     import json
     from pathlib import Path
 
     from vodcoach import viewmodel as vm
     from vodcoach.replay_cache import export_cache_key
 
-    body = {**_game(tmp_path, monkeypatch), "weapon": "M4A1"}
-    key = export_cache_key(Path(body["game_path"]) / "game/csgo/pak01_dir.vpk")
+    body = {**_game(tmp_path, monkeypatch), "weapon": name}
+    identity = export_cache_key(Path(body["game_path"]) / "game/csgo/pak01_dir.vpk")
     root = tmp_path / "home/data"
-    cache = vm.asset_folder(root, key)
+    cache = vm.asset_folder(root, identity)
     cache.mkdir(parents=True)
-    model = "rif_m4a1_silencer"
     filename = model + ".v2.json"
 
     def seed(folder, sources=None, tag=model):
@@ -433,8 +438,8 @@ def test_m4a1_old_cache_requires_opt_in_rebuild_without_replacing_m4a4(tmp_path,
         (folder / (tag + ".v2.json")).write_text(json.dumps(data))
 
     other = tmp_path / "other"
-    seed(other, tag="rif_m4a4")
-    m4a4 = vm.publish(cache, other, "rif_m4a4")
+    seed(other, tag=other_model)
+    other_revision = vm.publish(cache, other, other_model)
     legacy = tmp_path / "old"
     seed(legacy)
     old = vm.publish(cache, legacy, model)
@@ -448,23 +453,23 @@ def test_m4a1_old_cache_requires_opt_in_rebuild_without_replacing_m4a4(tmp_path,
 
     monkeypatch.setattr(vm, "prepare", export)
     url = "/api/3d-viewer/viewmodel"
-    req = {**body, "identity": key, "extract": True}
+    req = {**body, "identity": identity, "extract": True}
     with TestClient(create_app(Store(tmp_path / "db.sqlite"))) as c:
-        plan = c.post("/api/3d-viewer/asset-plan", json={**body, "weapons": ["M4A1"], "effects": []})
+        plan = c.post("/api/3d-viewer/asset-plan", json={**body, "weapons": [name], "effects": []})
         item = plan.json()["items"][0]
         assert item["status"] == "missing" and item["selectable"]
         assert c.post(url, json=body).status_code == 404 and not calls
         for _ in range(2):
             item = c.post(url, json=req).json()
             assert item["status"] == "partial" and not item["selectable"]
-        assert calls == ["m4a1-s"]
+        assert calls == [key]
         response = c.post(url, json=body).json()
         assert response["model"] == model and "clip_sources" not in response
         assert (old / filename).read_bytes() == original
-        assert vm.revision(root, cache, "rif_m4a4") == m4a4
-        assert c.post(url, json={**body, "weapon": "M4A4"}).json()["model"] == "rif_m4a4"
+        assert vm.revision(root, cache, other_model) == other_revision
+        assert c.post(url, json={**body, "weapon": other_key}).json()["model"] == other_model
         wrong = tmp_path / "wrong"
-        seed(wrong, "m4a4")
+        seed(wrong, other_key)
         vm.publish(cache, wrong, model)
         assert c.post(url, json=body).status_code == 404
 

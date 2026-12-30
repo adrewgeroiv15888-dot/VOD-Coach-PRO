@@ -1073,11 +1073,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
     def _plan_item(cache, kind, key):
         item = {"kind": kind, "key": key, "status": "unsupported", "selectable": False, "detail": ""}
         if kind == "pov" and key not in vm.WEAPONS:
-            item["detail"] = (
-                "Клипы есть в индексе, путь модели неизвестен"
-                if key in vm.CLIP_ONLY
-                else "Нет подтверждённого комплекта POV"
-            )
+            item["detail"] = "Нет подтверждённого комплекта POV"
             return item
         if kind == "effect" and key == "unknownshot":
             return {**item, "status": "unknown", "detail": "Нет подтверждённого оружия в момент выстрела"}
@@ -1109,7 +1105,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                     )
                 ),
             }
-        except vm.LegacyRifleClips as exc:
+        except vm.LegacyClips as exc:
             return {**item, "status": "missing", "selectable": True, "detail": str(exc)}
         except ASSET_ERRORS:
             if kind == "pov" and key == "aug":
@@ -1166,20 +1162,17 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
     @app.post("/api/3d-viewer/viewmodel")
     def prepare_viewmodel(req: ViewModelReq, inspect_only: bool = False):
         weapon = vm.canonical(req.weapon)
-        if weapon not in vm.WEAPONS and not (inspect_only and weapon in vm.CLIP_ONLY):
+        if weapon not in vm.WEAPONS:
             raise HTTPException(400, "Нет подтверждённой модели POV для этого предмета")
         pak, cache, cli = _local_assets(req, readonly=req.identity is not None)
-        tag = vm.WEAPONS[weapon][1] if weapon in vm.WEAPONS else None
+        tag = vm.WEAPONS[weapon][1]
         with source2viewer_lock:
             _check_plan(req, pak, cache)
-            current = cache
-            result = None
-            if tag:
-                try:
-                    current = vm.revision(dirs["data"], cache, tag)
-                    result = vm.read_manifest(current, weapon)
-                except ASSET_ERRORS:
-                    pass
+            try:
+                current = vm.revision(dirs["data"], cache, tag)
+                result = vm.read_manifest(current, weapon)
+            except ASSET_ERRORS:
+                result = None
             try:
                 if inspect_only:
                     return {

@@ -89,7 +89,7 @@ def test_read_only_plan_and_pinned_cache(tmp_path, monkeypatch):
             "awp": "ready",
             "zeus x27": "missing",
             "dual berettas": "missing",
-            "c4": "unsupported",
+            "c4": "missing",
             "aug": "unsupported",
             "unknown": "unsupported",
             "step": "ready",
@@ -199,3 +199,50 @@ def test_ready_agents_reused_and_bound_to_loaded_map(tmp_path, monkeypatch):
             assert c.post("/api/3d-viewer/" + endpoint, json=req).status_code == 409
         plan = c.post("/api/3d-viewer/asset-plan", json=dict(body, weapons=["awp"], effects=[])).json()
         assert plan["identity"] is None and "3D" in plan["detail"]
+
+def test_usp_uses_own_graph_not_p2000():
+    for action in ("idle", "draw", "shoot1", "reload"):
+        assert vm.clip_path("usp-s", action) == (
+            f"animation/anims/viewmodel/pistol/_default_pistol/{action}_pistol.vnmclip_c"
+        )
+        assert vm.clip_path("p2000", action).endswith(f"/pistol_hkp2000/{action}_hkp.vnmclip_c")
+
+
+@pytest.mark.parametrize("name,folder,model", [
+    ("C4", "c4", "c4"),
+    ("Flashbang", "grenade/flashbang", "flashbang"),
+    ("HE Grenade", "grenade/hegrenade", "hegrenade"),
+    ("Incendiary Grenade", "grenade/incendiary", "incendiarygrenade"),
+    ("Molotov", "grenade/molotov", "molotov"),
+])
+def test_equipment_only_offers_draw_and_idle(tmp_path, monkeypatch, name, folder, model):
+    import json
+
+    body = {**_game(tmp_path, monkeypatch), "weapon": name}
+    key = vm.canonical(name)
+    assert vm.WEAPONS[key][:2] == (folder, model)
+    calls = []
+
+    def export(weapon, pak, stage, cli, run):
+        calls.append(weapon)
+        data = _model(stage, True)
+        data["model"] = model
+        data["clips"] = {a: data["clips"][a] for a in ("idle", "draw")}
+        (stage / "snip_awp.glb").rename(stage / (model + ".glb"))
+        (stage / (model + ".v2.json")).write_text(json.dumps(data))
+        return vm.read_manifest(stage, weapon)
+
+    monkeypatch.setattr(vm, "prepare", export)
+    url = "/api/3d-viewer/viewmodel"
+    with TestClient(create_app(Store(tmp_path / "db"))) as client:
+        plan = client.post("/api/3d-viewer/asset-plan", json={**body, "weapons": [name], "effects": []}).json()
+        assert plan["items"][0]["selectable"]
+        assert client.post(url, json=body).status_code == 404 and not calls
+        for _ in range(2):
+            item = client.post(url, json={**body, "identity": plan["identity"], "extract": True}).json()
+            assert item["status"] == "partial" and not item["selectable"]
+        assert calls == [key]
+        result = client.post(url, json=body).json()
+        assert result["model"] == model and result["limitation"]
+        assert set(result["clips"]) == {"idle", "draw"}
+        assert client.get(result["base"] + model + ".glb").status_code == 200

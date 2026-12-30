@@ -11,12 +11,7 @@ from . import asset_limits
 
 # model folder, model basename, animation folder, clip suffix
 WEAPONS = {
-    "smoke grenade": (
-        "grenade/smokegrenade",
-        "smokegrenade",
-        "grenade/grenade_smokegrenade",
-        "smoke",
-    ),
+    "c4": ("c4", "c4", "equipment/c4", "c4"),
     "knife": (
         "knife/knife_default_ct",
         "knife_default_ct",
@@ -28,8 +23,18 @@ WEAPONS = {
     "ak-47": ("ak47", "rif_ak47", "rifle/rifle_ak", "ak"),
     "glock-18": ("glock18", "pist_glock18", "pistol/pistol_glock18", "glock"),
     "m4a1-s": ("m4a1_silencer", "rif_m4a1_silencer", "rifle/_default_rifle", "rifle"),
-    "usp-s": ("usp_silencer", "pist_usp_silencer", "pistol/pistol_hkp2000", "hkp"),
+    "usp-s": ("usp_silencer", "pist_usp_silencer", "pistol/_default_pistol", "pistol"),
 }
+# The incendiary model basename differs from its folder and clip suffix.
+GRENADES = {
+    "smoke grenade": ("smokegrenade", "smokegrenade", "smoke"),
+    "he grenade": ("hegrenade", "hegrenade", "hegrenade"),
+    "flashbang": ("flashbang", "flashbang", "flashbang"),
+    "incendiary grenade": ("incendiary", "incendiarygrenade", "incendiary"),
+    "molotov": ("molotov", "molotov", "molotov"),
+}
+for label, (folder, model, suffix) in GRENADES.items():
+    WEAPONS[label] = (f"grenade/{folder}", model, f"grenade/grenade_{folder}", suffix)
 for label, name in (
     ("awp", "awp"),
     ("ssg 08", "ssg08"),
@@ -87,19 +92,14 @@ for label, name in (
 LIMITS = {
     "dual berettas": "Сторона выстрела неизвестна. Два крепления не проверены.",
     "zeus x27": "Перезарядка не подтверждена.",
-    "smoke grenade": "Тип броска неизвестен.",
+    **dict.fromkeys(GRENADES, "Только удержание и доставание. Тип броска неизвестен."),
+    "c4": "Только удержание и доставание. Без анимации установки.",
     "knife": "Типовой нож CT, вариант и удар не определены.",
     "m4a1-s": "Состояние глушителя неизвестно. Показана основная анимация рук.",
-    "usp-s": "Клипы семейства P2000, совпадение варианта не проверено.",
+    "usp-s": "Состояние глушителя неизвестно. Показана основная анимация рук.",
 }
-# Clip directories alone cannot establish geometry or attachment compatibility.
-CLIP_ONLY = {
-    "c4": ("equipment/c4", "c4"),
-    "he grenade": ("grenade/grenade_hegrenade", "hegrenade"),
-    "flashbang": ("grenade/grenade_flashbang", "flashbang"),
-    "incendiary grenade": ("grenade/grenade_incendiary", "incendiary"),
-    "molotov": ("grenade/grenade_molotov", "molotov"),
-}
+# Earlier caches reused M4A4 and P2000 clips for these models.
+REQUIRE_CLIP_SOURCES = {"m4a1-s": "M4A1-S", "usp-s": "USP-S"}
 ALIASES = {
     "m4a1": "m4a1-s",
     "m4a1_silencer": "m4a1-s",
@@ -134,10 +134,7 @@ def canonical(value):
 
 
 def clip_path(weapon, action):
-    if weapon in CLIP_ONLY:
-        anim, suffix = CLIP_ONLY[weapon]
-    else:
-        anim, suffix = WEAPONS[weapon][2:]
+    anim, suffix = WEAPONS[weapon][2:]
     if weapon == "g3sg1" and action == "idle":
         action = "idle1"
     return f"animation/anims/viewmodel/{anim}/{action}_{suffix}.vnmclip_c"
@@ -188,8 +185,8 @@ def decode(data, names):
     }
 
 
-class LegacyRifleClips(ValueError):
-    """The original M4A1-S cache used the M4A4 graph."""
+class LegacyClips(ValueError):
+    """The cache predates verification of the weapon graph."""
 
 
 def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
@@ -259,7 +256,7 @@ def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
                     raise
                 warnings.append(action)
         payload = {"names": names, "clips": clips, "model": model, "missing": warnings}
-        if weapon == "m4a1-s":
+        if weapon in REQUIRE_CLIP_SOURCES:
             payload["clip_sources"] = {action: clip_path(weapon, action) for action in clips}
         content = json.dumps(payload, allow_nan=False)
         temp = manifest.with_suffix(".tmp")
@@ -301,7 +298,7 @@ def geometry(folder, name):
 
 
 def actions(weapon):
-    if weapon in CLIP_ONLY or weapon in ("knife", "smoke grenade"):
+    if weapon in GRENADES or weapon in ("knife", "c4"):
         return ("idle", "draw")
     if weapon == "zeus x27":
         return ("idle", "draw", "shoot1")
@@ -326,11 +323,12 @@ def read_manifest(cache, weapon):
     data["missing"] = [a for a in actions(weapon) if a not in clips]
     geometry(cache, "arms.glb")
     geometry(cache, model + ".glb")
-    if weapon == "m4a1-s":
+    if weapon in REQUIRE_CLIP_SOURCES:
+        label = REQUIRE_CLIP_SOURCES[weapon]
         if "clip_sources" not in data:
-            raise LegacyRifleClips("Обновите клипы M4A1-S в полном плане")
+            raise LegacyClips(f"Обновите клипы {label} в полном плане")
         if data.pop("clip_sources") != {action: clip_path(weapon, action) for action in clips}:
-            raise ValueError("Несовместимые клипы M4A1-S")
+            raise ValueError(f"Несовместимые клипы {label}")
     return data
 
 
@@ -395,7 +393,7 @@ def inventory(cli, pak, weapon, run):
         "руки": "weapons/models/shared/arms/weapon_arms.vmdl_c",
         "скелет": "animation/skeletons/characters/viewmodel.vnmskel_c",
     }
-    if weapon not in CLIP_ONLY and weapon != "aug":
+    if weapon != "aug":
         folder, model = WEAPONS[weapon][:2]
         paths["модель"] = f"weapons/models/{folder}/weapon_{model}.vmdl_c"
     for action in actions(weapon):
