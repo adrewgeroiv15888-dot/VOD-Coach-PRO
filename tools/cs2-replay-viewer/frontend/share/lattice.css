@@ -71,3 +71,11 @@ p{margin:10px 0}
  header,footer{padding:8px}
  nav{top:56px}
 }
+
+body{--lattice-shell:2}
+#boot{grid-area:1/1/-1/-1;align-self:center;justify-self:center;max-width:32rem;padding:2rem}
+#boot p:last-of-type{color:var(--dim)}
+#boot #pending{animation:boot-wait 30s step-end forwards}
+#boot #timeout{display:block!important;visibility:hidden;color:var(--gold);animation:boot-timeout 30s step-end forwards}
+@keyframes boot-wait{to{visibility:hidden}}
+@keyframes boot-timeout{to{visibility:visible}}

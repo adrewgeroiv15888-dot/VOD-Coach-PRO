@@ -13,13 +13,18 @@ import {receive} from './transfer';
 import {checkScene} from './format';
 
 window.addEventListener('hashchange',()=>{if(location.hash)location.reload()});
-if(!location.hash){
+const token=location.hash.slice(1);
+history.replaceState(null,'','/');
+if(pin && getComputedStyle(document.body).getPropertyValue('--lattice-shell').trim()!=='2'){
+  document.body.dataset.boot='failed';
+  document.getElementById('boot')!.textContent='Aqviro · Стили не загрузились. Закройте вкладку и откройте исходную ссылку заново.';
+  throw Error('Missing v2 stylesheet');
+}
+if(!token){
   document.getElementById('gate')!.hidden=true;
   document.getElementById('owner')!.hidden=false;
   owner();
 }
-const token=location.hash.slice(1);
-history.replaceState(null,'','/');
 if(pin)mountLattice(!!token,pin);
 const el=(id:string)=>document.getElementById(id)!;
 const select=(id:string)=>el(id) as HTMLSelectElement;
@@ -208,3 +213,11 @@ open.onclick=()=>start();
 el('open-flat').onclick=()=>start(true);
 open.disabled=false;
 (el('open-flat') as HTMLButtonElement).disabled=false;
+
+// Only expose the pinned shell after both assets and the role-specific handlers are ready.
+if(pin){
+  const shell=el('shell');
+  shell.replaceWith(...shell.childNodes);
+  el('boot').remove();
+  document.body.dataset.boot='ready';
+}

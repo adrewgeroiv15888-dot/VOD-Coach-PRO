@@ -10,6 +10,14 @@ export default defineConfig({
     __LATTICE__:JSON.stringify(lattice),__SYNTHETIC__:JSON.stringify(stage)},
   plugins:lattice?[{name:'synthetic-labels',transformIndexHtml:{order:'pre',handler(html){
     return html.replace('</head>','<link rel="stylesheet" href="./lattice.css"></head>')
+      .replace('<body>',`<body data-boot="loading">
+        <div id="boot" role="status"><strong>Aqviro</strong>
+          <p id="pending">Загружаем интерфейс…</p>
+          <p id="timeout" hidden>Интерфейс не запустился за 30 секунд.</p>
+          <p>Если за 30 секунд меню не появится, закройте вкладку и откройте исходную ссылку заново. Не пересылайте адрес.</p>
+          <noscript>Для запуска нужен JavaScript.</noscript>
+        </div><div id="shell" hidden>`)
+      .replace('</footer>', '</footer></div>')
       .replace('zequant · Просмотр матча','Aqviro · de_lattice')
       .replace('<strong>zequant</strong>','<strong>Aqviro</strong>')
       .replace('ПРОСМОТР МАТЧА','СИНТЕТИЧЕСКИЙ СТЕНД V2')
