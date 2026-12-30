@@ -7,6 +7,7 @@ import (
 	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/parser"
 	"math"
 	"sort"
+	"strings"
 )
 
 type round struct{ Number, Start, Live, End, Winner int }
@@ -24,7 +25,81 @@ type weaponEvent struct {
 	Weapon             string
 	HS, Flash          bool
 }
+type hurtEvent struct {
+	Tick   int
+	Target byte
+	Weapon string
+	HP     int
+}
+
+type hurtReport struct {
+	Total  int
+	Events []hurtEvent
+}
+
+// Reconcile the parser's live enemy HP audit per player. A missing channel
+// must not turn into zeroes or silently discard unattributed damage.
+func weaponDamage(r *parser.ReplayData, ids map[uint64]byte) map[byte]*hurtReport {
+	if !r.DamageMeasured || len(r.DamageEvents) == 0 || len(r.DamageEvents) > 8192 {
+		return nil
+	}
+	out := map[byte]*hurtReport{}
+	sums := map[byte]int{}
+	seen := map[[3]int]byte{}
+	for _, p := range r.Players {
+		if !p.StatsAvailable || p.RoundsPlayed <= 0 || p.DamageAudit == nil || p.DamageAudit.UnknownLive != 0 || p.DamageAudit.Live != p.TotalDamage {
+			continue
+		}
+		if p.TotalDamage > 0 || (p.Board != nil && p.Board.Damage == p.DamageAudit.Post) {
+			out[ids[p.SteamID]] = &hurtReport{Total: p.TotalDamage, Events: []hurtEvent{}}
+		}
+	}
+	for _, d := range r.DamageEvents {
+		by, target := ids[d.AttackerSteamID], ids[d.VictimSteamID]
+		h := out[by]
+		if !recorded(r, d.Tick) {
+			continue
+		}
+		if by == 0 {
+			return nil
+		}
+		if h == nil {
+			continue
+		}
+		if (d.AttackerTeam != 2 && d.AttackerTeam != 3) || (d.VictimTeam != 2 && d.VictimTeam != 3) {
+			delete(out, by)
+			continue
+		}
+		if d.AttackerTeam == d.VictimTeam {
+			continue
+		}
+		if target == 0 || by == target || len(d.Weapon) > 80 || strings.TrimSpace(d.Weapon) == "" ||
+			d.HealthBefore == nil || *d.HealthBefore > 100 || d.HealthAfter < 0 || d.DamageHealthTaken <= 0 ||
+			*d.HealthBefore-d.HealthAfter != d.DamageHealthTaken {
+			delete(out, by)
+			continue
+		}
+		// The parser distinguishes pellets by remaining HP, even on the same tick.
+		key := [3]int{d.Tick, int(target), d.HealthAfter}
+		if previous := seen[key]; previous != 0 {
+			delete(out, previous)
+			delete(out, by)
+			continue
+		}
+		seen[key] = by
+		h.Events = append(h.Events, hurtEvent{d.Tick, target, d.Weapon, d.DamageHealthTaken})
+		sums[by] += d.DamageHealthTaken
+	}
+	for id, h := range out {
+		if sums[id] != h.Total {
+			delete(out, id)
+		}
+	}
+	return out
+}
+
 type weaponReport struct {
+	Damage map[byte]*hurtReport `json:",omitempty"`
 	Events []weaponEvent
 	Shots  map[byte]map[string]int
 }
@@ -120,7 +195,7 @@ func weapons(r *parser.ReplayData, ids map[uint64]byte) *weaponReport {
 		return nil
 	}
 	// Match the stored round windows, including the recorded tail after the outcome.
-	out := &weaponReport{Events: []weaponEvent{}}
+	out := &weaponReport{Events: []weaponEvent{}, Damage: weaponDamage(r, ids)}
 	for _, k := range r.Kills {
 		if !recorded(r, k.Tick) {
 			continue
@@ -196,6 +271,10 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	m.Weapons = weapons(r, ids)
 	m.Utility = utility(r, ids)
 	meta, err := json.Marshal(m)
+	if len(meta) > 128<<10 && m.Weapons != nil && m.Weapons.Damage != nil {
+		m.Weapons.Damage = nil
+		meta, err = json.Marshal(m)
+	}
 	if len(meta) > 128<<10 && m.Utility != nil {
 		m.Utility = nil
 		meta, err = json.Marshal(m)

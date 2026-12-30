@@ -14,6 +14,23 @@ export function weaponEvents(model,source){
   return events;
 }
 
+function damageView(id,rounds,h){
+  if(!Number.isSafeInteger(h?.Total)||h.Total<0||!Array.isArray(h.Events)||h.Events.length>8192)return null;
+  const items=[];
+  let total=0;
+  for(const d of h.Events){
+    if(!Number.isSafeInteger(d?.Tick)||!Number.isSafeInteger(d.Target)||d.Target<1||d.Target>64||
+       !Number.isSafeInteger(d.HP)||d.HP<1||d.HP>100||label(d.Weapon)==='—')return null;
+    const index=rounds.findIndex(r=>r.Start<=d.Tick&&d.Tick<=r.End);
+    const r=rounds[index];
+    if(!r||d.Tick===rounds[index+1]?.Start||r.conflicts?.has(d.Target)||
+       ![2,3].includes(r.roster.get(d.Target))||r.roster.get(id)===r.roster.get(d.Target))return null;
+    total+=d.HP;
+    items.push({index,tick:d.Tick,kind:'Урон '+d.HP+' HP',hp:d.HP,weapon:label(d.Weapon),other:d.Target});
+  }
+  return total===h.Total?{total,items}:null;
+}
+
 export function weaponView(player,model,source){
   const events=weaponEvents(model,source);
   if(!events)return null;
@@ -48,21 +65,39 @@ export function weaponView(player,model,source){
       items.push({index,tick:e.tick,kind:e.flash?'Флеш-ассист':'Ассист',weapon:'',other:e.victim});
     }
   }
-  return {items,groups:[...groups.values()].sort((a,b)=>b.kills-a.kills||b.deaths-a.deaths)};
+  const damage=damageView(id,model.rounds,source.Damage?.[id]);
+  if(damage){
+    for(const e of damage.items){
+      const g=group(e.weapon);
+      g.hp=(g.hp??0)+e.hp;
+      g.hurts=(g.hurts??0)+1;
+      items.push(e);
+    }
+    for(const g of groups.values()){
+      g.hp??=0;
+      g.hurts??=0;
+    }
+    items.sort((a,b)=>a.tick-b.tick);
+  }
+  return {items,damage,groups:[...groups.values()].sort((a,b)=>b.kills-a.kills||b.deaths-a.deaths)};
 }
 
 export function mountWeapons(data,model,source,who,round,jump){
   const doc=who.ownerDocument,body=doc.getElementById('weaponRows'),list=doc.getElementById('weaponEvents');
+  const summary=doc.getElementById('weaponDamage');
   let last;
   return ()=>{
     const player=data.players[+who.value-1];
     if(last!==player){
       last=player;
       const view=weaponView(player,model,source);
+      const damage=view?.damage;
+      summary.textContent=damage?damage.total+' HP по противникам · событий урона '+damage.items.length:
+        model.direct?'Нет полной сверки потерь HP. Урон по оружию недоступен.':'';
       body.replaceChildren();
       for(const g of view?.groups||[]){
         const row=body.insertRow();
-        for(const v of [g.weapon,g.kills,g.hs,g.deaths,g.shots])row.insertCell().textContent=v;
+        for(const v of [g.weapon,g.kills,g.hs,g.deaths,g.shots,g.hp??'—',g.hurts??'—'])row.insertCell().textContent=v;
       }
       list.replaceChildren();
       for(const e of view?.items||[]){

@@ -74,3 +74,73 @@ func TestUtilityPrivateEvidence(t *testing.T) {
 		t.Fatal("overflow displaced report")
 	}
 }
+
+func TestPrivateWeaponDamage(t *testing.T) {
+	var p parser.PlayerInfo
+	if err := json.Unmarshal([]byte(`{"SteamID":76561198000000042,"RoundsPlayed":1,"StatsAvailable":true,"TotalDamage":43,"DamageAudit":{"Live":43}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	before, second := 100, 80
+	a := parser.DamageEvent{Tick: 15, AttackerSteamID: p.SteamID, VictimSteamID: 2, AttackerTeam: 2, VictimTeam: 3, Weapon: "Shotgun", HealthBefore: &before, HealthAfter: 80, DamageHealthTaken: 20}
+	b, c, team, warm := a, a, a, a
+	b.HealthBefore = &second
+	b.HealthAfter = 77
+	b.DamageHealthTaken = 3
+	c.VictimSteamID = 3
+	team.VictimTeam = 2
+	warm.Tick = 9
+	r := &parser.ReplayData{Header: parser.DemoHeader{TickRate: 64}, DamageMeasured: true, Players: []parser.PlayerInfo{p, {SteamID: 2}, {SteamID: 3}}, Rounds: []parser.RoundData{{RoundNumber: 1, StartTick: 10, EndTick: 30}}, PlayerFrames: []parser.PlayerFrame{{SteamID: p.SteamID, Tick: 15, Team: 2}}, DamageEvents: []parser.DamageEvent{warm, a, b, c, team}}
+	read := func() *weaponReport {
+		meta, _, err := project(r)
+		var out report
+		if err != nil || json.Unmarshal(meta, &out) != nil || out.Weapons == nil || bytes.Contains(meta, []byte("76561198000000042")) {
+			t.Fatal("invalid projection")
+		}
+		return out.Weapons
+	}
+	h := read().Damage[1]
+	if h == nil || h.Total != 43 || len(h.Events) != 3 || h.Events[1].HP != 3 || h.Events[2].Target != 3 {
+		t.Fatal("lost multi-hit or misattributed HP")
+	}
+	clean, err := serialize.Clean(r)
+	if err != nil || bytes.Contains(clean, []byte("Shotgun")) {
+		t.Fatal("private damage leaked")
+	}
+	for _, bad := range []func(*parser.DamageEvent){
+		func(d *parser.DamageEvent) { d.HealthBefore = nil }, func(d *parser.DamageEvent) { d.Weapon = "" }, func(d *parser.DamageEvent) { d.VictimSteamID = 99 }, func(d *parser.DamageEvent) { d.HealthAfter = 79 }, func(d *parser.DamageEvent) { d.AttackerTeam = 0 },
+	} {
+		r.DamageEvents[1] = a
+		bad(&r.DamageEvents[1])
+		if read().Damage[1] != nil {
+			t.Fatal("invalid event accepted")
+		}
+	}
+	r.DamageEvents[1] = a
+	r.Players[0].TotalDamage++
+	if read().Damage[1] != nil {
+		t.Fatal("bad audit")
+	}
+	r.Players[0] = p
+	r.DamageMeasured = false
+	if read().Damage[1] != nil {
+		t.Fatal("missing channel")
+	}
+	r.DamageMeasured = true
+	r.DamageEvents = []parser.DamageEvent{a, a}
+	r.Players[0].TotalDamage = 40
+	r.Players[0].DamageAudit.Live = 40
+	if read().Damage[1] != nil {
+		t.Fatal("duplicate damage")
+	}
+	r.Rounds[0].EndTick = 4000
+	r.DamageEvents = make([]parser.DamageEvent, 3000)
+	for i := range r.DamageEvents {
+		r.DamageEvents[i] = a
+		r.DamageEvents[i].Tick += i
+	}
+	r.Players[0].TotalDamage = 60000
+	r.Players[0].DamageAudit.Live = 60000
+	if read().Damage != nil {
+		t.Fatal("oversized damage displaced core report")
+	}
+}

@@ -39,3 +39,31 @@ test('no reconstruction from copies, invalid evidence, missing weapons or other 
   assert.equal(view.items[2].kind,'Ассист');
   assert.ok(view.groups.every(g=>g.shots==='—'));
 });
+
+const hurt={Weapon:'Example',Target:2,Tick:110,HP:12};
+const damage={Total:30,Events:[hurt,{...hurt,HP:10},{...hurt,Target:3,HP:8}]};
+const withDamage=h=>({...report,Damage:{1:h,2:damage}});
+
+test('multiple pellets and targets on one tick are HP events, never shot accuracy',()=>{
+  const v=weaponView(player,model,withDamage(damage));
+  assert.equal(v.groups[0].shots,1);
+  assert.equal(v.groups[0].hp,30);
+  assert.equal(v.groups[0].hurts,3);
+  assert.equal(v.groups[1].hp,0);
+  assert.deepEqual(v.items.slice(0,3).map(e=>[e.tick,e.other,e.hp]),[[110,2,12],[110,2,10],[110,3,8]]);
+  assert.equal(v.items.length,7);
+  assert.ok(!v.groups.some(g=>'accuracy' in g));
+  const only=weaponView(player,model,withDamage({Total:12,Events:[{...hurt,Weapon:'Fire'}]}));
+  assert.equal(only.groups.find(g=>g.weapon==='Fire').shots,'—');
+  assert.equal(weaponView(player,{...model,direct:false},withDamage(damage)),null);
+});
+
+test('invalid or incomplete HP detail does not remove kill evidence or manufacture zeroes',()=>{
+  for(const h of [undefined,{Total:30,Events:[hurt]},...[{Target:4},{Target:1},{Target:12},{Tick:90},{HP:0},{Weapon:''}]
+    .map(change=>({Total:12,Events:[{...hurt,...change}]}))]){
+    const v=weaponView(player,model,withDamage(h));
+    assert.equal(v.damage,null);
+    assert.equal(v.items.length,4);
+    assert.equal(v.groups[0].hp,undefined);
+  }
+});
