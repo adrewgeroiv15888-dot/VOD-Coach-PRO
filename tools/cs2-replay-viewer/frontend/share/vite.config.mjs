@@ -30,6 +30,10 @@ export default defineConfig({
       .replace(/В desktop[^<]+/,'Только fixture.zq2 из комплекта стенда.');
   }}}]:[],
   root:here('.'),publicDir:false,
-  resolve:{alias:{'$lib':here('../../src/lib')}},
+  resolve:{
+    alias:{'$lib':here('../../src/lib')},
+    // Shared replay types can otherwise resolve a second copy outside frontend.
+    dedupe:lattice?['@bufbuild/protobuf']:[]
+  },
   build:{outDir:here(lattice?'../../share/paid/dist':stage?'../../share/stage-dist':'../../share/dist'),target:'es2022',emptyOutDir:true}
 });

@@ -12,7 +12,17 @@
 
 ### Независимая проверка и смена версии
 
-Из checkout при Node 24.22.3, установленных зависимостях frontend и Wrangler 4.177.0. Переменная WR указывает на абсолютный путь к Wrangler. Все команды до отдельного решения о выкладке локальные. Каталог OUT должен быть новым и вне checkout.
+Эталонная локальная сборка выполнена на Linux x64 с Node 24.22.3, npm 11.19.1, Python 3.12.14 и zlib 1.3.2. Для отдельного dry-run нужен Wrangler 4.177.0. Используйте чистый checkout с LF. Для подготовки ZIP достаточно Node, npm и Python. В frontend/package-lock.json закреплены прямые и транзитивные версии с integrity. SHA-256 lock-файла — `0dc56165d99b24220ea7c502fcb2d1bee1e8fc09ec619398616557adab81d989`.
+
+Версии на этой машине по npm ls --all без отсутствующих опциональных платформенных пакетов
+
+- @bufbuild/protobuf 2.17.0, three 0.178.0, typescript 5.9.3, vite 6.4.6, @types/three 0.178.1.
+- @dimforge/rapier3d-compat 0.12.0, @tweenjs/tween.js 23.1.3, @types/stats.js 0.17.4, @types/webxr 0.5.24, @webgpu/types 0.1.74, fflate 0.8.4, meshoptimizer 0.18.1.
+- esbuild и @esbuild/linux-x64 0.25.12, fdir 6.5.0, picomatch 4.0.7, postcss 8.5.35, nanoid 3.3.20, picocolors 1.1.1, source-map-js 1.3.0, rollup и @rollup/rollup-linux-x64-gnu 4.71.1, @types/estree 1.0.11, tinyglobby 0.2.17.
+
+Общие импорты src/lib и share должны видеть ту же установку, что и frontend. На Windows из tools/cs2-replay-viewer после `npm --prefix frontend ci` вместо ln используйте PowerShell `New-Item -ItemType Junction -Path node_modules -Target (Resolve-Path frontend/node_modules).Path`. Если каталог уже существует, сначала проверьте его назначение. Не заменяйте чужую установку. На 5f1e585f два разных пути к одинаковому protobuf 2.17.0 давали 164 модуля и index-CD1VTfL9.js. Единая установка даёт 104 модуля и index-CJ2m0jLy.js. В v2 Vite теперь явно объединяет импорты protobuf.
+
+Блок ниже выполняется в Bash. Переменная WR указывает на абсолютный путь к Wrangler. Все команды до отдельного решения о выкладке локальные. Каталог OUT должен быть новым и вне checkout.
 
 ```bash
 set -euo pipefail
@@ -20,9 +30,14 @@ umask 077
 export WRANGLER_SEND_METRICS=false
 OUT=$(mktemp -d)
 cd tools/cs2-replay-viewer
+npm --prefix frontend ci --no-fund
+npm --prefix frontend audit --audit-level=high
+if [ ! -e node_modules ] && [ ! -L node_modules ]; then ln -s frontend/node_modules node_modules; fi
+test node_modules -ef frontend/node_modules
 git diff --stat be1942d466de2e5280a65f97a954399a66acf6b1 HEAD
 git diff --exit-code be1942d466de2e5280a65f97a954399a66acf6b1 HEAD -- share/*.mjs share/schema.sql share/paid/{entry.mjs,pin.json,wrangler.v2.toml,generate.mjs}
 ZEQUANT_SYNTHETIC=2 npm --prefix frontend run build:share
+sha256sum share/paid/dist/index.html share/paid/dist/assets/*
 python3 share/paid/bundle.py "$OUT/candidate.zip"
 unzip -q "$OUT/candidate.zip" -d "$OUT/candidate"
 cd "$OUT/candidate"
@@ -35,7 +50,7 @@ sha256sum dist/index.html dist/assets/* "$OUT/candidate.zip"
 
 Для loopback используйте раздел локального запуска. Необязательный четвёртый аргумент smoke.mjs — заранее созданная пустая папка для синтетических PNG. Скрипт снимает историю до создания ссылки. Не сохраняйте URL, коды, JWT и дампы трафика.
 
-Для независимого сравнения используйте сохранённый комплект действующей версии. Команда `diff -ru "$PREVIOUS/paid/dist" dist` показывает изменения статики (код 1 ожидается при различиях). Сверьте по SHA-256 Worker-модули, pin, схему, GLB и fixture с предыдущей версией. При несовпадении остановитесь. В приватном каталоге оператора используйте конфиг действующего Worker с неизменёнными bindings и настройками, рядом с candidate paid/entry.mjs и dist. Не подставляйте шаблон вместо действующего конфига. Выполните `"$WR" deploy --dry-run --config "$CFG" --outdir "$OUT/operator-dry"`. Проверьте host, Access, workers_dev=false, preview_urls=false, run_worker_first, лимиты CPU и rate, DB_V2, оба разных закрытых R2, ASSETS_V2 и отсутствие новых ресурсов. Не копируйте конфиг в dist, ZIP или Git.
+Для независимого сравнения используйте сохранённый комплект действующей версии. Команда `diff -ru "$PREVIOUS/paid/dist" dist` показывает изменения статики (код 1 ожидается при различиях). Сверьте по SHA-256 Worker-модули, pin, схему, GLB и fixture с предыдущей версией. При несовпадении остановитесь. В приватном каталоге оператора используйте конфиг действующего Worker с неизменёнными bindings и настройками, рядом с candidate paid/entry.mjs и dist. Не подставляйте шаблон вместо действующего конфига. Выполните `"$WR" deploy --dry-run --config "$CFG" --outdir "$OUT/operator-dry"`. По данным оператора действующий адрес workers.dev использует workers_dev=true с закрытым Cloudflare Access и preview_urls=false. Сохраните эти настройки. workers_dev=false относится к закрытому шаблону для dry-run. Если фактический адрес или защита отличаются, остановитесь и сверьте их с оператором. Проверьте host, Access, run_worker_first, лимиты CPU и rate, DB_V2, оба разных закрытых R2, ASSETS_V2 и отсутствие новых ресурсов. Не копируйте конфиг в dist, ZIP или Git.
 
 **Только оператор после отдельного разрешения.** Из каталога paid проверьте `"$WR" deployments list --config "$CFG"` и запишите ID предыдущей работающей версии Worker (PREVIOUS_VERSION, не ID deployment). При неполном или смешанном развёртывании остановитесь. Команда смены версии — `"$WR" deploy --config "$CFG" --keep-vars`. Проверьте закрытый доступ к корню, статике и API, затем разрешённые вход, историю, гостевой просмотр, переходы и отзыв. При регрессии верните сохранённую версию через `"$WR" rollback "$PREVIOUS_VERSION" --config "$CFG"` и повторите проверки. Откат кода не возвращает состояние D1 или R2. При нарушении изоляции сначала закройте доступ по аварийной процедуре. Не удаляйте ресурсы и не меняйте v1.
 
