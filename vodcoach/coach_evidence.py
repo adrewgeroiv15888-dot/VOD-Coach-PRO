@@ -2,6 +2,9 @@
 
 from itertools import pairwise
 
+RIFLES = {"m4a1", "m4a1_silencer", "ak47", "famas", "galilar", "aug", "sg556",
+          "ak-47", "m4a4", "m4a1-s", "galil ar", "sg 553"}
+
 CHECKS = {
     "cover": "До контакта останови запись и назови ближайшее укрытие. Проверь маршрут отхода.",
     "trade": "На кадре перед контактом проверь позиции союзников и возможность размена.",
@@ -212,7 +215,8 @@ def matches_moment(report, finding):
     ep = metrics.get("episode")
     sid = str(report["steamid"])
     n, t = finding.get("round"), metrics.get("tick")
-    if not isinstance(ep, dict) or type(n) is not int or type(t) is not int:
+    if (not isinstance(ep, dict) or type(n) is not int or type(t) is not int
+            or type(ep.get("round")) is not int or type(ep.get("tick")) is not int):
         return False
     if (ep.get("player"), ep.get("round"), ep.get("tick"), metrics.get("steamid")) != (
         sid,
@@ -223,25 +227,24 @@ def matches_moment(report, finding):
         return False
     if report.get("analysis_version") != finding.get("analysis_version"):
         return False
-    if not any(
-        r.get("round") == n
-        and r.get("start_tick", t + 1) <= t <= r.get("end_tick", t - 1)
-        for r in report.get("rounds", [])
-    ):
+    rounds = [
+        rd for rd in report.get("rounds") or []
+        if isinstance(rd, dict) and type(rd.get("round")) is int and rd["round"] == n
+        and type(rd.get("start_tick")) is int and type(rd.get("end_tick")) is int
+        and 0 <= rd["start_tick"] < rd["end_tick"]
+    ]
+    if n <= 0 or len(rounds) != 1 or not rounds[0]["start_tick"] <= t <= rounds[0]["end_tick"]:
         return False
     kills = [
-        k
-        for k in report.get("kills", [])
-        if k.get("round") == n
-        and k.get("tick") == t
-        and sid in (str(k.get("attacker")), str(k.get("victim")))
+        report["kills"][event["index"]] for event in _verified(report)
+        if event["round"] == n and event["tick"] == t
     ]
     if finding.get("evidence"):
         return finding["evidence"] == [
             {**k, "source": "kills", "player": sid} for k in kills
         ]
     return bool(kills) or any(
-        e.get("round") == n and e.get("tick") == t and str(e.get("player")) == sid
+        isinstance(e, dict) and e.get("round") == n and e.get("tick") == t and str(e.get("player")) == sid
         for key in ("observations", "postplants", "decisions", "error_timeline")
         for e in report.get(key) or []
     )
@@ -272,8 +275,6 @@ def round_evidence(report):
         rd = rounds.get(n) if type(n) is int else None
         return rd and type(t) is int and rd["freeze_end_tick"] <= t <= rd["end_tick"]
 
-    rifles = {"m4a1", "m4a1_silencer", "ak47", "famas", "galilar", "aug", "sg556",
-              "ak-47", "m4a4", "m4a1-s", "galil ar", "sg 553"}
     for i, shot in enumerate(report.get("shot_events") or []):
         if not valid(shot) or shot.get("event") != "weapon_fire":
             continue
@@ -281,7 +282,7 @@ def round_evidence(report):
         if not isinstance(fields, dict) or str(fields.get("steamid")) != sid:
             continue
         weapon = str(fields.get("weapon")).lower().removeprefix("weapon_")
-        if weapon != "awp" and weapon not in rifles:
+        if weapon != "awp" and weapon not in RIFLES:
             continue
         row = result.setdefault(str(shot["round"]), {})
         if not row.get("weapon") or (weapon == "awp" and row["weapon"]["name"] != "awp"):
@@ -344,6 +345,28 @@ def _live(k):
     return (k.get("phase") in (None, "round") and k.get("is_duel") is not False
             and not k.get("teamkill") and not (k.get("attacker_side") in ("CT", "T")
             and k["attacker_side"] == k.get("victim_side")))
+
+
+def _weapon_drill(kills, clock):
+    """Anchor practice to a recorded personal frag, never a role or the killer's gun."""
+    if not kills:
+        return ""
+    event = kills[-1][0]
+    weapons = {str(k.get("weapon") or "").lower().removeprefix("weapon_")
+               for e, k in kills if e["tick"] == event["tick"]}
+    if len(weapons) != 1:
+        return ""
+    weapon = weapons.pop()
+    if weapon == "awp":
+        exercise = ("10 выходов с AWP. До выхода выбери укрытие. После выстрела уйди за него "
+                    "и смени угол. Посчитай, сколько раз удалось скрыться до следующего контакта.")
+    elif weapon in RIFLES:
+        exercise = ("10 выходов с винтовкой против двух целей. Открой первую из-за укрытия, "
+                    "затем смести угол на вторую. Посчитай попытки, где удалось поразить первую "
+                    "цель до открытия второй линии.")
+    else:
+        return ""
+    return f"Тик {event['tick']} · {clock(event['tick'])} · {weapon.upper()}. {exercise}"
 
 
 def round_reviews(report):
@@ -463,7 +486,7 @@ def round_reviews(report):
                     reason += f" Между № {j+1} и № {j+2} прошло {gaps[j]/rate:.2f} с. Серия растянулась во времени."
             if all(str(k.get("weapon")).lower() in ("awp", "weapon_awp") for _, k in kills):
                 awp = True
-                reason += " Все убийства в этом раунде — с AWP."
+                reason += " Все твои подтверждённые фраги в раунде — с AWP."
                 alternative = ("Если соперник уже знает линию AWP, после выстрела смести угол под прикрытием. "
                                "Если союзник держит ближний выход, можно сохранить дальнюю линию.")
             else:
@@ -474,12 +497,19 @@ def round_reviews(report):
         else:
             reason = timeline[0] + "."
             alternative = "Если позиция раскрыта, смени линию после фрага. При контроле соседнего угла союзником можно остаться."
+        for i, (left, right) in enumerate(pairwise(kills), 1):
+            if left[0]["tick"] == right[0]["tick"]:
+                reason += (f" Убийства № {i} и № {i+1} записаны в одном кадре. "
+                           "Число выстрелов по времени неизвестно.")
+        if len(kills) >= 2 and kills[0][0]["tick"] == kills[-1][0]["tick"]:
+            alternative = ("Между этими фрагами нельзя оценить смену позиции. Если после контакта "
+                           "остаётся открытая линия, уйди за укрытие, чтобы сократить время под ответным огнём.")
         if kills and deaths and rate and deaths[0]["tick"] > kills[-1][0]["tick"]:
             delay = (deaths[0]["tick"] - kills[-1][0]["tick"]) / rate
             reason += f" После последнего фрага до твоей гибели прошло {delay:.2f} с."
             quick = delay <= 3
             if quick:
-                alternative = "Между событиями было мало времени. Если есть укрытие, уйди за него сразу после выстрела, оставив повторный выход напарнику."
+                alternative = "Если есть укрытие, уйди за него после фрага, чтобы сократить время под ответным огнём. Сам интервал не доказывает ошибку."
         if kills and rate and len(kills) >= 3:
             delta = (kills[2][0]["tick"] - kills[0][0]["tick"]) / rate
             if 0 < delta <= 5:
@@ -489,11 +519,12 @@ def round_reviews(report):
                        if rows[0][0]["action"] == "kill" else " Твоя гибель пришлась на первый фраг раунда.")
         if assists_in_round:
             reason += " В DEM ты указан помощником · " + ", ".join(map(clock, assists_in_round)) + "."
-        if not quick and any(e["through_smoke"] is True for e, _ in rows):
+        if not quick and any(e["through_smoke"] is True for e, _ in kills):
             alternative = ("DEM отмечает выстрел через дым. Если дым закрывает обзор, смести линию после выстрела, "
                            "чтобы снизить риск ответного огня по той же точке. Видимость неизвестна.")
         result.append({
             "round": n, "quick": quick, "awp": awp, "reason": reason, "alternative": alternative,
+            "drill": _weapon_drill(kills, clock),
             "replies": replies, "timeline": timeline, "events": [e for e, _ in rows],
         })
     return result
@@ -531,8 +562,11 @@ def duel_review(report, n=None, tick=None, *, cards=None):
                          ". Если есть возможность, заранее оставь путь отхода. Сама гибель не доказывает ошибку.")
     count = frag_count(card)
     lines += [f"Раунд {card['round']} · убийств {count}, смертей {len(rows)-count}.", card["reason"]]
+    shared = sum(e["tick"] == tick for e in rows) > 1
     for i, (e, label) in enumerate(zip(rows, card["timeline"])):
         mark = f"Выбранное событие № {i+1} из {len(rows)} · " if tick == e["tick"] else ""
+        if mark and shared:
+            mark = f"Выбранный кадр · событие № {i+1} из {len(rows)} · "
         lines.append(mark + label)
     lines.extend(card["replies"])
     rate = report.get("tick_rate")
@@ -540,14 +574,12 @@ def duel_review(report, n=None, tick=None, *, cards=None):
     if count > 1 and type(rate) in (float, int) and 1 <= rate <= 1024:
         gaps = [(b["tick"] - a["tick"]) / rate for a, b in pairwise(kills)]
         i = gaps.index(min(gaps))
-        if gaps[i] == 0:
-            lines.append(f"Убийства № {i+1} и № {i+2} записаны в одном кадре. Число выстрелов по времени неизвестно.")
-        else:
+        if gaps[i] > 0:
             lines.append(f"Самая короткая пауза между убийствами № {i+1} и № {i+2} — {gaps[i]:.2f} с.")
     if card["replies"] and card["awp"]:
         lines.append("Сильная сторона — быстрый ответ после потери напарника. Поддержка с AWP сработала в обмене, но заранее согласованный выход из этого не следует.")
     lines.append("Вариант решения · " + card["alternative"])
     lines.append("Время от конца заморозки. Видимость, связь и намерения игроков неизвестны.")
-    if card["awp"] and tick is not None:
-        lines.append("Закрепление · 10 выходов с AWP. Отметь, сколько раз удалось уйти в укрытие до следующего контакта.")
+    if card["drill"]:
+        lines.append("Упражнение по DEM · " + card["drill"])
     return "\n".join(lines)

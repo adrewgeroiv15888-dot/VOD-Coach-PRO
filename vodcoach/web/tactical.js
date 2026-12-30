@@ -643,7 +643,7 @@
         ranked.find(c=>c!==ranked[0]&&!c.quick&&c.replies.length)].filter(Boolean);
       return picks.map(c=>`<section class="review-copy"><b>Раунд ${c.round} · от конца заморозки</b>
         <p>${esc(c.reason)}</p>${c.replies.map(r=>note(r)).join("")}
-        <p>${esc(c.alternative)}</p></section>`).join("");
+        <p>${esc(c.alternative)}</p>${c.drill?note("Упражнение по DEM · "+c.drill):""}</section>`).join("");
     }
     if(analysis.local_coach)return note("Недостаточно подтверждённых эпизодов для вывода.");
     return Array.from(document.querySelectorAll("#hudRecommendations .aim-recommendation"), el=>

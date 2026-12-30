@@ -168,6 +168,9 @@ def test_late_ot_selection_and_partial_links():
     data["kills"].extend(
         [dict(data["kills"][163], tick=4200), dict(data["kills"][163], victim="3")]
     )
+    cards = coach_evidence.fallback(data, "")["round_reviews"]
+    assert len(cards) == 41
+    assert [e["index"] for card in cards for e in card["events"]] == list(range(164))
     data["timeline"] = {"status": "partial"}
     events, coverage = coach_evidence.selection(data)
     assert len(events) == 128 and coverage["eligible_events"] == 164
@@ -318,6 +321,9 @@ def test_full_review_offline_same_frame_victims_trade_and_sparse_rounds(tmp_path
         card = result["round_reviews"][7]
         assert "42 HP" in card["timeline"][1] and "HP" not in card["timeline"][2]
         assert "+0:01" in card["reason"] and "AWP" in card["alternative"]
+        assert "10 выходов с AWP" in card["drill"] and card["drill"] in result["facts"]
+        assert "№ 2 и № 3 записаны в одном кадре" in card["reason"]
+        assert "Тик 890" in card["drill"]
     data["rounds"][7].pop("freeze_end_tick")
     assert "время неизвестно" in coach_evidence.duel_review(data, 8)
     data["timeline"] = {"status": "partial"}
@@ -336,3 +342,78 @@ def test_coach_round_no_personal_frag_keeps_assist_and_excludes_freeze_post():
     assert "помощником · +0:02" in coach_evidence.duel_review(data, 1)
     data["rounds"] *= 2
     assert not coach_evidence.round_reviews(data)
+
+
+def test_offline_drill_is_bound_to_personal_frag_across_views(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    monkeypatch.setattr(server, "_configured_ai_key", lambda cfg: "")
+    monkeypatch.setattr(llm, "_cloud_text", lambda *a: pytest.fail("external request"))
+    data = report()
+    data.update(tick_rate=10, kills=[
+        dict(round=1, tick=40, attacker="1", victim=v, weapon="weapon_ak47", is_duel=True)
+        for v in ("2", "3")
+    ])
+    data["rounds"][0]["freeze_end_tick"] = 20
+    data["kills"].append(dict(round=1, tick=51, attacker="4", victim="1",
+                              weapon="awp", is_duel=True, thrusmoke=True))
+    store = Store(tmp_path / "local.db")
+    store.save(data)
+    with TestClient(server.create_app(store)) as c:
+        card, = c.get("/api/analyses/m/1").json()["local_coach"]["reviews"]
+        assert [e["index"] for e in card["events"]] == [0, 1, 2]
+        assert card["quick"] and not card["awp"]
+        assert "AK47" in card["drill"] and "10" in card["drill"] and "+0:02" in card["drill"]
+        assert "AWP" not in card["drill"] and "1.10 с" in card["reason"]
+        assert "в одном кадре" in card["reason"]
+        request = dict(match_id="m", steamid="1", structured_review=True)
+        for roles in ({}, {"1": "awper"}):
+            full = c.post("/api/explain-demo", json={"analysis": {**request, "weapon_roles": roles}}).json()
+            assert full["local"] and full["round_reviews"] == [card]
+            assert card["drill"] in full["facts"]
+        finding = dict(match_id="m", steamid="1", scope="round", round=1,
+                       metrics=dict(episode=dict(round=1, tick=40, player="1"), tick=40, steamid="1"),
+                       evidence=[{**k, "source": "kills", "player": "1"} for k in data["kills"][:2]])
+        result = c.post("/api/explain-moment", json={"finding": finding}).json()
+        assert result["local"] and card["drill"] in result["text"]
+        finding["evidence"].pop()
+        assert c.post("/api/explain-moment", json={"finding": finding}).status_code == 409
+        finding["evidence"] = []
+        finding["metrics"]["episode"]["player"] = "2"
+        assert c.post("/api/explain-moment", json={"finding": finding}).status_code == 409
+
+
+def test_no_weapon_drill_from_opponent_unknown_or_late_event():
+    data = report()
+    data["kills"][1].update(weapon="awp")
+    data["kills"][2].update(weapon="ak47")
+    card, = coach_evidence.round_reviews(data)
+    assert not card["drill"] and "после выстрела" not in card["alternative"]
+    data["kills"][1].update(attacker="1", victim="2", weapon="unknown")
+    assert not coach_evidence.round_reviews(data)[0]["drill"]
+    data["kills"][1].update(weapon="awp")
+    assert "время неизвестно" in coach_evidence.round_reviews(data)[0]["drill"]
+    data["timeline"] = {"status": "partial"}
+    assert not coach_evidence.round_reviews(data)
+
+
+def test_same_tick_conflicting_weapons_keep_both_events_without_guessing_drill():
+    data = report()
+    data["kills"] = [dict(round=1, tick=40, attacker="1", victim=v, weapon=w)
+                     for v, w in (("2", "awp"), ("3", "ak47"))]
+    card, = coach_evidence.round_reviews(data)
+    assert len(card["events"]) == 2 and not card["drill"]
+    assert coach_evidence.duel_review(data, 1, 40).count("Выбранный кадр") == 2
+
+
+@pytest.mark.parametrize("bad", [{"phase": "post"}, {"teamkill": True}, {"tick": 15},
+                                  {"is_duel": False}, {"attacker_side": "CT", "victim_side": "CT"}])
+def test_rejected_duel_cannot_anchor_saved_review(bad):
+    data = report()
+    data["rounds"][0]["freeze_end_tick"] = 20
+    kill = {**data["kills"][1], **bad}
+    data["kills"] = [kill]
+    ep = dict(round=1, tick=kill["tick"], player="1")
+    f = dict(round=1, metrics=dict(episode=ep, tick=ep["tick"], steamid="1"),
+             evidence=[{**kill, "source": "kills", "player": "1"}])
+    assert not coach_evidence.matches_moment(data, f)
+    assert not coach_evidence.round_reviews(data)[0]["events"]

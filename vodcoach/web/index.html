@@ -1167,6 +1167,16 @@ async function jump2D(item,focus=selected,exact=false){
  if(signal.aborted||current!==analysis||roundNum!==Number(item.round)||$("#page-replay").classList.contains("hidden"))return;
  setReplayElapsed(((exact?Number(item.tick):episodeWindow(item).start)-replayRoundStart)/replayTickRate);
 }
+function coachDuel(k,rd){
+ if(!k||!rd||k.round!==rd.round||!Number.isInteger(k.tick)||k.is_duel===false||
+    (k.phase!=null&&k.phase!=="round")||k.teamkill||
+    (["CT","T"].includes(k.attacker_side)&&k.attacker_side===k.victim_side))return false;
+ const a=String(k.attacker),v=String(k.victim);
+ if(a===v||![a,v].every(id=>/^\d+$/.test(id)&&id!=="0"))return false;
+ const live=rd.freeze_end_tick;
+ const start=Number.isInteger(live)&&rd.start_tick<live&&live<rd.end_tick?live:rd.start_tick;
+ return k.tick>=start&&k.tick<=rd.end_tick;
+}
 async function reviewMoment(item,button){
  const roundOnly=button.hasAttribute("data-round-review");
  const key=reviewKey(),sid=String(selected),out=button.closest(".ti-moment").querySelector(roundOnly?"output.round-answer":"output");
@@ -1174,7 +1184,7 @@ async function reviewMoment(item,button){
  if(!request)return;
  button.textContent="Анализируем…";out.textContent="";
  try{
-  const rate=analysis.tick_rate||64,rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
+  const rate=analysis.tick_rate,rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
   const windowTicks=episodeWindow(item);
   const plant=(analysis.postplants||[]).find(d=>d.round===item.round&&d.tick<=item.tick);
   const postplant=plant?{tick:plant.tick,site:plant.site,side:plant.side,alive:plant.alive,kit:plant.kit,ct:plant.ct,t:plant.t,sample_tick:plant.sample_tick}:undefined;
@@ -1184,11 +1194,13 @@ async function reviewMoment(item,button){
   const recent=(snapshotsByRound.get(Number(item.round))||[]).filter(s=>s.tick<=windowTicks.end&&s.tick>=windowTicks.start);
   const position_samples=recent.filter(s=>String(s.steamid)===sid).filter((s,i,a)=>i%4===0||i===a.length-1);
   const before=recent.filter(s=>s.tick<item.tick);
-  const focus=before.filter(s=>String(s.steamid)===sid).at(-1),start=rd?.freeze_end_tick??rd?.start_tick;
-  const round_kills=analysis.kills.filter(k=>Number(k.round)===Number(item.round)&&(!k.phase||k.phase==="round")&&k.tick>=rd.start_tick&&k.tick<=windowTicks.end);
+  const focus=before.filter(s=>String(s.steamid)===sid).at(-1),start=rd?.freeze_end_tick;
+  const timed=Number.isFinite(rate)&&rate>=1&&rate<=1024&&rd?.time_known!==false&&
+    Number.isInteger(start)&&rd.start_tick<start&&start<rd.end_tick&&item.tick>=start;
+  const round_kills=analysis.kills.filter(k=>coachDuel(k,rd)&&k.tick<=windowTicks.end);
   const buy=analysis.item_events?.find(e=>e.event==="round_buy"&&e.round==item.round&&String(e.fields?.steamid)===sid);
   const finding={scope:roundOnly?"round":"episode",match_id:analysis.match_id,steamid:sid,analysis_version:analysis.analysis_version,title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
-   time_in_round:start==null?null:(item.tick-start)/rate,position_samples,round_kills,
+   time_in_round:timed?(item.tick-start)/rate:null,position_samples,round_kills,
    metrics:{episode:windowTicks,postplant,
     smoke_model:{geometry:"approximate",visibility:"unknown",source:"smoke_effects",
      active:activeSmoke(analysis,Number(item.round),Number(item.tick)).map(s=>({tick:s.tick,end:s.estimated_end,end_source:s.end_source||"estimate"}))},
@@ -1196,7 +1208,7 @@ async function reviewMoment(item,button){
     flash_samples:position_samples.filter(p=>p.flash_active===true).map(p=>p.tick),
     telemetry_status:analysis.timeline?.status||"unknown",observations:(analysis.observations||[]).filter(inside),shots,hits,bomb:(analysis.bomb_events||[]).filter(inside),role:window.tactical.roundRoles()[item.round]||"unknown",weapon_role:window.tactical.weaponRoles()[item.round]||"unknown",round_observations:analysis.local_coach?.rounds?.[item.round]||{},player:analysis.players?.[sid]?.name,steamid:sid,tick:item.tick,tick_rate:rate,
     before_contact:before.filter(s=>s.tick===before.at(-1)?.tick),buy:buy?.tick>item.tick?buy.fields.freeze:buy?.fields},
-   grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
+   grenade_events:(analysis.grenade_trajectories||[]).filter(g=>Number(g.round)===Number(item.round)&&g.start_tick<=item.tick&&Number.isFinite(rate)&&rate>=1&&rate<=1024&&g.start_tick>=Math.max(rd.start_tick,item.tick-rate*15)).map(({points,...event})=>event).slice(-12),
    evidence:round_kills.filter(k=>k.tick===Number(item.tick)&&[String(k.attacker),String(k.victim)].includes(sid))
     .map(k=>({...k,source:"kills",player:sid})),alternatives:[]};
   if(!roundOnly&&!position_samples.length&&!finding.evidence.length&&!shots.length&&!hits.length)throw Error("Недостаточно данных для разбора этого эпизода");
@@ -1211,7 +1223,12 @@ async function reviewMoment(item,button){
 }
 function renderDeathReviews(){
  const host=$("#deathReviews");if(!host)return;
- const duels=(analysis?.kills||[]).filter(k=>k.is_duel!==false&&(!k.phase||k.phase==="round")&&analysis.rounds.some(r=>r.round===k.round&&r.start_tick<=k.tick&&k.tick<=r.end_tick));
+ const rounds=new Map();
+ for(const rd of analysis.rounds){
+  if(Number.isInteger(rd.round)&&rd.round>0&&Number.isInteger(rd.start_tick)&&Number.isInteger(rd.end_tick)&&rd.start_tick>=0&&rd.start_tick<rd.end_tick)
+    rounds.set(rd.round,rounds.has(rd.round)?null:rd);
+ }
+ const duels=(analysis?.kills||[]).filter(k=>coachDuel(k,rounds.get(k?.round)));
  const kills=duels.filter(k=>String(k.attacker)===String(selected)||String(k.victim)===String(selected));
  const moments=[],byRound=new Map();
  for(const k of kills){const n=Number(k.round??0);if(!byRound.has(n))byRound.set(n,[]);byRound.get(n).push(k)}
@@ -1219,8 +1236,19 @@ function renderDeathReviews(){
   events.sort((a,b)=>Number(a.tick||0)-Number(b.tick||0));
   const ownKills=events.filter(k=>String(k.attacker)===String(selected));
   const first=duels.filter(k=>Number(k.round)===round).sort((a,b)=>Number(a.tick||0)-Number(b.tick||0))[0];
-  if(first&&(String(first.attacker)===String(selected)||String(first.victim)===String(selected)))moments.push({round,tick:first.tick,title:"Первый фраг раунда",summary:String(first.attacker)===String(selected)?"Ты сделал первый зарегистрированный фраг раунда.":"Первый зарегистрированный обмен закончился твоей смертью. Сам по себе этот факт ещё не доказывает ошибку."});
-  if(ownKills.length>=2){const last=ownKills[ownKills.length-1];moments.push({round,tick:last.tick,title:ownKills.length===5&&new Set(ownKills.map(k=>String(k.victim))).size===5?"Эйс":"Мультикилл",summary:analysis.local_coach?.reviews?.find(c=>c.round===round)?.reason||"Фрагов за раунд — "+ownKills.length+"."})}
+  if(first&&events[0].tick===first.tick)moments.push({category:4,round,tick:first.tick,title:"Первый фраг раунда",summary:String(events[0].attacker)===String(selected)?"Твой фраг записан в первом кадре с фрагами раунда.":"Твоя гибель записана в первом кадре с фрагами раунда. Это не доказывает ошибку."});
+  if(ownKills.length>=2){
+   const last=ownKills.at(-1);
+   const ace=ownKills.length===5&&new Set(ownKills.map(k=>String(k.victim))).size===5;
+   moments.push({category:ace?1:2,round,tick:last.tick,title:ace?"Эйс":"Мультикилл",summary:analysis.local_coach?.reviews?.find(c=>c.round===round)?.reason||"Фрагов за раунд — "+ownKills.length+"."});
+  }
+  const counts=new Map();
+  for(const k of ownKills)counts.set(k.tick,(counts.get(k.tick)||0)+1);
+  for(const [tick,count] of counts){
+   if(count>1&&tick!==ownKills.at(-1).tick)
+    moments.push({category:2,round,tick,title:"Мультикилл в одном кадре",
+      summary:"Фрагов в этом кадре — "+count+". По времени нельзя определить число выстрелов."});
+  }
   if(analysis.personal_stats?.situations?.clutch_round_numbers?.includes(round)){
    moments.push({category:3,round,tick:events.at(-1).tick,title:"Клатч",summary:"Последняя дуэль игрока в раунде с ситуацией 1vX."});
   }
@@ -1247,13 +1275,17 @@ function renderDeathReviews(){
  const unique=new Map();for(const item of moments){const key=String(item.round)+":"+String(item.tick);if(!unique.has(key))unique.set(key,{...item,categories:[]});
  if(item.category){
  const existing=unique.get(key);
+ if((item.category===1||item.category===2)&&existing.title!==item.title){
+   existing.title+=" · "+item.title;
+   existing.summary+=" "+item.summary;
+ }
  if(item.category>=8&&existing.title!==item.title)existing.summary+=" "+item.summary;
  existing.categories.push(item.category);
  }}
  const rows=[...unique.values()].sort((a,b)=>Number(a.round||0)-Number(b.round||0)||Number(a.tick||0)-Number(b.tick||0));
  host.innerHTML=rows.map((item,i)=>{
  const rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
- const t=rd?.time_known!==false&&rd?.freeze_end_tick>rd?.start_tick&&rd.freeze_end_tick<=item.tick&&analysis.tick_rate>0?Math.floor((item.tick-rd.freeze_end_tick)/analysis.tick_rate):null;
+ const t=rd?.time_known!==false&&Number.isInteger(rd?.freeze_end_tick)&&rd.freeze_end_tick>rd.start_tick&&rd.freeze_end_tick<rd.end_tick&&rd.freeze_end_tick<=item.tick&&Number.isFinite(analysis.tick_rate)&&analysis.tick_rate>=1&&analysis.tick_rate<=1024?Math.floor((item.tick-rd.freeze_end_tick)/analysis.tick_rate):null;
  const label="Раунд "+item.round+" · "+(t==null?"время неизвестно":"+"+Math.floor(t/60)+":"+String(t%60).padStart(2,"0"))+" · "+(analysis.players?.[selected]?.name||selected)+" · "+item.title;
  return `<div class="evidence ti-moment" data-kind="${esc(item.title)}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><div class="moment-actions"><button class="btn" aria-label="Разобрать эпизод" data-review="${i}" data-label="${esc(label)}">Разобрать эпизод</button> <button class="secondary" data-review="${i}" data-round-review data-label="Раунд ${Number(item.round)} · локально">Разобрать раунд</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}" data-round="${esc(item.round)}">Смотреть в 3D</button></div><output aria-live="polite"></output><output class="round-answer" aria-live="polite"></output></div>`
  }).join("")||"Нет подтверждённых эпизодов.";
@@ -1657,7 +1689,7 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
  const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{match_id:current.match_id,steamid:String(selected),analysis_version:current.analysis_version,personal_stats:current.personal_stats,kills:current.kills,structured_review:true,round_roles:window.tactical.roundRoles(),weapon_roles:window.tactical.weaponRoles(),question:$("#coachQuery").value.trim()}}});
  if(!request.valid())return;
  checkCoachAnswer(r);
- renderCoachAnswer(r.facts?{...r,text:r.facts}:r);
+ renderCoachAnswer(r.facts?{...r,text:"Локальный разбор по DEM\n"+r.facts}:r);
  if(r.facts&&r.text){
    const appendix=document.createElement("details"),title=document.createElement("summary"),body=document.createElement("p");
    title.textContent="Что проверить в демке · "+(r.local?"локальный подбор и ограничения":"подбор AI и упражнения");
@@ -1686,7 +1718,7 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
      if(!rd)continue;
      const row=document.createElement("article");row.className="evidence";
      const heading=document.createElement("b");heading.textContent="Раунд "+c.round;row.append(heading);
-     for(const text of [c.reason,...c.replies,c.alternative&&"Следующее действие · "+c.alternative].filter(Boolean)){
+     for(const text of [c.reason,...c.replies,c.alternative&&"Следующее действие · "+c.alternative,c.drill&&"Упражнение по DEM · "+c.drill].filter(Boolean)){
        const p=document.createElement("p");p.textContent=text;row.append(p);
      }
      c.events.forEach((e,i)=>{

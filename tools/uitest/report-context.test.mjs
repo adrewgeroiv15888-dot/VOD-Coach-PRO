@@ -405,6 +405,7 @@ test('round review has a distinct local action and output',async t=>{
   nav('episodes');click('[data-round-review]');
   const req=latest('explain-moment');
   assert.equal(req.body.finding.scope,'round');
+  assert.equal(req.body.finding.time_in_round,null);
   req.resolve({local:true,text:'round facts'});await flush();
   assert.match($('.round-answer').textContent,/round facts/);
   assert.doesNotMatch($('.ti-moment output').textContent,/round facts/);
@@ -462,4 +463,56 @@ test('whole-match Coach needs no role or episode and all-round links check the s
   w.state().analysis.revision='changed';
   card.querySelector('button').click();await flush();
   assert.equal($('#page-replay').hidden,true);
+});
+
+test('same-tick opening multikill keeps both filters, both victims and the local drill',async t=>{
+  const {w,$,nav,click,latest}=await coach(t);
+  const a=w.state().analysis;
+  a.kills.push({...a.kills[0],victim:'8'});
+  const events=a.kills.map((k,index)=>({index,player:'1',round:1,tick:100,action:'kill',source:'kills'}));
+  const card={round:1,reason:'two confirmed kills',drill:'10 attempts',alternative:'option',
+    replies:[],events,timeline:['first victim','second victim']};
+  a.local_coach={reviews:[card]};
+  nav('profile');
+  assert.match($('.review-copy').textContent,/two confirmed kills.*10 attempts/s);
+  nav('episodes');
+  for(const id of [2,4]){
+    click('[data-cat="'+id+'"]');
+    const item=$('.ti-moment:not([hidden])');
+    assert.ok(item);
+    assert.match(item.textContent,/two confirmed kills/);
+  }
+  click('[data-round-review]');
+  const req=latest('explain-moment');
+  assert.deepEqual(Array.from(req.body.finding.evidence,k=>k.victim),['9','8']);
+  req.resolve({local:true,text:'round evidence'});await flush();
+  nav('coach');click('#coachBtn');
+  latest('explain-demo').resolve({local:false,text:'model selection',facts:'local sequence',round_reviews:[card]});
+  await flush();
+  assert.match($('#coachOutput article').textContent,/10 attempts.*first victim.*second victim/s);
+  assert.equal($('#coachOutput article').querySelectorAll('button').length,4);
+  assert.doesNotMatch($('.coach-answer').textContent,/model selection/);
+});
+
+test('five-frag round exposes the middle shared tick with both victims and excludes unrelated events',async t=>{
+  const {w,$,nav,click,latest}=await coach(t);
+  const a=w.state().analysis;
+  a.tick_rate=20;
+  a.rounds[0].freeze_end_tick=50;
+  a.kills=[100,150,150,300,610].map((tick,i)=>({...a.kills[0],tick,victim:String(i+2)}));
+  a.kills.push({...a.kills[0],tick:150,attacker:'7',victim:'8'},
+               {...a.kills[0],tick:150,phase:'post'}, {...a.kills[0],tick:150,teamkill:true},
+               {...a.kills[0],tick:20});
+  nav('episodes');
+  assert.ok($('[data-kind="Эйс"]'));
+  click('[data-cat="2"]');
+  const item=$('.ti-moment:not([hidden])');
+  assert.match(item.textContent,/одном кадре/);
+  item.querySelector('[data-review]').click();
+  const request=latest('explain-moment');
+  const f=request.body.finding;
+  assert.equal(f.metrics.tick,150);
+  assert.deepEqual(Array.from(f.evidence,k=>k.victim),['3','4']);
+  request.resolve({local:true,text:'offline evidence'});await flush();
+  assert.match(item.querySelector('output').textContent,/offline evidence/);
 });
