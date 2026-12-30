@@ -1,10 +1,10 @@
 // Test operator-supplied local file against a native projection. Never print identities.
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const [file,ref,standalone]=process.argv.slice(2);
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--disable-dev-shm-usage']});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--disable-dev-shm-usage','--enable-unsafe-swiftshader']});
 try {
  const p=await browser.newPage({viewport:{width:1366,height:768},serviceWorkers:'block'});
  const unexpected=[];
@@ -15,6 +15,13 @@ try {
    unexpected.push(r.method());return route.abort();
  });
  await p.addInitScript(()=>{
+   window.glContexts=new Set();
+   const original=HTMLCanvasElement.prototype.getContext;
+   HTMLCanvasElement.prototype.getContext=function(...args){
+     const result=original.apply(this,args);
+     if(args[0]==='webgl2'&&result)window.glContexts.add(result);
+     return result;
+   };
    window.Worker=class extends Worker{
      constructor(...args){super(...args);this.addEventListener('message',({data})=>{
        if(data.frames)window.output=data;
@@ -61,7 +68,31 @@ try {
  await p.click('#play');await p.waitForTimeout(300);await p.click('#play');
  assert.ok(+await p.inputValue('#seek')>native.Rounds[7].Live);
  assert.ok(await p.evaluate(()=>{const c=document.querySelector('canvas');return c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x)}));
+ await p.selectOption('#who','2');await p.selectOption('#speed','2');
+ const state=()=>p.evaluate(()=>['round','who','seek','speed'].map(id=>document.getElementById(id).value));
+ const before=await state();
+ for(let i=0;i<2;i++){
+   await p.click('#mode');assert.ok(await p.isVisible('#space'));
+   assert.deepEqual(await state(),before);
+   await p.click('#mode');assert.deepEqual(await state(),before);
+ }
+ assert.equal(await p.evaluate(()=>window.glContexts.size),1);
  await p.selectOption('#round','0');
+ assert.ok(await p.isVisible('#save'));
+ const info=await p.evaluate(()=>{const {blob,...info}=window.output.archive;return info});
+ console.log(info);
+ p.once('dialog',d=>d.accept());
+ const [download]=await Promise.all([p.waitForEvent('download'),p.click('#save')]);
+ const bytes=readFileSync(await download.path());
+ const sha=data=>createHash('sha256').update(data).digest('hex');
+ assert.equal(sha(bytes),info.sha);
+ assert.equal(sha(bytes.subarray(0,info.index)),info.root);
+ await download.delete();
+ if(existsSync(ref+'.summary')){
+   const expected=JSON.parse(readFileSync(ref+'.summary'));
+   for(const key of ['rawRoot','parts','kills','bombs','rounds','frames','raw','complexity'])assert.equal(info[key],expected[key],key);
+   console.log('identical compressed archive',info.sha===expected.sha);
+ }
  assert.equal(unexpected.length,0);
  const b=readFileSync(ref+'.bin'),hash=createHash('sha256');
  for(let id=0;id<=native.Players.length;id++)for(let i=0;i<b.length;i+=20)if(b[i+16]===id)hash.update(b.subarray(i,i+20));

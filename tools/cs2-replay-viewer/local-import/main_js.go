@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/local/zstd"
 	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/parser"
+	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/serialize"
 	"io"
 	"runtime/debug"
 	"syscall/js"
@@ -53,7 +54,8 @@ func run() string {
 	if err != nil {
 		return "incomplete"
 	}
-	js.Global().Call("deliver", array(meta), array(frames))
+	clean, _ := serialize.Clean(r)
+	js.Global().Call("deliver", array(meta), array(frames), array(clean))
 	return ""
 }
 func main() {

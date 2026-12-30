@@ -4,7 +4,7 @@ export function indexReport(meta,buffer){
   const view=new DataView(buffer);
   if(!view.byteLength || view.byteLength%20 || view.byteLength>16e6)throw Error();
   const rounds=meta.Rounds.map(r=>({...r,roster:new Map(),offsets:[]}));
-  let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+  let low=Infinity,high=-Infinity,left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
   for(let i=0;i<view.byteLength;i+=20){
     const tick=view.getUint32(i,true),id=view.getUint8(i+16),team=view.getUint8(i+17);
     if(!id || id>meta.Players.length || ![2,3].includes(team))continue;
@@ -14,6 +14,7 @@ export function indexReport(meta,buffer){
     r.offsets.push(i);
     if(!view.getUint8(i+18))continue;
     const x=view.getFloat32(i+4,true),y=view.getFloat32(i+8,true);
+    const z=view.getFloat32(i+12,true);low=Math.min(low,z);high=Math.max(high,z);
     left=Math.min(x,left);right=Math.max(x,right);bottom=Math.min(y,bottom);top=Math.max(y,top);
   }
   if(!Number.isFinite(left))throw Error();
@@ -40,5 +41,5 @@ export function indexReport(meta,buffer){
     for(const list of result.values())list.sort((a,b)=>a.tick-b.tick);
     return result;
   }
-  return {rounds,teams,score:known?second+' : '+first:'—',samples,left,right,bottom,top};
+  return {low,high,rounds,teams,score:known?second+' : '+first:'—',samples,left,right,bottom,top};
 }

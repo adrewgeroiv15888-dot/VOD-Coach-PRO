@@ -1,3 +1,4 @@
+import {diagram} from './scene.js';
 import {indexReport} from './model.mjs';
 import {frameAt} from '../src/lib/replay/index.ts';
 
@@ -10,6 +11,13 @@ const errors={size:'Файл пуст или больше 512 МиБ.',format:'�
   limit:'Превышен лимит распаковки, раундов или кадров.',incomplete:'Нет полного набора раундов и позиций.',
   runtime:'Не удалось запустить WASM. Проверьте доступность файлов приложения.',
   timeout:'Разбор остановлен через 10 минут.',cancel:'Разбор отменён.'};
+const space=el('space'),mode=el('mode'),who=el('who'),speed=el('speed'),orbit=el('orbit');
+let scene,archive;
+el('save').onclick=()=>{
+  if(!archive||!confirm('В файле нет имён и SteamID, но по движениям и событиям можно узнать участников. Сохранить на этом устройстве?'))return;
+  const url=URL.createObjectURL(archive.blob),a=document.createElement('a');
+  a.href=url;a.download='replay.zq2';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+};
 let job,animation,model,rate,current,samples;
 function pause(){
   cancelAnimationFrame(animation);animation=0;play.textContent='Пуск';
@@ -37,6 +45,7 @@ start.onclick=()=>{
   worker.onerror=()=>finish(task,errors.parse);
   worker.onmessage=({data})=>{
     if(task!==job)return;
+    if(data.packing){el('status').textContent='Локальная упаковка и проверка окон v2…';return}
     if(data.percent!=null){
       progress.value=data.percent;
       el('status').textContent='Прочитано '+data.percent+' % · разбор на процессоре устройства';
@@ -45,6 +54,12 @@ start.onclick=()=>{
     if(data.code)return finish(task,errors[data.code]||errors.parse);
     try{
       render(data.meta,data.frames);
+      archive=data.archive;
+      el('save').hidden=!archive;
+      el('archive').textContent=archive?
+        ' v2 · '+archive.parts+' пакетов · '+archive.kills+' убийств · событий C4 '+archive.bombs+
+        ' · индекс '+archive.index+' Б · SHA-256 файла '+archive.sha+' · SHA-256 индекса '+archive.root:
+        'Экспорт v2 недоступен. Не удалось подтвердить схему, состав или лимиты. Доступен локальный отчёт Go.';
       finish(task,'Готово · '+data.frames.byteLength/20+' записей позиций · '+Math.round((performance.now()-since)/1000)+' с');
     }catch{finish(task,errors.incomplete)}
   };
@@ -62,6 +77,7 @@ function render(meta,buffer){
       const stats=p.Available?[p.K,p.D,p.A,p.ADR?.toFixed(1)??'—',(100*p.Contributed/p.Played).toFixed(1)+'%']:Array(5).fill('—');
       for(const value of [p.id,p.Name,...stats])row.insertCell().textContent=value;
     });
+  who.replaceChildren(...meta.Players.map((p,i)=>new Option((i+1)+' · '+p.Name,i+1)));
   rounds.replaceChildren(...model.rounds.map((r,i)=>new Option('Раунд '+r.Number,i)));
   el('report').hidden=false;rounds.onchange();
 }
@@ -73,29 +89,54 @@ function draw(){
   if(!current)return;
   const tick=+seek.value;
   el('time').textContent=(current.Live>0&&tick>=current.Live?'В игре +'+((tick-current.Live)/rate).toFixed(1)+' с':'От начала +'+((tick-current.Start)/rate).toFixed(1)+' с');
+  const points=[];
+  for(const [id,list] of samples){
+    const pair=frameAt(list,tick,rate,current.Start,current.End);
+    if(!pair?.[0].isAlive)continue;
+    const [a,b,t]=pair;
+    points.push({id,team:a.team,selected:id===+who.value,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
+  }
+  el('notice').textContent=(points.some(p=>p.selected)?'':'Нет активной позиции выбранного игрока. ')+
+    (space.hidden?'Контуром выделен выбранный игрок.':'Белый маркер — выбранный игрок. Сетка координат не показывает геометрию карты.');
+  if(!space.hidden){
+    try{scene(model,points,+orbit.value*Math.PI/180);return}
+    catch{unavailable()}
+  }
   if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
   if(flat.height!==flat.clientHeight)flat.height=flat.clientHeight;
   ctx.clearRect(0,0,flat.width,flat.height);
   const {left,right,top,bottom}=model;
   const scale=Math.min((flat.width-50)/Math.max(1,right-left),(flat.height-50)/Math.max(1,top-bottom));
-  for(const [id,list] of samples){
-    const pair=frameAt(list,tick,rate,current.Start,current.End);
-    if(!pair?.[0].isAlive)continue;
-    const [a,b,t]=pair;
-    const x=flat.width/2+(a.x+(b.x-a.x)*t-(left+right)/2)*scale;
-    const y=flat.height/2-(a.y+(b.y-a.y)*t-(bottom+top)/2)*scale;
-    ctx.fillStyle=a.team===2?'#ffaa55':'#5eaaff';
+  for(const p of points){
+    const x=flat.width/2+(p.x-(left+right)/2)*scale;
+    const y=flat.height/2-(p.y-(bottom+top)/2)*scale;
+    ctx.fillStyle=p.team===2?'#ffaa55':'#5eaaff';
     ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#11151a';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(id,x,y+4);
+    if(p.selected){ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke()}
+    ctx.fillStyle='#11151a';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(p.id,x,y+4);
   }
 }
+function unavailable(){
+  space.hidden=el('turn').hidden=true;flat.hidden=false;
+  mode.disabled=true;mode.textContent='3D недоступен';
+}
+space.addEventListener('webglcontextlost',()=>{unavailable();draw()});
+mode.onclick=()=>{
+  if(space.hidden&&!scene){
+    try{scene=diagram(space)}catch{unavailable();draw();return}
+  }
+  flat.hidden=space.hidden;space.hidden=el('turn').hidden=!flat.hidden;
+  mode.textContent=space.hidden?'3D':'2D';draw();
+};
+who.onchange=orbit.oninput=draw;
+speed.onchange=()=>{if(animation){pause();play.onclick()}};
 seek.oninput=()=>{pause();draw()};
 play.onclick=()=>{
   if(animation)return pause();
   const start=performance.now(),anchor=+seek.value>=current.End?current.Start:+seek.value;
   play.textContent='Пауза';
   function step(now){
-    seek.value=anchor+Math.floor((now-start)*rate/1000);draw();
+    seek.value=anchor+Math.floor(Math.max(0,now-start)*rate*Number(speed.value)/1000);draw();
     if(+seek.value>=current.End)return pause();
     animation=requestAnimationFrame(step);
   }

@@ -23,7 +23,7 @@ def digest(data):
 
 wasm = b64(gzip.compress((dist / "parser.wasm").read_bytes(), compresslevel=5, mtime=0))
 worker = text("worker.js").replace("importScripts('./wasm_exec.js');", text("wasm_exec.js"))
-start = worker.index("const response=")
+start = worker.index("const response=await fetch(")
 end = worker.index("const {instance}", start)
 worker = worker[:start] + """
     const packed=Uint8Array.from(atob('""" + wasm + """'),x=>x.charCodeAt(0));

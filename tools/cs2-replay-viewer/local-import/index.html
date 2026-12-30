@@ -10,9 +10,17 @@
 <div id="report" hidden>
 <div><h2 id="score"></h2>
 <table><thead><tr><th>№</th><th>Игрок</th><th>K</th><th>D</th><th>A</th><th>ADR</th><th>KAST</th></tr></thead><tbody></tbody></table>
-<p>Команды по первой стороне CT / T. Статистика событий DEM. ADR — урон за сыгранный раунд. KAST — доля раундов с вкладом. Это не внешнее табло.</p></div>
+<p>Команды по первой стороне CT / T. Статистика событий DEM. ADR — урон за сыгранный раунд. KAST — доля раундов с вкладом. Это не внешнее табло.</p>
+<button id="save" hidden>Сохранить v2 на устройство</button>
+<small id="archive"></small></div>
 <div><div id="controls"><select id="round" aria-label="Раунд"></select><button id="play">Пуск</button>
+<select id="who" aria-label="Игрок"></select>
+<select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="2">2×</option></select>
+<button id="mode">3D</button>
 <output id="time"></output></div><input id="seek" type="range" aria-label="Позиция в раунде">
-<canvas aria-label="Схема позиций в координатах DEM"></canvas></div></div></main>
+<canvas aria-label="Схема позиций в координатах DEM"></canvas>
+<canvas id="space" hidden aria-label="Координатная схема 3D"></canvas>
+<label id="turn" hidden>Поворот <input type="range" id="orbit" min="-180" max="180" value="0"></label>
+<small id="notice"></small></div></div></main>
 <footer>Только на этом устройстве · до 512 МиБ на входе и 768 МиБ после распаковки · без голоса и отправки файлов · схема без текстур и разделения этажей</footer>
 <script type="module" src="app.js"></script></html>

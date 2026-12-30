@@ -20,12 +20,24 @@ self.onmessage = async ({data:file}) => {
     const response=await fetch('./parser.wasm',{credentials:'omit',redirect:'error'});
     if(!response.ok) return failed('runtime');
     const {instance}=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);
-    self.deliver=(meta,frames)=>{
+    let report;
+    self.deliver=(meta,frames,clean)=>{
       if(offset!==file.size) return failed('parse');
-      postMessage({meta:JSON.parse(new TextDecoder().decode(meta)),frames:frames.buffer,
-        memory:instance.exports.mem.buffer.byteLength},[frames.buffer]);
+      report={meta:JSON.parse(new TextDecoder().decode(meta)),frames:frames.buffer,clean};
     };
     go.exit=code=>{if(code) failed('parse')};
     await go.run(instance);
+    if(!report)return;
+    const {meta,frames,clean}=report;
+    const memory=instance.exports.mem.buffer.byteLength;
+    postMessage({packing:true});
+    try{
+      const data=await LocalV2.replay(clean,frames.byteLength/20);
+      if(data.archive.rounds!==meta.Rounds.length)throw Error();
+      postMessage({meta,memory,...data},[data.frames]);
+    }catch{
+      // Never publish a partial archive or discard the usable Go report.
+      postMessage({meta,memory,frames},[frames]);
+    }
   } catch { failed(offset?'parse':'runtime') }
 };

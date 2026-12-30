@@ -43,3 +43,39 @@ test('worker bounds input before fetch and reads only fixed local slices',async(
   assert.deepEqual(lengths,[262144]);
   assert.deepEqual(urls,['./parser.wasm']);
 });
+
+import {create,toBinary} from '@bufbuild/protobuf';
+import {ReplayDataSchema} from '../src/lib/types/replay/replay_pb.ts';
+import {sanitize} from '../share/sanitize.mjs';
+import {verifyPart,digest} from '../share/windows.mjs';
+import {replay} from '../local-import/replay.mjs';
+
+test('local v2 validates every window, rejects private fields, count mismatch and damage',async()=>{
+  const original=toBinary(ReplayDataSchema,create(ReplayDataSchema,{
+    header:{mapName:'de_example',serverName:'private',tickRate:64,totalTicks:6000},
+    players:[{steamId:123456n,name:'private'}],
+    rounds:[{roundNumber:1,startTick:10,endTick:5900}],
+    frames:Array.from({length:5000},(_,i)=>({steamId:123456n,tick:i+10,team:2,x:23.5,isAlive:true,weapon:'private'}))
+  }));
+  const clean=sanitize(original);
+  await assert.rejects(replay(original,5000));
+  await assert.rejects(replay(clean,4999));
+  const {frames,archive:a}=await replay(clean,5000);
+  const bytes=new Uint8Array(await a.blob.arrayBuffer()),index=bytes.slice(0,a.index);
+  assert.equal(await digest(index),a.root);
+  assert.equal(await digest(bytes),a.sha);
+  assert.equal(new DataView(frames).getFloat32(4,true),23.5);
+  assert.equal(new DataView(frames).getUint32(4999*20,true),5009);
+  const m=JSON.parse(new TextDecoder().decode(index));
+  assert.ok(m.parts.length>=3);
+  let offset=a.index;
+  for(const [i,part] of m.parts.entries()){
+    const chunk=bytes.slice(offset,offset+part[1]);
+    const raw=await verifyPart(m,i,chunk);
+    assert.ok(!Buffer.from(raw).includes('private'));
+    chunk[chunk.length-1]^=1;
+    await assert.rejects(verifyPart(m,i,chunk));
+    offset+=part[1];
+  }
+  assert.equal(offset,bytes.length);
+});

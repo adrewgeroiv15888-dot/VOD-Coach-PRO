@@ -7,3 +7,4 @@ sort -u | while read -r name version dir; do
   echo
 done > dist/licenses.txt
 test -s dist/licenses.txt
+cat ../frontend/node_modules/three/LICENSE >>dist/licenses.txt

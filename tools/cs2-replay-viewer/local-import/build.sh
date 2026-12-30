@@ -6,7 +6,7 @@ trap 'rm -rf "$work"' EXIT
 root=$(go env GOROOT)
 mkdir -p "$work/local/zstd" dist
 cp ../backend/go.{mod,sum} "$work/"
-cp -r ../backend/parser "$work/"
+cp -r ../backend/{parser,protobuf,serialize} "$work/"
 cp *.go "$work/local/"
 # Go standard streaming Zstd decoder, no third-party JS or CDN.
 for f in "$root"/src/internal/zstd/*.go; do
