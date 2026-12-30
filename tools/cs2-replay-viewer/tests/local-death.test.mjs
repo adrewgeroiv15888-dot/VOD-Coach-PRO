@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {indexFrames, frameAt, radarFrameAt} from '../src/lib/replay/index.ts';
 import {ReplayClock} from '../src/lib/replay/clock.ts';
-import {deathDisplayFrames} from '../frontend/src/death-timing.ts';
+import {deathDisplayFrames,localKillFeed} from '../frontend/src/death-timing.ts';
 
 const player=(tick,isAlive=true,team=3)=>({steamId:7n,tick,isAlive,team,x:tick,y:0,z:0,health:85});
 const samples=[player(96),player(100),{...player(104,false),x:900,health:0},player(140)];
@@ -57,4 +57,20 @@ test('two victims on one tick remain distinct and playback can pause and rewind'
     assert.equal(frameAt(raw.get(id),102)[0].isAlive,true);
   }
   assert.deepEqual(raw,original);
+});
+
+test('local HUD bypasses throttling on death, expiry and rewind, preserving same-tick order',()=>{
+  const kills=[kill(98),kill(100,8n),kill(100),kill(130)];
+  const at=(tick,previous)=>localKillFeed(kills,99,tick,64,previous);
+  const before=at(99);
+  assert.deepEqual(before,[]);
+  const hit=at(100,before);
+  assert.deepEqual(hit,[kills[1],kills[2]]);
+  assert.equal(at(101,hit),hit);
+  const last=at(483);
+  assert.deepEqual(last,[kills[3],...hit]);
+  assert.deepEqual(at(484,last),[kills[3]]);
+  assert.deepEqual(at(99,last),[]);
+  assert.deepEqual(at(100,last),hit);
+  assert.deepEqual(localKillFeed([1,2,3,4,5,6].map(t=>kill(t)),1,6,128).map(k=>k.tick),[6,5,4,3,2]);
 });

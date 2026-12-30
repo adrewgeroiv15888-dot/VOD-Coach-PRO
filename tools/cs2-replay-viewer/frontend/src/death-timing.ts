@@ -39,3 +39,13 @@ export function deathDisplayFrames(replay:ReplayData, raw:FrameIndex):FrameIndex
   }
   return result;
 }
+
+// Match the local 2D feed, including source order for simultaneous events.
+// Keep the same array between changes so the HUD can throttle ordinary frames.
+export function localKillFeed<T extends {tick:number}>(
+  kills:readonly T[], start:number, tick:number, rate:number, previous:readonly T[]=[]
+):readonly T[] {
+  const feed=kills.filter(k=>k.tick>=start && k.tick<=tick && tick-k.tick<6*rate)
+    .sort((a,b)=>b.tick-a.tick).slice(0,5);
+  return feed.length===previous.length && feed.every((k,i)=>previous[i]===k) ? previous : feed;
+}

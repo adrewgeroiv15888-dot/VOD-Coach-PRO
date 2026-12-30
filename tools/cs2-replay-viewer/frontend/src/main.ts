@@ -12,7 +12,7 @@ import { voiceSession } from '$lib/replay/voice-session';
 import { replayBody } from '$lib/replay/replay-body';
 import { matchClock, paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
-import { deathDisplayFrames } from './death-timing';
+import { deathDisplayFrames, localKillFeed } from './death-timing';
 import { hudFrameAt, radarFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
 import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
@@ -141,6 +141,7 @@ function roundTime(ticks:number) {
 let sightVisible = false;
 let activeDemoPath = '';
 let lastHudUpdate = 0;
+let lastFeed:Readonly<ReplayData['kills']> = [];
 let framesByPlayer = new Map<bigint, PlayerFrame[]>();
 let displayFrames = framesByPlayer;
 const playerNames = new Map<bigint, string>();
@@ -192,7 +193,8 @@ function updateBroadcastHud(force = false) {
   if (!round) { $('pov-game').hidden=true; $('hud-killfeed').replaceChildren(); $('hud-round').textContent = 'ROUND —'; return; }
 
   const now = performance.now();
-  if (!force && activeRound === round.roundNumber && currentTick <= Number(tickInput.max)
+  const feed = localKillFeed(replay.kills, round.startTick, currentTick, tickRate, lastFeed);
+  if (!force && feed === lastFeed && activeRound === round.roundNumber && currentTick <= Number(tickInput.max)
       && now - lastHudUpdate < 80) {
     if(selectedPlayer && $('pov').classList.contains('active') && !$('pov-game').hidden){
       const sample=(id:bigint)=>radarFrameAt(displayFrames.get(id)??[],currentTick,round.startTick,round.endTick,tickRate);
@@ -203,6 +205,7 @@ function updateBroadcastHud(force = false) {
     }
     return;
   }
+  lastFeed = feed;
   lastHudUpdate = now;
   activeRound = round.roundNumber;
   if (roundSelect.value !== String(activeRound)) roundSelect.value = String(activeRound);
@@ -301,10 +304,6 @@ function updateBroadcastHud(force = false) {
   updateTeam($('hud-ct-list'), renderTeam(3));
   updateTeam($('hud-t-list'), renderTeam(2));
 
-  const killWindow = Math.floor(tickRate * 7);
-  const feed = replay.kills
-    .filter(k => k.tick >= round.startTick && k.tick <= currentTick && currentTick - k.tick <= killWindow)
-    .slice(-5).reverse();
   updateMarkup($('hud-killfeed'), feed.map(k => {
     const killer = playerNames.get(k.killerSteamId) || 'Игрок';
     const victim = playerNames.get(k.victimSteamId) || 'Игрок';

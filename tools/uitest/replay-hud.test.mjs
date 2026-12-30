@@ -81,3 +81,27 @@ test('measurement text is opt-in and selectable without clipboard permissions',a
   assert.equal(copied,field.value);
   assert.equal(note.textContent,'Скопировано');
 });
+
+test('2D slider can seek the tick before, at and after a death without moving the event', t=>{
+  const html=readFileSync(new URL('../../vodcoach/web/index.html',import.meta.url),'utf8');
+  const dom=new JSDOM('<input type="range" id="tickSlider">');
+  t.after(()=>dom.window.close());
+  const slider=dom.window.document.querySelector('input');
+  const functions=['configureReplayTimeline','frameIndexAtTick','setReplayElapsed']
+    .map(name=>html.split('\n').find(line=>line.startsWith('function '+name+'('))).join('\n');
+  const seek=new Function('$','analysis',`
+    let replayTickRate,replayRoundStart,replayRoundEnd,replaySeconds,frameTick;
+    const frameTicks=[100,108],drawMap=()=>{};
+    ${functions}
+    configureReplayTimeline(1);
+    return tick=>setReplayElapsed((tick-replayRoundStart)/replayTickRate);
+  `);
+  for(const rate of [64,128]){
+    const jump=seek(()=>slider,{rounds:[{round:1,start_tick:100,end_tick:108}],tick_rate:rate});
+    for(const tick of [102,103,104,102,103]){
+      jump(tick);
+      assert.equal(Number(slider.step)*rate,1);
+      assert.equal(100+Number(slider.value)*rate,tick);
+    }
+  }
+});
