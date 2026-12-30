@@ -1,7 +1,8 @@
 import { replayTarget } from './replay-command';
 import { version as viewerVersion } from '../package.json';
 import { heading, copyReport } from './measurement';
-import {assetPanel} from './asset-plan';
+import {PlaybackSample} from './portable-check';
+import {assetPanel,failureCode} from './asset-plan';
 import { AssetActions } from '$lib/replay/asset-actions';
 import { replayEffects, resetSoundCursor, EffectCache, eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
@@ -44,6 +45,8 @@ let currentTick = 0;
 let maxTick = 0;
 let tickRate = 64;
 let playing = false;
+const playbackSample=new PlaybackSample();
+let agentSource='не проверен';
 let cancelledStart = false;
 let clip: {start:number;end:number;event:number}|null=null;
 function pausePlayback(){
@@ -318,6 +321,7 @@ function updateBroadcastHud(force = false) {
 // Sound stays off until explicitly enabled for this replay.
 let audio: AudioContext | null = null;
 let audioEnabled = false;
+let wavRead='—', startedEffects=0;
 let audioCursor = 0;
 let audioCues: AudioCue[] = [];
 const activeSounds = new Set<AudioScheduledSourceNode>();
@@ -361,6 +365,7 @@ function stopSounds() {
 }
 function muteEffects() {
   audioEnabled = false;
+  wavRead='—';startedEffects=0;
   cachedEffects.clear();
   stopSounds();
   soundButton.textContent = 'Звук: выкл';
@@ -371,14 +376,19 @@ function restoreEffects(first?:string) {
   const keys = Array.from(effectChoice.options, o=>o.value);
   if (first && keys.includes(first)) keys.unshift(first);
   const body = assetBody();
+  wavRead='загрузка';
   return cachedEffects.load(keys.filter(k=>!samples.has(k)), async (keys,signal)=>{
     const response = await fetch('/api/3d-viewer/effects/cache',{
       method:'POST', cache:'no-store', redirect:'error', mode:'same-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,keys}),
       signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
-    if (!response.ok) throw Error();
+    if (!response.ok) {
+      if(!signal.aborted)wavRead='HTTP '+response.status;
+      throw Error();
+    }
     return response.json();
   }, data=>audio!.decodeAudioData(data), message=>{
+    if(wavRead==='загрузка')wavRead=message.startsWith('Кэш WAV:')?'ответ получен':'ошибка';
     soundButton.title = message+' · Новые эффекты доступны через подготовку CS2.';
     status.textContent = soundButton.title;
     showAssets();
@@ -423,6 +433,7 @@ function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nad
   activeSounds.add(source);
   source.onended = () => { activeSounds.delete(source); source.disconnect(); gain.disconnect(); pan.disconnect(); };
   source.start(now);
+  startedEffects++;
 }
 function advanceAudio(tick: number) {
   if (!replay || !audioEnabled) { audioCursor = tick; return; }
@@ -463,6 +474,7 @@ voiceVolume.addEventListener('input',()=>syncVoice());
 window.addEventListener('popstate',voice.reset);
 
 function setTick(value: number, fromClock = false) {
+  if (!fromClock) playbackSample.reset();
   if (!fromClock) scene.profile.interrupt('переход');
   else if (scene.profile.measuring && (value >= measurementEnd ||
     scene.hudAt(value).round?.startTick !== measurementRound)) scene.profile.interrupt('раунд завершён');
@@ -527,6 +539,11 @@ async function loadReplay(demoPath: string, matchId = '') {
   paintHudClock(hudClock,hudPhase,scene.hudAt(0).clock);
   $('hud-round').textContent = 'ROUND —';
   plan.reset();
+  agentSource='не проверен';
+  $('asset-hint').textContent='';
+  playbackSample.reset();
+  supportData.hidden=true;
+  supportData.value=supportNote.textContent='';
   controls.disabled = true;
   assetInfo.textContent = assetStatus = mapStatus = $('asset-live').textContent = '';
   planCheck=undefined;
@@ -741,9 +758,12 @@ async function loadReplay(demoPath: string, matchId = '') {
         warnings: string[];
       }>('/api/3d-viewer/agents', { map_name: replay.header.mapName, game_path:mapGamePath, map_key:map.cache_key },lifetime);
       if (lifetime.aborted) return;
+      agentSource=agentSummary(agents);
+      $('asset-hint').textContent=' · нужны модели';
       if (agents.available && (agents.models.ct || agents.models.t)) {
         const loaded = await scene.loadPlayerModels(agents.models.ct || null, agents.models.t || null,lifetime);
         if (lifetime.aborted) return;
+        if(loaded.ct&&loaded.t)$('asset-hint').textContent='';
         status.textContent = loaded.ct && loaded.t
           ? 'Оригинальные модели CT/T загружены · позиции синхронизированы с демкой'
           : loaded.ct || loaded.t
@@ -756,6 +776,8 @@ async function loadReplay(demoPath: string, matchId = '') {
       }
     } catch (modelError) {
       if (lifetime.aborted) return;
+      agentSource=failureCode(modelError);
+      $('asset-hint').textContent=' · ошибка моделей';
       status.textContent = 'Модели агентов не загружены; доступны тактические фигуры. ' +
         (modelError instanceof Error ? modelError.message : String(modelError));
     }
@@ -777,6 +799,7 @@ function advancePlayback(now: number) {
   const nextTick = playbackClock.advance(now, currentTick, tickRate, speed, limit);
   if (nextTick !== currentTick) {
     advanceAudio(nextTick);
+    playbackSample.record(performance.now(),nextTick);
     setTick(nextTick, true);
   }
   if (nextTick >= limit) pausePlayback();
@@ -829,6 +852,7 @@ $('play').addEventListener('click', () => {
   if (!replay) return;
   if(!playing&&clip&&currentTick>=clip.end)setTick(clip.start);
   playing = !playing;
+  if(playing)playbackSample.reset();
   scene.playback = playing;
   if (!playing) scene.profile.record(0,false);
   audioCursor = currentTick;
@@ -841,6 +865,7 @@ $('forward').addEventListener('click', () => setTick(currentTick + tickRate));
 $('speed').addEventListener('change', e => {
   advancePlayback(performance.now());
   scene.profile.interrupt('скорость');
+  playbackSample.reset();
   speed = Number((e.target as HTMLSelectElement).value) || 1;
   syncVoice(true);
 });
@@ -948,13 +973,22 @@ localAction('asset-pov','Экспорт модели, рук и клипов',as
   scene.viewModel.retry(weapon);
   return weapon+' · кэш: '+Object.keys(r.clips).join(', ')+(r.missing.length?' · не извлечено: '+r.missing.join(', '):'');
 });
+function agentSummary(result:{models:{ct?:string;t?:string};warnings?:string[]}){
+  const warnings=(result.warnings??[]).join(' ');
+  const reason=/нет модели для этой версии/.test(warnings)?'нет кэша':
+    /не прошли проверку|не удалось проверить/.test(warnings)?'проверка модели':
+    /не найдена в VPK/.test(warnings)?'VPK/GLB':(!result.models.ct||!result.models.t)?'нет модели':'';
+  return (result.models.ct?'CT':'—')+'/'+(result.models.t?'T':'—')+' '+reason;
+}
 async function prepareAgents(signal:AbortSignal,identity?:string){
   const result = await postJson<{models:{ct?:string;t?:string};warnings:string[]}>('/api/3d-viewer/agents',
     {...assetBody(),extract:true,identity},signal);
   signal.throwIfAborted();
+  agentSource=agentSummary(result);
   if (!result.models.ct && !result.models.t) throw Error(result.warnings.join(' · ') || 'Нет моделей CT/T');
   const loaded = await scene.loadPlayerModels(result.models.ct||null,result.models.t||null,signal,true);
   signal.throwIfAborted();
+  $('asset-hint').textContent=loaded.ct&&loaded.t?'':' · проверьте модели';
   assetStatus = [mapStatus,scene.agentCoverage(),...result.warnings].filter(Boolean).join(' · ');
   showAssets();
   showCounters();
@@ -1003,11 +1037,16 @@ function prepareReplay(scope:true|'quick') {
     if(!replay)throw Error('Сначала откройте повтор');
     const body=assetBody();
     let agents='';
+    supportData.hidden=true;supportNote.textContent='';
     await (planCheck??readPlan(signal));
     signal.throwIfAborted();
     await plan.run(body,signal,scope,async identity=>{
+      agentSource='подготовка';
       try { agents=await prepareAgents(signal,identity); }
-      catch(error){agents='Агенты · '+String(error);throw error}
+      catch(error){
+        if(!signal.aborted&&agentSource==='подготовка')agentSource=failureCode(error);
+        agents='Агенты · '+String(error);throw error;
+      }
     });
     signal.throwIfAborted();
     scene.viewModel.retryMissing();
@@ -1082,6 +1121,20 @@ measure.onclick = () => {
   });
 };
 
+const supportData=$<HTMLTextAreaElement>('support-data'), supportNote=$('support-note');
+$('copy-support').onclick=()=>{
+  // No text from the UI, asset URLs, server messages or user filenames.
+  const sound=audioEnabled?(audio?.state==='running'?'вкл':'приостановлен'):'выкл';
+  supportData.value=[
+    'Aqviro 3D · геометрия '+(mapStatus?'есть':loadFailed?'ошибка':'ожидание')+' · агенты API '+agentSource,
+    scene.portableModels(),plan.snapshot(),
+    'Звук '+sound+' · WAV из кэша '+cachedEffects.samples.size+' · ручных '+samples.size+
+      ' · чтение '+wavRead+' · запусков Web Audio '+startedEffects,
+    playbackSample.text(tickRate,speed)
+  ].join('\n');
+  supportData.hidden=false;
+  void copyReport(supportData,supportNote);
+};
 function showAssets() {
   const keys=[...new Set([...samples.keys(),...cachedEffects.samples.keys()])];
   $('asset-live').textContent=mapStatus
@@ -1101,7 +1154,9 @@ $('graphics').onclick = () => {
   showAssets();
   const current = selectedPlayer && latestFrameAt(framesByPlayer.get(selectedPlayer)||[],currentTick);
   if(current && current.weapon) weaponChoice.value = current.weapon;
+  supportData.hidden=true;supportNote.textContent='';
   graphics.showModal();
+  graphics.scrollTop=0;
   refreshPlan();
 };
 $('reset-profile').onclick = () => { scene.profile.reset(); showCounters(); };

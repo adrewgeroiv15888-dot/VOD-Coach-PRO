@@ -195,3 +195,26 @@ test('cached M4A1 audio does not establish a matching shot variant',async()=>{
   await panel.refresh({},[],new Map([['awp','AWP']]),signal);
   assert.doesNotMatch(nodes['plan-coverage'].textContent,/M4A1/);
 });
+
+test('portable report preserves previous failure across reopening without echoing private strings',async()=>{
+  const secret='D:/private/Player_123.dem';
+  const ui=setup(()=>{throw Object.assign(Error('Нет подходящего VSND '+secret),{status:422})});
+  await ui.refresh(['step',secret]);
+  assert.match(ui.panel.snapshot(),/не запускалась/);
+  await ui.panel.run({},ui.actions.signal,'quick',async()=>{throw Error(secret)});
+  await ui.refresh(['step',secret]);
+  assert.match(ui.panel.snapshot(),/CT\/T сбой, WAV 422 нет VSND/);
+  assert.doesNotMatch(ui.panel.snapshot(),/private|Player_123|dem/);
+  ui.panel.reset();
+  assert.doesNotMatch(ui.panel.snapshot(),/422/);
+});
+
+test('portable report identifies fatal stop before POV and WAV, no raw CLI output',async()=>{
+  const ui=setup(assert.fail);
+  await ui.refresh(['awp','step']);
+  await assert.rejects(ui.panel.run({},ui.actions.signal,'quick',async()=>{
+    throw Object.assign(Error('Истекло время C:/user/data'),{limited:true,status:422});
+  }));
+  assert.match(ui.panel.snapshot(),/остановлена · POV\/WAV 0\/2 · CT\/T лимит CLI/);
+  assert.doesNotMatch(ui.panel.snapshot(),/user/);
+});

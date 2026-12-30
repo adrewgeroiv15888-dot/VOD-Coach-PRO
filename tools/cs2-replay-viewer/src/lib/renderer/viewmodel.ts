@@ -53,6 +53,11 @@ export class ViewModel {
   pending = 0;
   onLoadStart?: () => void;
   drawnClip = '';
+  portableStatus() {
+    if(!this.wanted)return 'не активен';
+    const kind=/^awp$/i.test(this.wanted)?'AWP':/^(desert eagle|deagle)$/i.test(this.wanted)?'Deagle':'другой предмет';
+    return kind+' · '+(this.rig?this.coverage():this.pending?'загрузка':'нет модели');
+  }
   coverage() {
     if (!this.rig || !this.wanted) return 'нет активной модели';
     const available = ['idle','draw','shoot1','reload'].filter(k=>Object.hasOwn(this.rig!.data.clips,k));

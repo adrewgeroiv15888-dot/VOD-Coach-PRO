@@ -313,6 +313,15 @@ export class ReplayScene {
     this.resize();
   }
 
+  portableModels() {
+    let bound=0, fallback=0;
+    for (const v of this.playerVisuals.values()) {
+      if(v.body.visible) v.agentModel ? bound++ : fallback++;
+    }
+    return 'CT/T загружены '+[3,2].map(side=>this.agentTemplates.has(side)?'да':'нет').join('/')+
+      ' · модели/фигуры в кадре '+bound+'/'+fallback+' · POV '+this.viewModel.portableStatus();
+  }
+
   agentCoverage() {
     return [3,2].map(side => {
       const team = side === 3 ? 'CT' : 'T';

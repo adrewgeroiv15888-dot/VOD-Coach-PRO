@@ -1,3 +1,4 @@
+import {PlaybackSample} from '../frontend/src/portable-check.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ReplayClock } from '../src/lib/replay/clock.ts';
@@ -26,4 +27,18 @@ test('rate change, stale animation frame, seek, pause and clip boundary', () => 
   assert.equal(clock.advance(2500, 51, 64, 1, 2000), 51);
   clock.reset(2600);
   assert.equal(clock.advance(3600, 51, 64, 4, 100), 100);
+});
+
+
+test('portable wall-time probe distinguishes a slow frame from accelerated ticks and resets on seek',()=>{
+  const sample=new PlaybackSample();
+  sample.record(30,100);
+  sample.record(530,132);
+  sample.record(1530,196);
+  assert.match(sample.text(64,1),/96.0 тиков .*факт ×1.00 .*1000 мс/);
+  sample.reset();
+  sample.record(1900,20);
+  assert.doesNotMatch(sample.text(64,1),/факт/);
+  sample.record(2900,148);
+  assert.match(sample.text(64,1),/факт ×2.00/);
 });

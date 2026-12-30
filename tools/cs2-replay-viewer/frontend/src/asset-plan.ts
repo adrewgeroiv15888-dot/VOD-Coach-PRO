@@ -1,3 +1,18 @@
+// Only fixed labels and numeric counters can enter the portable support readout.
+// Never include exception text, filenames, DEM fields or cache identities.
+export function failureCode(error: unknown) {
+  const e=error as {status?:number;limited?:boolean;name?:string;message?:string}|null;
+  const msg=String(e?.message??'');
+  if(e?.limited) return /мест|диск|ГиБ|МиБ/.test(msg)?'лимит места/размера':'лимит CLI';
+  if(e?.name==='TimeoutError')return 'таймаут';
+  if(e?.status===409)return '409 ревизия/занято';
+  if(e?.status===422 && msg.includes('Нет подходящего VSND'))return '422 нет VSND';
+  if(e?.status===422 && msg.includes('VPK'))return '422 VPK';
+  if(e?.status===422 && msg.includes('Source2Viewer'))return '422 CLI';
+  if(typeof e?.status==='number'&&Number.isInteger(e.status)&&e.status>=400&&e.status<=599)return 'HTTP '+e.status;
+  return 'сбой';
+}
+
 type Resource = {
   kind:'pov'|'effect'; key:string; names:string[]; detail:string; selectable:boolean;
   status:'ready'|'partial'|'invalid'|'missing'|'unknown'|'unsupported';
@@ -38,7 +53,16 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
       : 'Позиции: '+entries.length+' · выберите до '+limit;
     for(const e of entries)e.check.disabled=!e.item.selectable||!identity||(!e.check.checked&&choices.length>=limit);
   }
-  function reset(){
+  let check='не проверен', lastRun='не запускалась';
+  function snapshot(){
+    const cache=(kind:Resource['kind'])=>entries.filter(e=>e.item.kind===kind&&e.item.status==='ready').length;
+    const gun=(key:string)=>states[entries.find(e=>e.item.kind==='pov'&&e.item.key===key)?.item.status??'unknown'];
+    return 'План · '+check+' · POV '+cache('pov')+' · WAV '+cache('effect')+
+      '\nAWP '+gun('awp')+' · Deagle '+gun('desert eagle')+'\nОчередь · '+lastRun;
+  }
+  function reset(newReplay=true){
+    if(newReplay)lastRun='не запускалась';
+    check='не проверен';
     generation++;
     entries=[]; identity=null;
     stop.hidden=true;
@@ -50,13 +74,16 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     e.text.textContent=states[e.item.status]+(e.item.detail?' · '+e.item.detail:'');
   }
   async function refresh(body:object, weapons:string[], effects:Map<string,string>, signal:AbortSignal){
-    reset();
+    reset(false);
+    check='проверка';
     const id=generation;
     summary.textContent='Проверяю локальный кэш…';
     try {
       const plan=await post<Plan>('/api/3d-viewer/asset-plan',{...body,weapons,effects:[...effects.keys()]},signal);
       if(signal.aborted||id!==generation)return;
       identity=plan.identity;
+      check=identity?'ревизия найдена':plan.detail?.includes('pak01_dir')?'нет pak01':
+        plan.detail?.includes('изменилась')?'смена ревизии':'нет доступа к CS2';
       for(const item of plan.items){
         const label=item.kind==='pov'?'POV · '+item.names.join(' / '):'Звук · '+(effects.get(item.key)||item.key);
         const row=doc.createElement('label'),check=doc.createElement('input'),text=doc.createElement('small');
@@ -71,7 +98,10 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
       preview();
       if(!identity)summary.textContent=plan.detail||'Проверьте путь к CS2 и обновите план.';
     } catch(error) {
-      if(!signal.aborted&&id===generation)summary.textContent='Кэш не проверен · '+String(error);
+      if(!signal.aborted&&id===generation){
+        check=failureCode(error);
+        summary.textContent='Кэш не проверен · '+String(error);
+      }
     }
   }
   stop.onclick=()=>{
@@ -86,7 +116,10 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     const id=generation, key=identity, tasks=automatic
       ? entries.filter(e=>inScope(e) && e.item.selectable && ['missing','partial'].includes(e.item.status))
       : selected();
-    if(!key)throw Error('Не найдена установка CS2 или кэш недоступен. Проверьте путь и обновите план. '+summary.textContent);
+    if(!key){
+      lastRun='нет ревизии';
+      throw Error('Не найдена установка CS2 или кэш недоступен. Проверьте путь и обновите план. '+summary.textContent);
+    }
     if(automatic ? entries.length>96 : !tasks.length||tasks.length>limit)
       throw Error(automatic?'План превышает 96 позиций':'Выберите от 1 до 6 позиций');
     const fatal=(error:unknown)=>{
@@ -97,6 +130,8 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     };
     stopping=false;
     stop.hidden=false;stop.disabled=false;
+    lastRun='в работе';
+    const failures=new Set<string>();
     let done=0, failed=0, sound=false;
     const stale=()=>signal.aborted||id!==generation;
     try {
@@ -104,6 +139,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         summary.textContent='Подготовка агентов CT/T…';
         try { await agents(key); }
         catch(error){
+          failures.add('CT/T '+failureCode(error));
           if(stale()||fatal(error)){stopping=true;throw error}
           failed++;
         }
@@ -130,12 +166,17 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         }catch(error){
           if(stale())break;
           failed++;
+          failures.add((item.kind==='effect'?'WAV':item.key==='awp'?'AWP':item.key==='desert eagle'?'Deagle':'POV')+' '+failureCode(error));
           e.text.textContent='Ошибка · '+(error instanceof Error?error.message:String(error));
           if(fatal(error))stopping=true;
         }
       }
     } finally {
       if(!stale()){
+        if(!identity)check='обновите план';
+        lastRun=(automatic==='quick'?'быстрая':automatic?'полная':'ручная')+
+          (stopping?' остановлена':' завершена')+' · POV/WAV '+done+'/'+tasks.length+
+          (failures.size?' · '+[...failures].slice(0,6).join(', '):'');
         stop.hidden=true;
         preview();
         summary.textContent=(identity?(stopping?'Остановлено. ':''):'Обновите план. ')+
@@ -146,5 +187,5 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     }
     return {sound:!stale()&&!!identity&&sound};
   }
-  return {reset,refresh,run};
+  return {reset,refresh,run,snapshot};
 }

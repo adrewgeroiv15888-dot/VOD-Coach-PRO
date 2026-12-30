@@ -134,7 +134,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
       <button id="crosscheck">Сверить парсеры</button>
       <label><input id="analysis-overlays" type="checkbox"> Метки анализа</label>
       <label><input id="sight" type="checkbox"> Линия взгляда</label>
-      <button id="graphics" title="Ресурсы CS2, качество 3D и локальная диагностика"><span id="map-name">CS2</span> · Графика<span id="measure-state" style="display:inline-block;width:1.6em" aria-live="polite"></span></button>
+      <button id="graphics" title="Ресурсы CS2, качество 3D и локальная диагностика"><span id="map-name">CS2</span> · Графика<span id="asset-hint" style="color:#ffaa55"></span><span id="measure-state" style="display:inline-block;width:1.6em" aria-live="polite"></span></button>
     </div>
     <div class="stage">
       <canvas id="scene" tabindex="0"></canvas>
@@ -167,6 +167,10 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
 <dialog id="graphics-panel" style="max-width:min(560px,92vw);color:#e8edf2;background:#11151a;border:1px solid #495463">
   <form method="dialog"><button style="float:right">Закрыть</button></form>
   <h3>Графика 3D</h3><p>Дым и огонь показаны приблизительно. По ним нельзя установить видимость или границы урона. Над союзниками — здоровье и снаряжение кадра, не сумма покупок.</p>
+    <button id="copy-support">Скопировать сводку 3D без личных данных</button>
+    <span id="support-note" role="status"></span>
+    <textarea id="support-data" readonly hidden rows="8" aria-label="Сводка 3D без личных данных"
+      style="width:100%;box-sizing:border-box;background:#171c23;color:inherit;user-select:text"></textarea>
   <fieldset id="asset-controls" style="min-width:0"><legend>Модели и игровые звуки</legend>
     <div id="asset-live" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
     <div id="plan-coverage" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#a9cdf9;margin:8px 0"></div>
