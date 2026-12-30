@@ -1,7 +1,7 @@
 // Go emits one unshared memory with an initial size and no maximum.
 // Add a 1024 MiB maximum. Reject changes to the expected section layout.
 import {readFileSync,writeFileSync} from 'node:fs';
-const path='dist/parser.wasm', bytes=readFileSync(path);
+const path=process.argv[2], bytes=readFileSync(path);
 let i=8;
 function number(){
   let value=0;

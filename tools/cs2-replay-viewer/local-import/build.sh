@@ -14,13 +14,14 @@ for f in "$root"/src/internal/zstd/*.go; do
 done
 cp "$root/LICENSE" dist/Go-LICENSE.txt
 cp "$root/lib/wasm/wasm_exec.js" dist/
-out=$PWD/dist
+out=$work
 (cd "$work"; GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o "$out/parser.wasm" ./local)
 if [[ -n ${REFERENCE:-} ]]; then
  (cd "$work"; go build -o "$REFERENCE" ./local)
 fi
 
-node cap.mjs
+node cap.mjs "$work/parser.wasm"
+cp "$work/parser.wasm" dist/parser.wasm
 bash ui.sh
 bash licenses.sh
 python3 standalone.py
