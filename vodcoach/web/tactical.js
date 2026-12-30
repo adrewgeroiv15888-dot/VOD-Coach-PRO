@@ -995,7 +995,9 @@
     return (freeze?"Заморозка −":"")+[Math.floor(seconds/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":");
   }
   function tacticalEvidence() {
-    const episodes = analysis.tactical_episodes || [];
+    const episodes = (analysis.tactical_episodes || []).map((e,index)=>({...e,index}))
+      .filter(e=>(e.player==null || String(e.player)===selected) && Number.isInteger(e.tick) &&
+        analysis.rounds.some(r=>r.round===e.round && e.tick>=r.start_tick && e.tick<=r.end_tick));
     const equipment=new Map();
     for(const entry of analysis.item_events||[]){
       const f=entry.fields;
@@ -1014,8 +1016,9 @@
       episodes.length + '</option>' + Array.from(names, ([key, title]) =>
         `<option value="${esc(key)}">${esc(title)} · ${totals.get(key)}</option>`).join("") + '</select>' +
       note("Дистанции в единицах карты по прямой. Отметка соперника не подтверждает прямую видимость. Сведения о противнике показаны для разбора демки.") +
-      '<div class="decision-list" id="ti-evidence">' + episodes.map((e, i) => {
-        const f = e.evidence, c = e.context;
+      '<div class="decision-list" id="ti-evidence">' + episodes.map(e => {
+        const i = e.index;
+        const f = e.evidence || {}, c = e.context || {};
         const lines = tradeLines(f);
         const trade = lines.map(line => {
           const ally = line.ally || f.nearest;
@@ -1033,7 +1036,7 @@
           return `<p><b>${esc(name(ally))}</b> → убийца · ${esc(details.join(" / "))}<br>Гипотеза · ${estimate}.</p>`;
         }).join("");
         const facts = [
-          e.participants.map(name).join(" · "), c.weapon, c.own_buy && "Закупка " + c.own_buy,
+          (e.participants||[]).map(name).join(" · "), c.weapon, c.own_buy && "Закупка " + c.own_buy,
           c.money != null && "$" + c.money,
           f.own_alive != null && f.own_alive + " против " + f.enemy_alive,
           f.trader && "Разменял " + name(f.trader) + " · " + roundTimeLabel(analysis,e.round,f.trade_tick),
@@ -1059,8 +1062,8 @@
           ${trade}<p>Проверен отрезок между глазами на снимке до фрага. Траектория пули, видимость и безопасность выхода не подтверждены.</p></details>` : ""}
           <p>Вывод · ${esc(takeaway)}</p>
           <p>Вопрос для проверки · ${esc(e.hypothesis)}</p>
-          <details><summary>Диагностика</summary><small>${technical?esc(e.conclusion)+" ":""}${Number.isFinite(f.distance)?"Расстояние по прямой · "+f.distance+" ед. карты. ":""}Тики ${Number(e.start)}–${Number(e.end)} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : "средняя"}</small></details>
-          <div><button data-tactic="${i}">2D</button> <button data-tactic="${i}" data-spatial="true">3D</button></div></article>`;
+          <details><summary>Диагностика</summary><small>${technical?esc(e.conclusion)+" ":""}${Number.isFinite(f.distance)?"Расстояние по прямой · "+f.distance+" ед. карты. ":""}Тики ${Number.isInteger(e.start)?e.start:"—"}–${Number.isInteger(e.end)?e.end:"—"} · событие ${Number(e.tick)} · ${f.sample_tick == null ? "нет свежего снимка" : "снимок " + Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : e.confidence === "medium" ? "средняя" : "неизвестна"}</small></details>
+          <div>${String(e.player)===selected ? `<button data-tactic="${i}">2D</button> <button data-tactic="${i}" data-spatial="true">3D</button>` : "Игрок эпизода неизвестен"}</div></article>`;
       }).join("") + '</div>');
   }
   function renderMapState(report, text) {
@@ -1194,47 +1197,67 @@
     }
   }
 
+  // Keep the entire earliest tick. Two kills in one server tick have no known ordering.
+  function duelEvents(rounds) {
+    const byRound = new Map(), first = new Map();
+    for (const r of rounds) byRound.set(r.round, byRound.has(r.round) ? null : r);
+    const kills = (analysis.kills || []).filter(k => k && coachDuel(k, byRound.get(k.round)) &&
+      ["T","CT"].includes(k.attacker_side) && ["T","CT"].includes(k.victim_side))
+      .sort((a,b)=>a.tick-b.tick);
+    for (const k of kills) if (!first.has(k.round)) first.set(k.round,k.tick);
+    return {kills, openings:kills.filter(k=>first.get(k.round)===k.tick)};
+  }
+  function duelLink(k, id) {
+    const opponent = String(k.attacker)===id ? k.victim : k.attacker;
+    return `<div class="aq-duel"><span>R${Number(k.round)} · ${String(k.attacker)===id?"Фраг":"Гибель"} · ${esc(analysis.players?.[opponent]?.name || "соперник")} · ${esc(k.weapon || "—")} · тик ${Number(k.tick)}</span>` +
+      ["2D","3D"].map(mode=>`<button data-proof="${mode}" data-focus="${esc(id)}" data-report-id="${esc(analysis.match_id)}" data-round="${Number(k.round)}" data-tick="${Number(k.tick)}">${mode}</button>`).join("") +
+      "<output></output></div>";
+  }
+  function tacticalSummary() {
+    const panels = ["T","CT"].map(side=>{
+      const rounds=analysis.rounds.filter(r=>r.player_side===side);
+      const scored=rounds.filter(r=>typeof r.won==="boolean");
+      const wins=count(scored,r=>r.won);
+      const own=duelEvents(rounds).openings.filter(k=>[k.attacker,k.victim].map(String).includes(selected));
+      const trades=(analysis.decisions||[]).filter(d=>d.kind==="trade" && String(d.player)===selected &&
+        rounds.some(r=>r.round===d.round && d.tick>=r.start_tick && d.tick<=r.end_tick));
+      const post=(analysis.postplants||[]).filter(d=>d.side===side && d.alive && d.player===selected);
+      const afterPlant=scored.filter(r=>post.some(d=>d.round===r.round));
+      const clutch=analysis.personal_stats?.situations?.clutch_round_numbers;
+      const inClutch=scored.filter(r=>Array.isArray(clutch)&&clutch.includes(r.round));
+      const ratio=rs=>rs.length?count(rs,r=>r.won)+" / "+rs.length:"—";
+      return box(side+" · доля побед",
+        row(ring(wins,scored.length,side==="T"?"orange":"blue"),
+          metrics({"Победы":scored.length?wins:null,"С исходом":scored.length,"Раунды":rounds.length}))+
+        (rounds.length ? strip(rounds,true) +
+          metrics({"Размены":Array.isArray(analysis.decisions)?trades.length:null,
+            "1vX · победы":ratio(inClutch),[side==="CT"?"Ретейк¹":"Защита¹"]:ratio(afterPlant)})+
+          (own.length ? `<details><summary>Первые дуэли · ${count(own,k=>String(k.attacker)===selected)} фрагов из ${own.length}</summary>${own.map(k=>duelLink(k,selected)).join("")}</details>` :
+            note("Нет подтверждённых первых дуэлей")) : note("Нет раундов за эту сторону")));
+    });
+    const groups=new Map();
+    for (const e of analysis.tactical_episodes||[]) {
+      if (!Number.isInteger(e.tick) || String(e.player)!==selected || !analysis.rounds.some(r=>r.round===e.round && e.tick>=r.start_tick && e.tick<=r.end_tick)) continue;
+      if (!groups.has(e.kind)) groups.set(e.kind,{title:e.title,rounds:new Set()});
+      groups.get(e.kind).rounds.add(e.round);
+    }
+    const patterns=[...groups].filter(([,g])=>g.rounds.size>1).sort((a,b)=>b[1].rounds.size-a[1].rounds.size);
+    panels.push(box("Повторяющиеся ситуации",patterns.length ? patterns.slice(0,5).map(([kind,g])=>
+      `<button class="aq-pattern" data-pattern="${esc(kind)}"><span>${esc(g.title)}</span><b>${g.rounds.size} р.</b><i style="width:${pct(g.rounds.size,analysis.rounds.length)}%"></i></button>`).join("")+
+      note("Разные раунды одного матча. Повтор ситуации сам по себе не доказывает ошибку.") : note("Нет эпизодов одного типа в разных раундах.")));
+    return '<div class="aq-side">'+panels.join("")+'</div>'+
+      note("¹ Победы из раундов с известным исходом, где игрок был жив при установке. Участие в ретейке не установлено. Первые дуэли учитывают все события первого тика с фрагами. Тире означает, что данных или случаев нет.");
+  }
   function tactics() {
     const p = analysis.personal_stats || {},
-      u = p.situations || {},
-      rounds = analysis.rounds;
+      u = p.situations || {};
     return (
       timelineWarning(analysis) +
       box("Карта и размены", '<div class="ti-row"><output id="ti-map-health" aria-live="polite"></output>' +
         '<button id="ti-refresh-tactics">Обновить тактический анализ</button></div>') +
-      grid(
-        ...["T", "CT"].map((side) => {
-          const r = rounds.filter((x) => x.player_side === side && x.won != null),
-            w = count(r, (x) => x.won);
-          const retakes =
-            side === "CT"
-              ? r.filter((x) =>
-                  analysis.bomb_events?.some((b) => b.round === x.round && b.event_type === "planted"),
-                )
-              : [];
-          return box(
-            side + " · победы",
-            row(
-              ring(w, r.length, side === "T" ? "orange" : "blue"),
-              metrics({ Побед: w, Раундов: r.length }),
-            ) +
-              (r.length ? strip(r, true) : "") +
-              (retakes.length
-                ? note(
-                    "После установки бомбы выиграно " +
-                      count(retakes, (x) => x.won) +
-                      " из " +
-                      retakes.length,
-                  )
-                : ""),
-          );
-        }),
-        box(
-          "Контакты",
-          metrics({ Размены: u.trade_kills, Клатчи: u.clutch_rounds, "Победы 1vX": u.clutch_wins }) +
-            go("episodes") + (captainAllowed ? ' <button data-captain-context>База знаний по карте</button>' : ""),
-        ),
-      ) +
+      tacticalSummary() +
+      row(metrics({ Размены: u.trade_kills, Клатчи: u.clutch_rounds, "Победы 1vX": u.clutch_wins }),
+        go("episodes"), captainAllowed ? '<button data-captain-context>База знаний по карте</button>' : "") +
       tacticalEvidence() +
       postplantView() +
       decisions()
@@ -1372,7 +1395,10 @@
       return note(e.message);
     }
     const r = analysis.rounds.find((x) => Number(x.round) === Number(item.round));
-    const t = (v) => Math.floor((v - (r?.start_tick ?? 0)) / (analysis.tick_rate || 64));
+    const clock = Number.isFinite(analysis.tick_rate) && analysis.tick_rate>0 &&
+      r.time_known!==false && r.freeze_end_tick>r.start_tick && r.freeze_end_tick<=w.start;
+    const range = clock ? [w.start,w.end].map(v=>Math.floor((v-r.freeze_end_tick)/analysis.tick_rate)).join("–")+" с после заморозки"
+      : "тики "+w.start+"–"+w.end;
     const samples = (snapshotsByRound.get(Number(item.round)) || []).filter(
       (s) => s.steamid === selected && s.tick >= w.start && s.tick <= w.end,
     );
@@ -1386,9 +1412,17 @@
         frame.set(p.steamid, p);
     }
     const line = frame.size && mapData ? radar([samples, ...[...frame.values()].map((p) => [p])], true) : "";
-    return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.players?.[selected]?.name || analysis.player_name)}</strong><span>R${w.round}　${t(w.start)}–${t(w.end)} с</span></div>`;
+    const label=id=>esc(analysis.players?.[id]?.name || "Игрок");
+    const sameTick=(analysis.kills||[]).filter(k=>k.tick===item.tick && coachDuel(k,r) &&
+      [k.attacker,k.victim].map(String).includes(selected));
+    const feed=sameTick.map(k=>`<div>${label(k.attacker)} <em>${esc(k.weapon||"→")}</em> ${label(k.victim)}</div>`).join("");
+    return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.players?.[selected]?.name || analysis.player_name)}</strong><div class="aq-feed">${feed}</div><span>R${w.round} · ${range} · тик ${w.tick}</span></div>`;
   }
+  let playlistState;
   function catalog(host) {
+    const reportKey=reviewKey();
+    if (playlistState?.reportKey!==reportKey)
+      playlistState={reportKey,category:"0",filter:""};
     let toolbar = q("#ti-categories");
     if (!toolbar) {
       toolbar = document.createElement("div");
@@ -1413,47 +1447,55 @@
       .map((v, i) => `<button data-cat="${i}" class="${i ? "" : "active"}">${v}</button>`)
       .join("");
     const cards = [...host.querySelectorAll("[data-kind]")];
-    for (const c of cards) {
-      const title = c.dataset.kind;
-      if (c.dataset.tags && !/эйс|мульти|первая дуэль|разменный/i.test(title)) {
-        c.dataset.category = c.dataset.tags.split(",")[0];
-        continue;
-      }
-      c.dataset.category = /эйс/i.test(title)
-        ? 1
-        : /мульти/i.test(title)
-          ? 2
-          : /клатч/i.test(title)
-            ? 3
-            : /первая дуэль/i.test(title)
-              ? 4
-              : /ошиб/i.test(title)
-                ? 5
-                : /смерт|погиб/i.test(title)
-                  ? 6
-                  : 7;
-    }
+    const positions = new Map(cards.map((card,index)=>[card,index]));
     const picker = document.createElement("select");
     picker.setAttribute("aria-label", "Эпизоды раунда");
     picker.add(new Option("Все раунды", ""));
-    const rounds = new Map(cards.map(c => [c,c.querySelector("[data-key-moment-tick]")?.dataset.round]));
+    const rounds = new Map(cards.map(c => [c,c.dataset.round]));
     for (const n of new Set(rounds.values())) if (n) picker.add(new Option("Раунд " + n, n));
     const total = document.createElement("output");
     toolbar.append(picker, total);
-    let category = "0";
+    q("#aq-playlist")?.remove();
+    const list=document.createElement("div");
+    list.id="aq-playlist";
+    list.setAttribute("aria-label","Выбор эпизода");
+    host.prepend(list);
+    const matches=(card,key)=>key==="0" || card.dataset.tags.split(",").includes(key);
+    picker.value=playlistState.filter;
+    if (picker.selectedIndex<0) picker.value="";
+    function select(card) {
+      playlistState={reportKey,category,filter:picker.value,round:card?.dataset.round,tick:card?.dataset.tick};
+      cards.forEach(c=>c.hidden=c!==card);
+      const index=String(cards.indexOf(card));
+      for(const button of list.children)
+        button.setAttribute("aria-pressed",String(button.dataset.index===index));
+    }
+    let category = playlistState.category;
     function filter() {
+      const scoped=cards.filter(c=>!picker.value || rounds.get(c)===picker.value);
       for (const x of toolbar.querySelectorAll("[data-cat]")) {
         const active = x.dataset.cat === category;
         x.classList.toggle("active", active);
         x.setAttribute("aria-pressed", String(active));
+        x.textContent=options[x.dataset.cat]+" · "+scoped.filter(c=>matches(c,x.dataset.cat)).length;
       }
-      for (const c of cards)
-        c.hidden = (picker.value !== "" && rounds.get(c) !== picker.value) ||
-          (category !== "0" && ![c.dataset.category, ...c.dataset.tags.split(",")].includes(category));
-      const visible = cards.filter(c => !c.hidden).length;
-      total.textContent = visible + " / " + cards.length;
+      const visible=scoped.filter(c=>matches(c,category));
+      list.replaceChildren(...visible.map(card=>{
+        const button=document.createElement("button");
+        button.dataset.index=positions.get(card);
+        const {round,tick,kind}=card.dataset;
+        button.innerHTML=`<strong>R${round}</strong><span>${esc(kind)}</span><small>тик ${tick}</small>`;
+        button.onclick=()=>select(card);
+        return button;
+      }));
+      list.hidden=!visible.length;
+      list.scrollTop=0;
+      select(visible.find(c=>c.dataset.round===playlistState.round && c.dataset.tick===playlistState.tick) || visible[0]);
+      const marked=list.querySelector('[aria-pressed="true"]');
+      if (marked) list.scrollTop=Math.max(0,marked.offsetTop-list.offsetTop-list.clientHeight/2);
+      total.textContent=visible.length+" / "+cards.length;
       q("#ti-no-events")?.remove();
-      if (!visible && cards.length)
+      if (!visible.length && cards.length)
         host.insertAdjacentHTML("beforeend", '<p id="ti-no-events">Нет эпизодов по выбранным фильтрам.</p>');
     }
     picker.onchange = filter;
@@ -1466,26 +1508,31 @@
     filter();
   }
   function versus(a, b) {
-    const first = new Map(),
-      rounds = new Map(analysis.rounds.map((r) => [r.round, r]));
-    const kills = (analysis.kills || [])
-      .filter((k) => {
-        const r = rounds.get(k.round);
-        return (
-          r &&
-          k.is_duel !== false &&
-          (!k.phase || k.phase === "round") &&
-          k.tick >= r.start_tick &&
-          k.tick <= r.end_tick &&
-          k.attacker_side !== k.victim_side
-        );
-      })
-      .sort((a, b) => a.tick - b.tick);
-    for (const k of kills) if (!first.has(k.round)) first.set(k.round, k);
-    return grid(
+    const {kills,openings}=duelEvents(analysis.rounds);
+    const fields=[["K/D","kd"],["ADR","adr"],["KAST %","kast"],["Рейтинг","rating"],
+      ["Фраги","kills"],["Смерти","deaths"],["Помощь","assists"],["Урон гранатами","utility"],["Доля K+A, %","points"]];
+    const center=fields.map(([label,key])=>{
+      const x=a[key],y=b[key];
+      const valid=[x,y].every(n=>n!=null && Number.isFinite(Number(n)) && Number(n)>=0);
+      const max=valid?Math.max(x,y):0;
+      return `<div class="aq-pair"><b>${esc(fmt(x))}</b><span>${label}</span><b>${esc(fmt(y))}</b>
+        <i style="width:${pct(x,max)}%"></i><i style="width:${pct(y,max)}%"></i></div>`;
+    }).join("");
+    const profiles=[a,b].map((x,i)=>{
+      const tone=i?"blue":"orange";
+      return `<div class="aq-rival">${badge(x.id,x.name.replace(/^[-_]+(?=.)/u,""),false,tone)}<strong>${esc(x.name)}</strong>
+        <small>Команда ${esc(x.team)} · ${x.estimated?"по событиям":"табло DEM"}</small>
+        ${spider(x,i?a:b,tone)||note("Недостаточно данных для диаграммы")}</div>`;
+    });
+    const direct=kills.filter(k=>[k.attacker,k.victim].map(String).every(id=>id===a.id||id===b.id));
+    return '<div class="aq-matchup">'+profiles[0]+'<div class="aq-ratios"><b>VS</b>'+center+'</div>'+profiles[1]+'</div>'+
+      note("Шкалы относительно большего значения пары. Доля K+A рассчитана внутри команды. Тире означает отсутствие данных.")+
+      (direct.length ? `<details class="aq-direct"><summary>Очные дуэли · ${esc(a.name)} ${count(direct,k=>String(k.attacker)===a.id)} : ${count(direct,k=>String(k.attacker)===b.id)} ${esc(b.name)}</summary>
+       ${direct.map(k=>duelLink(k,String(k.attacker))).join("")}</details>` : note("Очные дуэли не подтверждены."))+
+      grid(
       ...[a, b].map((x, i) => {
-        const fights = [...first.values()].filter((k) => [k.attacker, k.victim].includes(x.id));
-        const wins = count(fights, (k) => k.attacker === x.id);
+        const fights = openings.filter(k=>[k.attacker,k.victim].map(String).includes(x.id));
+        const wins = count(fights, (k) => String(k.attacker) === x.id);
         const splits = Object.fromEntries(
           ["T", "CT"].map((side) => [
             side + " · K / D",
@@ -1503,26 +1550,21 @@
         ];
         if (x.id === selected && analysis.role_used && !roles.includes(analysis.role_used))
           roles.push(analysis.role_used);
-        const clips = fights
-          .map(
-            (k) =>
-              `<div class="ti-row"><b>R${k.round} · ${k.attacker === x.id ? "Фраг" : "Смерть"}</b>${["2D", "3D"].map((mode) => `<button data-proof="${mode}" data-focus="${esc(x.id)}" data-report-id="${esc(analysis.match_id)}" data-round="${k.round}" data-tick="${k.tick}">${mode}</button>`).join("")}<output></output></div>`,
-          )
-          .join("");
-        return box(
-          x.name,
-          row(
-            badge(x.id, x.name, false, i ? "blue" : "orange"),
-            spider(x, i ? a : b, i ? "blue" : "orange"),
-          ) +
-            note("Каждая ось · доля от лучшего значения пары") +
-            metrics({ "K/D": x.kd, ADR: x.adr, "KAST %": x.kast, Рейтинг: x.rating }) +
+        const clips = fights.map(k=>duelLink(k,x.id)).join("");
+        const other=i?a:b;
+        const delta=["adr","kast"].flatMap(key=>{
+          if ([x[key],other[key]].some(v=>v==null || !Number.isFinite(Number(v)))) return [];
+          const diff=Math.round((Number(x[key])-Number(other[key]))*10)/10;
+          return [key.toUpperCase()+" "+(diff>0?"+":"")+diff+(key==="kast"?" п.п.":"")];
+        });
+        return box(x.name,
+            (delta.length?note("Разница со вторым игроком · "+delta.join(" / ")):"") +
             note("Роль в отчёте · " + (roles.join(", ") || "не определена")) +
-            metrics(splits) +
+            (kills.length ? metrics(splits) : note("Нет подтверждённых дуэлей по сторонам")) +
             (clips
               ? `<details class="trend-proof"><summary>Первые дуэли · ${wins} из ${fights.length}</summary>${clips}</details>`
               : note("Нет первых дуэлей")) +
-            bars(
+            note("Оружие · фраги") + bars(
               arsenal(x.id)
                 .filter((r) => r.k)
                 .slice(0, 3)
@@ -1700,9 +1742,10 @@
       }
       out.textContent = "";
       const focus = b.dataset.focus || sid;
-      if (b.dataset.proof === "2D") await jump2D(item, focus, !!proof);
+      if (b.dataset.focus && !Object.hasOwn(report.players||{},focus)) throw Error("Игрок недоступен в отчёте.");
+      if (b.dataset.proof === "2D") await jump2D(item, focus, !!proof || !!b.dataset.focus);
       else if (proof) coach3D(item.round,item.tick);
-      else openRoundReplay(item.tick, item.round, focus);
+      else openRoundReplay(item.tick, item.round, focus, b.dataset.focus ? item : null);
     } catch (err) {
       if(signal.aborted||!b.isConnected)return;
       out.textContent = err.message;
@@ -1957,7 +2000,7 @@
       "Каталог ситуаций · " + rows.length,
       row(
         '<input id="ti-query" type="search" placeholder="Карта, ситуация, команда" aria-label="Поиск ситуаций">',
-        `<select id="ti-kind" aria-label="Тип ситуации"><option value="">Все категории</option>${[...new Set(rows.map((r) => r.kind).filter(Boolean))].map((k) => `<option>${esc(k)}</option>`).join("")}</select>`,
+        `<select id="ti-library-kind" aria-label="Тип ситуации"><option value="">Все категории</option>${[...new Set(rows.map((r) => r.kind).filter(Boolean))].map((k) => `<option>${esc(k)}</option>`).join("")}</select>`,
         "<button data-library>Добавить и проверить источники</button>",
       ) +
         (!rows.length
@@ -2192,6 +2235,15 @@
       if (t) jump2D({round:t.round,tick:t.start_tick},selected,true);
       return;
     }
+    if (b.dataset.pattern && active==="tactical") {
+      const select=q("#ti-kind");
+      if (!select) return;
+      select.value=b.dataset.pattern;
+      select.dispatchEvent(new Event("input",{bubbles:true}));
+      select.scrollIntoView({block:"center"});
+      select.focus({preventScroll:true});
+      return;
+    }
     if (b.id === "ti-refresh-tactics") return tacticalMap(analysis, true);
     if (b.dataset.plant && captainAllowed) return comparePlant(b);
     if (b.dataset.proof) return replayProof(b);
@@ -2304,11 +2356,11 @@
       }
       q("#ti-history-summary").innerHTML=historySummary(visible);
     }
-    if (["ti-query", "ti-kind"].includes(e.target.id)) {
+    if (["ti-query", "ti-library-kind"].includes(e.target.id)) {
       for (const r of all("[data-topic]"))
         r.hidden =
           !r.textContent.toLowerCase().includes(q("#ti-query").value.toLowerCase()) ||
-          (!!q("#ti-kind").value && r.dataset.topic !== q("#ti-kind").value);
+          (!!q("#ti-library-kind").value && r.dataset.topic !== q("#ti-library-kind").value);
     }
     if (e.target.dataset.plan) {
       try {

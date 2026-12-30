@@ -1564,8 +1564,6 @@
 #ti #ti-tactical .side-rounds button {font-variant-numeric:tabular-nums}
 #ti #ti-tactical .ti-box:has(#ti-map-health) {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 #ti #ti-tactical .ti-box:has(#ti-map-health) h2 {margin:0}
-#ti #compareResult .ti-grid:first-child > article {border-top:2px solid var(--blue)}
-#ti #compareResult .ti-grid:first-child > article + article {border-color:var(--orange)}
 #ti #historyList tr[data-report]:hover {background:var(--sub)}
 #ti #historyList [data-match] {color:var(--orange) !important}
 #ti #historyList [data-delete-report]:not(:hover) {background:transparent !important;color:var(--dim) !important}
@@ -1575,3 +1573,77 @@
   #ti #nav button {min-height:28px; padding:4px 10px !important}
   #ti .aim-brand img {max-width:140px}
 }
+
+/* Side splits and distinct-round patterns */
+#ti .aq-side,#ti .aq-matchup {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap);margin-block:var(--gap)
+}
+#ti .aq-side>.ti-box {min-width:0;border-top:2px solid var(--orange)}
+#ti .aq-side>.ti-box:nth-child(2) {border-color:var(--blue)}
+#ti .aq-side>.ti-box:last-child {border-color:var(--edge)}
+#ti .aq-side .ti-ring {width:80px;height:80px}
+#ti .aq-side .ti-kpis {gap:9px}
+#ti .aq-side .ti-kpis strong {font-size:18px}
+#ti .aq-side .side-rounds {flex-wrap:wrap}
+#ti .aq-side summary,#ti .aq-direct summary {cursor:pointer;color:var(--gold);padding-block:9px}
+#ti .aq-pattern {
+  width:100%;display:flex;justify-content:space-between;gap:10px;position:relative;
+  text-align:left;padding:9px 8px;margin-bottom:6px;overflow:hidden;font-size:13px
+}
+#ti .aq-pattern b {color:var(--gold);white-space:nowrap}
+#ti .aq-pattern i {position:absolute;background:var(--orange);height:2px;bottom:0;left:0}
+#ti .aq-duel {display:flex;gap:5px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--edge);padding-block:5px;font-size:12px}
+#ti .aq-duel span {flex:1 1 130px;overflow-wrap:anywhere}
+#ti .aq-duel button {padding:4px 8px}
+#ti #page-compare .field {flex:1;min-width:0}
+#ti #page-compare .field select {width:100%;max-width:100%}
+#ti .aq-matchup {
+  grid-template-columns:minmax(0,1fr) minmax(280px,1.25fr) minmax(0,1fr);
+  border:1px solid var(--edge);border-radius:10px;padding:16px;
+  background:linear-gradient(105deg,#ff782e15,transparent 37% 62%,#69adff15),var(--sub)
+}
+#ti .aq-rival {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0}
+#ti .aq-rival strong {font-size:clamp(19px,1.45vw,28px);overflow-wrap:anywhere}
+#ti .aq-rival .duel-chart {width:min(100%,340px);max-height:220px}
+#ti .aq-ratios {text-align:center;align-self:center}
+#ti .aq-ratios>b {color:var(--orange);font-size:20px;font-style:italic;letter-spacing:.08em}
+#ti .aq-pair {display:grid;grid-template-columns:1fr 1fr;position:relative;align-items:center;gap:3px 9px;margin:5px 0 7px;font-variant-numeric:tabular-nums}
+#ti .aq-pair span {position:absolute;justify-self:center;top:1px;font-size:12px;color:var(--dim)}
+#ti .aq-pair b {text-align:left;color:var(--gold)}
+#ti .aq-pair span+b {text-align:right;color:var(--blue)}
+#ti .aq-pair i {height:3px;background:var(--orange);justify-self:end}
+#ti .aq-pair i+i {background:var(--blue);justify-self:start}
+#ti #compareResult>.ti-grid {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
+#ti #compareResult>.ti-grid>article {border-top:2px solid var(--orange)}
+#ti #compareResult>.ti-grid>article+article {border-top-color:var(--blue)}
+/* Keep the catalogue scroll separate from the active clip and its analysis. */
+#ti #deathReviews {grid-template-columns:minmax(245px,.78fr) minmax(0,1.4fr)}
+#ti #deathReviews .ti-moment[hidden],#ti #aq-playlist[hidden] {display:none!important}
+#ti #aq-playlist {max-height:clamp(300px,53vh,740px);overflow-y:auto;padding-right:6px;scrollbar-width:thin}
+#ti #aq-playlist button {
+  display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:7px;align-items:center;
+  text-align:left;width:100%;padding:12px 9px;margin-bottom:6px;font-size:13px;
+  background:var(--sub)!important;border:1px solid var(--edge)!important
+}
+#ti #aq-playlist button:hover,#ti #aq-playlist button[aria-pressed=true] {
+  background:linear-gradient(95deg,#ff782e22,transparent),var(--sub)!important;border-color:var(--orange)!important
+}
+#ti #aq-playlist strong {color:var(--gold);font-variant-numeric:tabular-nums}
+#ti #aq-playlist small {color:var(--dim);font-weight:400}
+#ti #deathReviews .ti-preview {height:clamp(180px,29vh,340px)}
+#ti #deathReviews .ti-preview .ti-map {width:min(45%,27vh)}
+#ti #deathReviews .ti-preview strong {font-size:clamp(20px,1.7vw,28px)}
+#ti #deathReviews .ti-preview span {left:10px;max-width:90%}
+#ti #deathReviews .ti-moment {min-width:0;align-self:start}
+#ti #ti-categories {margin-bottom:10px}
+#ti #ti-categories button {font-size:12px;padding:6px 7px}
+@media(max-width:1060px) {
+  #ti .aq-side,#ti .aq-matchup,#ti #compareResult>.ti-grid,#ti #deathReviews {grid-template-columns:minmax(0,1fr)}
+  #ti #aq-playlist {max-height:180px}
+}
+#ti .aq-side>.ti-box:nth-child(n) {margin:0}
+#ti #compareResult:not(:empty) {background:none!important;border:none!important;padding:0!important}
+#ti .aq-pair span {left:50%;transform:translateX(-50%);white-space:nowrap}
+#ti .aq-feed {margin-top:10px;max-height:42%;overflow:auto;font-size:12px}
+#ti .aq-feed div {background:#080b10de;border-left:2px solid var(--orange);padding:4px 8px;margin:3px 0;overflow-wrap:anywhere}
+#ti .aq-feed em {color:var(--gold);margin-inline:5px;font-weight:700}

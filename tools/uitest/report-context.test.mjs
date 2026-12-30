@@ -539,3 +539,76 @@ test('weapon and trajectory filters stay within the current report and player',a
   assert.equal($('#ti-weapons [aria-pressed=true]').dataset.choice,'');
   assert.match($('#ti-weapons').textContent,/AWP/);
 });
+
+test('playlist preserves one selected tick on return but resets on another report',async t=>{
+  const {w,$,nav,click,open,latest}=await coach(t);
+  const a=w.state().analysis;
+  a.kills.push({...a.kills[0],tick:222,victim:'8'},{...a.kills[0],tick:222,victim:'7'});
+  nav('episodes');click('[data-cat="2"]');
+  assert.equal($('.ti-moment:not([hidden])').dataset.tick,'222');
+  assert.equal($('.ti-moment:not([hidden]) .aq-feed').children.length,2);
+  nav('review');nav('episodes');
+  assert.equal($('#aq-playlist [aria-pressed=true] small').textContent,'тик 222');
+  assert.equal($('[data-cat="2"]').getAttribute('aria-pressed'),'true');
+  nav('history');await flush();open('B');latest('analyses/B').resolve(report('B','2'));await flush();
+  nav('episodes');
+  assert.equal($('[data-cat="0"]').getAttribute('aria-pressed'),'true');
+  assert.equal($('.ti-moment:not([hidden])').dataset.tick,'100');
+});
+
+test('comparison rejects identical players and clears stale selections and missing statistics',async t=>{
+  const {w,$,nav}=await coach(t);
+  const a=w.state().analysis;
+  a.players['1'].match_team='A';
+  a.players['9']={name:'peer',match_team:'B'};
+  Object.assign(a.kills[0],{attacker_side:'T',victim_side:'CT'});
+  a.kills.push({...a.kills[0],victim:'8'});
+  nav('compare');
+  assert.equal($('#compareResult .trend-proof').querySelectorAll('[data-focus="1"][data-proof="2D"]').length,2);
+  assert.equal($('#compareResult .duel-chart'),null);
+  assert.match($('.aq-ratios').textContent,/—Рейтинг—/);
+  $('#compareB').value=$('#compareA').value;$('#compareB').onchange();
+  assert.match($('#compareResult').textContent,/двух разных/);
+  delete a.players['9'];
+  nav('review');nav('compare');
+  assert.equal($('#compareA').disabled,true);
+  assert.equal($('#compareB').value,'');
+  assert.equal($('#compareResult .aq-pair'),null);
+});
+
+test('patterns count distinct rounds and filter evidence without touching library filters',async t=>{
+  const {w,$,nav,click}=await coach(t);
+  const a=w.state().analysis;
+  a.rounds.push({round:2,start_tick:901,end_tick:1200,player_side:'CT'});
+  a.tactical_episodes=[100,124,940,1000].map((tick,i)=>({tick,round:tick>900?2:1,kind:i===3?'other':'duel',
+    title:'Test',player:'1',side:'CT',participants:['1'],context:{},evidence:{},start:tick-1,end:tick+1}));
+  nav('tactical');
+  assert.match($('[data-pattern=duel]').textContent,/2 р/);
+  click('[data-pattern=duel]');
+  assert.equal($('#ti-evidence article[data-kind=other]').hidden,true);
+  assert.equal($('#ti-evidence article[data-kind=duel]').hidden,false);
+});
+
+test('comparison 3D anchors the selected opponent and excludes invalid and friendly kills',async t=>{
+  const {w,$,nav,click}=await coach(t);
+  const a=w.state().analysis;
+  a.players['1'].match_team='A';
+  a.players['9']={name:'peer',match_team:'B'};
+  const duel={...a.kills[0],attacker_side:'T',victim_side:'CT',tick:750};
+  a.kills=[{...duel,tick:5},{...duel,tick:200,teamkill:true},duel];
+  nav('compare');
+  const btn='.trend-proof [data-proof="3D"][data-focus="9"]';
+  assert.equal($(btn).dataset.tick,'750');
+  click(btn);await flush();
+  const [{target}]=readyViewer(w,'A');
+  assert.deepEqual([target.player,target.round,target.tick,target.anchor],['9','1','750','1']);
+});
+
+test('a foreign tactical event cannot become a selected player link',async t=>{
+  const {w,$,nav}=await coach(t);
+  const a=w.state().analysis;
+  a.tactical_episodes=['2','1'].map(player=>({player,round:1,tick:100,title:'Test',kind:'test',context:{},evidence:{},participants:[player]}));
+  nav('tactical');
+  assert.equal($('#ti-evidence [data-tactic="0"]'),null);
+  assert.ok($('#ti-evidence [data-tactic="1"]'));
+});

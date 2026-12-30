@@ -449,7 +449,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <section id="page-performance" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Прогресс</h1><p>Только показатели, которые можно подтвердить данными демки. Неизмеримые игровые навыки не оцениваются.</p></div></div><div class="card"><div id="performanceMetrics" class="empty">Загрузи демку и выполни анализ игрока.</div></div><div class="card"><h2>Стрельба и движение</h2><div id="microMetrics" class="empty">Механический анализ появится после обработки DEM.</div></div><div class="card" style="display:none"><div id="performanceRounds"></div></div></section>
 <section id="page-tactical" class="hidden"><div class="intro"><div><div class="eyebrow">TACTICAL REVIEW</div><h1>Тактический анализ</h1><p>Причины изменения преимущества: первые контакты, размены, численность, закупки, гранаты и решения по ходу раунда.</p></div></div><div class="card"><h2>Что повлияло на матч</h2><div id="tacticalInsights" class="empty">После анализа появятся выводы с привязкой к раундам и событиям.</div></div><div class="card"><h2>Раунды и разбор решений</h2><div id="roundStrip" class="rounds"><div class="empty">Загрузи демку и запусти анализ.</div></div><div id="roundDetails" class="round-details"><div class="empty">Выбери раунд после анализа демки.</div></div></div></section>
 <section id="page-episodes" class="hidden"><div class="intro"><div><div class="eyebrow">KEY MOMENTS</div><h1>Ключевые моменты</h1><p>Разбор раунда работает локально. При разборе эпизода настроенный AI может получить события и позиции вокруг контакта.</p></div></div><div class="card"><h2>Кандидаты на разбор</h2><div id="deathReviews"></div></div></section>
-<section id="page-compare" class="hidden"><div class="intro"><div><div class="eyebrow">TEAM COMPARISON</div><h1>Сравнение игроков</h1><p>Сопоставление игроков обеих команд в рамках текущей демки.</p></div></div><div class="card"><div class="row"><div class="field"><label>Игрок A</label><select id="compareA"></select></div><div class="field"><label>Игрок B</label><select id="compareB"></select></div></div><div id="compareResult" class="empty">Загрузи демку и запусти анализ, чтобы сравнить игроков.</div></div></section>
+<section id="page-compare" class="hidden"><div class="intro"><div><div class="eyebrow">TEAM COMPARISON</div><h1>Сравнение игроков</h1><p>Сопоставление игроков обеих команд в рамках текущей демки.</p></div></div><div class="card"><div class="row"><div class="field"><label for="compareA">Игрок A</label><select id="compareA"></select></div><div class="field"><label for="compareB">Игрок B</label><select id="compareB"></select></div></div><div id="compareResult" class="empty">Загрузи демку и запусти анализ, чтобы сравнить игроков.</div></div></section>
 <section id="page-replay" class="hidden"><div class="intro"><div><div class="eyebrow">SPATIAL REVIEW</div><h1>2D Replay</h1><p>Радар сохраняет исходные пропорции; игроки и события накладываются в той же системе координат.</p></div><span class="pill" id="replayMap">Карта не загружена</span></div>
 <div class="card map-card"><div class="map-head"><div><h2 id="replayTitle">Ожидание демки</h2><div class="muted small" id="replayMeta">Сначала просканируй демку и выбери игрока.</div></div></div>
 <div class="timeline-row"><button class="btn smallbtn" id="play2d">▶</button><button class="btn smallbtn" id="prevTick">−1с</button><input id="tickSlider" class="timeline" type="range" min="0" max="0" value="0" step="0.05" aria-label="Время раунда в секундах"><button class="btn smallbtn" id="nextTick">+1с</button><strong id="tickLabel">—</strong><button class="btn smallbtn" id="zoomOut2d" type="button" title="Уменьшить карту">−</button><button class="btn smallbtn" id="zoomIn2d" type="button" title="Увеличить карту">+</button><button class="btn smallbtn" id="resetReplayZoom" type="button" title="Сбросить приближение">Сброс масштаба</button><button id="resume3d">→ 3D</button><button id="prevEvent" title="Предыдущее событие">←</button><button id="nextEvent" title="Следующее событие">→</button><select id="floorMode" hidden aria-label="Этаж"><option value="auto">Авто</option><option value="upper">Верх</option><option value="lower">Низ</option><option value="both">Оба</option></select><button class="btn smallbtn replay-speed" data-speed="0.5">×0.5</button><button class="btn smallbtn replay-speed active" data-speed="1">x1</button><button class="btn smallbtn replay-speed" data-speed="1.5">×1.5</button><button class="btn smallbtn replay-speed" data-speed="2">x2</button><button class="btn smallbtn replay-speed" data-speed="4">x4</button><button class="btn smallbtn replay-speed" data-speed="8">x8</button></div>
@@ -554,14 +554,55 @@ function renderTrainingPages(){
  $("#goalContent").querySelectorAll("[data-training-tick]").forEach(button=>button.addEventListener("click",()=>openReplayAtTick(button.dataset.trainingTick)));
 }
 let compareIdentity=null;
+function clearComparison(message){
+ for(const id of ["#compareA","#compareB"]){
+  const input=$(id);
+  input.replaceChildren(new Option("Нет пары",""));
+  input.disabled=true;
+  input.onchange=null;
+ }
+ $("#compareResult").textContent=message;
+ compareIdentity=null;
+}
 function renderComparePage(){
- const previous=compareIdentity===episodeKey()?[$("#compareA").value,$("#compareB").value]:[];
+ if(!analysis)return clearComparison("Открой матч для сравнения двух игроков.");
+ const left=$("#compareA"),right=$("#compareB"),result=$("#compareResult");
+ const previous=compareIdentity===episodeKey()?[left.value,right.value]:[];
+ const ctx=buildMatchTeamContext();
+ const rows=["A","B"].flatMap(team=>playerTableRows(team,ctx).filter(r=>analysis.players?.[r.id]).map(r=>{
+  const stats=analysis.player_stats?.[r.id]||{};
+  const row={...r,team,kast:stats.kast,rating:stats.rating,utility:stats.utility_damage};
+  if(!Array.isArray(analysis.kills)){
+   for(const field of ["kills","assists","deaths"])row[field]=stats[field]??null;
+   if(row.kills==null||row.deaths==null)row.kd=null;
+  }
+  return row;
+ }));
+ if(rows.length<2)return clearComparison("В этом отчёте нет двух разных игроков. Открой другой матч в истории.");
  compareIdentity=episodeKey();
- const ctx=buildMatchTeamContext(),rows=["A","B"].flatMap(team=>playerTableRows(team,ctx).map(r=>({...r,steamid:r.id,team,kast:analysis.player_stats?.[r.id]?.kast,rating:analysis.player_stats?.[r.id]?.rating,utility:analysis.player_stats?.[r.id]?.utility_damage,rawImpact:r.kills+r.assists})));const pools=new Map();rows.forEach(r=>pools.set(r.team,(pools.get(r.team)||0)+r.rawImpact));rows.forEach(r=>{const total=pools.get(r.team)||0;r.points=total?Number((100*r.rawImpact/total).toFixed(1)):null});if(rows.length<2){$("#compareResult").innerHTML='<div class="empty">Для сравнения нужны данные минимум двух игроков.</div>';return}$("#compareA").innerHTML=rows.map(r=>'<option value="'+esc(r.steamid)+'">'+esc(r.name+" · "+r.team+" · "+r.steamid)+'</option>').join("");$("#compareB").innerHTML=rows.map(r=>'<option value="'+esc(r.steamid)+'">'+esc(r.name+" · "+r.team+" · "+r.steamid)+'</option>').join("");const preferred=rows.find(r=>r.id===previous[0])||rows.find(r=>r.id===selected)||rows[0];
- $("#compareA").value=preferred.id;
- $("#compareB").value=(rows.find(r=>r.id===previous[1]&&r!==preferred)||rows.find(r=>r!==preferred)).id;const draw=()=>{const x=rows.find(r=>r.steamid===$("#compareA").value),y=rows.find(r=>r.steamid===$("#compareB").value);if(!x||!y||x===y){$("#compareResult").textContent="Выбери двух разных игроков.";return}const metrics=[["Команда","team"],["Убийства","kills"],["Смерти","deaths"],["K/D","kd"],["Ассисты","assists"],["ADR","adr"],["KAST, %","kast"],["Рейтинг","rating"],["Урон гранатами","utility"],["Вклад по K+A*","points"]];$("#compareResult").innerHTML=(window.tactical?.versus(x,y)||"")+'<div class="table-wrap"><table><thead><tr><th>Метрика</th><th>'+esc(x.name)+'</th><th>'+esc(y.name)+'</th></tr></thead><tbody>'+metrics.map(([label,key])=>'<tr><td>'+label+'</td><td>'+esc(x[key]??"нет данных")+(key==="points"?"%":"")+'</td><td>'+esc(y[key]??"нет данных")+(key==="points"?"%":"")+'</td></tr>').join("")+'</tbody></table></div>'};$("#compareA").onchange=draw;$("#compareB").onchange=draw;draw()}
+ for(const team of ["A","B"]){
+  const group=rows.filter(r=>r.team===team);
+  const total=group.every(r=>Number.isFinite(r.kills)&&Number.isFinite(r.assists))
+    ?group.reduce((n,r)=>n+r.kills+r.assists,0):null;
+  for(const r of group)r.points=total?Number((100*(r.kills+r.assists)/total).toFixed(1)):null;
+ }
+ for(const input of [left,right]){
+  input.disabled=false;
+  input.replaceChildren(...rows.map(r=>new Option(r.name+" · "+r.team+" · "+r.id,r.id)));
+ }
+ left.value=(rows.find(r=>r.id===previous[0])||rows.find(r=>r.id===selected)||rows[0]).id;
+ right.value=(rows.find(r=>r.id===previous[1]&&r.id!==left.value)||rows.find(r=>r.id!==left.value)).id;
+ const draw=()=>{
+  const x=rows.find(r=>r.id===left.value),y=rows.find(r=>r.id===right.value);
+  if(!x||!y||x===y){result.textContent="Выбери двух разных игроков.";return}
+  result.innerHTML=window.tactical.versus(x,y);
+ };
+ left.onchange=right.onchange=draw;
+ draw();
+}
 function renderPageEmptyState(name){
  if(analysis)return;
+ if(name==="compare")return clearComparison("Открой матч для сравнения двух игроков.");
  const messages={
   tactical:["#roundStrip","Загрузи демку, выбери игрока и запусти анализ — здесь появится история раундов."],
   episodes:["#deathReviews","После анализа выбранного игрока здесь появятся ключевые эпизоды."],
@@ -1273,7 +1314,10 @@ function renderDeathReviews(){
   if(d.player!==selected||!d.alive||!["CT","T"].includes(d.side))continue;
   moments.push({round:d.round,tick:d.tick,category:10,title:d.side==="CT"?"Ситуация для ретейка":"Защита после установки",summary:"Плент "+(d.site||"—")+" · CT "+(d.ct??"—")+" / T "+(d.t??"—")+". Проверь доступную информацию и позиции союзников."});
  }
- const unique=new Map();for(const item of moments){const key=String(item.round)+":"+String(item.tick);if(!unique.has(key))unique.set(key,{...item,categories:[]});
+ const unique=new Map();for(const item of moments){
+ const rd=rounds.get(item.round);
+ if(!rd||!Number.isInteger(item.tick)||item.tick<rd.start_tick||item.tick>rd.end_tick)continue;
+ const key=String(item.round)+":"+String(item.tick);if(!unique.has(key))unique.set(key,{...item,categories:[]});
  if(item.category){
  const existing=unique.get(key);
  if((item.category===1||item.category===2)&&existing.title!==item.title){
@@ -1288,13 +1332,16 @@ function renderDeathReviews(){
  const rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
  const t=rd?.time_known!==false&&Number.isInteger(rd?.freeze_end_tick)&&rd.freeze_end_tick>rd.start_tick&&rd.freeze_end_tick<rd.end_tick&&rd.freeze_end_tick<=item.tick&&Number.isFinite(analysis.tick_rate)&&analysis.tick_rate>=1&&analysis.tick_rate<=1024?Math.floor((item.tick-rd.freeze_end_tick)/analysis.tick_rate):null;
  const label="Раунд "+item.round+" · "+(t==null?"время неизвестно":"+"+Math.floor(t/60)+":"+String(t%60).padStart(2,"0"))+" · "+(analysis.players?.[selected]?.name||selected)+" · "+item.title;
- return `<div class="evidence ti-moment" data-kind="${esc(item.title)}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><div class="moment-actions"><button class="btn" aria-label="Разобрать эпизод" data-review="${i}" data-label="${esc(label)}">Разобрать эпизод</button> <button class="secondary" data-review="${i}" data-round-review data-label="Раунд ${Number(item.round)} · локально">Разобрать раунд</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}" data-round="${esc(item.round)}">Смотреть в 3D</button></div><output aria-live="polite"></output><output class="round-answer" aria-live="polite"></output></div>`
+ return `<div class="evidence ti-moment" data-kind="${esc(item.title)}" data-round="${item.round}" data-tick="${item.tick}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><div class="moment-actions"><button class="btn" aria-label="Разобрать эпизод" data-review="${i}" data-label="${esc(label)}">Разобрать эпизод</button> <button class="secondary" data-review="${i}" data-round-review data-label="Раунд ${Number(item.round)} · локально">Разобрать раунд</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}" data-round="${esc(item.round)}">Смотреть в 3D</button></div><output aria-live="polite"></output><output class="round-answer" aria-live="polite"></output></div>`
  }).join("")||"Нет подтверждённых эпизодов.";
  window.tactical?.catalog(host);
  const owner=reviewKey();
  host.querySelectorAll("[data-review]").forEach(b=>b.onclick=()=>b.isConnected&&owner===reviewKey()&&reviewMoment(rows[b.dataset.review],b));
- host.querySelectorAll("[data-flat]").forEach(b=>b.onclick=()=>jump2D(rows[b.dataset.flat]));
- host.querySelectorAll("[data-key-moment-tick]").forEach(button=>button.addEventListener("click",()=>openRoundReplay(button.dataset.keyMomentTick,button.dataset.round)));
+ host.querySelectorAll("[data-flat]").forEach(b=>b.onclick=()=>{if(b.isConnected&&owner===reviewKey())jump2D(rows[b.dataset.flat],selected,true)});
+ host.querySelectorAll("[data-key-moment-tick]").forEach(button=>button.addEventListener("click",()=>{
+  if(button.isConnected&&owner===reviewKey())openRoundReplay(button.dataset.keyMomentTick,button.dataset.round,selected,
+   {round:button.dataset.round,tick:button.dataset.keyMomentTick});
+ }));
 }
 let replayMapRequest=0;
 async function loadReplayLayers(mapName){
