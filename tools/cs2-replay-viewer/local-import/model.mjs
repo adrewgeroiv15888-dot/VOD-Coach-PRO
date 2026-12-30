@@ -1,6 +1,6 @@
 // Stable local IDs across side switches. Refuse ambiguous rounds instead of
 // counting CT and T wins as if the players never swapped.
-export function indexReport(meta,buffer,pose){
+export function indexReport(meta,buffer,pose,gear){
   const view=new DataView(buffer);
   if(!view.byteLength || view.byteLength%20 || view.byteLength>16e6)throw Error();
   const rounds=meta.Rounds.map(r=>({...r,roster:new Map(),offsets:[]}));
@@ -36,7 +36,7 @@ export function indexReport(meta,buffer,pose){
       const id=view.getUint8(i+16);
       if(!result.has(id))result.set(id,[]);
       const off=i/20*8;
-      result.get(id).push({yaw:pose?.[off],pitch:pose?.[off+1],duck:!!(pose?.[off+5]&2),
+      result.get(id).push({gear:gear?.[i/20],yaw:pose?.[off],pitch:pose?.[off+1],duck:!!(pose?.[off+5]&2),
         eye:pose?.[off+5]&1?[pose[off+2],pose[off+3],pose[off+4]]:null,
         vx:pose?.[off+6],vy:pose?.[off+7],tick:view.getUint32(i,true),team:view.getUint8(i+17),
         isAlive:!!view.getUint8(i+18),x:view.getFloat32(i+4,true),y:view.getFloat32(i+8,true),z:view.getFloat32(i+12,true)});

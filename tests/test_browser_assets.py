@@ -49,3 +49,39 @@ def test_cache_package_limits(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         pack.export(root, "de_demo", out)
     assert list(tmp_path.iterdir()) == [root]
+
+
+def test_local_pov_current_revision_requires_complete_set(tmp_path):
+    fixture(tmp_path)
+    base = tmp_path / "3d_agents" / ("v4-" + "0"*20)
+    base.mkdir(parents=True)
+    (base / "ct.glb").touch()
+    target = base.parent / ("v4-" + "1"*20)
+    target.mkdir()
+    (base / "snip_awp.current").write_bytes(target.name.encode())
+    (target / "snip_awp.glb").touch()
+    (base / "arms.glb").touch()
+    motion = target / "snip_awp.v2.json"
+    motion.write_text(json.dumps({"model": "snip_awp", "names": ["wpn"],
+                                  "clips": {"idle": {"frames": [[0]*7]}, "draw": {}}}))
+    assert "snip_awp" not in pack.resolve(tmp_path, "de_demo")
+    (target / "arms.glb").touch()
+    files = pack.resolve(tmp_path, "de_demo")
+    assert files["snip_awp_arms"].parent == target
+    assert json.loads(next(pack.build(files["snip_awp_idle"], 4096))) == [["wpn"], [0]*7]
+    (base / "snip_awp.current").write_bytes(b"../escape")
+    with pytest.raises(ValueError):
+        pack.resolve(tmp_path, "de_demo")
+
+
+def test_side_markers_are_not_confused_with_their_own_revisions(tmp_path):
+    fixture(tmp_path)
+    base = tmp_path / "3d_agents" / ("v4-" + "0"*20)
+    base.mkdir(parents=True)
+    for k, side in enumerate(("ct", "t"), 1):
+        leaf = base.parent / ("v4-" + str(k)*20)
+        leaf.mkdir()
+        (leaf / (side+".glb")).touch()
+        (base / (side+".current")).write_bytes(leaf.name.encode())
+    files = pack.resolve(tmp_path, "de_demo")
+    assert files["ct"].parent != files["t"].parent

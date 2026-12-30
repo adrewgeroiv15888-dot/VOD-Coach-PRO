@@ -18,3 +18,23 @@ test('checksum and binary validation are independent',async()=>{
     await assert.rejects(validated(item),/целостность/);
   }
 });
+
+import {localGear} from '../local-import/local-gear.mjs';
+test('observed local weapon follows tick and slot despite per-tick Go order, never guesses',()=>{
+  const make=rows=>{
+    const b=new DataView(new ArrayBuffer(rows.length*20));
+    rows.forEach(([tick,id],i)=>{b.setUint32(20*i,tick,true);b.setUint8(20*i+16,id)});
+    return b.buffer;
+  };
+  const raw=make([[8,2],[8,1],[9,1]]),tags=Uint8Array.of(1,2,0);
+  assert.deepEqual([...localGear(raw,tags,make([[8,1],[8,2],[9,1]]))],[2,1,0]);
+  for(const rows of [[[8,1],[8,1],[9,1]],[[8,1],[8,2],[10,1]],[[8,1]]])
+    assert.equal(localGear(raw,tags,make(rows)),undefined);
+  assert.equal(localGear(raw,undefined,raw),undefined);
+});
+test('partial POV and incompatible idle pose are rejected',async()=>{
+  const bad=new Blob(['[["root"],[1,2]]']);
+  await assert.rejects(validated({role:'snip_awp_idle',blob:bad,sha:await digest(new Uint8Array(await bad.arrayBuffer()))}));
+  const row=role=>[role,48,'0'.repeat(64)];
+  await assert.rejects(plan(pack([row('map'),row('snip_awp')]),map));
+});

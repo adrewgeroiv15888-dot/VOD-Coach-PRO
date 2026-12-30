@@ -7,17 +7,20 @@ export async function plan(file,map){
   check(/^de_[a-z0-9_]{2,40}$/.test(map)&&file.size>4096&&file.size<=384*MiB);
   const text=decoder.decode(await file.slice(0,4096).arrayBuffer());
   const [version,name,parts]=JSON.parse(text);
-  check(version===1&&name===map&&Array.isArray(parts)&&parts.length<=3&&parts[0]?.[0]==='map');
+  check(version===1&&name===map&&Array.isArray(parts)&&parts.length<=9&&parts[0]?.[0]==='map');
   check(JSON.stringify([1,map,parts]).padEnd(4096)===text);
   let offset=4096;
   const seen=new Set(),result=[];
   for(const tuple of parts){
     const [role,size,sha]=tuple;
-    check(tuple.length===3&&['map','ct','t'].includes(role)&&!seen.has(role)&&
-      uint(size,(role==='map'?256:64)*MiB)&&size>32&&typeof sha==='string'&&/^[a-f0-9]{64}$/.test(sha));
+    check(tuple.length===3&&typeof role==='string'&&/^(map|ct|t|(?:snip_awp|pist_deagle)(?:_arms|_idle)?)$/.test(role)&&!seen.has(role)&&
+      uint(size,role.endsWith('_idle')?131072:(role==='map'?256:64)*MiB)&&size>32&&typeof sha==='string'&&/^[a-f0-9]{64}$/.test(sha));
     seen.add(role);
     result.push({role,sha,blob:file.slice(offset,offset+size)});
     offset+=size;
+  }
+  for(const name of ['snip_awp','pist_deagle']){
+    check(seen.has(name)===seen.has(name+'_idle')&&seen.has(name)===seen.has(name+'_arms'));
   }
   check(offset===file.size);
   return result;
@@ -27,6 +30,13 @@ export async function plan(file,map){
 export async function validated({role,sha,blob}){
   const bytes=new Uint8Array(await blob.arrayBuffer());
   check(await digest(bytes)===sha);
+  if(role.endsWith('_idle')){
+    const [names,frame]=JSON.parse(decoder.decode(bytes));
+    check(Array.isArray(names)&&names.length>0&&names.length<=512&&new Set(names).size===names.length&&
+      names.every(n=>typeof n==='string'&&n.length<=120)&&Array.isArray(frame)&&frame.length===7*names.length&&
+      frame.every(n=>Number.isFinite(n)&&Math.abs(n)<10000));
+    return {names,frame};
+  }
   const v=new DataView(bytes.buffer),u=i=>v.getUint32(i,true);
   check(u(0)===0x46546c67&&u(4)===2&&u(8)===bytes.length&&u(16)===0x4e4f534a);
   const end=20+u(12),base=end+8;
@@ -68,7 +78,7 @@ export async function validated({role,sha,blob}){
     check(w&&h&&w<=4096&&h<=4096);
     pixels+=w*h;
   }
-  check(pixels<=(agent?48:96)*MiB);
+  check(pixels<=(role==='pist_deagle'?56:agent?48:96)*MiB);
   const visited=new Set();
   let draws=0,vertices=0;
   function walk(id,depth){

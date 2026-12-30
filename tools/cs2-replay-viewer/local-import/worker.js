@@ -29,9 +29,9 @@ self.onmessage = async ({data:file}) => {
     if(!response.ok) return failed('runtime');
     const {instance}=await WebAssembly.instantiate(await response.arrayBuffer(),go.importObject);
     let report;
-    self.deliver=(meta,frames,clean)=>{
+    self.deliver=(meta,frames,clean,tags)=>{
       if(offset!==file.size) return failed('parse');
-      report={meta:JSON.parse(new TextDecoder().decode(meta)),frames:frames.buffer,clean};
+      report={meta:JSON.parse(new TextDecoder().decode(meta)),frames:frames.buffer,clean,tags};
     };
     go.exit=code=>{if(code) failed('parse')};
     await go.run(instance);
@@ -42,6 +42,7 @@ self.onmessage = async ({data:file}) => {
     try{
       const data=await LocalV2.replay(clean,frames.byteLength/20);
       if(data.archive.rounds!==meta.Rounds.length)throw Error();
+      data.gear=LocalV2.localGear(frames,report.tags,data.frames);
       postMessage({meta,memory,...data},[data.frames,data.pose.buffer]);
     }catch{
       // Never publish a partial archive or discard the usable Go report.

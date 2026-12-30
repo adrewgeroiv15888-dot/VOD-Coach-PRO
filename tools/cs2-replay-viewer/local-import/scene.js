@@ -22,6 +22,11 @@ export function diagram(canvas){
       for(const m of markers)m.visible=false;
       const view=level.show(pack,points,mode,angle,seconds,w/h);
       renderer.render(scene,view.camera);
+      if(view.overlay){
+        renderer.autoClear=false;
+        try{renderer.clearDepth();renderer.render(scene,view.overlay)}
+        finally{renderer.autoClear=true}
+      }
       return view.label;
     }
     const {left,right,top,bottom,low,high}=model;

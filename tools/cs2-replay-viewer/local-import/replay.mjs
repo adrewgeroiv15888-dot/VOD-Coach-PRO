@@ -76,3 +76,5 @@ export async function reopen(file,progress=()=>{}){
   });
   return {meta,frames,pose,reopened:await digest(index)};
 }
+
+export {localGear} from './local-gear.mjs';

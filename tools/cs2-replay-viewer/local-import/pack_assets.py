@@ -86,7 +86,14 @@ def resolve(data, name, map_key=None, agent_key=None):
     files = {"map": root / "maps" / (name + ".gltf")}
     agents = [d for d in candidates(data / "3d_agents", KEY)
               if any((d / f).exists() for f in ("ct.glb", "t.glb", "ct.current", "t.current"))]
+    # Published leaf revisions also contain ct.glb or t.glb. Prefer the
+    # primary folder carrying the current markers, not an arbitrary leaf.
+    if not agent_key:
+        primaries = [d for d in agents if any((d / f).exists() for f in ("ct.current", "t.current"))]
+        agents = primaries or agents
     cache = choose(agents, agent_key)
+    if agent_key and not cache:
+        raise ValueError("Не найден выбранный кэш агентов")
     if cache:
         for side in ("ct", "t"):
             directory = cache
@@ -98,6 +105,19 @@ def resolve(data, name, map_key=None, agent_key=None):
             model = directory / (side + ".glb")
             if model.exists():
                 files[side] = model
+        for gun in ("snip_awp", "pist_deagle"):
+            marker = cache / (gun + ".current")
+            folder = cache
+            if marker.exists():
+                k = read(marker, 32).decode("ascii")
+                require(re.fullmatch(KEY, k))
+                folder = cache.parent / k
+            parts = {gun: folder / (gun+".glb"), gun+"_arms": folder / "arms.glb",
+                     gun+"_idle": folder / (gun+".v2.json")}
+            if all(p.exists() for p in parts.values()):
+                files.update(parts)
+            else:
+                print(gun, "нет комплекта POV")
     return files
 
 
@@ -111,6 +131,16 @@ def align(data, pad=b"\0"):
 
 
 def build(path, limit):
+    if path.suffix == ".json":
+        motion = json.loads(read(path, 24*MIB))
+        require(path.name == motion["model"] + ".v2.json")
+        names = motion["names"]
+        frame = motion["clips"]["idle"]["frames"][0]
+        require(0 < len(names) <= 512 and len(frame) == len(names)*7)
+        data = json.dumps([names, frame], allow_nan=False).encode()
+        require(len(data) <= min(limit, 128*1024))
+        yield data
+        return
     if path.suffix == ".gltf":
         doc = json.loads(read(path, 8*MIB), object_hook=strip_extras)
         require(len(doc["buffers"]) == 1)

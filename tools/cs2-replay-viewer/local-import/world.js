@@ -3,6 +3,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {sourceToThree,sourceViewDirection} from '../src/lib/renderer/coordinates.ts';
 import {clipKey,movementClip} from '../src/lib/renderer/locomotion.ts';
+import {prepareMapDefaults} from '../src/lib/renderer/map-materials.ts';
 import {plan,validated} from './assets.mjs';
 
 function release(root){
@@ -18,15 +19,51 @@ function release(root){
   for(const t of textures){t.dispose();t.image?.close?.()}
 }
 
-export async function prepare(file,map,signal,progress){
+const weapons=['','snip_awp','pist_deagle'];
+function rig(items,name){
+  const arms=items.get(name+'_arms').scene,gun=items.get(name).scene;
+  const {names,frame}=items.get(name+'_idle');
+  const socket=arms.getObjectByName('wpn'),origin=gun.getObjectByName('weapon');
+  const bones=names.map(n=>arms.getObjectByName(n));
+  if(!socket||!origin||bones.some(b=>!b))return;
+  bones.forEach((b,i)=>{
+    b.position.fromArray(frame,i*7).multiplyScalar(.0254);
+    b.quaternion.fromArray(frame,i*7+3).normalize();
+  });
+  origin.position.setScalar(0);origin.quaternion.identity();
+  socket.add(gun);
+  const root=new Group();
+  root.add(arms);root.quaternion.set(-.5,.5,.5,.5);root.position.set(.022,-.014,0);
+  const hd=gun.children.some(node=>node.name.endsWith('body_hd'));
+  root.traverse(o=>{
+    o.layers.set(1);
+    if(o.isMesh){o.frustumCulled=false;if(hd&&o.name.endsWith('body_legacy'))o.visible=false}
+  });
+  return root;
+}
+
+export async function prepare(file,map,signal,progress,gear){
   const files=await plan(file,map);
-  const items=new Map(),status=[];
-  const dispose=()=>{for(const asset of items.values())release(asset.scene);items.clear()};
+  const items=new Map(),status=[],rigs=new Map();
+  let pixels=0;
+  function dispose(){
+    for(const [role,asset] of items){
+      if(!asset.scene||rigs.has(weapons.indexOf(role)))continue; // gun attached to arms
+      release(asset.scene);
+    }
+    rigs.clear();items.clear();
+  }
   try{
     for(const part of files){
       signal.throwIfAborted();
       progress('Проверка · '+part.role);
-      const {buffer,draws,materials}=await validated(part);
+      const contents=await validated(part);
+      const idx=weapons.findIndex(n=>n&&part.role.startsWith(n));
+      if(idx>0&&!gear?.has(idx))continue;
+      if(part.role.endsWith('_idle')){items.set(part.role,contents);continue}
+      const {buffer,draws,materials}=contents;
+      pixels+=contents.pixels;
+      if(pixels>192*1048576)throw Error('Лимит текстур');
       signal.throwIfAborted();
       const manager=new LoadingManager();
       let missing=false;
@@ -39,7 +76,9 @@ export async function prepare(file,map,signal,progress){
       const asset=await new GLTFLoader(manager).parseAsync(buffer,'');
       items.set(part.role,asset);
       if(missing)throw Error('Не удалось декодировать текстуры');
+      if(idx>0)continue;
       if(part.role==='map'){
+        if(prepareMapDefaults(asset.scene,asset.parser))status.push('Есть поверхности без материала');
         let colored=0;
         asset.scene.traverse(o=>{if(o.isMesh&&o.material?.map&&o.geometry.attributes.uv)colored++});
         status.push(map+' · текстура и UV у '+colored+' из '+draws+' примитивов · '+materials+' материалов');
@@ -56,12 +95,21 @@ export async function prepare(file,map,signal,progress){
     }
     signal.throwIfAborted();
     for(const side of ['ct','t'])if(!items.has(side))status.push(side.toUpperCase()+' · нет модели');
-    return {map,items,status:status.join(' · '),dispose};
+    if(!gear)status.push('ZQ2 без сведений об оружии · руки недоступны');
+    else for(const i of [1,2]){
+      if(!gear.has(i))continue;
+      const name=weapons[i],root=items.has(name)&&rig(items,name);
+      if(root)rigs.set(i,root);
+      status.push((i===1?'AWP':'Desert Eagle')+(root?' · поза покоя':' · нет совместимых рук'));
+    }
+    return {map,items,rigs,status:status.join(' · '),dispose};
   }catch(e){dispose();throw e}
 }
 
 export function world(scene){
   const group=new Group(),camera=new PerspectiveCamera(72,1,.04,1500);
+  const lens=new PerspectiveCamera(56,1,.001,10);
+  lens.layers.set(1);
   const sun=new DirectionalLight(0xffefd7,1.8);
   sun.position.set(45,90,25);
   const actors=new Map();
@@ -76,7 +124,9 @@ export function world(scene){
   function show(pack,points,mode,angle,seconds,aspect){
     if(assets!==pack){
       reset();assets=pack;
-      group.add(pack.items.get('map').scene,new HemisphereLight(0xe4eeff,0xaa9882,2),sun);
+      const ambient=new HemisphereLight(0xe4eeff,0xaa9882,2);
+      ambient.layers.enable(1);sun.layers.enable(1);
+      group.add(pack.items.get('map').scene,ambient,sun,...pack.rigs.values());
       scene.add(group);
     }
     camera.aspect=aspect;camera.updateProjectionMatrix();
@@ -131,7 +181,12 @@ export function world(scene){
       names.add(clip?(keyName.startsWith('run')?'бег':keyName.startsWith('idle')?'стойка':'движение'):'нет клипа');
     }
     const label=!focus?'Нет активной позиции · обзор':pov?'POV по данным глаз':mode==='pov'?'Нет позиции глаз · вид сзади':'Вид сзади';
-    return {camera,label:label+' · '+[...names].join(', ')+' · движение оценено по DEM'};
+    const hands=pov&&assets.rigs.has(focus.gear);
+    for(const [id,root] of assets.rigs)root.visible=hands&&id===focus.gear;
+    lens.aspect=aspect;
+    lens.fov=360/Math.PI*Math.atan(Math.tan(28*Math.PI/180)*Math.min(1,(16/9)/aspect));
+    lens.updateProjectionMatrix();
+    return {camera,overlay:hands?lens:null,label:label+(pov?(hands?(focus.gear===1?' · AWP':' · Desert Eagle')+' · статичная поза':' · без рук'):'')+' · '+[...names].join(', ')+' · движение оценено по DEM'};
   }
   return {show,reset};
 }

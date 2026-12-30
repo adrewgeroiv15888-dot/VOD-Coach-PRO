@@ -56,7 +56,7 @@ start.onclick=()=>{
     }
     if(data.code)return finish(task,errors[data.code]||errors.parse);
     try{
-      render(data.meta,data.frames,data.pose);
+      render(data.meta,data.frames,data.pose,data.gear);
       archive=data.archive;
       el('save').hidden=!archive;
       el('definitions').hidden=!!data.reopened;
@@ -80,7 +80,10 @@ function detach(){
   el('stage').classList.remove('radar');flat.hidden=!space.hidden;
 }
 function plan(){
-  return model?.pose?model.map+' · требуется карта, CT и T. Выберите один файл .zqa.':'Нет данных камеры для загрузки карты.';
+  if(!model?.pose)return 'Нет данных камеры для загрузки карты.';
+  const tags=['AWP','Desert Eagle'].filter((_,i)=>model.gear?.has(i+1));
+  return model.map+' · карта, CT и T'+(tags.length?' · руки для '+tags.join(', '):'')+
+    (model.gear?'':' · ZQ2 без данных об оружии')+'. Выберите один файл .zqa из pack_assets.py.';
 }
 el('removePack').onclick=()=>{detach();assetState.textContent=plan();draw()};
 el('pack').onchange=async e=>{
@@ -92,7 +95,7 @@ el('pack').onchange=async e=>{
   try{
     const next=await prepare(selected,model.map,controller.signal,msg=>{
       if(request===controller)assetState.textContent=msg;
-    });
+    },model.gear);
     if(request!==controller){next.dispose();return}
     scene?.reset();pack?.dispose();pack=next;
     assetState.textContent=pack.status;
@@ -103,9 +106,9 @@ el('pack').onchange=async e=>{
     if(request===controller){request=null;el('removePack').hidden=!pack}
   }
 };
-function render(meta,buffer,pose){
-  const next=indexReport(meta,buffer,pose);
-  next.map=meta.Map;next.pose=!!pose;
+function render(meta,buffer,pose,gear){
+  const next=indexReport(meta,buffer,pose,gear);
+  next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();model=next;rate=meta.Rate;assetState.textContent=plan();
   el('score').textContent=meta.Map+' · '+model.score+' · '+model.rounds.length+' раундов';
@@ -138,7 +141,7 @@ function draw(){
     if(!pair?.[0].isAlive)continue;
     const [a,b,t]=pair;
     const eye=a.eye&&a.eye.map((v,i)=>b.eye?v+(b.eye[i]-v)*t:v);
-    points.push({id,eye,yaw:lerpAngleDegrees(a.yaw,b.yaw,t),pitch:lerpAngleDegrees(a.pitch,b.pitch,t),
+    points.push({id,eye,gear:a.gear,yaw:lerpAngleDegrees(a.yaw,b.yaw,t),pitch:lerpAngleDegrees(a.pitch,b.pitch,t),
       duck:a.duck,vx:a.vx,vy:a.vy,team:a.team,selected:id===+who.value,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
   }
   el('notice').textContent=(points.some(p=>p.selected)?'':'Нет активной позиции выбранного игрока. ')+
