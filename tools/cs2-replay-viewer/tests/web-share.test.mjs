@@ -140,7 +140,10 @@ test('web entry is explicit, clears fragment and advances a single playback cloc
     dispose(){disposed++}
   }
   const doc={getElementById:el,hidden:false};
-  const context={window:{WebGL2RenderingContext:true,addEventListener:(k,fn)=>events[k]=fn},
+  // The VM executes the entry after imports. Model the regular (non-lattice) share build.
+  el('scene').parentElement={classList:{remove(){}}};
+  const context={pin:false,mountLattice(){assert.fail('regular viewer must not mount the pinned shell')},
+    window:{WebGL2RenderingContext:true,addEventListener:(k,fn)=>events[k]=fn},
     document:doc,location:{hash:'#'+token},history:{replaceState(){removed=true}},
     validate,Option:class{constructor(_,value){this.value=value}},ReplayScene:MockScene,ReplayClock,
     AbortController,AbortSignal,URL,Blob,fromBinary,ReplayDataSchema,checkScene(){},
