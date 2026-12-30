@@ -1,0 +1,44 @@
+// Stable local IDs across side switches. Refuse ambiguous rounds instead of
+// counting CT and T wins as if the players never swapped.
+export function indexReport(meta,buffer){
+  const view=new DataView(buffer);
+  if(!view.byteLength || view.byteLength%20 || view.byteLength>16e6)throw Error();
+  const rounds=meta.Rounds.map(r=>({...r,roster:new Map(),offsets:[]}));
+  let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+  for(let i=0;i<view.byteLength;i+=20){
+    const tick=view.getUint32(i,true),id=view.getUint8(i+16),team=view.getUint8(i+17);
+    if(!id || id>meta.Players.length || ![2,3].includes(team))continue;
+    const r=rounds.find(r=>tick>=r.Start && tick<=r.End);
+    if(!r)continue;
+    if(tick>=r.Live && !r.roster.has(id))r.roster.set(id,team);
+    r.offsets.push(i);
+    if(!view.getUint8(i+18))continue;
+    const x=view.getFloat32(i+4,true),y=view.getFloat32(i+8,true);
+    left=Math.min(x,left);right=Math.max(x,right);bottom=Math.min(y,bottom);top=Math.max(y,top);
+  }
+  if(!Number.isFinite(left))throw Error();
+  let first=0,second=0,known=true;
+  const teams=new Map();
+  for(const [index,r] of rounds.entries()){
+    const votes=new Set();
+    for(const [id,side] of r.roster)if(teams.has(id))votes.add(teams.get(id)===side);
+    if((index && votes.size!==1) || ![2,3].includes(r.Winner) || new Set(r.roster.values()).size!==2){
+      known=false;continue;
+    }
+    const same=!index||votes.has(true);
+    for(const [id,side] of r.roster)teams.set(id,same?side:5-side);
+    if((r.Winner===2)===same)first++;else second++;
+  }
+  function samples(round){
+    const result=new Map();
+    for(const i of round.offsets){
+      const id=view.getUint8(i+16);
+      if(!result.has(id))result.set(id,[]);
+      result.get(id).push({tick:view.getUint32(i,true),team:view.getUint8(i+17),
+        isAlive:!!view.getUint8(i+18),x:view.getFloat32(i+4,true),y:view.getFloat32(i+8,true),z:view.getFloat32(i+12,true)});
+    }
+    for(const list of result.values())list.sort((a,b)=>a.tick-b.tick);
+    return result;
+  }
+  return {rounds,teams,score:known?second+' : '+first:'—',samples,left,right,bottom,top};
+}

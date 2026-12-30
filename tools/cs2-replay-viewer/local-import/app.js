@@ -1,0 +1,105 @@
+import {indexReport} from './model.mjs';
+import {frameAt} from '../src/lib/replay/index.ts';
+
+const el=id=>document.getElementById(id);
+const file=el('file'),start=el('start'),stop=el('stop'),progress=el('progress');
+const rounds=el('round'),seek=el('seek'),play=el('play'),flat=document.querySelector('canvas');
+const ctx=flat.getContext('2d');
+const errors={size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
+  parse:'Не удалось разобрать запись. Проверьте целостность файла и доступную память.',
+  limit:'Превышен лимит распаковки, раундов или кадров.',incomplete:'Нет полного набора раундов и позиций.',
+  runtime:'Не удалось запустить WASM. Проверьте доступность файлов приложения.',
+  timeout:'Разбор остановлен через 10 минут.',cancel:'Разбор отменён.'};
+let job,animation,model,rate,current,samples;
+function pause(){
+  cancelAnimationFrame(animation);animation=0;play.textContent='Пуск';
+}
+function finish(task,message){
+  if(task!==job)return;
+  task.worker.terminate();clearTimeout(task.timer);job=null;
+  start.disabled=!file.files.length;stop.disabled=true;progress.hidden=true;
+  el('status').textContent=message;
+}
+stop.onclick=()=>{if(job)finish(job,errors.cancel)};
+file.onchange=()=>{
+  stop.onclick();pause();start.disabled=!file.files.length;
+  el('status').textContent=el('report').hidden?'Выберите «Разобрать».':'Отображается прежний отчёт до успешного разбора.';
+};
+start.onclick=()=>{
+  if(job||!file.files.length)return;
+  pause();
+  let worker;
+  try{worker=new Worker('./worker.js')}catch{el('status').textContent=errors.runtime;return}
+  const task=job={worker};
+  task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
+  start.disabled=true;stop.disabled=false;progress.hidden=false;progress.value=0;
+  el('status').textContent='Запуск локального парсера…';
+  worker.onerror=()=>finish(task,errors.parse);
+  worker.onmessage=({data})=>{
+    if(task!==job)return;
+    if(data.percent!=null){
+      progress.value=data.percent;
+      el('status').textContent='Прочитано '+data.percent+' % · разбор на процессоре устройства';
+      return;
+    }
+    if(data.code)return finish(task,errors[data.code]||errors.parse);
+    try{
+      render(data.meta,data.frames);
+      finish(task,'Готово · '+data.frames.byteLength/20+' записей позиций · '+Math.round((performance.now()-since)/1000)+' с');
+    }catch{finish(task,errors.incomplete)}
+  };
+  const since=performance.now();
+  worker.postMessage(file.files[0]);
+};
+function render(meta,buffer){
+  const next=indexReport(meta,buffer);
+  pause();model=next;rate=meta.Rate;
+  el('score').textContent=meta.Map+' · '+model.score+' · '+model.rounds.length+' раундов';
+  const body=document.querySelector('tbody');body.replaceChildren();
+  meta.Players.map((p,i)=>({...p,id:i+1,side:model.teams.get(i+1)}))
+    .sort((a,b)=>(b.side||0)-(a.side||0)||b.K-a.K).forEach(p=>{
+      const row=body.insertRow();row.className=p.side===2?'t':p.side===3?'ct':'';
+      const stats=p.Available?[p.K,p.D,p.A,p.ADR?.toFixed(1)??'—',(100*p.Contributed/p.Played).toFixed(1)+'%']:Array(5).fill('—');
+      for(const value of [p.id,p.Name,...stats])row.insertCell().textContent=value;
+    });
+  rounds.replaceChildren(...model.rounds.map((r,i)=>new Option('Раунд '+r.Number,i)));
+  el('report').hidden=false;rounds.onchange();
+}
+rounds.onchange=()=>{
+  pause();current=model.rounds[+rounds.value];samples=model.samples(current);
+  seek.min=current.Start;seek.max=current.End;seek.value=current.Live||current.Start;draw();
+};
+function draw(){
+  if(!current)return;
+  const tick=+seek.value;
+  el('time').textContent=(current.Live>0&&tick>=current.Live?'В игре +'+((tick-current.Live)/rate).toFixed(1)+' с':'От начала +'+((tick-current.Start)/rate).toFixed(1)+' с');
+  if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
+  if(flat.height!==flat.clientHeight)flat.height=flat.clientHeight;
+  ctx.clearRect(0,0,flat.width,flat.height);
+  const {left,right,top,bottom}=model;
+  const scale=Math.min((flat.width-50)/Math.max(1,right-left),(flat.height-50)/Math.max(1,top-bottom));
+  for(const [id,list] of samples){
+    const pair=frameAt(list,tick,rate,current.Start,current.End);
+    if(!pair?.[0].isAlive)continue;
+    const [a,b,t]=pair;
+    const x=flat.width/2+(a.x+(b.x-a.x)*t-(left+right)/2)*scale;
+    const y=flat.height/2-(a.y+(b.y-a.y)*t-(bottom+top)/2)*scale;
+    ctx.fillStyle=a.team===2?'#ffaa55':'#5eaaff';
+    ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#11151a';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(id,x,y+4);
+  }
+}
+seek.oninput=()=>{pause();draw()};
+play.onclick=()=>{
+  if(animation)return pause();
+  const start=performance.now(),anchor=+seek.value>=current.End?current.Start:+seek.value;
+  play.textContent='Пауза';
+  function step(now){
+    seek.value=anchor+Math.floor((now-start)*rate/1000);draw();
+    if(+seek.value>=current.End)return pause();
+    animation=requestAnimationFrame(step);
+  }
+  animation=requestAnimationFrame(step);
+};
+window.onresize=draw;
+window.onpagehide=()=>{pause();stop.onclick()};

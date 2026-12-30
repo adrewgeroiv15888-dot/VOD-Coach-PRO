@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"time"
@@ -287,7 +288,20 @@ func ParseFile(path string) (*ReplayData, error) {
 	}
 	defer f.Close()
 
-	p := demoinfocs.NewParser(f)
+	return parseReader(f, false)
+}
+
+// ParseBrowser keeps untrusted header ticks out of the parser queue allocation.
+func ParseBrowser(src io.Reader) (*ReplayData, error) {
+	return parseReader(src, true)
+}
+
+func parseReader(src io.Reader, bounded bool) (*ReplayData, error) {
+	config := demoinfocs.DefaultParserConfig
+	if bounded {
+		config.MsgQueueBufferSize = 0
+	}
+	p := demoinfocs.NewParserWithConfig(src, config)
 	defer p.Close()
 
 	recorder := &frameRecorder{
@@ -397,7 +411,13 @@ func ParseFile(path string) (*ReplayData, error) {
 	p.RegisterEventHandler(func(e events.PlayerHurt) {
 		recorder.recordPlayerHurt(e, p)
 	})
+	overLimit := false
 	p.RegisterEventHandler(func(e events.FrameDone) {
+		if bounded && (len(recorder.playerFrames) > 800000 || len(recorder.rounds) > 100 || p.CurrentFrame() > 750000) {
+			overLimit = true
+			p.Cancel()
+			return
+		}
 		recorder.recordFrameDone(p)
 	})
 
@@ -410,7 +430,11 @@ func ParseFile(path string) (*ReplayData, error) {
 		recorder.recordServerInfo(msg)
 	})
 
-	if err := p.ParseToEnd(); err != nil {
+	err := p.ParseToEnd()
+	if overLimit {
+		return nil, fmt.Errorf("browser limit")
+	}
+	if err != nil {
 		return nil, fmt.Errorf("parse error: %w", err)
 	}
 

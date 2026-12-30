@@ -1,0 +1,8 @@
+main{padding:0 3vw}#report{display:grid;grid-template-columns:minmax(430px,2fr) 3fr;gap:3vw}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{text-align:right;padding:6px;border-bottom:1px solid #343b45}
+td:nth-child(2){text-align:left;overflow-wrap:anywhere;max-width:180px}
+.ct{color:#74b8ff}.t{color:#ffb36b}
+canvas{height:clamp(280px,56vh,720px);background:#11151a;border-radius:12px}
+#seek{width:100%;margin:16px 0;accent-color:#ff782e}button:disabled{opacity:.5}
+@media(max-width:900px){#report{grid-template-columns:1fr}td,th{padding:3px}}

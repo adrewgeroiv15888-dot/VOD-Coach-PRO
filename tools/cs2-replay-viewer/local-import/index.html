@@ -1,0 +1,18 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Локальный разбор DEM</title>
+<link rel="stylesheet" href="review.css"><link rel="stylesheet" href="local.css">
+<header><strong>REPLAY / 2D</strong> <input aria-label="Выбрать DEM" type="file" id="file" accept=".dem,.dem.zst">
+<button id="start" disabled>Разобрать</button><button id="stop" disabled>Отменить</button>
+<progress id="progress" max="100" value="0" hidden></progress></header>
+<main><p id="status" role="status">Выберите локальный файл .dem или .dem.zst. Он останется в браузере.</p>
+<div id="report" hidden>
+<div><h2 id="score"></h2>
+<table><thead><tr><th>№</th><th>Игрок</th><th>K</th><th>D</th><th>A</th><th>ADR</th><th>KAST</th></tr></thead><tbody></tbody></table>
+<p>Команды по первой стороне CT / T. Статистика событий DEM. ADR — урон за сыгранный раунд. KAST — доля раундов с вкладом. Это не внешнее табло.</p></div>
+<div><div id="controls"><select id="round" aria-label="Раунд"></select><button id="play">Пуск</button>
+<output id="time"></output></div><input id="seek" type="range" aria-label="Позиция в раунде">
+<canvas aria-label="Схема позиций в координатах DEM"></canvas></div></div></main>
+<footer>Только на этом устройстве · до 512 МиБ на входе и 768 МиБ после распаковки · без голоса и отправки файлов · схема без текстур и разделения этажей</footer>
+<script type="module" src="app.js"></script></html>
