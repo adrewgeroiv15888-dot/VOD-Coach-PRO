@@ -1,3 +1,4 @@
+import {world} from './world.js';
 import {WebGLRenderer,Scene,OrthographicCamera,GridHelper,ConeGeometry,MeshBasicMaterial,Mesh} from 'three';
 
 // An original coordinate diagram, without invented map geometry or game assets.
@@ -10,10 +11,19 @@ export function diagram(canvas){
   const geometry=new ConeGeometry(1,2,12);
   const colors=[0xffaa55,0x5eaaff,0xffffff].map(color=>new MeshBasicMaterial({color}));
   const markers=[];
-  return (model,points,angle)=>{
+  const level=world(scene);
+  const draw=(model,points,angle,pack,mode,seconds)=>{
+
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     if(canvas.width!==w||canvas.height!==h)renderer.setSize(w,h,false);
+    grid.visible=!pack;
+    if(pack){
+      for(const m of markers)m.visible=false;
+      const view=level.show(pack,points,mode,angle,seconds,w/h);
+      renderer.render(scene,view.camera);
+      return view.label;
+    }
     const {left,right,top,bottom,low,high}=model;
     const size=Math.max(100,Math.hypot(right-left,top-bottom,high-low));
     const radius=size*.57;
@@ -34,4 +44,6 @@ export function diagram(canvas){
     });
     renderer.render(scene,camera);
   };
+  draw.reset=level.reset;
+  return draw;
 }

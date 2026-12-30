@@ -158,10 +158,10 @@ def export(data, name, output, map_key=None, agent_key=None):
     plain(output.parent, True)
     require(output.suffix == ".zqa" and not output.exists() and not output.is_relative_to(data))
     parts = []
-    with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
-        path = Path(tmp.name)
+    tmp = tempfile.NamedTemporaryFile(dir=output.parent, delete=False)
+    path = Path(tmp.name)
     try:
-        with path.open("r+b") as f:
+        with tmp as f:
             f.write(bytes(4096))
             for role, src in files.items():
                 start = f.tell()

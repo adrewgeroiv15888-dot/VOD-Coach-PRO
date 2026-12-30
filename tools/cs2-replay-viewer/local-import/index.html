@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src blob: data:; connect-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Локальный разбор DEM</title>
 <link rel="stylesheet" href="review.css"><link rel="stylesheet" href="local.css">
 <header><strong>REPLAY / 2D</strong> <input aria-label="Выбрать DEM или ZQ2" type="file" id="file" accept=".dem,.dem.zst,.zq2">
@@ -16,13 +16,19 @@
 <p>KAST — доля сыгранных раундов с убийством, ассистом, выживанием или разменом. Размен получают все жертвы из одной команды, за которых союзник ответил в течение 5,25 с. Каждый раунд учитывается один раз. Прочерк означает, что данных недостаточно. Данные FACEIT не загружались.</p></details>
 <button id="save" hidden>Сохранить v2 на устройство</button>
 <small id="archive"></small></div>
-<div><div id="controls"><select id="round" aria-label="Раунд"></select><button id="play">Пуск</button>
+<div><details id="resource"><summary>Локальные ресурсы 3D</summary>
+<label>Мой пакет из кэша CS2 <input id="pack" type="file" accept=".zqa"></label>
+<button id="removePack" hidden>Отключить</button>
+<p id="assetState" role="status"></p>
+<small>Только собственные пакеты. Сетка и освещение приблизительны. Стены могут перекрывать камеру. Без рук, оружия, звуков, дыма, огня и анимации смерти. Модели сторон типовые.</small></details>
+<div id="controls"><select id="round" aria-label="Раунд"></select><button id="play">Пуск</button>
 <select id="who" aria-label="Игрок"></select>
 <select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="2">2×</option></select>
+<select id="camera" hidden aria-label="Камера"><option value="follow">Сзади</option><option value="pov">POV</option></select>
 <button id="mode">3D</button>
 <output id="time"></output></div><input id="seek" type="range" aria-label="Позиция в раунде">
-<canvas aria-label="Схема позиций в координатах DEM"></canvas>
-<canvas id="space" hidden aria-label="Координатная схема 3D"></canvas>
+<div id="stage"><canvas aria-label="Схема позиций в координатах DEM"></canvas>
+<canvas id="space" hidden aria-label="Координатная схема 3D"></canvas></div>
 <label id="turn" hidden>Поворот <input type="range" id="orbit" min="-180" max="180" value="0"></label>
 <small id="notice"></small></div></div></main>
 <footer>Только на этом устройстве · до 512 МиБ на входе и 768 МиБ после распаковки · без голоса и отправки файлов · схема без текстур и разделения этажей</footer>

@@ -1,6 +1,7 @@
+import {prepare} from './world.js';
 import {diagram} from './scene.js';
 import {indexReport} from './model.mjs';
-import {frameAt} from '../src/lib/replay/index.ts';
+import {frameAt,lerpAngleDegrees} from '../src/lib/replay/index.ts';
 
 const el=id=>document.getElementById(id);
 const file=el('file'),start=el('start'),stop=el('stop'),progress=el('progress');
@@ -55,7 +56,7 @@ start.onclick=()=>{
     }
     if(data.code)return finish(task,errors[data.code]||errors.parse);
     try{
-      render(data.meta,data.frames);
+      render(data.meta,data.frames,data.pose);
       archive=data.archive;
       el('save').hidden=!archive;
       el('definitions').hidden=!!data.reopened;
@@ -70,9 +71,43 @@ start.onclick=()=>{
   const since=performance.now();
   worker.postMessage(file.files[0]);
 };
-function render(meta,buffer){
-  const next=indexReport(meta,buffer);
-  pause();model=next;rate=meta.Rate;
+let pack,request;
+const assetState=el('assetState'),camera=el('camera');
+function detach(){
+  request?.abort();request=null;
+  scene?.reset();pack?.dispose();pack=null;
+  camera.hidden=el('removePack').hidden=true;
+  el('stage').classList.remove('radar');flat.hidden=!space.hidden;
+}
+function plan(){
+  return model?.pose?model.map+' · требуется карта, CT и T. Выберите один файл .zqa.':'Нет данных камеры для загрузки карты.';
+}
+el('removePack').onclick=()=>{detach();assetState.textContent=plan();draw()};
+el('pack').onchange=async e=>{
+  const selected=e.target.files[0];e.target.value='';
+  if(!selected||!model?.pose||request)return;
+  pause();
+  const controller=request=new AbortController();
+  el('removePack').hidden=false;
+  try{
+    const next=await prepare(selected,model.map,controller.signal,msg=>{
+      if(request===controller)assetState.textContent=msg;
+    });
+    if(request!==controller){next.dispose();return}
+    scene?.reset();pack?.dispose();pack=next;
+    assetState.textContent=pack.status;
+    camera.hidden=false;draw();
+  }catch{
+    if(request===controller)assetState.textContent='Не удалось проверить ресурсы. Повторите с собственным пакетом '+model.map+'. '+(pack?.status||'Доступна схема.');
+  }finally{
+    if(request===controller){request=null;el('removePack').hidden=!pack}
+  }
+};
+function render(meta,buffer,pose){
+  const next=indexReport(meta,buffer,pose);
+  next.map=meta.Map;next.pose=!!pose;
+  detach();
+  pause();model=next;rate=meta.Rate;assetState.textContent=plan();
   el('score').textContent=meta.Map+' · '+model.score+' · '+model.rounds.length+' раундов';
   const body=document.querySelector('tbody');body.replaceChildren();
   meta.Players.map((p,i)=>({...p,id:i+1,side:model.teams.get(i+1)}))
@@ -102,12 +137,20 @@ function draw(){
     const pair=frameAt(list,tick,rate,current.Start,current.End);
     if(!pair?.[0].isAlive)continue;
     const [a,b,t]=pair;
-    points.push({id,team:a.team,selected:id===+who.value,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
+    const eye=a.eye&&a.eye.map((v,i)=>b.eye?v+(b.eye[i]-v)*t:v);
+    points.push({id,eye,yaw:lerpAngleDegrees(a.yaw,b.yaw,t),pitch:lerpAngleDegrees(a.pitch,b.pitch,t),
+      duck:a.duck,vx:a.vx,vy:a.vy,team:a.team,selected:id===+who.value,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
   }
   el('notice').textContent=(points.some(p=>p.selected)?'':'Нет активной позиции выбранного игрока. ')+
     (space.hidden?'Контуром выделен выбранный игрок.':'Белый маркер — выбранный игрок. Сетка координат не показывает геометрию карты.');
+  el('stage').classList.toggle('radar',!!pack&&!space.hidden);
+  flat.hidden=!space.hidden&&!pack;
   if(!space.hidden){
-    try{scene(model,points,+orbit.value*Math.PI/180);return}
+    try{
+      const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate);
+      if(!pack)return;
+      el('notice').textContent=label;
+    }
     catch{unavailable()}
   }
   if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
@@ -136,7 +179,7 @@ mode.onclick=()=>{
   flat.hidden=space.hidden;space.hidden=el('turn').hidden=!flat.hidden;
   mode.textContent=space.hidden?'3D':'2D';draw();
 };
-who.onchange=orbit.oninput=draw;
+camera.onchange=who.onchange=orbit.oninput=draw;
 speed.onchange=()=>{if(animation){pause();play.onclick()}};
 seek.oninput=()=>{pause();draw()};
 play.onclick=()=>{

@@ -9,3 +9,7 @@ canvas{height:clamp(280px,56vh,720px);background:#11151a;border-radius:12px}
 #controls select{max-width:170px}#controls button{min-width:72px}
 #archive{overflow-wrap:anywhere}#save{margin:8px 0}
 #orbit{vertical-align:middle}#notice{display:block;color:#ffbf81}
+#stage{position:relative}
+.radar canvas:first-child{position:absolute;top:8px;left:8px;width:clamp(150px,16vw,240px);height:clamp(150px,16vw,240px);z-index:1;opacity:.94}
+#resource{padding:8px;background:#171c23;border-radius:8px;margin-bottom:8px}
+#resource summary{cursor:pointer;color:#ffab67}#resource p{margin:5px 0}

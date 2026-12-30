@@ -9,16 +9,16 @@ export async function replay(clean,expected){
   const stats=inspect(manifest);
   const index=new TextEncoder().encode(JSON.stringify(manifest));
   if(index.length>98304||stats.frames!==expected)throw Error('index');
-  const {frames,events,hashes}=await decode(manifest,stats,i=>chunks[i]);
+  const {frames,events,hashes,pose}=await decode(manifest,stats,i=>chunks[i]);
   const blob=new Blob([index,...chunks],{type:'application/octet-stream'});
-  return {frames,archive:{blob,root:await digest(index),index:index.length,
+  return {frames,pose,archive:{blob,root:await digest(index),index:index.length,
     sha:await digest(new Uint8Array(await blob.arrayBuffer())),parts:chunks.length,
     rawRoot:await digest(new TextEncoder().encode(hashes.join(''))),...events,...stats}};
 }
 
 async function decode(manifest,stats,read){
   const frames=new ArrayBuffer(stats.frames*20),view=new DataView(frames);
-  const hashes=[];
+  const hashes=[],pose=new Float32Array(stats.frames*8);
   let at=0,events,meta;
   for(let i=0;i<manifest.parts.length;i++){
     const raw=await verifyPart(manifest,i,await read(i));
@@ -37,11 +37,16 @@ async function decode(manifest,stats,read){
       view.setUint32(at,f.tick,true);
       view.setFloat32(at+4,f.x,true);view.setFloat32(at+8,f.y,true);view.setFloat32(at+12,f.z,true);
       view.setUint8(at+16,Number(f.steamId));view.setUint8(at+17,f.team);view.setUint8(at+18,+f.isAlive);
+      const off=at/20*8;
+      pose[off]=f.yaw;pose[off+1]=f.pitch;
+      pose[off+2]=f.eyeX;pose[off+3]=f.eyeY;pose[off+4]=f.eyeZ;
+      pose[off+5]=+f.hasEyePosition+2*Number(f.isDucking);
+      pose[off+6]=f.velocityX;pose[off+7]=f.velocityY;
       at+=20;
     }
   }
   if(at!==frames.byteLength)throw Error('frames');
-  return {meta,frames,events,hashes};
+  return {meta,frames,events,hashes,pose};
 }
 
 // Canonical v2 has one JSON object with flat ASCII strings and nested arrays.
@@ -63,11 +68,11 @@ export async function reopen(file,progress=()=>{}){
   if(JSON.stringify({v:m.v,meta:m.meta,parts:m.parts})!==text)throw Error('canonical');
   const stats=inspect(m);
   if(stats.frames>800000||offset+stats.bytes!==file.size)throw Error('size');
-  const {meta,frames}=await decode(m,stats,async i=>{
+  const {meta,frames,pose}=await decode(m,stats,async i=>{
     const bytes=await slice(offset,m.parts[i][1]);
     offset+=bytes.length;
     progress(Math.floor(100*i/m.parts.length));
     return bytes;
   });
-  return {meta,frames,reopened:await digest(index)};
+  return {meta,frames,pose,reopened:await digest(index)};
 }

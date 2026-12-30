@@ -5,7 +5,7 @@ self.onmessage = async ({data:file}) => {
   if(/\.zq2$/i.test(file.name)){
     try{
       const data=await LocalV2.reopen(file,percent=>postMessage({percent}));
-      postMessage(data,[data.frames]);
+      postMessage(data,[data.frames,data.pose.buffer]);
     }catch{postMessage({code:'archive'})}
     return;
   }
@@ -42,7 +42,7 @@ self.onmessage = async ({data:file}) => {
     try{
       const data=await LocalV2.replay(clean,frames.byteLength/20);
       if(data.archive.rounds!==meta.Rounds.length)throw Error();
-      postMessage({meta,memory,...data},[data.frames]);
+      postMessage({meta,memory,...data},[data.frames,data.pose.buffer]);
     }catch{
       // Never publish a partial archive or discard the usable Go report.
       postMessage({meta,memory,frames},[frames]);

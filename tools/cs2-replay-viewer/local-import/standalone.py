@@ -38,7 +38,8 @@ style = text("review.css") + "\n" + text("local.css")
 assert "</script" not in script.lower() and "</style" not in style.lower()
 doc = text("index.html")
 doc = doc.replace("script-src 'self'","script-src "+digest(script)).replace(
-    "worker-src 'self'; style-src 'self'", "worker-src blob:; connect-src 'none'; style-src "+digest(style))
+    "style-src 'self'", "style-src "+digest(style))
+doc = doc.replace("worker-src 'self'", "worker-src blob:").replace("connect-src 'self' blob:", "connect-src blob:")
 doc = doc[:doc.index('<link')] + '<style>' + style + '</style>\n' + doc[doc.index('<header>'):]
 notices = html.escape(text('Go-LICENSE.txt') + '\n' + text('licenses.txt'))
 doc = doc[:doc.index('<script')] + '<template><pre>'+ notices +'</pre></template><script type="module">' + script + '</script></html>'
