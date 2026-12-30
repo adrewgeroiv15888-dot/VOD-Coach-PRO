@@ -40,7 +40,7 @@ export function utilityView(player,model,source){
         text=damage.get(e.Kind)+' · '+target+' · '+(measured?'−'+e.HP:'—')+' HP';
       }else return null;
     }
-    items.push({index,tick:e.Tick,text});
+    items.push({index,tick:e.Tick,text,isThrow:throws.has(e.Kind)});
   }
   const checked=(n,v)=>count(n)&&n===v?n:'—';
   const total=checked(thrown,totals.Throws);

@@ -72,7 +72,7 @@ main{padding:0 2vw}
 #individual p{margin:8px 0}
 #individual>small{display:block;color:#ffaa55}
 @media(max-width:480px){#roundStats,#metrics{grid-template-columns:repeat(3,1fr)}}
-.view-switch{grid-template-columns:1.2fr 1.5fr .9fr .9fr;font-size:13px}
+.view-switch{grid-template-columns:1.15fr 1.35fr .85fr .85fr .85fr;font-size:13px}
 .view-switch button{font-size:inherit}
 #weaponPanel table{margin:9px 0;font-variant-numeric:tabular-nums}
 #weaponPanel :is(th,td):first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;max-width:145px;color:#ffaa55}
@@ -93,3 +93,17 @@ main{padding:0 2vw}
 #utilityEvents{position:relative}
 #utilityEvents button{font-size:12px}
 @media(max-width:540px){.view-switch,#utilityMetrics{grid-template-columns:1fr 1fr}}
+.view-switch button{overflow-wrap:anywhere;line-height:1.2}
+#tacticSides{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:9px 0}
+#tacticSides div{background:#171c23;padding:9px;border-radius:8px;font-size:12px}
+#tacticSides strong{display:block;font-size:15px;margin-bottom:4px}
+#tacticRound,#tacticList b{color:#ffaa55;font-variant-numeric:tabular-nums}
+#tacticList{max-height:32vh;overflow:auto;position:relative}
+#tacticList section{padding:8px;border-left:3px solid #283240;display:grid;gap:5px;margin-bottom:6px}
+#tacticList .current{border-color:#ff782e;background:#171c23}
+#tacticList button{font-size:12px;white-space:normal;overflow-wrap:anywhere;text-align:left;color:#edf2fa;background:#202630;padding:7px 10px}
+#tacticList button:hover{background:#303845}
+#tacticList small{display:block;color:#9ecaff}
+#tacticList .personal small{color:#ffaa55}
+#tacticLimits,#tacticNote{display:block;color:#abb8ca;margin:7px 0}
+#tacticLimits[hidden]{display:none}

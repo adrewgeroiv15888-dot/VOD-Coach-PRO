@@ -1,3 +1,4 @@
+import {mountTactics} from './tactics.mjs';
 import {mountUtility} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
@@ -126,11 +127,13 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const weapons=mountWeapons(data,model,meta.Weapons,who,rounds,(index,tick)=>{
     rounds.value=String(index);openRound(tick);
   });
-  const utility=mountUtility(data,model,meta.Utility,who,rounds,(index,tick)=>{
+  const jump2D=(index,tick)=>{
     if(!space.hidden)mode.click();
     rounds.value=String(index);openRound(tick);
-  });
-  updateOverview=()=>{summary();player();weapons();utility()};
+  };
+  const utility=mountUtility(data,model,meta.Utility,who,rounds,jump2D);
+  const tactics=mountTactics(data,model,meta,who,rounds,jump2D);
+  updateOverview=()=>{summary();player();weapons();utility();tactics()};
   el('report').hidden=false;rounds.onchange();
 }
 rounds.onchange=()=>openRound();

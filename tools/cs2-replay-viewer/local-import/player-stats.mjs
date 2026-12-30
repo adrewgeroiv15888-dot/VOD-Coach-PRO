@@ -39,7 +39,7 @@ export function playerRounds(player,rounds,events){
 
 export function mountPlayerStats(data,model,events,who,round){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id);
-  const tabs=[el('showOverview'),el('showStats'),el('showWeapons'),el('showUtility')];
+  const tabs=[el('showOverview'),el('showStats'),el('showWeapons'),el('showUtility'),el('showTactics')];
   const switchView=current=>{
     for(const tab of tabs){
       el(tab.getAttribute('aria-controls')).hidden=tab!==current;

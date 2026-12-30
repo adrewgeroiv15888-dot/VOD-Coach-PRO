@@ -4,13 +4,19 @@ const label=s=>typeof s==='string'&&s.length<=80&&s.trim()||'—';
 
 // Only direct Go evidence can supply a weapon. Never infer it from equipment
 // in adjacent frames, or attribute a killer's weapon to the assistant.
-export function weaponView(player,model,source){
+export function weaponEvents(model,source){
   if(!model.direct||!Array.isArray(source?.Events)||source.Events.length>8192)return null;
   const events=[];
   for(const e of source.Events){
     if(!Number.isSafeInteger(e?.Tick)||typeof e.HS!=='boolean'||typeof e.Flash!=='boolean')return null;
     events.push({tick:e.Tick,by:e.By,victim:e.Victim,assist:e.Assist,weapon:label(e.Weapon),hs:e.HS,flash:e.Flash});
   }
+  return events;
+}
+
+export function weaponView(player,model,source){
+  const events=weaponEvents(model,source);
+  if(!events)return null;
   const split=playerRounds(player,model.rounds,events);
   if(!split)return null;
   const id=player.id,items=[],groups=new Map();

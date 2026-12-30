@@ -17,13 +17,21 @@
 <button id="showOverview" aria-controls="teamTable">Обзор матча</button>
 <button id="showStats" aria-controls="individual">Статистика игрока</button>
 <button id="showWeapons" aria-controls="weaponPanel">Оружие</button>
-<button id="showUtility" aria-controls="utilityPanel">Гранаты</button></div>
+<button id="showUtility" aria-controls="utilityPanel">Гранаты</button>
+<button id="showTactics" aria-controls="tacticPanel">Тактика</button></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div></div>
 <div id="individual" hidden>
 <div id="metrics"></div>
 <p id="participation"></p>
 <small>ADR по событиям до исхода раунда. Табло может включать более поздний урон.</small>
 <p id="splitNote"></p><div id="bySide"></div><div id="roundStats"></div>
+</div>
+<div id="tacticPanel" hidden>
+<div id="tacticSides"></div>
+<div id="tacticRound"></div>
+<p id="tacticNote"></p>
+<div id="tacticList"></div>
+<small id="tacticLimits">Первая дуэль — все фраги соперников на первом тике с такими фрагами. Размен — ответ за союзника в следующие 5,25 с. В записи есть время после исхода. Причины решений и возможность размена неизвестны.</small>
 </div>
 <div id="utilityPanel" hidden>
 <div id="utilityMetrics"></div><div id="utilityTeam"></div><div id="utilityGroups"></div>

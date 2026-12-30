@@ -106,6 +106,16 @@ try {
    assert.equal(await p.isVisible('#space'),false);
    await p.locator('#outcomes button').nth(7).click();
  }
+ await p.click('#showTactics');
+ const opening=p.locator('#tacticList button').first();
+ if(await opening.count()){
+   const tick=Number(await opening.getAttribute('data-tick'));
+   await opening.click();
+   assert.equal(+await p.inputValue('#seek'),tick);
+   assert.equal(await p.inputValue('#who'),selected);
+   assert.equal(await p.isVisible('#space'),false);
+   await p.locator('#outcomes button').nth(7).click();
+ }
  await p.click('#showOverview');
  await p.click('#play');await p.waitForTimeout(300);await p.click('#play');
  assert.ok(+await p.inputValue('#seek')>native.Rounds[7].Live);
