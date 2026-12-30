@@ -1,0 +1,71 @@
+// Go projection only. A reopened ZQ2 has no per-player statistical evidence.
+const count=n=>Number.isSafeInteger(n)&&n>=0;
+export function validateOverview(meta){
+  if(!count(meta?.Rate)||!meta.Rate||!Array.isArray(meta.Players)||!meta.Players.length||
+     meta.Players.length>64||!Array.isArray(meta.Rounds)||!meta.Rounds.length||meta.Rounds.length>100)
+    throw Error('incomplete');
+  for(const p of meta.Players)if(!p||(p.Name!=null&&typeof p.Name!=='string'))throw Error('player');
+  let end=-1,number=0;
+  for(const r of meta.Rounds){
+    if(!count(r?.Number)||r.Number<=number||!count(r.Start)||r.Start<end||
+       !count(r.End)||r.End<=r.Start||r.End>0xffffffff||
+       (r.Live!=null&&r.Live!==0&&(!count(r.Live)||r.Live<r.Start||r.Live>r.End)))throw Error('round');
+    end=r.End;number=r.Number;
+  }
+}
+
+export function overview(meta,model){
+  const players=meta.Players.map((p,i)=>{
+    const id=i+1,available=model.direct&&p.Available===true&&count(p.Played)&&
+      p.Played>0&&p.Played<=meta.Rounds.length;
+    const stats=[p.K,p.D,p.A].map(n=>available&&count(n)?n:'—');
+    stats.push(available&&Number.isFinite(p.ADR)&&p.ADR>=0?p.ADR.toFixed(1):'—');
+    stats.push(available&&count(p.Contributed)&&p.Contributed<=p.Played?
+      (100*p.Contributed/p.Played).toFixed(1)+'%':'—');
+    return {id,name:p.Name?.trim()||'№'+id,side:model.teams.get(id),stats,
+      played:available?p.Played:null,contributed:p.Contributed};
+  });
+  const rounds=model.rounds.map(r=>({number:r.Number,winner:r.Winner===3?'CT':r.Winner===2?'T':'—'}));
+  return {players,rounds,score:model.score,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};
+}
+
+export function mountOverview(data,who,round){
+  const doc=who.ownerDocument,el=id=>doc.getElementById(id),body=el('standings');
+  el('score').textContent=data.map+' · '+data.score+' · Раундов: '+data.rounds.length;
+  who.replaceChildren(...data.players.map(p=>new doc.defaultView.Option(p.id+' · '+p.name,p.id)));
+  round.replaceChildren(...data.rounds.map((r,i)=>new doc.defaultView.Option('Раунд '+r.number,i)));
+  const buttons=data.rounds.map(({number,winner},i)=>{
+    const b=doc.createElement('button');
+    b.className=winner==='—'?'':winner.toLowerCase();
+    b.textContent=number;
+    const label=doc.createElement('small');label.textContent=winner;b.append(label);
+    b.title='Раунд '+number+' · '+(winner==='—'?'Исход неизвестен':'Победа '+winner);
+    b.setAttribute('aria-label',b.title);
+    b.onclick=()=>{round.value=String(i);round.onchange()};
+    return b;
+  });
+  el('outcomes').replaceChildren(...buttons);
+  body.replaceChildren();
+  const rows=new Map();
+  for(const p of [...data.players].sort((a,b)=>(b.side||0)-(a.side||0)||
+    (Number(b.stats[0])||0)-(Number(a.stats[0])||0))){
+    const row=body.insertRow();rows.set(p.id,row);
+    row.className=p.side===2?'t':p.side===3?'ct':'';
+    const side=p.side===3?'CT':p.side===2?'T':'—';
+    row.insertCell().textContent=side+' · '+p.id;
+    const button=doc.createElement('button');button.textContent=p.name;
+    button.title='№'+p.id+' · '+p.name;
+    button.onclick=()=>{who.value=String(p.id);who.onchange()};
+    row.insertCell().append(button);
+    for(const value of p.stats)row.insertCell().textContent=value;
+    if(p.stats[3]!=='—')row.cells[5].title='Потеря здоровья до исхода · сыграно раундов: '+p.played;
+    if(p.stats[4]!=='—')row.cells[6].title='Раундов с вкладом: '+p.contributed+' из '+p.played;
+  }
+  return ()=>{
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===+round.value)));
+    for(const [id,row] of rows)row.querySelector('button').setAttribute('aria-pressed',String(id===+who.value));
+    const p=data.players[+who.value-1];
+    el('focusName').textContent=p.name;
+    el('focusStats').textContent='K / D / A   '+p.stats.slice(0,3).join(' / ')+'    ·    ADR '+p.stats[3]+'    ·    KAST '+p.stats[4];
+  };
+}

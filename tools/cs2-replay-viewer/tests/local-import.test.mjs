@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {overview,validateOverview,mountOverview} from '../local-import/overview.mjs';
 import {indexReport} from '../local-import/model.mjs';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -94,21 +95,50 @@ test('local v2 validates every window, rejects private fields, count mismatch an
 
 test('browser report distinguishes event ratios from external and missing data',()=>{
   const read=name=>readFileSync(new URL('../local-import/'+name,import.meta.url),'utf8');
-  const app=read('app.js'),html=read('index.html');
+  const html=read('index.html');
   assert.match(html,/Табло CS2 и FACEIT могут отличаться/);
   assert.match(html,/5,25 с/);
   assert.doesNotMatch(html,/round_end|dmg_health|HealthDamageTaken/);
+  const meta={Players:[{Name:'A',K:21,D:14,A:2,ADR:2043/22,Played:22,Contributed:15,Available:true},
+                       {Name:'B',Available:false}],Rounds:Array(22).fill({})};
+  const model={direct:true,teams:new Map(),rounds:meta.Rounds};
   const rows=[];
   const body={replaceChildren(){},insertRow(){
-    const row={cells:[],insertCell(){const cell={};this.cells.push(cell);return cell}};
+    const row={cells:[],insertCell(){const cell={append(){}};this.cells.push(cell);return cell}};
     rows.push(row);return row;
   }};
-  runInNewContext(app.slice(app.indexOf("  const body=document.querySelector('tbody')"),app.indexOf('  who.replaceChildren')),{
-    document:{querySelector:()=>body},model:{teams:new Map()},
-    meta:{Players:[{Name:'A',K:21,D:14,A:2,ADR:2043/22,Played:22,Contributed:15,Available:true},
-                   {Name:'B',Available:false}]}
-  });
+  const select={replaceChildren(){},ownerDocument:{defaultView:{Option:class{}},
+    getElementById:id=>id==='standings'?body:{replaceChildren(){}},
+    createElement:()=>({append(){},setAttribute(){}})}};
+  mountOverview(overview(meta,model),select,select);
   assert.deepEqual(rows[0].cells.slice(2).map(c=>c.textContent),[21,14,2,'92.9','68.2%']);
   assert.match(rows[0].cells[6].title,/15 из 22/);
   assert.ok(rows[1].cells.slice(2).every(c=>c.textContent==='—'));
+});
+
+test('overview keeps valid zeroes and withholds unsupported ratios, copy stats and winners',()=>{
+  const p={Name:'',K:0,D:-1,A:null,ADR:NaN,Available:true,Played:1,Contributed:2};
+  const meta={Players:[p],Rounds:[{Winner:0},{Winner:3},{Winner:2}]};
+  const model={teams:new Map(),rounds:meta.Rounds,direct:true,score:'—'};
+  const data=overview(meta,model);
+  assert.deepEqual(data.players[0].stats,[0,'—','—','—','—']);
+  assert.equal(data.players[0].name,'№1');
+  assert.deepEqual(data.rounds.map(r=>r.winner),['—','CT','T']);
+  assert.equal(data.score,'—');
+  Object.assign(p,{ADR:0,Contributed:0});
+  assert.deepEqual(overview(meta,model).players[0].stats.slice(3),['0.0','0.0%']);
+  assert.ok(overview(meta,{...model,direct:false}).players[0].stats.every(v=>v==='—'));
+  for(const Played of [0,undefined,1.5,4]){
+    p.Played=Played;
+    assert.ok(overview(meta,model).players[0].stats.every(v=>v==='—'));
+  }
+});
+
+test('malformed overview cannot replace the previous report',()=>{
+  const round={Number:1,Start:10,Live:15,End:20};
+  const meta={Rate:64,Players:[{Name:'A'}],Rounds:[round]};
+  validateOverview(meta);
+  for(const bad of [{Rate:0},{Rate:'64'},{Players:[]},{Players:[{Name:{}}]},{Rounds:[]},
+    {Rounds:[round,round]},{Rounds:[{...round,Live:21}]},{Rounds:[{...round,End:9}]}])
+    assert.throws(()=>validateOverview({...meta,...bad}));
 });

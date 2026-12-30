@@ -64,7 +64,15 @@ try {
  assert.ok(JSON.stringify(native)===JSON.stringify(result.meta),'metadata differs');
  assert.equal(await p.locator('tbody tr').count(),native.Players.length);
  console.log('WASM bytes',result.memory,'rows',native.Players.length,'rounds',native.Rounds.length,await p.innerText('#score'));
- await p.selectOption('#round','7');
+ assert.equal(await p.locator('#outcomes button').count(),native.Rounds.length);
+ await p.locator('#standings button').nth(1).click();
+ const selected=await p.inputValue('#who');
+ assert.ok(await p.evaluate(()=>document.querySelector('#focusName').textContent===
+   document.querySelector('#standings [aria-pressed=true]').textContent));
+ await p.locator('#outcomes button').nth(7).click();
+ assert.equal(await p.inputValue('#round'),'7');
+ assert.equal(await p.inputValue('#who'),selected);
+ assert.equal(+await p.inputValue('#seek'),native.Rounds[7].Live||native.Rounds[7].Start);
  await p.click('#play');await p.waitForTimeout(300);await p.click('#play');
  assert.ok(+await p.inputValue('#seek')>native.Rounds[7].Live);
  assert.ok(await p.evaluate(()=>{const c=document.querySelector('canvas');return c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x)}));

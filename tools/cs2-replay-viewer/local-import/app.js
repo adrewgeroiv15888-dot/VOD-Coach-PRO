@@ -1,3 +1,4 @@
+import {validateOverview,overview,mountOverview} from './overview.mjs';
 import {roundHud,paintHud} from './hud.mjs';
 import {advance} from './frame-work.mjs';
 import {prepare} from './world.js';
@@ -108,30 +109,19 @@ el('pack').onchange=async e=>{
     if(request===controller){request=null;el('removePack').hidden=!pack}
   }
 };
+let updateOverview;
 function render(meta,buffer,pose,gear,hud,reopened){
+  validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear);
   next.hud=roundHud(next.rounds,meta.Players,hud,meta.Rate);next.direct=!reopened;
   next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();model=next;rate=meta.Rate;assetState.textContent=plan();
-  el('score').textContent=meta.Map+' · '+model.score+' · '+model.rounds.length+' раундов';
-  const body=document.querySelector('tbody');body.replaceChildren();
-  meta.Players.map((p,i)=>({...p,id:i+1,side:model.teams.get(i+1)}))
-    .sort((a,b)=>(b.side||0)-(a.side||0)||b.K-a.K).forEach(p=>{
-      const row=body.insertRow();row.className=p.side===2?'t':p.side===3?'ct':'';
-      const stats=p.Available?[p.K,p.D,p.A,p.ADR?.toFixed(1)??'—',(100*p.Contributed/p.Played).toFixed(1)+'%']:Array(5).fill('—');
-      for(const value of [p.id,p.Name,...stats])row.insertCell().textContent=value;
-      if(p.Available){
-        if(p.ADR!=null)row.cells[5].title="Потеря здоровья до исхода · сыграно раундов: "+p.Played;
-        row.cells[6].title="Раундов с вкладом: "+p.Contributed+" из "+p.Played;
-      }
-    });
-  who.replaceChildren(...meta.Players.map((p,i)=>new Option((i+1)+' · '+p.Name,i+1)));
-  rounds.replaceChildren(...model.rounds.map((r,i)=>new Option('Раунд '+r.Number,i)));
+  updateOverview=mountOverview(overview(meta,model),who,rounds);
   el('report').hidden=false;rounds.onchange();
 }
 rounds.onchange=()=>{
-  pause();current=model.rounds[+rounds.value];samples=model.samples(current);
+  pause();updateOverview();current=model.rounds[+rounds.value];samples=model.samples(current);
   seek.min=current.Start;seek.max=current.End;seek.value=current.Live||current.Start;draw();
 };
 function draw(){
@@ -186,7 +176,8 @@ mode.onclick=()=>{
   flat.hidden=space.hidden;space.hidden=el('turn').hidden=!flat.hidden;
   mode.textContent=space.hidden?'3D':'2D';draw();
 };
-camera.onchange=who.onchange=orbit.oninput=draw;
+camera.onchange=orbit.oninput=draw;
+who.onchange=()=>{updateOverview?.();draw()};
 speed.onchange=()=>{if(animation){pause();play.onclick()}};
 seek.oninput=()=>{pause();draw()};
 play.onclick=()=>{

@@ -22,3 +22,35 @@ canvas{height:clamp(280px,56vh,720px);background:#11151a;border-radius:12px}
 #feed bdi,#selectedHud{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #selectedHud{bottom:8px;max-width:55%}
 #time{flex-basis:100%;text-align:center;font-weight:600;color:#ffaa55;font-variant-numeric:tabular-nums}
+header{padding:8px 2vw;border-bottom:1px solid #283241}
+.brand{width:126px;height:auto}
+header strong,.overview>div:first-child>small:first-child{font-size:11px;letter-spacing:.14em;color:#ffaa55;font-weight:750}
+main{padding:0 2vw}
+#status{font-size:13px;margin:9px 0}
+#report{gap:14px;grid-template-columns:minmax(440px,2fr) minmax(0,3fr)}
+#report>div,.overview>div{min-width:0}
+.overview,.board{background:#11151a;border:1px solid #2a3340;border-radius:12px;padding:14px}
+.overview{grid-column:1/-1;display:grid;grid-template-columns:minmax(280px,1fr) 3fr;gap:18px;align-items:center}
+#score{margin:2px 0;font-size:19px;overflow-wrap:anywhere}
+#outcomes{display:grid;grid-template-columns:repeat(auto-fit,minmax(34px,1fr));gap:4px;margin-top:5px}
+#outcomes button{padding:3px 0;background:#202630;min-width:0;max-width:74px;font-size:13px}
+#outcomes button:not(.t,.ct){color:#abb8ca}
+#outcomes small{display:block;font-size:10px;color:inherit}
+#outcomes button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #ff782e}
+#outcomes button:hover,#standings button:hover{background:#343e4c}
+.focus{background:#171c23;border-left:3px solid #ff782e;padding:8px 12px;overflow-wrap:anywhere}
+#focusStats{font-size:13px;color:#ffaa55;white-space:pre-wrap;font-variant-numeric:tabular-nums}
+.board{align-self:start;font-size:13px}
+.board th:nth-child(2){text-align:left}
+.board th{font-size:11px;color:#abb8ca}
+.board td{padding:5px}
+.board td:first-child,.board th:first-child{white-space:nowrap;font-size:11px;font-weight:bold}
+#standings button{display:block;color:inherit;min-width:0;width:100%;background:transparent;text-align:left;padding:2px 5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#standings button[aria-pressed=true]{background:#40291f;color:#ffaa55}
+.board td:nth-child(2){width:39%;max-width:110px}
+#origin,#definitions,#archive{font-size:12px;overflow-wrap:anywhere}
+#definitions summary{color:#ffaa55;cursor:pointer}
+#seek{margin:6px 0}
+#stage canvas{height:clamp(260px,48vh,720px)}
+#stage.radar canvas:first-child{height:clamp(150px,16vw,240px)}
+@media(max-width:960px){#report,.overview{grid-template-columns:minmax(0,1fr)}.board{overflow:auto}}
