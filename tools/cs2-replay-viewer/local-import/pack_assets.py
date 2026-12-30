@@ -21,6 +21,25 @@ def require(ok):
         raise ValueError("Неподдерживаемая структура, путь или размер кэша")
 
 
+class TextureTableLimit(ValueError):
+    def __init__(self, excess):
+        self.excess = excess
+        details = ", ".join(f"{key}={item['count']}>{item['limit']}" for key, item in excess.items())
+        super().__init__(f"Превышен лимит ZQA: {details}")
+
+
+def check_texture_tables(doc):
+    # Mirror assets.mjs validated() before opening any external dependencies.
+    excess = {}
+    for name in ("images", "textures"):
+        table = doc.get(name, [])
+        require(isinstance(table, list))
+        if len(table) > 512:
+            excess[name] = {"count": len(table), "limit": 512}
+    if excess:
+        raise TextureTableLimit(excess)
+
+
 def plain(path, directory=False):
     for p in [*reversed(path.parents), path]:
         s = p.lstat()
@@ -155,6 +174,7 @@ def build(path, limit):
         return
     if path.suffix == ".gltf":
         doc = json.loads(read(path, 8*MIB), object_hook=strip_extras)
+        check_texture_tables(doc)
         require(len(doc["buffers"]) == 1)
         binary = bytearray(ref(path, doc["buffers"][0]["uri"], ".bin", limit))
         require(len(binary) == doc["buffers"][0]["byteLength"])
@@ -163,6 +183,7 @@ def build(path, limit):
         magic, version, size, n, kind = struct.unpack_from("<4sIII4s", raw)
         require((magic, version, size, kind) == (b"glTF", 2, len(raw), b"JSON") and n <= 8*MIB)
         doc = json.loads(raw[20:20+n], object_hook=strip_extras)
+        check_texture_tables(doc)
         length, kind = struct.unpack_from("<I4s", raw, 20+n)
         require(kind == b"BIN\0" and length == size-28-n and len(doc["buffers"]) == 1)
         require("uri" not in doc["buffers"][0] and 0 <= length-doc["buffers"][0]["byteLength"] <= 3)
@@ -173,7 +194,6 @@ def build(path, limit):
         require(set(obj.pop("extensions", {})) <= {"KHR_lights_punctual"})
     # Embed only the exact PNG dependencies. No filenames or links to other files.
     views = doc["bufferViews"]
-    require(len(doc.get("images", [])) <= 512)
     for image in doc.get("images", []):
         if "uri" in image:
             png = ref(path, image.pop("uri"), ".png", min(24*MIB, limit-len(binary)))

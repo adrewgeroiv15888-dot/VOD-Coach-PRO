@@ -127,3 +127,38 @@ def test_missing_buffer_and_unsupported_inputs(tmp_path):
     assert report["cli"] == "unknown_rejected"
     assert report["scene"]["bin"] == "no_buffer"
     assert report["scene"]["findings"] == {"image_embedded_unknown": 1}
+
+
+@pytest.mark.parametrize("images,textures", [(512, 512), (619, 1), (1, 513), (513, 513)])
+def test_map_table_limits_match_export_cli(tmp_path, images, textures):
+    root = tmp_path / "data"
+    folder = root / "3d_maps/de_demo" / ("v4-" + "0" * 20) / "maps"
+    folder.mkdir(parents=True)
+    path, doc = scene(folder)
+    (folder / ".extraction-complete").rename(folder.parent / ".extraction-complete")
+    doc["bufferViews"] = []
+    doc["images"] *= images
+    doc["textures"] *= textures
+    path.write_text(json.dumps(doc))
+    excess = {k: {"count": n, "limit": 512}
+              for k, n in (("images", images), ("textures", textures)) if n > 512}
+    out = tmp_path / "out.zqa"
+    cmd = [sys.executable, CLI.with_name("pack_assets.py"), "--data", root,
+           "--map", "de_demo", "--out", out, "--personal-use"]
+    result = subprocess.run(cmd, capture_output=True, timeout=15)
+    if not excess:
+        assert result.returncode == 0 and out.is_file()
+        assert run("--scene", path)["scene"]["images"] == {"png_signature": 512}
+        return
+    assert result.returncode == 2 and not out.exists()
+    for field, values in excess.items():
+        assert f"{field}={values['count']}>512".encode() in result.stderr
+    # Reject before touching dependencies. Preserve independent CLI evidence.
+    (folder / "a.bin").unlink()
+    log = tmp_path / "stderr"
+    log.write_bytes(b'Failed to load "private.vmat_c"')
+    report = run("--scene", path, "--log", log, code=2)
+    assert report["scene"] == {"table_limits": excess, "dependencies": "unknown"}
+    assert report["cli"]["lookup_misses"]["vmat"] == 1
+    assert subprocess.run(cmd, capture_output=True, timeout=15).stderr == result.stderr
+    assert set(tmp_path.iterdir()) == {root, log}

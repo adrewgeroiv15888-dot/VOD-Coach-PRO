@@ -6,7 +6,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from pack_assets import MIB, dependency, plain, read, require
+from pack_assets import MIB, TextureTableLimit, check_texture_tables, dependency, plain, read, require
 
 
 def log_signals(path):
@@ -122,8 +122,10 @@ def inspect_scene(scene):
     require(sum(raw.count(c) for c in (b"{", b"[", b",")) <= 1500000)
     doc = json.loads(raw.decode("utf-8-sig"))
     require(doc["asset"]["version"] == "2.0" and doc["meshes"])
-    for name, limit in (("meshes", 16000), ("images", 512), ("buffers", 1),
-                        ("textures", 512), ("materials", 4096), ("accessors", 40000)):
+    check_texture_tables(doc)
+    for name in ("images", "textures"):
+        require(all(isinstance(x, dict) for x in doc.get(name, [])))
+    for name, limit in (("meshes", 16000), ("buffers", 1), ("materials", 4096), ("accessors", 40000)):
         table = doc.get(name, [])
         require(isinstance(table, list) and len(table) <= limit and all(isinstance(x, dict) for x in table))
     binary = (file_state(scene, doc["buffers"][0], ".bin", 256 * MIB)
@@ -165,6 +167,9 @@ def main():
         try:
             require(not str(path).startswith(("//", "\\\\")))
             report[key] = check(path.absolute())
+        except TextureTableLimit as exc:
+            report[key] = {"table_limits": exc.excess, "dependencies": "unknown"}
+            failed = True
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             report[key] = "unknown_rejected"
             failed = True

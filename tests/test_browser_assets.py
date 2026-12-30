@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import struct
 from pathlib import Path
 
 import pytest
@@ -153,3 +154,20 @@ def test_nested_link_rejected(tmp_path):
         pytest.skip("Directory symlinks unavailable")
     with pytest.raises(ValueError):
         pack.ref(folder / "de_demo.gltf", "link/a.png", ".png", 32)
+
+
+def test_glb_texture_limit_before_publication(tmp_path):
+    data = tmp_path / "data"
+    fixture(data)
+    base = data / "3d_agents" / ("v4-" + "0"*20)
+    base.mkdir(parents=True)
+    doc = {"asset": {"version": "2.0"}, "meshes": [{}], "buffers": [{"byteLength": 4}],
+           "bufferViews": [], "textures": [{"source": 0}] * 513}
+    head = bytearray(json.dumps(doc).encode())
+    pack.align(head, b" ")
+    raw = struct.pack("<4sIII4s", b"glTF", 2, 32 + len(head), len(head), b"JSON")
+    (base / "ct.glb").write_bytes(raw + head + struct.pack("<I4sI", 4, b"BIN\0", 0))
+    out = tmp_path / "test.zqa"
+    with pytest.raises(pack.TextureTableLimit, match="textures=513>512"):
+        pack.export(data, "de_demo", out)
+    assert list(tmp_path.iterdir()) == [data]
