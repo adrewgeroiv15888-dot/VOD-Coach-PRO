@@ -39,15 +39,15 @@ export function playerRounds(player,rounds,events){
 
 export function mountPlayerStats(data,model,events,who,round){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id);
-  const summary=el('showOverview'),detail=el('showStats'),panel=el('individual');
-  const switchView=open=>{
-    panel.hidden=!open;el('teamTable').hidden=open;
-    summary.setAttribute('aria-pressed',String(!open));
-    detail.setAttribute('aria-pressed',String(open));
+  const tabs=[el('showOverview'),el('showStats'),el('showWeapons')];
+  const switchView=current=>{
+    for(const tab of tabs){
+      el(tab.getAttribute('aria-controls')).hidden=tab!==current;
+      tab.setAttribute('aria-pressed',String(tab===current));
+    }
   };
-  summary.onclick=()=>switchView(false);
-  detail.onclick=()=>switchView(true);
-  switchView(false);
+  for(const tab of tabs)tab.onclick=()=>switchView(tab);
+  switchView(tabs[0]);
   let last,buttons=[];
   return ()=>{
     const player=data.players[+who.value-1];

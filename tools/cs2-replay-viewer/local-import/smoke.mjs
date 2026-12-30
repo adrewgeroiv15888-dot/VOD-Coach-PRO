@@ -83,6 +83,17 @@ try {
    assert.equal(await p.inputValue('#round'),'7');
    assert.equal(await p.inputValue('#who'),selected);
  }
+ await p.click('#showWeapons');
+ const firstEvent=p.locator('#weaponEvents button').first();
+ if(await firstEvent.count()){
+   const tick=Number((await firstEvent.locator('small').textContent()).split(' · ')[1]);
+   const target=await firstEvent.getAttribute('data-round');
+   await firstEvent.click();
+   assert.equal(await p.inputValue('#round'),target);
+   assert.equal(+await p.inputValue('#seek'),tick);
+   assert.equal(await p.inputValue('#who'),selected);
+   await p.locator('#outcomes button').nth(7).click();
+ }
  await p.click('#showOverview');
  await p.click('#play');await p.waitForTimeout(300);await p.click('#play');
  assert.ok(+await p.inputValue('#seek')>native.Rounds[7].Live);

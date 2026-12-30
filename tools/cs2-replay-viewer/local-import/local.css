@@ -72,3 +72,13 @@ main{padding:0 2vw}
 #individual p{margin:8px 0}
 #individual>small{display:block;color:#ffaa55}
 @media(max-width:480px){#roundStats,#metrics{grid-template-columns:repeat(3,1fr)}}
+.view-switch{grid-template-columns:1fr 1.4fr .85fr}
+#weaponPanel table{margin:9px 0;font-variant-numeric:tabular-nums}
+#weaponPanel :is(th,td):first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;max-width:145px;color:#ffaa55}
+#weaponPanel :is(th,td):nth-child(2){width:auto;text-align:right}
+#weaponNote{margin:9px 0;color:#abb8ca}
+#weaponEvents{display:grid;gap:4px;max-height:28vh;overflow:auto}
+#weaponEvents button{display:flex;align-items:center;gap:12px;background:#171c23;color:#edf2fa;text-align:left;padding:7px 10px;overflow-wrap:anywhere}
+#weaponEvents small{min-width:100px;color:#9ecaff}
+#weaponEvents .in-round{box-shadow:inset 3px 0 #ff782e}
+#weaponEvents button:hover{background:#303845}

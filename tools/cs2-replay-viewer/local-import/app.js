@@ -1,3 +1,4 @@
+import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
 import {validateOverview,overview,mountOverview} from './overview.mjs';
 import {roundHud,paintHud} from './hud.mjs';
@@ -121,13 +122,17 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const data=overview(meta,model);
   const summary=mountOverview(data,who,rounds);
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
-  updateOverview=()=>{summary();player()};
+  const weapons=mountWeapons(data,model,meta.Weapons,who,rounds,(index,tick)=>{
+    rounds.value=String(index);openRound(tick);
+  });
+  updateOverview=()=>{summary();player();weapons()};
   el('report').hidden=false;rounds.onchange();
 }
-rounds.onchange=()=>{
+rounds.onchange=()=>openRound();
+function openRound(tick){
   pause();updateOverview();current=model.rounds[+rounds.value];samples=model.samples(current);
-  seek.min=current.Start;seek.max=current.End;seek.value=current.Live||current.Start;draw();
-};
+  seek.min=current.Start;seek.max=current.End;seek.value=tick??(current.Live||current.Start);draw();
+}
 function draw(){
   if(!current)return;
   const tick=+seek.value;

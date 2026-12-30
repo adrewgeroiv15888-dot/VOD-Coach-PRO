@@ -15,13 +15,19 @@
 <div class="board">
 <div class="view-switch" role="group" aria-label="Статистика">
 <button id="showOverview" aria-controls="teamTable">Обзор матча</button>
-<button id="showStats" aria-controls="individual">Статистика игрока</button></div>
+<button id="showStats" aria-controls="individual">Статистика игрока</button>
+<button id="showWeapons" aria-controls="weaponPanel">Оружие</button></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div></div>
 <div id="individual" hidden>
 <div id="metrics"></div>
 <p id="participation"></p>
 <small>ADR по событиям до исхода раунда. Табло может включать более поздний урон.</small>
 <p id="splitNote"></p><div id="bySide"></div><div id="roundStats"></div>
+</div>
+<div id="weaponPanel" hidden>
+<table><thead><tr><th>Оружие</th><th>K</th><th>HS</th><th>D</th><th>Выстрелы</th></tr></thead><tbody id="weaponRows"></tbody></table>
+<small>HS — фраги в голову. D — смерти от оружия. Выстрелы по событиям раунда, включая время после исхода. Точность и попадания неизвестны.</small>
+<p id="weaponNote"></p><div id="weaponEvents"></div>
 </div>
 <table id="teamTable"><thead><tr><th>Старт · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody></table>
 <p id="origin">Команды по первой стороне CT / T. Расчёт по событиям DEM. Табло CS2 и FACEIT могут отличаться.</p>
