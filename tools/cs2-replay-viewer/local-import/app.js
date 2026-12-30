@@ -1,3 +1,4 @@
+import {roundHud,paintHud} from './hud.mjs';
 import {advance} from './frame-work.mjs';
 import {prepare} from './world.js';
 import {diagram} from './scene.js';
@@ -57,7 +58,7 @@ start.onclick=()=>{
     }
     if(data.code)return finish(task,errors[data.code]||errors.parse);
     try{
-      render(data.meta,data.frames,data.pose,data.gear);
+      render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened);
       archive=data.archive;
       el('save').hidden=!archive;
       el('definitions').hidden=!!data.reopened;
@@ -107,8 +108,9 @@ el('pack').onchange=async e=>{
     if(request===controller){request=null;el('removePack').hidden=!pack}
   }
 };
-function render(meta,buffer,pose,gear){
+function render(meta,buffer,pose,gear,hud,reopened){
   const next=indexReport(meta,buffer,pose,gear);
+  next.hud=roundHud(next.rounds,meta.Players,hud,meta.Rate);next.direct=!reopened;
   next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();model=next;rate=meta.Rate;assetState.textContent=plan();
@@ -135,27 +137,28 @@ rounds.onchange=()=>{
 function draw(){
   if(!current)return;
   const tick=+seek.value;
-  el('time').textContent=(current.Live>0&&tick>=current.Live?'В игре +'+((tick-current.Live)/rate).toFixed(1)+' с':'От начала +'+((tick-current.Start)/rate).toFixed(1)+' с');
+  let hp;
   const points=[];
   for(const [id,list] of samples){
     const pair=frameAt(list,tick,rate,current.Start,current.End);
     if(!pair?.[0].isAlive)continue;
     const [a,b,t]=pair;
+    if(model.direct&&id===+who.value&&tick-a.tick<=rate/4)hp=a.health;
     const eye=a.eye&&a.eye.map((v,i)=>b.eye?v+(b.eye[i]-v)*t:v);
     points.push({id,eye,gear:a.gear,yaw:lerpAngleDegrees(a.yaw,b.yaw,t),pitch:lerpAngleDegrees(a.pitch,b.pitch,t),
       duck:a.duck,vx:a.vx,vy:a.vy,team:a.team,selected:id===+who.value,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
   }
+  paintHud(el('time'),el('selectedHud'),el('feed'),model.hud(current,tick,+who.value,hp));
   el('notice').textContent=(points.some(p=>p.selected)?'':'Нет активной позиции выбранного игрока. ')+
     (space.hidden?'Контуром выделен выбранный игрок.':'Белый маркер — выбранный игрок. Сетка координат не показывает геометрию карты.');
-  el('stage').classList.toggle('radar',!!pack&&!space.hidden);
-  flat.hidden=!space.hidden&&!pack;
+  el('stage').classList.toggle('radar',!space.hidden);
+  flat.hidden=false;
   if(!space.hidden){
     try{
       const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate);
-      if(!pack)return;
-      el('notice').textContent=label;
+      if(pack)el('notice').textContent=label;
     }
-    catch{unavailable()}
+    catch{unavailable();el('stage').classList.remove('radar')}
   }
   if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
   if(flat.height!==flat.clientHeight)flat.height=flat.clientHeight;
