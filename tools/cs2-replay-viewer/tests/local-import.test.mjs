@@ -79,3 +79,24 @@ test('local v2 validates every window, rejects private fields, count mismatch an
   }
   assert.equal(offset,bytes.length);
 });
+
+test('browser report distinguishes event ratios from external and missing data',()=>{
+  const read=name=>readFileSync(new URL('../local-import/'+name,import.meta.url),'utf8');
+  const app=read('app.js'),html=read('index.html');
+  assert.match(html,/Табло CS2 и FACEIT могут отличаться/);
+  assert.match(html,/5,25 с/);
+  assert.doesNotMatch(html,/round_end|dmg_health|HealthDamageTaken/);
+  const rows=[];
+  const body={replaceChildren(){},insertRow(){
+    const row={cells:[],insertCell(){const cell={};this.cells.push(cell);return cell}};
+    rows.push(row);return row;
+  }};
+  runInNewContext(app.slice(app.indexOf("  const body=document.querySelector('tbody')"),app.indexOf('  who.replaceChildren')),{
+    document:{querySelector:()=>body},model:{teams:new Map()},
+    meta:{Players:[{Name:'A',K:21,D:14,A:2,ADR:2043/22,Played:22,Contributed:15,Available:true},
+                   {Name:'B',Available:false}]}
+  });
+  assert.deepEqual(rows[0].cells.slice(2).map(c=>c.textContent),[21,14,2,'92.9','68.2%']);
+  assert.match(rows[0].cells[6].title,/15 из 22/);
+  assert.ok(rows[1].cells.slice(2).every(c=>c.textContent==='—'));
+});

@@ -70,6 +70,11 @@ for (const [i,r] of rows.entries()){
 def test_loadout_uses_real_icons_and_distinguishes_armor_states():
     run(section("const normalize = (w)", "function arsenal") + """
 const esc=String;
+for(const [side,weapon] of [["CT","USP-S"],["T","Glock-18"]]){
+  const html=loadout({side,weapons:[weapon],spent:650,money:150,armor:100,helmet:false});
+  assert.ok(html.includes("Стартовая выдача "+weapon+" · бесплатно ($0)"));
+  assert.ok(!html.includes("$200"));
+}
 assert.equal(armorState(0,false)[1],"Без брони");
 assert.equal(armorState(100,false)[0],"armor");
 assert.equal(armorState(72,true)[0],"armorhelmet");
@@ -109,7 +114,9 @@ def test_score_audit_parser_estimate_uses_participation_without_post_or_extra_fl
     const p={rounds_played:2,flash_assists:2,damage_audit:h,scoreboard:{assists:4,adr:49,total_damage:98}};
     const render=()=>scoreAudit({player_stats:{a:p}});
     const cells=()=>Array.from(render().matchAll(/<td>(.*?)<\/td>/g),m=>m[1]);
-    assert.match(render(),/title="[^"]*HealthDamageTaken/);
+    assert.match(render(),/ADR по попаданиям/);
+    assert.doesNotMatch(render(),/round_end|HealthDamageTaken|dmg_health|ADR Go/);
+    assert.match(render(),/FACEIT независимо не подтверждена/);
     assert.match(render(),/title="[^"]*5,25/);
     assert.deepEqual(cells().slice(2,13),['4','3','2','1','98','81','17','49.0','40.5','79','39.5']);
     delete h.coverage;
@@ -119,7 +126,7 @@ def test_score_audit_parser_estimate_uses_participation_without_post_or_extra_fl
     h.coverage='go_only';
     h.live_hp=h.event_adr=null;
     assert.equal(cells()[12],'39.5');
-    assert.match(cells()[13],/Только Go/);
+    assert.match(cells()[13],/Только попадания/);
     h.capped=0;
     assert.equal(cells()[12],'0.0');
     p.rounds_played=0;

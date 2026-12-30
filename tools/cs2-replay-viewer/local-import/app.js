@@ -76,6 +76,10 @@ function render(meta,buffer){
       const row=body.insertRow();row.className=p.side===2?'t':p.side===3?'ct':'';
       const stats=p.Available?[p.K,p.D,p.A,p.ADR?.toFixed(1)??'—',(100*p.Contributed/p.Played).toFixed(1)+'%']:Array(5).fill('—');
       for(const value of [p.id,p.Name,...stats])row.insertCell().textContent=value;
+      if(p.Available){
+        if(p.ADR!=null)row.cells[5].title="Потеря здоровья до исхода · сыграно раундов: "+p.Played;
+        row.cells[6].title="Раундов с вкладом: "+p.Contributed+" из "+p.Played;
+      }
     });
   who.replaceChildren(...meta.Players.map((p,i)=>new Option((i+1)+' · '+p.Name,i+1)));
   rounds.replaceChildren(...model.rounds.map((r,i)=>new Option('Раунд '+r.Number,i)));

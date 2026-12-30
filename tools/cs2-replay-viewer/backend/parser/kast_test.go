@@ -145,3 +145,37 @@ func TestCarriedFlashCountAndZeus(t *testing.T) {
 		}
 	}
 }
+
+func TestOnePointLossesAndMultiVictimTradeRemainNative(t *testing.T) {
+	// Anonymized before/after/reported triples, including non-lethal hits.
+	victim := &common.Player{}
+	r := frameRecorder{health: map[*common.Player]int{}}
+	total, reported := 0, 0
+	for _, hit := range [][3]int{
+		{71, 57, 13}, {25, 2, 22}, {74, 69, 4}, {69, 64, 4},
+		{73, 45, 27}, {30, 27, 2}, {16, 9, 6}, {95, 44, 50},
+	} {
+		r.health[victim] = hit[0]
+		loss, before := r.observeHurt(events.PlayerHurt{
+			Player: victim, Health: hit[1], HealthDamage: hit[2], HealthDamageTaken: hit[2],
+		})
+		if before == nil || loss != hit[0]-hit[1] {
+			t.Fatalf("lost measured HP difference for %v", hit)
+		}
+		total += loss
+		reported += hit[2]
+	}
+	if total-reported != 8 {
+		t.Fatal("event damage and HP loss conflated")
+	}
+	s := roundStats{trades: map[uint64]bool{}}
+	side := common.TeamTerrorists
+	s.creditTradedDeaths([]killRecord{
+		{tick: 676, killer: 1, victim: 2, victimTeam: side},
+		{tick: 740, killer: 1, victim: 3, victimTeam: side},
+		{tick: 779, killer: 1, victim: 4, victimTeam: side},
+	}, 5, side, 1, 851, 336)
+	if !s.trades[3] || len(s.trades) != 3 {
+		t.Fatal("native trades are not restricted to the last victim")
+	}
+}
