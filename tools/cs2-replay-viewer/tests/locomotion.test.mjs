@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { movementClip, clipKey } from '../src/lib/renderer/locomotion.ts';
-import { frameAt, hudFrameAt } from '../src/lib/replay/index.ts';
+import { movementClip, clipKey, figureCycles, figurePose, ankleDistance } from '../src/lib/renderer/locomotion.ts';
+import { ReplayClock } from '../src/lib/replay/clock.ts';
+import { frameAt, hudFrameAt, latestFrameIndex } from '../src/lib/replay/index.ts';
 
 test('movement is relative to Source view yaw, including strafe and reverse', () => {
   for (const yaw of [-360, -179, 0, 90, 270, 359]) {
@@ -41,4 +42,42 @@ test('HUD and model expire together after 3s and never borrow a future sample', 
       assert.equal(hudFrameAt([a,b],tick,0,950,rate),null);
     }
   }
+});
+
+test('tactical cycle length follows horizontal gait and replay time, not display frame count',()=>{
+  for (const [speed,duck,period] of [[110,false,1],[230,false,0.7333],[70,true,0.8]]) {
+    const frames=Array.from({length:33},(_,i)=>Object.freeze({
+      tick:i*4,x:speed*i/16,y:0,z:0,isDucking:duck,isAlive:true,onGround:true,team:2
+    }));
+    const cycles=figureCycles(frames,64);
+    assert.ok(Math.abs(cycles[16]-1/period)<1e-6);
+    const pose=tick=>figurePose(cycles,latestFrameIndex(frames,tick),tick%4/4,speed,duck);
+    const first=pose(7);
+    for(let i=0;i<128;i++){
+      const {leg,leftHip,rightHip}=pose(i);
+      const soles=[leftHip,rightHip].map(y=>33+y-ankleDistance*Math.cos(leg)-3);
+      assert.ok(Math.abs(Math.min(...soles))<1e-6);
+    }
+    assert.deepEqual(pose(7),first);
+    const clock=new ReplayClock();
+    for(const playback of [0.5,1,2]){
+      clock.reset(0);
+      const tick=clock.advance(1000*7/64/playback,0,64,playback,128);
+      assert.deepEqual(pose(tick),first);
+      assert.deepEqual(pose(clock.advance(0,tick,64,playback,128)),first);
+    }
+    assert.notEqual(first.swing,0);
+  }
+});
+
+test('tactical cycles stop for vertical motion, air, death and holds and keep phase across gait changes',()=>{
+  const frame=(tick,x,fields={})=>({tick,x,y:0,z:0,isAlive:true,onGround:true,team:2,...fields});
+  const frames=[frame(0,0),frame(4,7),frame(8,21),frame(12,21,{z:19,onGround:false}),
+    frame(16,34),frame(20,41,{isAlive:false}),frame(24,43),frame(48,44)];
+  const cycles=figureCycles(frames,64);
+  assert.ok(Math.abs(cycles[2]-(1+1/0.7333)/16)<1e-6);
+  assert.equal(cycles[2],cycles[3]);
+  assert.equal(cycles[3],cycles[4]);
+  for(const i of [2,3,4,5,6,7])assert.equal(figurePose(cycles,i,.5,210,false).swing,0);
+  assert.equal(figurePose(cycles,1,.5,0,false).swing,0);
 });

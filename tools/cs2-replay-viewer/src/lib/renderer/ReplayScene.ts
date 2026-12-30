@@ -4,7 +4,7 @@ import { probeSegment } from './segment';
 import { actionAge, eyeAt, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
 import { prepareWorldTransforms } from './static-world';
-import { clipKey, movementClip } from './locomotion';
+import { clipKey, movementClip, ankleDistance, figureCycles, figurePose } from './locomotion';
 import {
   AmbientLight,
   BackSide,
@@ -65,7 +65,7 @@ import type {
   ReplayData
 } from '$lib/types/replay/replay_pb';
 import { getWeaponIconPath } from '$lib/equipment-icons';
-import { frameAt, indexFrames, lerpAngleDegrees, type FrameIndex } from '$lib/replay';
+import { frameAt, indexFrames, latestFrameIndex, lerpAngleDegrees, type FrameIndex } from '$lib/replay';
 import { teamTag } from '$lib/replay/hud';
 import { hudTimeline } from '$lib/replay/hud-clock';
 import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
@@ -141,6 +141,9 @@ interface PlayerVisual {
   rightArm: Mesh<CylinderGeometry, MeshStandardMaterial>;
   leftLeg: Mesh<CylinderGeometry, MeshStandardMaterial>;
   rightLeg: Mesh<CylinderGeometry, MeshStandardMaterial>;
+  leftBoot: Object3D;
+  rightBoot: Object3D;
+  cycles?: Float32Array;
   lowPolyParts: Object3D[];
   agentModel: Object3D | null;
   agentMixer: AnimationMixer | null;
@@ -592,17 +595,20 @@ export class ReplayScene {
       const head = new Mesh(new SphereGeometry(7 * SOURCE_UNIT_METERS, 8, 6), material);
       head.position.y = 21 * SOURCE_UNIT_METERS;
       const armGeometry = new CylinderGeometry(3.2 * SOURCE_UNIT_METERS, 3.2 * SOURCE_UNIT_METERS, 25 * SOURCE_UNIT_METERS, 6);
+      // Rotate around the shoulders and hips, not the cylinder centres.
+      armGeometry.translate(0,-8 * SOURCE_UNIT_METERS,0);
       const leftArm = new Mesh(armGeometry, material);
-      leftArm.position.set(-11 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS, 0);
+      leftArm.position.set(-11 * SOURCE_UNIT_METERS, 10 * SOURCE_UNIT_METERS, 0);
       leftArm.rotation.z = -0.12;
       const rightArm = new Mesh(armGeometry, material);
-      rightArm.position.set(11 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS, 0);
+      rightArm.position.set(11 * SOURCE_UNIT_METERS, 10 * SOURCE_UNIT_METERS, 0);
       rightArm.rotation.z = 0.12;
       const legGeometry = new CylinderGeometry(3.8 * SOURCE_UNIT_METERS, 4.4 * SOURCE_UNIT_METERS, 27 * SOURCE_UNIT_METERS, 6);
+      legGeometry.translate(0,-13.5 * SOURCE_UNIT_METERS,0);
       const leftLeg = new Mesh(legGeometry, material);
-      leftLeg.position.set(-4.5 * SOURCE_UNIT_METERS, -17 * SOURCE_UNIT_METERS, 0);
+      leftLeg.position.set(-4.5 * SOURCE_UNIT_METERS, -3.5 * SOURCE_UNIT_METERS, 0);
       const rightLeg = new Mesh(legGeometry, material);
-      rightLeg.position.set(4.5 * SOURCE_UNIT_METERS, -17 * SOURCE_UNIT_METERS, 0);
+      rightLeg.position.set(4.5 * SOURCE_UNIT_METERS, -3.5 * SOURCE_UNIT_METERS, 0);
 
       // More readable tactical operator silhouette: helmet, plate carrier,
       // shoulder pads, knee protection, boots and a compact carried rifle.
@@ -625,16 +631,21 @@ export class ReplayScene {
       const rightShoulder = new Mesh(new SphereGeometry(4.5 * SOURCE_UNIT_METERS, 7, 5), armorMaterial);
       rightShoulder.position.set(11 * SOURCE_UNIT_METERS, 10 * SOURCE_UNIT_METERS, 0);
       const leftKnee = new Mesh(new BoxGeometry(8 * SOURCE_UNIT_METERS, 7 * SOURCE_UNIT_METERS, 5 * SOURCE_UNIT_METERS), trimMaterial);
-      leftKnee.position.set(-4.5 * SOURCE_UNIT_METERS, -19 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS);
+      leftKnee.position.set(0, -15.5 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS);
       const rightKnee = new Mesh(new BoxGeometry(8 * SOURCE_UNIT_METERS, 7 * SOURCE_UNIT_METERS, 5 * SOURCE_UNIT_METERS), trimMaterial);
-      rightKnee.position.set(4.5 * SOURCE_UNIT_METERS, -19 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS);
+      rightKnee.position.set(0, -15.5 * SOURCE_UNIT_METERS, 2 * SOURCE_UNIT_METERS);
       const leftBoot = new Mesh(new BoxGeometry(9 * SOURCE_UNIT_METERS, 6 * SOURCE_UNIT_METERS, 13 * SOURCE_UNIT_METERS), trimMaterial);
-      leftBoot.position.set(-4.5 * SOURCE_UNIT_METERS, -30 * SOURCE_UNIT_METERS, 3 * SOURCE_UNIT_METERS);
+      leftBoot.geometry.translate(0,0,3 * SOURCE_UNIT_METERS);
+      leftBoot.position.set(0, -ankleDistance * SOURCE_UNIT_METERS, 0);
       const rightBoot = new Mesh(new BoxGeometry(9 * SOURCE_UNIT_METERS, 6 * SOURCE_UNIT_METERS, 13 * SOURCE_UNIT_METERS), trimMaterial);
-      rightBoot.position.set(4.5 * SOURCE_UNIT_METERS, -30 * SOURCE_UNIT_METERS, 3 * SOURCE_UNIT_METERS);
+      rightBoot.geometry.translate(0,0,3 * SOURCE_UNIT_METERS);
+      rightBoot.position.set(0, -ankleDistance * SOURCE_UNIT_METERS, 0);
       const bodyParts = [torso, head, leftArm, rightArm, leftLeg, rightLeg, vest, helmet,
-        leftShoulder, rightShoulder, leftKnee, rightKnee, leftBoot, rightBoot];
+        leftShoulder, rightShoulder];
       body.add(...bodyParts);
+      leftLeg.add(leftKnee, leftBoot);
+      rightLeg.add(rightKnee, rightBoot);
+      bodyParts.push(leftKnee, rightKnee, leftBoot, rightBoot);
       for (const part of bodyParts) {
         part.userData.steamId = player.steamId;
         part.castShadow = !this.software;
@@ -702,6 +713,7 @@ export class ReplayScene {
         rightArm,
         leftLeg,
         rightLeg,
+        leftBoot, rightBoot,
         lowPolyParts: bodyParts,
         agentModel: null,
         agentMixer: null,
@@ -1388,18 +1400,22 @@ export class ReplayScene {
       visual.body.rotation.y = (interpolatedYaw * Math.PI) / 180;
       const frameTicks = Math.max(1, b.tick - a.tick);
       const frameSeconds = frameTicks / tickRate;
-      const travel = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-      const movement = Math.min(1, (travel / frameSeconds) / 210);
       if (visual.agentModel) {
         const key = movementClip(b.x - a.x, b.y - a.y, frameSeconds, interpolatedYaw, ducking);
         this.updateAgentAnimation(visual, key, tickRate);
       } else {
-        const gait = Math.sin((this.tick / tickRate) * 9.5);
-        const gaitAmount = movement * (ducking ? 0.28 : 0.48);
-        visual.leftArm.rotation.x = -gait * gaitAmount;
-        visual.rightArm.rotation.x = gait * gaitAmount;
-        visual.leftLeg.rotation.x = gait * gaitAmount * 1.15;
-        visual.rightLeg.rotation.x = -gait * gaitAmount * 1.15;
+        visual.cycles ??= figureCycles(samples, tickRate);
+        const speed = Math.hypot(b.x - a.x, b.y - a.y) / frameSeconds;
+        const { swing, leg, leftHip, rightHip } = figurePose(visual.cycles, latestFrameIndex(samples, a.tick), alpha, speed, ducking);
+        visual.leftLeg.position.y = leftHip * SOURCE_UNIT_METERS;
+        visual.rightLeg.position.y = rightHip * SOURCE_UNIT_METERS;
+        visual.leftArm.rotation.x = -swing;
+        visual.rightArm.rotation.x = swing;
+        visual.leftLeg.rotation.x = leg;
+        visual.rightLeg.rotation.x = -leg;
+        // Keep soles parallel to the tactical baseline while the legs swing.
+        visual.leftBoot.rotation.x = -visual.leftLeg.rotation.x;
+        visual.rightBoot.rotation.x = -visual.rightLeg.rotation.x;
       }
       visual.sightLine.material.color.setHex(teamColor);
       this.updateSightLineGeometry(visual);
