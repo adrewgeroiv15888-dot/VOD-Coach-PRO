@@ -246,3 +246,58 @@ def test_equipment_only_offers_draw_and_idle(tmp_path, monkeypatch, name, folder
         assert result["model"] == model and result["limitation"]
         assert set(result["clips"]) == {"idle", "draw"}
         assert client.get(result["base"] + model + ".glb").status_code == 200
+
+
+@pytest.mark.parametrize("route", ["effect", "agents"])
+def test_export_does_not_block_published_models_but_serializes_cli(tmp_path, monkeypatch, route):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    body = _game(tmp_path, monkeypatch)
+    cs = Path(body["game_path"]) / "game/csgo"
+    body["map_key"] = export_cache_key(cs / "maps/de_nuke.vpk") + "-r1"
+    key = export_cache_key(cs / "pak01_dir.vpk")
+    cache = vm.asset_folder(tmp_path / "home/data", key)
+    cache.mkdir(parents=True)
+    for tag in ("snip_awp", "ct"):
+        stage = tmp_path / tag
+        _model(stage, True)
+        if tag == "ct":
+            (stage / "snip_awp.glb").rename(stage / "ct.glb")
+        vm.publish(cache, stage, tag)
+
+    exporting = threading.Event()
+    release = threading.Event()
+    inspected = threading.Event()
+
+    def hold_export(*args):
+        exporting.set()
+        assert release.wait(15)
+        raise ValueError("fixture")
+
+    def inspect(*args):
+        inspected.set()
+        return {}
+
+    monkeypatch.setattr(vm, "sound_sample" if route == "effect" else "vpk_entries", hold_export)
+    monkeypatch.setattr(vm, "inventory", inspect)
+    api = "/api/3d-viewer/"
+    with TestClient(create_app()) as c, ThreadPoolExecutor(4) as pool:
+        request = dict(body, weapon="step", extract=True, identity=key)
+        write = pool.submit(c.post, api + route, json=request)
+        try:
+            assert exporting.wait(5)
+            listing = pool.submit(c.post, api + "viewmodel?inspect_only=true", json=body)
+            pov = pool.submit(c.post, api + "viewmodel", json=body)
+            agents = pool.submit(c.post, api + "agents", json=body)
+            assert pov.result(timeout=5).json()["model"] == "snip_awp"
+            assert set(agents.result(timeout=5).json()["models"]) == {"ct"}
+            assert c.post(api + "viewmodel", json=dict(body, weapon="AK-47")).status_code == 404
+            assert c.post(api + "agents", json=dict(body, identity="v4-" + "0" * 20)).status_code == 409
+            if route == "agents":
+                assert c.post(api + route, json=request).status_code == 409
+            assert not inspected.is_set()
+        finally:
+            release.set()
+        assert write.result().status_code == 422
+        assert listing.result().status_code == 200 and inspected.is_set()

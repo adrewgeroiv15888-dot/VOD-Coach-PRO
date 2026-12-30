@@ -291,6 +291,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
     faceit_cache_lock = threading.Lock()
     map_preparation_lock = threading.Lock()
     source2viewer_lock = threading.Lock()
+    # Published model revisions are immutable and their pointers switch atomically.
+    # Bound validation separately so playback never queues behind a CLI export.
+    model_read_lock = threading.Lock()
     external_process_lock = threading.Lock()
     external_processes: set[subprocess.Popen] = set()
     external_process_shutdown_event = threading.Event()
@@ -1166,7 +1169,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             raise HTTPException(400, "Нет подтверждённой модели POV для этого предмета")
         pak, cache, cli = _local_assets(req, readonly=req.identity is not None)
         tag = vm.WEAPONS[weapon][1]
-        with source2viewer_lock:
+        lock = source2viewer_lock if req.extract or inspect_only else model_read_lock
+        with lock:
             _check_plan(req, pak, cache)
             try:
                 current = vm.revision(dirs["data"], cache, tag)
@@ -1419,15 +1423,17 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
 
     @app.post("/api/3d-viewer/agents")
     def prepare_3d_agents(req: AssetReq):
-        if not agent_preparation_lock.acquire(blocking=False):
+        if req.extract and not agent_preparation_lock.acquire(blocking=False):
             raise HTTPException(409, "Экспорт моделей агентов уже выполняется. Дождитесь его завершения.")
         try:
-            with source2viewer_lock:
+            lock = source2viewer_lock if req.extract else model_read_lock
+            with lock:
                 return _prepare_3d_agents(req)
         except ASSET_ERRORS as exc:
             raise HTTPException(422, "Ошибка экспорта агентов. Проверьте VPK и свободное место") from exc
         finally:
-            agent_preparation_lock.release()
+            if req.extract:
+                agent_preparation_lock.release()
 
     @app.get("/api/3d-viewer/agents/{cache_key}/{asset_name}")
     def serve_3d_agent_asset(cache_key: str, asset_name: str):
