@@ -225,9 +225,28 @@ def write_instance_report(scene, vpk, stamp, placements, budget):
             physics = {"status": "unreadable"}
     digest = map_instances.source_digest(vpk, stamp, budget.shutdown)
     payload = map_instances.encode(digest, scene_digest, placements, physics)
-    budget.check(len(payload))
-    with map_path(root, root / map_instances.FILENAME).open("xb") as stream:
-        stream.write(payload)
+    if not payload:
+        return None
+    target = map_path(root, root / map_instances.FILENAME)
+    try:
+        budget.check(len(payload))
+    except asset_limits.AssetLimit:
+        # Only the extra reservation may fail. Cancellation, links and an
+        # over-budget scene must still fail even without the sidecar.
+        budget.check()
+        return None
+    created = False
+    try:
+        with target.open("xb") as stream:
+            created = True
+            stream.write(payload)
+    except OSError:
+        if created:
+            target.unlink()
+        elif os.path.lexists(target):
+            raise
+        return None
+    return target
 
 
 def shared_vpk_identity(folder: Path) -> str:

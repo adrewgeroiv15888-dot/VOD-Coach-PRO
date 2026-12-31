@@ -207,4 +207,4 @@ def encode(vpk_digest, scene_digest, visual, physics):
         # Never truncate the set and accidentally turn a duplicate into a unique ID.
         data.update(visual={"status": "report_limit"}, physics={"status": "report_limit"})
         raw = json.dumps(data, separators=(",", ":")).encode()
-    return raw
+    return raw if len(raw) <= MAX_REPORT else b""

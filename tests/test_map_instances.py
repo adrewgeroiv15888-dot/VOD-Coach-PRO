@@ -205,3 +205,60 @@ def test_optional_physics_and_bounded_metadata(tmp_path, monkeypatch, bad_physic
     monkeypatch.setattr(inventory, "MAX_REPORT", 500)
     raw = inventory.encode(result["vpk_sha256"], result["gltf_sha256"], report, result["physics"])
     assert len(raw) < 500 and json.loads(raw)["visual"] == {"status": "report_limit"}
+
+
+@pytest.mark.parametrize("constraint", ["entries", "bytes", "disk", "report", "absent", "partial_write"])
+def test_optional_report_never_displaces_valid_map(local, monkeypatch, constraint):
+    _, client, root, vpk = local
+    vpk.write_bytes(b"fixture revision")
+    clean = scene([{"mesh": 0, "translation": [1, 0, 0]}])
+    visual = clean if constraint in ("absent", "bytes") else scene([entity(KEY, 1)])
+    # Node metadata is private. The exporter stores the material's paint rule separately.
+    for doc in (visual, clean):
+        doc["materials"][0]["extras"] = {"vmat": {
+            "ShaderName": "csgo_simple.vfx", "IntParams": {"F_PAINT_VERTEX_COLORS": 0}}}
+    calls = []
+
+    def launch(args, **kwargs):
+        child = maps.Process(args, **kwargs)
+        calls.append(child)
+        folder = child.stage / "maps"
+        folder.mkdir()
+        (folder / "de_nuke.gltf").write_text(json.dumps(visual))
+        (folder / "tile.png").write_bytes(b"fixture")
+        return child
+
+    if constraint in ("entries", "absent"):
+        # export, maps, scene, texture, completion marker. No sixth entry.
+        monkeypatch.setattr(asset_limits, "MAP_ENTRIES", 5)
+    elif constraint == "bytes":
+        # Leave enough for the normalized JSON and marker, but not the report.
+        monkeypatch.setattr(asset_limits, "MAP_BYTES", len(json.dumps(clean)) + 100)
+    elif constraint == "disk":
+        def reserve(folder, incoming):
+            if 64 < incoming < asset_limits.GLTF_BYTES:
+                raise OSError("not enough space for optional report")
+        monkeypatch.setattr(asset_limits, "require_disk", reserve)
+    elif constraint == "partial_write":
+        path_type = type(vpk)
+        original = path_type.open
+
+        def partial(path, *args, **kwargs):
+            f = original(path, *args, **kwargs)
+            if path.name == inventory.FILENAME:
+                write = f.write
+
+                def interrupted(data):
+                    write(data[:1])
+                    raise OSError("short write")
+                f.write = interrupted
+            return f
+        monkeypatch.setattr(path_type, "open", partial)
+    else:
+        monkeypatch.setattr(inventory, "MAX_REPORT", 64)
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    ready = publish(client, "de_nuke")
+    assert ready["status"] == "ready", ready
+    assert len(calls) == 1
+    assert client.get(ready["url"]).json() == clean
+    assert not (root / ready["cache_key"] / inventory.FILENAME).exists()

@@ -999,14 +999,22 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 raise RuntimeError(f"Ошибка glTF карты. Проверьте ресурсы игры и повторите. {str(exc)[:200]}") from exc
             if not scene_valid(scene):
                 raise RuntimeError("Экспорт карты повреждён или нет привязанных цветовых текстур. Проверьте pak01_dir.vpk и части pak01_*.vpk в game\\csgo.")
-            replay_cache.write_instance_report(scene, vpk, stamp, placements, budget)
             budget.check(64)
             with (stage / ".extraction-complete").open("x", encoding="utf-8") as marker:
                 marker.write(map_name)
+            report = replay_cache.write_instance_report(scene, vpk, stamp, placements, budget)
             if export_cache_key(vpk) != cache.name:
                 raise RuntimeError("Файлы CS2 изменились. Повторите подготовку карты.")
             map_path(dirs["data"], target)
-            budget.finish()
+            try:
+                budget.finish()
+            except asset_limits.AssetLimit:
+                # The final entry count includes the optional report. Only
+                # discard the file we created in this unpublished stage.
+                if report is None or budget.shutdown.is_set():
+                    raise
+                report.unlink()
+                budget.finish()
             if os.path.lexists(target):
                 raise RuntimeError("Ревизия уже занята. Повторите запрос карты.")
             stage.rename(target)

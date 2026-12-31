@@ -1,4 +1,4 @@
-import { Mesh, MeshStandardMaterial, NoColorSpace, SRGBColorSpace, type Object3D, type Texture } from 'three';
+import { Mesh, MeshStandardMaterial, NoColorSpace, ShaderChunk, SRGBColorSpace, type Material, type Object3D, type Texture } from 'three';
 import type { GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 type MapMaterial = {
@@ -70,7 +70,7 @@ export class MapBindings {
 
   add(mesh: Mesh, material: MeshStandardMaterial) {
     this.slots++;
-    if (material.onBeforeCompile === reflectMapLight) {
+    if (material.onBeforeCompile === reflectMapLight || material.onBeforeCompile === paintAndReflect) {
       if (material.metalnessMap) this.metalMasked++;
       else this.metalConstant++;
     }
@@ -131,6 +131,54 @@ const reflectMapLight: MeshStandardMaterial['onBeforeCompile'] = shader => {
   `);
 };
 
+// Source2Viewer 21.2 exports COLOR_0 even when paint is off. For these two
+// shaders GetUndecodedVertexPaint treats exactly zero RGBA as unpainted.
+// Apply the rule before interpolation and before instance/batch tint. Never
+// rewrite a shared accessor: an ordinary glTF material may use the same data.
+const paintChunk = ShaderChunk.color_vertex.replace('vColor *= color;', `
+  #ifdef USE_COLOR_ALPHA
+    if ( any( notEqual( color, vec4( 0.0 ) ) ) ) vColor *= color;
+  #else
+    vColor *= color;
+  #endif
+`);
+const paintVertex: Material['onBeforeCompile'] = shader => {
+  shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', paintChunk);
+};
+const paintAndReflect: Material['onBeforeCompile'] = (shader, renderer) => {
+  paintVertex(shader, renderer);
+  reflectMapLight(shader, renderer);
+};
+
+function prepareVertexPaint(mat: MeshStandardMaterial, parser: GLTFParser) {
+  if (!mat.vertexColors || mat.type !== 'MeshStandardMaterial' ||
+      parser.json?.asset?.generator !== 'Source 2 Viewer 21.2.0.0 - https://valveresourceformat.github.io') return;
+  const index = parser.associations.get(mat)?.materials;
+  if (index === undefined) return;
+  const vmat = parser.json.materials?.[index]?.extras?.vmat;
+  if (vmat?.ShaderName !== 'csgo_simple.vfx' && vmat?.ShaderName !== 'csgo_complex.vfx') return;
+  const flags = vmat.IntParams;
+  const paint = flags?.F_PAINT_VERTEX_COLORS;
+  const vertex = flags?.F_VERTEX_COLOR;
+  if ((paint !== 0 && paint !== 1) || (vertex !== undefined && vertex !== 0 && vertex !== 1)) return;
+  const metal = mat.onBeforeCompile === reflectMapLight;
+  if (!metal && (mat.onBeforeCompile !== MeshStandardMaterial.prototype.onBeforeCompile ||
+                 mat.customProgramCacheKey !== MeshStandardMaterial.prototype.customProgramCacheKey)) return;
+  if (!paint && !vertex) {
+    mat.vertexColors = false;
+  } else {
+    mat.onBeforeCompile = metal ? paintAndReflect : paintVertex;
+    mat.customProgramCacheKey = () => metal ? 'map-metal-paint-v1' : 'map-paint-v1';
+  }
+}
+
+export function copyMapPaint(source: Material, analysis: Material) {
+  if (source.onBeforeCompile === paintVertex || source.onBeforeCompile === paintAndReflect) {
+    analysis.onBeforeCompile = paintVertex;
+    analysis.customProgramCacheKey = () => 'map-paint-v1';
+  }
+}
+
 // GLTFLoader's implicit material is a perfect metal. With no environment
 // reflection it goes black in shadow, even in an otherwise textured scene.
 export function prepareMapDefaults(root: Object3D, parser: GLTFParser, audit?: MapBindings): boolean {
@@ -165,6 +213,7 @@ export function prepareMapDefaults(root: Object3D, parser: GLTFParser, audit?: M
         mat.onBeforeCompile = reflectMapLight;
         mat.customProgramCacheKey = () => 'map-metal-reflection-v1';
       }
+      prepareVertexPaint(mat, parser);
       audit?.add(node, mat);
     }
   });

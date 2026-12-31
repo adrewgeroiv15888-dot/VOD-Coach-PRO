@@ -72,7 +72,7 @@ import { hudTimeline } from '$lib/replay/hud-clock';
 import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
 import { SOURCE_UNIT_METERS, sourceToThree, sourceViewDirection } from './coordinates';
 import { CompactMapBitmaps, softwareRenderer } from './map-bitmaps';
-import { MapBindings, prepareMapDefaults, skipLightingTextures, sourceWater } from './map-materials';
+import { copyMapPaint, MapBindings, prepareMapDefaults, skipLightingTextures, sourceWater } from './map-materials';
 
 export type CameraMode = 'free' | 'follow' | 'player';
 
@@ -2468,6 +2468,7 @@ export class ReplayScene {
       vertexColors: source.vertexColors,
       depthWrite: source.depthWrite
     });
+    copyMapPaint(material, analysis);
     analysis.name = `${material.name}-analysis`;
     this.analysisMaterials.set(material, analysis);
     return analysis;
