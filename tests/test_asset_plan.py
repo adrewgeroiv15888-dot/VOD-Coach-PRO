@@ -301,3 +301,31 @@ def test_export_does_not_block_published_models_but_serializes_cli(tmp_path, mon
             release.set()
         assert write.result().status_code == 422
         assert listing.result().status_code == 200 and inspected.is_set()
+
+
+def test_auto_preparation_requires_loaded_map_and_complete_local_installation(tmp_path, monkeypatch):
+    body = _game(tmp_path, monkeypatch)
+    game = Path(body["game_path"]) / "game"
+    map_file = game / "csgo/maps/de_nuke.vpk"
+    req = dict(body, weapons=["Glock-18", "USP-S"], effects=["glock", "usps", "step"])
+    with TestClient(create_app(Store(tmp_path / "db"))) as client:
+        def plan(**kwargs):
+            return client.post("/api/3d-viewer/asset-plan", json=dict(req, **kwargs)).json()
+
+        key = export_cache_key(map_file)
+        incomplete = plan(map_key=key)
+        assert not incomplete["auto_ready"] and "cs2.exe" in incomplete["detail"]
+        engine = game / "bin/win64/cs2.exe"
+        engine.parent.mkdir(parents=True)
+        engine.write_bytes(b"fixture")
+        assert not plan()["auto_ready"]
+        assert not plan(map_key="stale")["auto_ready"]
+        verified = plan(map_key=key)
+        assert verified["auto_ready"]
+        assert verified["identity"] == export_cache_key(game / "csgo/pak01_dir.vpk")
+        assert [item["key"] for item in verified["items"]] == ["glock-18", "usp-s", "glock", "usps", "step"]
+        (game / "csgo/gameinfo.gi").unlink()
+        assert not plan(map_key=key)["auto_ready"]
+        (game / "csgo/pak01_dir.vpk").unlink()
+        missing = plan(map_key=key)
+        assert not missing["auto_ready"] and "pak01_dir.vpk" in missing["detail"]

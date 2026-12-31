@@ -90,6 +90,9 @@ body,.top,.bottom{background:var(--panel);border-color:var(--line)}
 .transport button,.transport select{padding:5px 8px;min-width:0;max-width:180px}
 .transport #speed{min-width:62px}
 .transport .round-label{margin-right:auto}
+.transport .volume{display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap}
+.transport .volume input{width:75px}
+.transport .volume span{width:4ch;text-align:right;font-variant-numeric:tabular-nums}
 .top select{max-width:190px}
 #graphics{font-size:12px;padding:0 6px;line-height:17px}
 #round-time{white-space:nowrap}
@@ -191,7 +194,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     <button id="plan-quick" style="border-color:#ff782e">Быстрый тест CT/T + POV + звук</button>
     <p>Из установленной CS2. Только встреченные в повторе AK-47, M4A1-S, M4A4, AWP, Desert Eagle и доступные группы эффектов. После подготовки включите звук на панели воспроизведения.</p>
     <button id="plan-auto">Подготовить для этого повтора</button>
-    <p>Полный план · CT/T, недостающие и неполные ресурсы матча (до 96 позиций) по очереди. Общий кэш до 4 ГиБ. Голоса отдельно.</p>
+    <p>В приложении полный план запускается автоматически при подтверждённой установке CS2. CT/T и ресурсы матча обрабатываются по очереди, до 96 позиций. Общий кэш до 4 ГиБ. Голоса отдельно. После остановки или ошибки повторите вручную.</p>
     <output id="plan-summary" aria-live="polite"></output>
     <details><summary>Диагностика ресурсов CS2 и ручной выбор</summary>
     <b>План повтора · POV и звуки</b>

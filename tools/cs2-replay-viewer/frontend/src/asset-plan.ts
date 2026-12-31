@@ -17,13 +17,28 @@ type Resource = {
   kind:'pov'|'effect'; key:string; names:string[]; detail:string; selectable:boolean;
   status:'ready'|'partial'|'invalid'|'missing'|'unknown'|'unsupported';
 };
-type Plan = {detail?:string; identity:string|null; items:Resource[]};
+type Plan = {detail?:string; identity:string|null; items:Resource[]; auto_ready?:boolean};
 type Entry = {item:Resource; check:HTMLInputElement; text:HTMLElement; label:string};
 type Post = <T>(url:string, body:unknown, signal:AbortSignal)=>Promise<T>;
 
 const states = {ready:'В кэше',partial:'Частично',invalid:'Ошибка кэша',missing:'Нет в кэше',
   unknown:'Не проверено',unsupported:'Не поддерживается'};
 const limit=6;
+
+// The desktop shell can replace its iframe (A → B → A). Keep attempts in that
+// shell's memory, never in replay files, browser storage or support reports.
+export function claimPreparation(view:Window, match:string, mapKey?:string, identity?:string) {
+  if(!/^[0-9a-f]{16}$/.test(match) || !mapKey || !identity ||
+     view.location.protocol!=='http:' || !['127.0.0.1','localhost'].includes(view.location.hostname) ||
+     view.parent===view || view.parent!==view.top || !view.frameElement ||
+     view.parent.document.getElementById('viewerFrame')!==view.frameElement)return false;
+  const host=view.parent as Window & {aqviroAttempts?:Set<string>};
+  const attempts=host.aqviroAttempts??=new Set<string>();
+  const key=match+':'+identity;
+  if(attempts.has(key))return false;
+  attempts.add(key);
+  return true;
+}
 // Never copy arbitrary DEM labels or server details into the inline readout.
 const quickGuns=new Map([
   ['awp','AWP'],['desert eagle','Deagle'],['ak-47','AK-47'],['m4a1-s','M4A1-S'],['m4a4','M4A4']
@@ -39,6 +54,8 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
   const stop=doc.getElementById('plan-stop') as HTMLButtonElement;
   let generation=0, stopping=false;
   let entries:Entry[]=[], identity:string|null=null;
+  let verified=false, issue='';
+  const automaticIdentity=()=>verified && identity?identity:undefined;
   const selected=()=>entries.filter(e=>e.item.selectable && e.check.checked);
   function preview(){
     coverage.textContent=identity?(['pov','effect'] as const).map(kind=>{
@@ -95,7 +112,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     progress='';
     check='не проверен';
     generation++;
-    entries=[]; identity=null;
+    entries=[]; identity=null; verified=false; issue='';
     stop.hidden=true;
     start.disabled=true;
     list.replaceChildren();
@@ -127,19 +144,24 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         describe(e);
       }
       preview();
+      verified=plan.auto_ready===true;
+      if(!verified)issue=plan.detail||'Установка CS2 для этой карты не подтверждена.';
       if(!identity)summary.textContent=plan.detail||'Проверьте путь к CS2 и обновите план.';
     } catch(error) {
       if(!signal.aborted&&id===generation){
+        reset(false);
         check=failureCode(error);
         summary.textContent='Кэш не проверен · '+String(error);
       }
     }
   }
-  stop.onclick=()=>{
+  function requestStop(){
+    if(!progress)return;
     stopping=true;
     stop.disabled=true;
     summary.textContent='Остановка после текущей позиции…';
-  };
+  }
+  stop.onclick=requestStop;
   async function run(body:object, signal:AbortSignal, automatic:boolean|'quick'=false, agents?:(key:string)=>Promise<void>){
     // Scope only server-canonical entries already observed in this replay.
     const inScope=(e:Entry)=>automatic!=='quick'||quickItem(e);
@@ -158,6 +180,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
       return (error as {limited?:boolean})?.limited||code===409||code===413||code===507||!!code&&code>=500||
         error instanceof TypeError||error instanceof DOMException;
     };
+    verified=false;
     stopping=false;
     stop.hidden=false;stop.disabled=false;
     lastRun='в работе';
@@ -228,5 +251,5 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     if(!identity){refreshPlan();return}
     doc.getElementById('plan-auto')!.click();
   }
-  return {reset,refresh,run,snapshot,brief,prepareInline};
+  return {reset,refresh,run,snapshot,brief,prepareInline,requestStop,automaticIdentity,installationIssue:()=>issue};
 }

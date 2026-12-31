@@ -1,0 +1,158 @@
+// Run from tools/cs2-replay-viewer with playwright-core and Chromium available.
+const {chromium}=require('playwright-core'),{readFileSync}=require('node:fs'),assert=require('node:assert/strict');
+const esbuild=require(process.cwd()+'/frontend/node_modules/esbuild');
+const read=file=>readFileSync(file,'utf8');
+const html=read('frontend/index.html').replace(/<script[^>]*>[\s\S]*?<\/script>/g,'').replace(/<link [^>]*>/g,'');
+// Constant calibration PCM, never sent to speakers. Distinct levels catch swapped keys.
+function pcm(level){
+ const wav=Buffer.alloc(44+96000*2);
+ wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
+ wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+ wav.writeUInt32LE(48000,24);wav.writeUInt32LE(96000,28);wav.writeUInt16LE(2,32);
+ wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+ for(let i=44;i<wav.length;i+=2)wav.writeInt16LE(level,i);
+ return {pcm:wav.toString('base64')};
+}
+// Bundle the desktop entry with a renderer double. No WebGL, files or network.
+const scene=`
+ export class ReplayScene {
+   assetReport=[]; profile={record(){},interrupt(){}}; viewModel={resetReplay(){},portableStatus(){return ''},
+     missingQuickRig(){return false},retry(){},retryMissing(){}};
+   loaded=false;
+   modelState(){return {ct:this.loaded,t:this.loaded,fallback:0}}
+   loadPlayerModels(){this.loaded=true;return this.modelState()}
+   hudAt(){return {clock:{phase:'unknown',label:'',time:'—'}}}
+   agentCoverage(){return ''} diagnostics(){return ''}
+   setPlayerSelectHandler(){} setRendering(){} setTick(){} resetHudTimeline(){} setReplay(){}
+   setAnalysisMode(){} setAnalysisOverlays(){} setSightSettings(){} setPlayerEquipmentSettings(){}
+   setDroppedEquipmentSettings(){} loadMap(){} dispose(){}
+ }`;
+const hooks=`
+ // Observe both channels at the destination, then replace speaker output with silence.
+ const connect=AudioNode.prototype.connect;
+ let taps;
+ AudioNode.prototype.connect=function(dest,...args){
+  if(dest!==this.context.destination)return connect.call(this,dest,...args);
+  const ctx=this.context;
+  if(!taps){
+   const split=ctx.createChannelSplitter(2),silent=ctx.createGain();
+   silent.gain.value=0;connect.call(silent,dest);
+   taps=[0,1].map(i=>{const a=ctx.createAnalyser();a.fftSize=1024;split.connect(a,i);a.connect(silent);return a});
+   taps.split=split;
+  }
+  return connect.call(this,taps.split);
+ };
+ window.drive=(tick,player=null)=>{selectedPlayer=player;advanceAudio(tick)};
+ window.read=()=>[startedEffects,activeSounds.size,...taps.map(a=>{
+   const data=new Float32Array(a.fftSize);a.getFloatTimeDomainData(data);
+   return Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length);
+ })];
+ window.ready=()=>cachedEffects.samples.size===3;
+ window.stopAll=pausePlayback;
+`;
+async function bundle(){
+ const result=await esbuild.build({bundle:true,write:false,format:'iife',target:'es2022',
+   stdin:{contents:read('frontend/src/main.ts')+hooks,loader:'ts',resolveDir:process.cwd()+'/frontend/src'},
+   alias:{$lib:process.cwd()+'/src/lib'},loader:{'.css':'empty'},
+   plugins:[{name:'fixture',setup(build){
+     build.onLoad({filter:/ReplayScene\.ts$/},()=>({contents:scene}));
+   }}]});
+ return result.outputFiles[0].text;
+}
+function fixture(){
+ const {create,toBinary}=require(process.cwd()+'/node_modules/@bufbuild/protobuf');
+ const {ReplayDataSchema}=require('../src/lib/types/replay/replay_pb.ts');
+ return Buffer.from(toBinary(ReplayDataSchema,create(ReplayDataSchema,{
+   header:{mapName:'de_test',tickRate:64,totalTicks:100},
+   players:[{steamId:1n,name:'Test'},{steamId:2n,name:'Listener'}],rounds:[{roundNumber:1,startTick:1,endTick:100}],
+   frames:[{steamId:1n,tick:1,weapon:'Glock-18',isAlive:true},{steamId:1n,tick:5,weapon:'USP-S',isAlive:true},
+     {steamId:2n,tick:1,y:900,isAlive:true}],
+   noises:['shooting','shooting','footstep','running'].map((noiseType,i)=>({noiseType,tick:[2,6,7,8][i],steamId:1n}))
+ })));
+}
+async function test(browser,js,width,height){
+ const page=await browser.newPage({viewport:{width,height},offline:true});
+ const host='http://127.0.0.1:9175',id='0123456789abcdef',calls=[],unexpected=[];
+ const identity='v4-'+'1'.repeat(20),map_key='v4-'+'2'.repeat(20);
+ const items=['glock-18','usp-s','glock','usps','step'].map((key,i)=>({
+   kind:i<2?'pov':'effect',names:[key],key,status:'missing',selectable:true}));
+ let keys;
+ page.on('pageerror',e=>{console.error(e);unexpected.push(e.message)});
+ await page.route('**/*',async route=>{
+   const req=route.request(),path=req.url().slice(host.length);
+   const data=req.postDataJSON();
+   if(path==='/')return route.fulfill({contentType:'text/html',body:`<style>body{margin:0}iframe{border:none;width:100vw;height:100vh}</style>
+     <script>onmessage=e=>{if(e.data.type==='replay-ready')e.source.postMessage({type:'replay-visible',session:'1',visible:true},location.origin)}</script>
+     <iframe id="viewerFrame" src="/3d-viewer/?session=1&demo=test"></iframe>`});
+   if(path.startsWith('/3d-viewer/?'))return route.fulfill({contentType:'text/html',body:html+'<script src="/viewer.js"></script>'});
+   if(path==='/viewer.js')return route.fulfill({contentType:'text/javascript',body:js});
+   if(path==='/api/3d-viewer/parse')return route.fulfill({body:fixture(),headers:{'X-VOD-Match-ID':id}});
+   if(path==='/api/3d-viewer/map')return route.fulfill({json:{status:'ready',url:'/test',cache_key:map_key}});
+   if(path==='/api/3d-viewer/agents'){
+     if(!data.extract)return route.fulfill({json:{available:false,models:{},warnings:[]}});
+     assert.equal(data.identity,identity);assert.equal(data.map_key,map_key);calls.push('agents');
+     return route.fulfill({json:{models:{ct:'ct',t:'t'},warnings:[]}});
+   }
+   if(path==='/api/3d-viewer/asset-plan'){
+     assert.deepEqual(data.effects,['glock','usps','step']);
+     assert.deepEqual(data.weapons,['Glock-18','USP-S']);
+     return route.fulfill({json:{identity,items,auto_ready:true}});
+   }
+   if(['/api/3d-viewer/effect','/api/3d-viewer/viewmodel'].includes(path)&&data.extract){
+     assert.equal(data.identity,identity);assert.equal(data.map_key,map_key);calls.push(data.weapon);
+     return route.fulfill({json:{...items.find(x=>x.key===data.weapon),status:'ready',selectable:false}});
+   }
+   if(path==='/api/3d-viewer/effects/cache'){
+     keys=data.keys;
+     return route.fulfill({json:{glock:pcm(8192),usps:pcm(4096),step:pcm(16384)}});
+   }
+   unexpected.push(path);return route.abort();
+ });
+ await page.goto(host);
+ const p=page.frames()[1];
+ await p.waitForFunction(()=>document.querySelector('#prepare-progress').textContent.includes('5/5'),null,{timeout:6000})
+   .catch(async e=>{console.error(calls,await p.locator('body').innerText().then(s=>s.slice(0,650)));throw e});
+ assert.deepEqual(calls,['agents',...items.map(i=>i.key)]);
+ assert.equal(keys,undefined);
+ await p.locator('#tick').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'))});
+ await p.getByRole('button',{name:'Звук: выкл'}).click({timeout:3000});
+ await p.waitForFunction(()=>window.ready(),null,{timeout:3000});
+ assert.deepEqual(keys,['glock','usps','step']);
+ const drive=(t,player)=>p.evaluate(([t,id])=>window.drive(t,id),[t,player]);
+ const slide=(title,v)=>p.locator('input[title="'+title+'"]').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input'))},v);
+ const effects=v=>slide('Громкость игровых эффектов',v);
+ async function expect(started,active,left,right=left){
+   await p.waitForFunction(([n,count,l,r])=>{
+     const [sources,playing,x,y]=window.read();
+     return sources===n&&playing===count&&Math.abs(x-l)<0.00001&&Math.abs(y-r)<0.00001;
+   },[started,active,left,right],{timeout:1800});
+   console.log(width,await p.evaluate(()=>window.read()));
+ }
+ assert.ok(await p.evaluate(()=>[...document.querySelectorAll('.volume')].length===2&&
+   [...document.querySelectorAll('.volume')].every(e=>e.getBoundingClientRect().right<=innerWidth&&e.getBoundingClientRect().bottom<=innerHeight)));
+ const glock=.25*.22/Math.sqrt(2);
+ await drive(2);await expect(1,1,glock);
+ await slide('Громкость голосов',0);await expect(1,1,glock);
+ await effects(50);await expect(1,1,glock/2);
+ await effects(0);await expect(1,1,0);
+ await effects(100);await drive(2);await expect(1,1,glock);
+ await p.evaluate(()=>window.stopAll());await expect(1,0,0);
+ await drive(6);await expect(2,1,glock/2);
+ await p.evaluate(()=>window.stopAll());await drive(7);await drive(8);await expect(3,1,.5*.08/Math.sqrt(2));
+ await drive(1);await expect(3,0,0);
+ // Rewind, listener 900 units away at hard right. A new cue also inherits the setting.
+ await effects(50);await drive(2,2n);await expect(4,1,0,.25*.22/4);
+ await p.locator('#speed').selectOption('4');await expect(4,1,0,.25*.22/4);
+ await p.locator('#tick').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'))});
+ await expect(4,0,0);
+ // Recreate the desktop frame with a still-cold inventory. No automatic retry.
+ await page.evaluate(()=>{document.getElementById('viewerFrame').src='/3d-viewer/?session=1&demo=test&again=1'});
+ await p.waitForURL('**/*again=1');
+ await p.waitForFunction(()=>!document.getElementById('prepare-inline').disabled &&
+    document.getElementById('prepare-detail').textContent.includes('POV и WAV · 5'),null,{timeout:6000});
+ assert.deepEqual(calls,['agents',...items.map(i=>i.key)]);
+ assert.deepEqual(unexpected,[]);
+ await page.close();
+}
+(async()=>{const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',args:['--disable-gpu','--disable-webgl','--disable-background-networking','--mute-audio']});
+try{const js=await bundle();for(const size of [[1366,768],[1920,1080]])await test(b,js,...size)}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});

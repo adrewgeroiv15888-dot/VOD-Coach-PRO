@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assetPanel} from '../frontend/src/asset-plan.ts';
+import {assetPanel,claimPreparation} from '../frontend/src/asset-plan.ts';
 import {eventCues,replayEffects} from '../src/lib/replay/effects.ts';
 import {AssetActions} from '../src/lib/replay/asset-actions.ts';
 
@@ -300,4 +300,54 @@ test('primary preparation includes pistol POV after quick WAV preparation and re
   assert.deepEqual(retry,['USP-S','P250','Glock-18']);
   assert.equal(panel.brief().remaining,0);
   assert.match(panel.snapshot(),/Glock-18 В кэше · USP-S Частично/);
+});
+
+test('only a confirmed desktop frame may claim a replay once per installation across iframe replacements',()=>{
+  const frame={},parent={document:{getElementById:id=>id==='viewerFrame'?frame:null}};
+  const view={parent,top:parent,frameElement:frame,location:{protocol:'http:',hostname:'127.0.0.1'}};
+  const match='1234567890abcdef',identity='v4-'+'1'.repeat(20);
+  const start=(frame,id=match,key=identity)=>claimPreparation(frame,id,'map',key);
+  for(const other of [{frameElement:null},{frameElement:{}},{top:{}},{location:{protocol:'http:',hostname:'example.com'}}])
+    assert.equal(start({...view,...other}),false);
+  assert.equal(start(view,'bad'),false);
+  assert.equal(start(view,match,''),false);
+  assert.equal(claimPreparation(view,match,undefined,identity),false);
+  assert.equal(start(view),true);
+  assert.equal(start({...view},'1234567890abcde0'),true);
+  assert.equal(start({...view}),false);
+  assert.equal(start(view,match,'v4-'+'2'.repeat(20)),true);
+});
+
+test('unverified installation stays manual, switching to 2D stops automatic work after the current item',async()=>{
+  const nodes={},doc={createElement:element,getElementById:id=>nodes[id]??=element()};
+  const calls=[],signal=new AbortController().signal,first=Promise.withResolvers();
+  let verified;
+  const panel=assetPanel(doc,async(url,body)=>{
+    if(verified==='broken')return {identity:'rev',auto_ready:true,items:null};
+    if(url.endsWith('/asset-plan'))return {identity:'rev',auto_ready:verified,detail:'missing gameinfo.gi',
+      items:['glock','usps','step'].map(key=>({kind:'effect',key,status:'missing',selectable:true}))};
+    calls.push(body.weapon);
+    await first.promise;
+    return {kind:'effect',key:body.weapon,status:'ready',selectable:false};
+  },assert.fail);
+  const refresh=()=>panel.refresh({},[],new Map(),signal);
+  await refresh();
+  assert.equal(panel.automaticIdentity(),undefined);
+  verified=false;await refresh();
+  assert.equal(panel.automaticIdentity(),undefined);
+  assert.match(panel.installationIssue(),/gameinfo/);
+  verified='broken';await refresh();
+  assert.equal(panel.automaticIdentity(),undefined);
+  assert.equal(panel.brief().identified,false);
+  verified=true;await refresh();
+  assert.equal(panel.automaticIdentity(),'rev');
+  const run=panel.run({},signal,true);
+  panel.requestStop();
+  first.resolve();
+  await run;
+  assert.deepEqual(calls,['glock']);
+  assert.match(panel.brief().lastRun,/остановлена/);
+  assert.equal(panel.automaticIdentity(),undefined);
+  await panel.run({},signal,true);
+  assert.deepEqual(calls,['glock','usps','step']);
 });

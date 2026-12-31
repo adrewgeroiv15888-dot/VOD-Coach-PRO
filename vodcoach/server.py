@@ -1134,8 +1134,18 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         ):
             raise HTTPException(400, "Недопустимый список ресурсов")
         detail = ""
+        auto_ready = False
         try:
-            _, cache, _ = _local_assets(req, readonly=True)
+            pak, cache, _ = _local_assets(req, readonly=True)
+            # Only a plan bound to the loaded map and a complete local installation
+            # may start without a click. Keep manual cache inspection available.
+            if req.map_key:
+                installation = _inspect_cs2_root(pak.parents[2])
+                auto_ready = installation["valid"] and installation["base_vpk"] == str(pak)
+                if not auto_ready:
+                    detail = "Проверьте установку CS2. Отсутствует " + ", ".join(
+                        installation["missing"] or ["game/csgo/pak01_dir.vpk"]
+                    )
         except HTTPException as exc:
             cache, detail = None, exc.detail
         except OSError:
@@ -1151,7 +1161,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                     unique.setdefault(key, []).append(value)
                 for key, names in unique.items():
                     items.append({**_plan_item(cache, kind, key), "names": names})
-            return {"identity": cache.name if cache else None, "items": items, "detail": detail}
+            return {"identity": cache.name if cache else None, "items": items, "detail": detail,
+                    "auto_ready": auto_ready}
         finally:
             plan_gate.release()
 

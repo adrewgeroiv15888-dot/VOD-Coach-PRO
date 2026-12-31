@@ -2,7 +2,7 @@ import { replayTarget } from './replay-command';
 import { version as viewerVersion } from '../package.json';
 import { heading, copyReport } from './measurement';
 import {PlaybackSample} from './portable-check';
-import {assetPanel,failureCode} from './asset-plan';
+import {assetPanel,claimPreparation,failureCode} from './asset-plan';
 import { AssetActions } from '$lib/replay/asset-actions';
 import { replayEffects, resetSoundCursor, EffectCache, eventCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
@@ -59,6 +59,8 @@ let foreground = !session, lastCommand = 0, bridgeReady = false;
 let loadFailed = false;
 function setVisible(visible: boolean){
   const active = visible && !document.hidden && !loadFailed;
+  if(!visible)plan.requestStop();
+  if(active)maybePrepare();
   scene.setRendering(active);
   if (!active) {
     scene.profile.interrupt('окно скрыто');
@@ -318,8 +320,25 @@ function updateBroadcastHud(force = false) {
   }).join(''));
 }
 
+function volumeControl(label:string, title:string, initial:number) {
+  const container=document.createElement('label'), input=document.createElement('input');
+  container.className='volume';
+  input.type='range'; input.min='0'; input.max='100'; input.value=String(initial);
+  input.title=title;input.setAttribute('aria-label',title);
+  const value=document.createElement('span');
+  const update=()=>{
+    value.textContent=input.value+'%';
+    input.setAttribute('aria-valuetext',value.textContent);
+  };
+  input.addEventListener('input',update);
+  update();
+  container.append(label,input,value);
+  $('play').parentElement!.appendChild(container);
+  return input;
+}
 // Sound stays off until explicitly enabled for this replay.
 let audio: AudioContext | null = null;
+let effectsOutput: GainNode | null = null;
 let audioEnabled = false;
 let wavRead='—', startedEffects=0;
 let audioCursor = 0;
@@ -334,7 +353,7 @@ const files=document.createElement('input');
 files.type='file';files.accept='.wav';files.multiple=true;files.hidden=true;
 const loadSounds=document.createElement('button');
 loadSounds.textContent='Выбрать WAV';
-loadSounds.title=soundButton.title='Локальные WAV: ak47, awp, m4a1s, step, reload, bomb, smoke, flashbang, hegrenade. Без файла событие беззвучно.';
+loadSounds.title=soundButton.title='Включите звук для загрузки кэша CS2. Свои WAV можно выбрать по ключу, например glock, usps, step, ak47, awp. Без файла событие беззвучно.';
 loadSounds.onclick=()=>files.click();
 soundButton.disabled=true;
 $('play').parentElement!.append(loadSounds,files);
@@ -359,6 +378,11 @@ files.onchange=async()=>{
   status.textContent='Локальных WAV: '+samples.size+'. '+loadSounds.title+(failed.length?' Не прочитаны: '+failed.join(', '):'');
 };
 $('play').parentElement!.appendChild(soundButton);
+const effectsVolume=volumeControl('Эффекты','Громкость игровых эффектов',100);
+function updateEffectsVolume(){
+  if(effectsOutput)effectsOutput.gain.setValueAtTime(Number(effectsVolume.value)/100,effectsOutput.context.currentTime);
+}
+effectsVolume.addEventListener('input',updateEffectsVolume);
 function stopSounds() {
   for (const source of activeSounds) { try { source.stop(); } catch {} }
   activeSounds.clear();
@@ -403,6 +427,11 @@ soundButton.addEventListener('click', async () => {
     audio ??= new AudioContext();
     await audio.resume();
     if (lifetime.aborted || !source || source!==replay) return;
+    if(!effectsOutput){
+      effectsOutput=audio.createGain();
+      updateEffectsVolume();
+      effectsOutput.connect(audio.destination);
+    }
     audioEnabled = true; audioCursor = currentTick;
     soundButton.textContent = 'Звук: вкл';
     void restoreEffects();
@@ -410,7 +439,7 @@ soundButton.addEventListener('click', async () => {
   finally { if (!lifetime.aborted) soundButton.disabled = false; }
 });
 function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string, effect?:string) {
-  if (!audio || !audioEnabled || audio.state !== 'running') return;
+  if (!audio || !effectsOutput || !audioEnabled || audio.state !== 'running') return;
   const ctx = audio, now = ctx.currentTime;
   if (kind === 'shot' && !weapon) return;
   const key = kind==='shot'?effectKey(weapon||''):effect||kind;
@@ -429,7 +458,7 @@ function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nad
     attenuation = 1 / (1 + distance / 900);
   }
   gain.gain.value *= attenuation;
-  source.connect(gain); gain.connect(pan); pan.connect(ctx.destination);
+  source.connect(gain); gain.connect(pan); pan.connect(effectsOutput);
   activeSounds.add(source);
   source.onended = () => { activeSounds.delete(source); source.disconnect(); gain.disconnect(); pan.disconnect(); };
   source.start(now);
@@ -456,10 +485,7 @@ const voiceMode = document.createElement('select');
 voiceMode.title = 'Кого слушать';
 voiceMode.innerHTML = '<option value="all">Все голоса</option><option value="selected">Выбранный игрок</option><option value="team">Команда игрока</option>';
 $('play').parentElement!.appendChild(voiceMode);
-const voiceVolume = document.createElement('input');
-voiceVolume.type = 'range'; voiceVolume.min = '0'; voiceVolume.max = '100'; voiceVolume.value = '75';
-voiceVolume.title = 'Громкость голосов'; voiceVolume.style.width = '75px';
-$('play').parentElement!.appendChild(voiceVolume);
+const voiceVolume=volumeControl('Голоса','Громкость голосов',75);
 const voice = voiceSession(voiceButton, () => {
   const team=currentSide(selectedPlayer);
   return {
@@ -534,6 +560,8 @@ async function loadReplay(demoPath: string, matchId = '') {
   resetMeasurement();
   voice.reset();
   const lifetime = actions.reset();
+  pendingPreparation=null;
+  bridgeReady=false;
   scene.resetHudTimeline();
   clip=null; span=null;
   paintHudClock(hudClock,hudPhase,scene.hudAt(0).clock);
@@ -617,7 +645,8 @@ async function loadReplay(demoPath: string, matchId = '') {
     if (!replay.header?.mapName || !replay.players.length || !replay.frames.length) {
       throw new Error('В демке не найдены полные данные игроков и карты.');
     }
-    const resolvedMatchId = response.headers.get('X-VOD-Match-ID') || matchId;
+    const confirmedMatch=response.headers.get('X-VOD-Match-ID');
+    const resolvedMatchId = confirmedMatch || matchId;
     if(matchId && resolvedMatchId!==matchId)throw Error('Загружен другой матч');
     if (resolvedMatchId) {
       const url = new URL(window.location.href);
@@ -691,7 +720,7 @@ async function loadReplay(demoPath: string, matchId = '') {
       if (lifetime.aborted) return;
       if (!(firstError instanceof MissingGamePath)) throw firstError;
       const gamePath = window.prompt(
-        'Не удалось автоматически найти CS2. Укажи папку установки "Counter-Strike Global Offensive":'
+        'Не найдены game/csgo/gameinfo.gi или game/csgo/maps/'+replay.header.mapName+'.vpk. Укажите корневую папку CS2 из Steam.'
       );
       if (!gamePath) throw firstError;
       mapGamePath = gamePath;
@@ -734,8 +763,7 @@ async function loadReplay(demoPath: string, matchId = '') {
     }
     mapStatus = [replay.header.mapName+' · геометрия загружена',...scene.assetReport,cacheInfo].filter(Boolean).join(' · ');
     loading.hidden = true;
-    const voiceMatch=response.headers.get('X-VOD-Match-ID');
-    if(voiceMatch && (!matchId || matchId===voiceMatch))voice.bind(voiceMatch,demoPath,lifetime);
+    if(confirmedMatch && (!matchId || matchId===confirmedMatch))voice.bind(confirmedMatch,demoPath,lifetime);
     if(((clip && params.get('anchor')!=='1') || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
     if(session){
       bridgeReady=true;
@@ -788,9 +816,13 @@ async function loadReplay(demoPath: string, matchId = '') {
     controls.disabled = false;
     showAssets();
     prepareBar.hidden=false;
-    refreshPlan(); // Read-only inventory. Extraction always requires a button press.
+    const inventory=refreshPlan();
     paintPreparation();
     renderModeButton.disabled = false;
+    await inventory;
+    if(lifetime.aborted || !session || !confirmedMatch || !plan.automaticIdentity())return;
+    pendingPreparation=confirmedMatch;
+    maybePrepare();
   } catch (error) {
     if (lifetime.aborted) return;
     showError(error instanceof MissingGamePath
@@ -892,7 +924,6 @@ $('sight').addEventListener('change', e => {
   scene.setSightSettings(sightVisible, 650, 5, 0.5);
 });
 scene.setPlayerSelectHandler(selectPlayer);
-setVisible(foreground);
 
 
 const demoPath = params.get('demo') || '';
@@ -959,17 +990,20 @@ function localAction(id: string, title: string, task: (signal:AbortSignal) => Pr
   $(id).onclick = () => {
     if (controls.disabled) return;
     const signal=actions.signal;
-    prepareError='';
-    return actions.run(title,async signal=>{
-      try{return await task(signal)}
-      catch(error){if(!signal.aborted)prepareError=failureCode(error);throw error}
-    },text=>assetInfo.textContent=text,busy=>{
-      controls.disabled=busy;
-      paintPreparation();
-    }).then(()=>{
+    return runAction(title,task).then(()=>{
       if(!signal.aborted && (id==='asset-pov'||id==='asset-sound'))refreshPlan();
     });
   };
+}
+function runAction(title:string, task:(signal:AbortSignal)=>Promise<string>){
+  prepareError='';
+  return actions.run(title,async signal=>{
+    try{return await task(signal)}
+    catch(error){if(!signal.aborted)prepareError=failureCode(error);throw error}
+  },text=>assetInfo.textContent=text,busy=>{
+    controls.disabled=busy;
+    paintPreparation();
+  });
 }
 const assetBody = () => ({map_name:replay?.header?.mapName,game_path:assetPath,map_key:assetMapKey});
 localAction('asset-check','Проверка VPK',async signal=>{
@@ -1045,17 +1079,31 @@ function readPlan(signal:AbortSignal){
   return plan.refresh(assetBody(),weapons,effects,signal);
 }
 $('plan-refresh').onclick=refreshPlan;
-function prepareReplay(scope:true|'quick') {
+let pendingPreparation:string|null=null;
+function maybePrepare(){
+  if(!pendingPreparation || !bridgeReady || !foreground || document.hidden || loadFailed)return;
+  const match=pendingPreparation;
+  pendingPreparation=null;
+  if(controls.disabled || planCheck || actions.signal.aborted ||
+     !claimPreparation(window,match,assetMapKey,plan.automaticIdentity()))return;
+  const models=scene.modelState();
+  if(models.ct && models.t && !plan.brief().remaining)return;
+  void runAction('Автоподготовка CS2',prepareReplay(true,true));
+  paintPreparation();
+}
+function prepareReplay(scope:true|'quick', fromInventory=false) {
   return async (signal:AbortSignal)=>{
     if(!replay)throw Error('Сначала откройте повтор');
     const body=assetBody();
     let agents='';
     supportData.hidden=true;supportNote.textContent='';
-    await (planCheck??readPlan(signal));
+    // Automatic start consumes the exact confirmed inventory synchronously.
+    if(!fromInventory)await (planCheck??readPlan(signal));
     signal.throwIfAborted();
+    if(session&&!foreground)return 'Подготовка отменена при выходе из 3D.';
     await plan.run(body,signal,scope,async identity=>{
       const models=scene.modelState();
-      if(scope==='quick' && models.ct && models.t && !models.fallback)return;
+      if(models.ct && models.t && (fromInventory || (scope==='quick' && !models.fallback)))return;
       agentSource='подготовка';
       try { agents=await prepareAgents(signal,identity); }
       catch(error){
@@ -1098,7 +1146,8 @@ function paintPreparation(){
     ready?'CT/T загружены':('CT '+(m.ct?'есть':'нет')+' · T '+(m.t?'есть':'нет')+' · фигур в кадре '+m.fallback+' · API '+agentSource),
     'POV '+active,'Звук '+sound+' · WAV в кэше '+(p.identified?p.wav:'—')+' · декодировано '+(cachedEffects.samples.size+samples.size)
   ].join('   /   '));
-  text('prepare-detail',p.identified?
+  const issue=plan.installationIssue();
+  text('prepare-detail',issue?issue+' · Проверьте путь в настройках CS2 и откройте 3D заново.':p.identified?
     'Кэш POV · '+(p.guns.map(g=>g.label+' '+cache(g.status)).join(' · ')||'—')+' · без образца '+p.unsupported+
     '   /   Осталось POV и WAV · '+p.remaining:
     p.check==='проверка'?'Проверяю локальный кэш…':
@@ -1227,6 +1276,7 @@ quality.onchange = () => {
   }
 };
 
+setVisible(foreground);
 if (matchId) void loadReplay(demoPath, matchId);
 else if (demoPath) void loadReplay(demoPath);
 else showError('Сначала открой матч в zequant, затем выбери «3D Replay».');
