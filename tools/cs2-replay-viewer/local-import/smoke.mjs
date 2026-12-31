@@ -23,9 +23,21 @@ try {
      return result;
    };
    window.Worker=class extends Worker{
-     constructor(...args){super(...args);this.addEventListener('message',({data})=>{
-       if(data.frames)window.output=data;
-     })}
+     constructor(...args){
+       super(...args);
+       const start=performance.now(),elapsed=()=>Math.round(performance.now()-start);
+       const stages=window.importStages={};
+       this.addEventListener('message',({data})=>{
+         // Percent measures input consumption interleaved with parsing, not CPU time.
+         if([0,25,50,75,100].includes(data.percent))stages['read'+data.percent]=elapsed();
+         if(data.packing)stages.packing=elapsed();
+         if(data.frames){
+           window.output=data;
+           stages.message=elapsed();
+           requestAnimationFrame(()=>{stages.raf=elapsed()});
+         }
+       });
+     }
    };
  });
  await p.goto(standalone||'http://127.0.0.1:8745/');
@@ -43,6 +55,8 @@ try {
  await p.waitForFunction(()=>!document.querySelector('#start').disabled,null,{timeout:610000});
  console.log('import ms',Date.now()-since,await p.innerText('#status'));
  assert.ok(await p.isVisible('#report'));
+ await p.waitForFunction(()=>window.importStages.raf!==undefined);
+ console.log('cumulative ms from worker creation',await p.evaluate(()=>window.importStages));
  const result=await p.evaluate(async()=>{
    const {frames,meta,memory}=window.output;
    const byID=new Map();

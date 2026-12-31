@@ -297,15 +297,31 @@ func ParseFile(path string) (*ReplayData, error) {
 	}
 	defer f.Close()
 
-	return parseReader(f, false)
+	return parseReader(f, desktopParse)
 }
 
 // ParseBrowser keeps untrusted header ticks out of the parser queue allocation.
 func ParseBrowser(src io.Reader) (*ReplayData, error) {
-	return parseReader(src, true)
+	return parseReader(src, browserParse)
 }
 
-func parseReader(src io.Reader, bounded bool) (*ReplayData, error) {
+// ParseBrowserReview is restricted to local-import's project, pose tags and
+// serialize.Clean. These consumers never expose per-frame spotting observers,
+// flash state or carried item names. Preserve all event callbacks and samples.
+func ParseBrowserReview(src io.Reader) (*ReplayData, error) {
+	return parseReader(src, browserReview)
+}
+
+type parseMode uint8
+
+const (
+	desktopParse parseMode = iota
+	browserParse
+	browserReview
+)
+
+func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
+	bounded := mode != desktopParse
 	config := demoinfocs.DefaultParserConfig
 	if bounded {
 		config.MsgQueueBufferSize = 0
@@ -314,6 +330,7 @@ func parseReader(src io.Reader, bounded bool) (*ReplayData, error) {
 	defer p.Close()
 
 	recorder := &frameRecorder{
+		reviewOnly:                mode == browserReview,
 		playerStats:               make(map[uint64]*playerStatTracker),
 		damageMap:                 make(map[uint64]map[uint64]int),
 		lastFrames:                make(map[uint64]PlayerFrame),
@@ -472,6 +489,7 @@ func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWi
 }
 
 type frameRecorder struct {
+	reviewOnly   bool
 	health       map[*common.Player]int
 	postEnd      int
 	board        map[uint64]*scoreboardRow
@@ -1838,7 +1856,8 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		if id == 0 || (player.Team != common.TeamTerrorists && player.Team != common.TeamCounterTerrorists) {
 			continue
 		}
-		if r.currentRound != nil && player.IsAlive() {
+		alive := player.IsAlive()
+		if r.currentRound != nil && alive {
 			r.observeDebit(player, id, tick)
 			if r.participants == nil {
 				r.participants = make(map[uint64]PlayerInfo)
@@ -1849,7 +1868,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		pos := player.Position()
 		frame := PlayerFrame{
 			Tick:         tick,
-			SteamID:      r.playerID(player),
+			SteamID:      id,
 			X:            float32(pos.X),
 			Y:            float32(pos.Y),
 			Z:            float32(pos.Z),
@@ -1857,7 +1876,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			Pitch:        player.ViewDirectionY(),
 			Health:       player.Health(),
 			Armor:        player.Armor(),
-			IsAlive:      player.IsAlive(),
+			IsAlive:      alive,
 			IsReloading:  player.IsReloading,
 			IsDucking:    player.IsDucking(),
 			OnGround:     player.Flags().OnGround(),
@@ -1867,7 +1886,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		}
 		// Network spotting is not a ray trace. Preserve nil when the mask is
 		// unavailable so a missing sample cannot end a contact.
-		if frame.IsAlive {
+		if !r.reviewOnly && frame.IsAlive {
 			frame.FlashActive = player.IsBlinded()
 			if pawn := player.PlayerPawnEntity(); pawn != nil {
 				var masks [2]uint64
@@ -1903,7 +1922,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			frame.EyeZ = float32(eyePos.Z)
 			frame.HasEyePosition = true
 		}
-		previous, hasPrevious := r.lastFrames[r.playerID(player)]
+		previous, hasPrevious := r.lastFrames[id]
 		if hasPrevious && tick > previous.Tick {
 			seconds := float32(tick-previous.Tick) / float32(tickRateOrDefault(p))
 			if seconds > 0 {
@@ -1947,32 +1966,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 				}
 			}
 		}
-		hasHelmet := player.HasHelmet()
-		for _, equipment := range player.Weapons() {
-			if equipment == nil {
-				continue
-			}
-			if equipment.Type == common.EqBomb {
-				frame.HasBomb = true
-			}
-			if equipment.Type == common.EqHelmet {
-				hasHelmet = true
-			}
-			// Keep the full carried loadout, not just grenades: the 3D HUD uses
-			// this list for primary/secondary weapons and utility icons.
-			if carriedItem(equipment) {
-				frame.Utilities = append(frame.Utilities, equipment.String())
-			}
-		}
-		if frame.Armor > 0 {
-			if hasHelmet {
-				frame.Utilities = append(frame.Utilities, "Kevlar + Helmet")
-			} else {
-				frame.Utilities = append(frame.Utilities, "Kevlar Vest")
-			}
-		}
-		frame.Utilities = completeFlashes(frame.Utilities, player.FlashbangCount())
-		sort.Strings(frame.Utilities)
+		r.recordLoadout(player, &frame)
 		if hasPrevious {
 			if defuseKitWasDropped(previous, frame) {
 				defuseKitDrops = append(defuseKitDrops, frame)
@@ -1981,7 +1975,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			}
 		}
 		r.playerFrames = append(r.playerFrames, frame)
-		r.lastFrames[r.playerID(player)] = frame
+		r.lastFrames[id] = frame
 	}
 
 	for _, frame := range defuseKitDrops {
@@ -1990,6 +1984,46 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	for _, frame := range defuseKitPickups {
 		r.pickUpDroppedDefuseKit(tick, frame)
 	}
+}
+
+func (r *frameRecorder) recordLoadout(player *common.Player, frame *PlayerFrame) {
+	// C4 is part of Clean. Read the same inventory as Weapons() without
+	// constructing and sorting a per-frame loadout that Clean discards.
+	if r.reviewOnly {
+		for _, item := range player.Inventory {
+			if item != nil && item.Type == common.EqBomb {
+				frame.HasBomb = true
+				break
+			}
+		}
+		return
+	}
+	hasHelmet := player.HasHelmet()
+	for _, equipment := range player.Weapons() {
+		if equipment == nil {
+			continue
+		}
+		if equipment.Type == common.EqBomb {
+			frame.HasBomb = true
+		}
+		if equipment.Type == common.EqHelmet {
+			hasHelmet = true
+		}
+		// Keep the full carried loadout, not just grenades: the 3D HUD uses
+		// this list for primary/secondary weapons and utility icons.
+		if carriedItem(equipment) {
+			frame.Utilities = append(frame.Utilities, equipment.String())
+		}
+	}
+	if frame.Armor > 0 {
+		if hasHelmet {
+			frame.Utilities = append(frame.Utilities, "Kevlar + Helmet")
+		} else {
+			frame.Utilities = append(frame.Utilities, "Kevlar Vest")
+		}
+	}
+	frame.Utilities = completeFlashes(frame.Utilities, player.FlashbangCount())
+	sort.Strings(frame.Utilities)
 }
 
 func (r *frameRecorder) recordGrenadeProjectiles(p demoinfocs.Parser, tick int) {

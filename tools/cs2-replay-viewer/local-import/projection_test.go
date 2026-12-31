@@ -144,3 +144,35 @@ func TestPrivateWeaponDamage(t *testing.T) {
 		t.Fatal("oversized damage displaced core report")
 	}
 }
+
+func TestReviewFrameBoundary(t *testing.T) {
+	r := &parser.ReplayData{Header: parser.DemoHeader{TickRate: 64, MapName: "de_test"},
+		Players: []parser.PlayerInfo{{SteamID: 1}, {SteamID: 2}},
+		Rounds:  []parser.RoundData{{RoundNumber: 1, StartTick: 1, EndTick: 100}},
+		PlayerFrames: []parser.PlayerFrame{{Tick: 10, SteamID: 1, Team: 2, IsAlive: true,
+			Weapon: "AWP", HasBomb: true, Utilities: []string{"example"}, SpottedBy: []uint64{2}, FlashActive: true}},
+	}
+	snapshot := func() [][]byte {
+		m, f, e := project(r)
+		if e != nil {
+			t.Fatal(e)
+		}
+		c, e := serialize.Clean(r)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return [][]byte{m, f, c}
+	}
+	full := snapshot()
+	f := &r.PlayerFrames[0]
+	f.Utilities, f.SpottedBy, f.FlashActive = nil, nil, false
+	for i, b := range snapshot() {
+		if !bytes.Equal(b, full[i]) {
+			t.Fatalf("review projection %d needs a desktop field", i)
+		}
+	}
+	f.HasBomb = false
+	if bytes.Equal(snapshot()[2], full[2]) {
+		t.Fatal("C4 evidence lost")
+	}
+}

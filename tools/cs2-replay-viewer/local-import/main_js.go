@@ -35,7 +35,7 @@ func run() string {
 	if err != nil || string(sig) != "PBDEMS2\x00" {
 		return "format"
 	}
-	r, err := parser.ParseBrowser(input)
+	r, err := parser.ParseBrowserReview(input)
 	if limited.N == 0 || (err != nil && err.Error() == "browser limit") {
 		return "limit"
 	}
