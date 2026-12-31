@@ -127,12 +127,14 @@ export class ViewModel {
       this.release(this.previous.root);
       this.previous = undefined;
     }
-    if (this.wanted !== weapon) return;
+    // Death or leaving POV clears wanted but keeps the last rig for reuse.
+    // Invalidate that revision too, without loading again until POV resumes.
     if (this.rig?.weapon === weapon) {
       this.scene.remove(this.rig.root);
       this.release(this.rig.root);
       this.rig = undefined;
     }
+    if (this.wanted !== weapon) return;
     this.wanted = '';
     this.update(weapon, this.time, this.shot, this.drawAge, this.reloadAge);
   }
