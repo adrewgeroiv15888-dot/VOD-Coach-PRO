@@ -643,3 +643,71 @@ def test_dead_frames_alone_do_not_overrule_credit_combat_or_unknown_life():
     assert {str(bot), "11", "12", "13", "14"} <= match.players.keys()
     assert "15" not in match.players
     assert match.kills[0].victim == "11" and match.kills[0].assister == "12"
+
+
+def test_tick_groups_keep_sample_history_player_values_and_frame_order():
+    data = _sample()
+    a, b = data["PlayerFrames"]
+    big = 2**64 - 1
+    data["Players"][0].update(SteamID=big, Name="Лёд 🎮")
+    a.update(SteamID=big, Tick=120, X=0.125, Pitch=-1.25)
+    b.update(SteamID=str(b["SteamID"]), Tick=120, X=-1.75, Pitch=3.5)
+    data["PlayerFrames"] = [
+        dict(a, Tick=99), dict(a, Tick=99),  # outside the round
+        dict(a, Tick=118, Team=0),  # must not start the sampling interval
+        a, b, dict(b, Tick=124), dict(a, Tick=124),
+        dict(b, Tick=128), dict(a, Tick=128),
+        dict(a, Tick=120), dict(b, Tick=124),  # late rows, sampled then unsampled
+        dict(a, Tick=136, SteamID=123),  # genuine live replacement
+    ]
+    match = _to_match(data, "sample.dem", "sample")
+    assert [row["tick"] for row in match.micro_frames] == [120, 120, 124, 124, 128, 128, 120, 124, 136]
+    snaps = match.map_snapshots
+    assert [row["tick"] for row in snaps] == [120, 120, 128, 128, 120, 136]
+    assert [row["steamid"] for row in snaps] == [str(big), b["SteamID"], b["SteamID"], str(big), str(big), "123"]
+    assert [row["name"] for row in snaps] == ["Лёд 🎮", "Bravo", "Bravo", "Лёд 🎮", "Лёд 🎮", "123"]
+    for row, original in zip(snaps, [a, b, b, a, a, a]):
+        assert (row["x"], row["pitch"]) == (original["X"], original["Pitch"])
+        assert row["side"] == ("T" if original["Team"] == 2 else "CT")
+
+
+def test_native_import_consumes_private_frames_without_changing_match(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    from subprocess import CompletedProcess
+
+    import pytest
+
+    from vodcoach import demo_files, go_parser
+
+    source = tmp_path / "test.dem"
+    source.write_bytes(b"synthetic")
+    data = _sample()
+    data["Players"][0]["Name"] = 'Пример 🎮 "A"'
+    data["PlayerFrames"][0].update(SpottedBy=[2**64 - 1], X=-123.45678901234567)
+    raw = json.dumps(data, ensure_ascii=False).encode() + b"\n"
+
+    def run(args, **_):
+        Path(args[-1]).write_bytes(output)
+        return CompletedProcess(args, 0)
+
+    monkeypatch.setattr(go_parser, "_parser_executable", lambda: tmp_path / "parser")
+    monkeypatch.setattr(go_parser, "_run_parser_process", run)
+    reference = json.loads(raw)
+    frames = reference["PlayerFrames"]
+    expected = _to_match(reference, source, go_parser._sha1(source))
+    assert frames == data["PlayerFrames"]
+    iterator = go_parser._consume_frames(frames)
+    assert next(iterator) == data["PlayerFrames"][0] and len(frames) == 1
+    assert list(iterator) == data["PlayerFrames"][1:] and not frames
+    output = raw
+    monkeypatch.setattr(demo_files, "MAX_JOB_JSON", len(raw))
+    actual = go_parser.load_demo_go(source, workdir=tmp_path)
+    actual.perf.clear()
+    assert actual == expected
+    monkeypatch.setattr(demo_files, "MAX_JOB_JSON", len(raw) - 1)
+    with pytest.raises(demo_files.DemoSizeLimitError):
+        go_parser.load_demo_go(source, workdir=tmp_path)
+    for output in (raw[:-2], b'{}{}', b'{"Players":"\xff"}'):
+        with pytest.raises(ValueError):
+            go_parser.load_demo_go(source, workdir=tmp_path)

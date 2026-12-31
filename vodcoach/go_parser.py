@@ -323,6 +323,17 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
 
     frames = data.get("PlayerFrames") or []
     players = {}
+    # Share the text of each native uint64 ID within this roster only.
+    roster_ids = {}
+    for raw in data.get("Players") or []:
+        identity = raw.get("SteamID")
+        sid = str(identity or "")
+        if not sid or sid == "0":
+            continue
+        team = _side(raw.get("Team"))
+        players[sid] = {"name": str(raw.get("Name") or sid), "team": team, "user_id": None}
+        if type(identity) is int:
+            roster_ids[identity] = sid
     frame_by_player = {}
     snapshots = []
     micro_frames = []
@@ -335,20 +346,37 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     # The controller feed can include warm-up, spectators and freeze-only
     # stand-ins that never took part in a live round. Retain real substitutes.
     live_ids = set(recorded)
+    frame_tick = rd = None
+    take_snapshot = False
     for frame in frames:
-        sid = str(frame.get("SteamID") or "")
+        identity = frame.get("SteamID")
+        sid = roster_ids.get(identity) if type(identity) is int else None
+        if sid is None:
+            sid = str(identity or "")
         if not sid or sid == "0":
             continue
         tick = int(frame.get("Tick") or 0)
-        frame_by_player.setdefault(sid, []).append((tick, _side(frame.get("Team"))))
-        rd = round_for_tick(tick)
-        if rd is None:
+        team = _side(frame.get("Team"))
+        frame_by_player.setdefault(sid, []).append((tick, team))
+        if not team:
             continue
-        if not _side(frame.get("Team")):
+        # Decide once per run of valid samples. A tick can recur out of
+        # order, so preserve per-round sampling history as before.
+        if tick != frame_tick:
+            frame_tick = tick
+            rd = round_for_tick(tick)
+            if rd is not None:
+                sampled_ticks = sampled_ticks_by_round.setdefault(rd.num, set())
+                last_tick = last_snapshot_tick_by_round.get(rd.num)
+                if last_tick is None or tick - last_tick >= snapshot_interval:
+                    sampled_ticks.add(tick)
+                    last_snapshot_tick_by_round[rd.num] = tick
+                take_snapshot = tick in sampled_ticks
+        if rd is None:
             continue
         if tick >= (rd.freeze_end_tick or rd.start_tick):
             live_ids.add(sid)
-        micro_frames.append({
+        micro = {
             "round": rd.num, "tick": tick, "steamid": sid,
             "x": float(frame.get("X") or 0), "y": float(frame.get("Y") or 0),
             "z": float(frame.get("Z") or 0), "yaw": float(frame.get("Yaw") or 0),
@@ -364,22 +392,15 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             # A missing life flag on an unlisted controller cannot prove inactivity.
             "is_alive": None if sid not in recorded and frame.get("IsAlive") is None else bool(frame.get("IsAlive")),
             "active_weapon": frame.get("Weapon") or None,
-        })
-        sampled_ticks = sampled_ticks_by_round.setdefault(rd.num, set())
-        if tick not in sampled_ticks:
-            last_tick = last_snapshot_tick_by_round.get(rd.num)
-            if last_tick is None or tick - last_tick >= snapshot_interval:
-                sampled_ticks.add(tick)
-                last_snapshot_tick_by_round[rd.num] = tick
-        if tick not in sampled_ticks:
+        }
+        micro_frames.append(micro)
+        if not take_snapshot:
             continue
-        team = _side(frame.get("Team"))
         snapshots.append({
             "round": rd.num, "tick": tick, "steamid": sid,
-            "name": players.get(sid, {}).get("name", sid), "side": team,
-            "x": float(frame.get("X") or 0), "y": float(frame.get("Y") or 0),
-            "z": float(frame.get("Z") or 0), "yaw": float(frame.get("Yaw") or 0),
-            "pitch": float(frame.get("Pitch") or 0), "health": _metric(frame.get("Health")),
+            "name": players[sid]["name"] if sid in players else sid, "side": team,
+            "x": micro["x"], "y": micro["y"], "z": micro["z"],
+            "yaw": micro["yaw"], "pitch": micro["pitch"], "health": _metric(frame.get("Health")),
             "armor": _metric(frame.get("Armor")), "active_weapon": frame.get("Weapon") or None,
             "has_bomb": bool(frame.get("HasBomb")), "has_defuser": bool(frame.get("HasDefuseKit")),
             "spotted_by": [str(v) for v in frame["SpottedBy"]] if isinstance(frame.get("SpottedBy"), list) else None,
@@ -390,13 +411,6 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "is_alive": bool(frame.get("IsAlive")),
         })
 
-    for raw in data.get("Players") or []:
-        sid = str(raw.get("SteamID") or "")
-        if not sid or sid == "0":
-            continue
-        team = _side(raw.get("Team"))
-        players[sid] = {"name": str(raw.get("Name") or sid), "team": team,
-                        "user_id": None}
     if frame_by_player.keys() - live_ids:
         snapshots = [s for s in snapshots if s["steamid"] in live_ids]
         micro_frames = [s for s in micro_frames if s["steamid"] in live_ids]
@@ -411,10 +425,6 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             players[sid] = {"name": sid, "team": observed_team, "user_id": None}
         elif not players[sid].get("team") and observed_team:
             players[sid]["team"] = observed_team
-
-    # Player names are loaded after the positional frames; hydrate snapshots now.
-    for snapshot in snapshots:
-        snapshot["name"] = players.get(snapshot["steamid"], {}).get("name", snapshot["steamid"])
 
     frame_ticks = {}
     for sid, candidates in frame_by_player.items():
@@ -734,6 +744,13 @@ def finalize_go_roster(match: Match, *, cached=False) -> None:
             players[sid].setdefault("match_team", "A" if (side == "T") == (sum(votes) >= 0) else "B")
 
 
+def _consume_frames(frames: list):
+    """Release private decoder rows in source order as Match replaces them."""
+    frames.reverse()
+    while frames:
+        yield frames.pop()
+
+
 def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
     source = Path(path).expanduser().resolve()
     if not source.is_file():
@@ -770,6 +787,10 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
         say("Нормализация игровых событий")
         with output.open("r", encoding="utf-8") as stream:
             parsed_replay = json.load(stream)
+        # Only the decoder's private list is disposable. Callers of
+        # _to_match with their own frame lists keep their original rows.
+        if isinstance(parsed_replay.get("PlayerFrames"), list):
+            parsed_replay["PlayerFrames"] = _consume_frames(parsed_replay["PlayerFrames"])
         match = _to_match(parsed_replay, source, _sha1(demo))
         match.perf.update({
             "decompress_s": round(decompress_seconds, 4),
