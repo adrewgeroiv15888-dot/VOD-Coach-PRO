@@ -260,7 +260,7 @@ class Store:
         with self._lock:
             return [r[0] for r in self.db.execute("PRAGMA integrity_check").fetchall()]
 
-    def save(self, result: dict, source_path: str = "") -> None:
+    def save(self, result: dict, source_path: str = "") -> str:
         with self._lock:
             return self._save(result, source_path)
 
@@ -277,7 +277,7 @@ class Store:
         except OSError:
             log.warning("Не удалось удалить файл телеметрии %s", filename, exc_info=True)
 
-    def _save(self, result: dict, source_path: str = "", *, open_telemetry=None) -> None:
+    def _save(self, result: dict, source_path: str = "", *, open_telemetry=None) -> str:
         mid, sid = result["match_id"], result["steamid"]
         existing = self.db.execute(
             "SELECT payload FROM analyses WHERE match_id=? AND steamid=?", (mid, sid)
@@ -312,10 +312,12 @@ class Store:
 
         try:
             payload = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+            analyzed_at = time.time()
+            revision = self._report_revision({"analyzed_at": analyzed_at, "payload": payload})
             with self.db:
                 self.db.execute("DELETE FROM findings WHERE match_id=? AND steamid=?", (mid, sid))
                 self.db.execute("INSERT OR REPLACE INTO analyses VALUES(?,?,?,?,?,?,?,?,?)",
-                                (mid, sid, time.time(), result["map_name"], result["player_name"], result["role_used"],
+                                (mid, sid, analyzed_at, result["map_name"], result["player_name"], result["role_used"],
                                  int(result["team_analysis"]), source_path, payload))
                 self.db.execute("INSERT OR IGNORE INTO development_seen(steamid,match_id) VALUES(?,?)",
                                 (sid,mid))
@@ -331,6 +333,7 @@ class Store:
 
         if old_filename and old_filename != (new_path.name if new_path else None):
             self._remove_telemetry_file(old_filename)
+        return revision
 
     def tactical_snapshot(self, match_id: str, steamid: str):
         with self._lock:
@@ -671,13 +674,13 @@ class Store:
             ORDER BY analyzed_at DESC, match_id, steamid""").fetchall()
         return [dict(r) for r in rows]
 
-    def get(self, match_id: str, steamid: str) -> dict | None:
+    def get(self, match_id: str, steamid: str, *, revision: str | None = None) -> dict | None:
         with self._lock:
-            return self._get(match_id, steamid)
-
-    def _get(self, match_id: str, steamid: str) -> dict | None:
-        r = self.db.execute("SELECT payload FROM analyses WHERE match_id=? AND steamid=?", (match_id, steamid)).fetchone()
-        return self._hydrate(r["payload"]) if r else None
+            row = self.db.execute("SELECT analyzed_at, payload FROM analyses WHERE match_id=? AND steamid=?",
+                                  (match_id, steamid)).fetchone()
+            if not row or (revision is not None and self._report_revision(row) != revision):
+                return None
+            return self._hydrate(row["payload"])
 
     def delete(self, match_id: str, steamid: str) -> None:
         with self._lock:

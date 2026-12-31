@@ -605,3 +605,93 @@ def test_ai_cache_tracks_revision_and_statistics(tmp_path):
     data["player_stats"] = {"1": {"kast": 75.5}}
     assert not cached() and cached()
     assert compute.call_count == 4
+
+
+def test_job_overview_stream_is_one_verified_revision_and_full_response(tmp_path, monkeypatch):
+    import gzip
+    import json
+
+    from fake_loaders import _match
+
+    from vodcoach import server
+
+    demo = tmp_path / "stream.dem"
+    demo.write_bytes(b"test")
+    match = _match()
+    match.players["1"]["name"] = "Игрок 🎮"
+    match.raw_events = [{"tick": 1500, "fields": {"id": 2**64 - 1}}]
+    match.map_snapshots = [
+        {"steamid": "1", "round": r, "tick": tick, "side": side, "x": 1.5, "y": 2.0}
+        for r, tick, side in [(1, 1400, "T"), (1, 1200, "CT"), (1, 1200, "T"), (2, 11100, "CT")]
+    ]
+    store = Store(tmp_path / "s.sqlite")
+    c = TestClient(create_app(store, loader=lambda _: match))
+    stream = {"Accept": server.OVERVIEW_STREAM}
+
+    def run(sid):
+        job = c.post("/api/analyze", json={"path": str(demo), "steamid": sid}).json()["job_id"]
+        assert wait(c, job)["status"] == "done"
+        return f"/api/jobs/{job}/result"
+
+    a = run("1")
+    original = c.get(a)
+    assert original.headers["content-type"] == "application/json"
+    reads = []
+    hydrate = store._hydrate
+
+    def audited(*args, **kwargs):
+        reads.append(1)
+        return hydrate(*args, **kwargs)
+
+    monkeypatch.setattr(store, "_hydrate", audited)
+    for i, encoding in enumerate(("gzip", "identity"), 1):
+        response = c.get(a, headers={**stream, "Accept-Encoding": encoding})
+        assert len(reads) == i and response.headers["content-type"] == server.OVERVIEW_STREAM
+        assert response.headers.get("content-encoding", "identity") == encoding
+        assert "no-store" in response.headers["cache-control"]
+        first, full = response.content.split(b"\n", 1)
+        assert full == original.content and json.loads(full)["result"]["raw_events"] == match.raw_events
+        data = json.loads(first)
+        assert data["job_id"] == a.split("/")[3]
+        assert [(v["round"], v["tick"], v["side"], v["count"]) for v in data["votes"]] == [
+            (1, 1200, "CT", 1), (1, 1200, "T", 2), (2, 11100, "CT", 1)]
+        overview = data["overview"]
+        assert overview["players"]["1"]["name"] == "Игрок 🎮"
+        assert not {"map_snapshots", "raw_events", "local_coach", "source_path"} & overview.keys()
+        for key in ("players", "rounds", "kills", "player_stats", "item_events"):
+            assert overview[key] == original.json()["result"][key]
+    b = run("2")
+    new_a = run("1")
+    assert c.get(a, headers=stream).status_code == 409
+    for url, sid in [(b, "2"), (new_a, "1")]:
+        first, full = c.get(url, headers=stream).content.split(b"\n", 1)
+        assert json.loads(first)["overview"]["steamid"] == sid == json.loads(full)["result"]["steamid"]
+
+    row = store.db.execute("SELECT payload FROM analyses WHERE steamid='1'").fetchone()
+    path = store.telemetry_dir / json.loads(row["payload"])["_telemetry_file"]
+    good = path.read_bytes()
+    changed = json.loads(gzip.decompress(good))
+    changed["map_snapshots"][0]["tick"] += 1
+    for damaged in (good[:-5], gzip.compress(json.dumps(changed).encode())):
+        path.write_bytes(damaged)
+        r = c.get(new_a, headers=stream)
+        assert r.status_code == 409 and set(r.json()) == {"detail"}
+        assert c.get(new_a).json()["result"]["timeline"]["unavailable"] == "telemetry_sidecar"
+    path.write_bytes(good)
+    assert c.get(new_a, headers=stream).status_code == 200
+    store.delete("m1", "1")
+    assert c.get(new_a, headers=stream).status_code == 409
+
+
+def test_overview_falls_back_for_incomplete_or_oversized_projection():
+    from vodcoach.server import ANALYSIS_VERSION, _overview_line
+
+    sample = {"steamid": "1", "round": 1, "tick": 1, "side": "T"}
+    report = {"analysis_version": ANALYSIS_VERSION, "map_snapshots": [sample],
+              "rounds": [{"round": 1}], "players": {"1": {}}, "kills": []}
+    assert _overview_line(report, "job")
+    for change in ({"analysis_version": 0}, {"timeline": {"status": "partial"}},
+                   {"map_snapshots": []}, {"map_snapshots": [{**sample, "tick": None}]},
+                   {"map_snapshots": [{**sample, "round": r} for r in range(4097)]},
+                   {"warnings": ["x" * 1024 * 1024]}):
+        assert _overview_line({**report, **change}, "job") is None

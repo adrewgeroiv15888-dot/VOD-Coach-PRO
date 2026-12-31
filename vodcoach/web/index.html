@@ -216,31 +216,37 @@ main .card,main .grid{min-width:0}
 .timeline-row .timeline { flex:1 1 180px; min-width:100px; }
 
 /* Match-centre scoreboard and player cards */
-#page-demo .match-final-score{padding:16px;border:1px solid #29415b;border-radius:10px;background:linear-gradient(120deg,#10243a,#0b1929);margin-bottom:14px}
-#page-demo .match-final-score>div>small{font-size:10px;letter-spacing:1.2px;color:#91a7c0;font-weight:800}
-#page-demo .match-score-line{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-top:8px}
-#page-demo .match-side-card{text-align:center;padding:10px;border-radius:8px;background:#0a1726;border:1px solid #2a435d}
-#page-demo .match-side-name{font-size:10px;color:#9eb3ca;letter-spacing:.8px;font-weight:800}
-#page-demo .match-side-score{font-size:34px;line-height:1.2;font-weight:900;color:#edf5ff;font-variant-numeric:tabular-nums}
-#page-demo .match-side-kda{font-size:11px;color:#9eb3ca}.match-team-roster{font-size:9px;color:#8098b1;margin-top:6px;line-height:1.4}
-#page-demo .match-score-separator{font-size:20px;color:#6f87a2}
-#page-demo .match-player-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:14px}
-#page-demo .match-player-card{padding:12px;border:1px solid #2a435d;border-radius:9px;background:#0c1a2a;cursor:pointer;min-width:0}
-#page-demo .match-player-card.selected{border-color:#4caeff;box-shadow:inset 0 0 0 1px #4caeff55}
-#page-demo .match-player-head{display:flex;justify-content:space-between;gap:8px;align-items:center}
-#page-demo .match-player-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#page-demo .match-player-head span{font-size:10px;color:#85bdea}
-#page-demo .match-player-foot{display:flex;justify-content:space-between;gap:8px;color:#8fa7c0;font-size:9px;overflow-wrap:anywhere}
-#page-demo .match-selected-detail{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;background:#10243a;border-radius:8px;color:#dcecff}
-#page-demo .match-selected-detail span{color:#9eb3ca;font-size:11px}
-#page-demo .match-round-list,#page-demo .match-kill-list{display:grid;gap:6px}
-#page-demo .match-round-row{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:10px;padding:9px 11px;background:#0c1a2a;border:1px solid #263f5a;border-radius:7px}
-#page-demo .match-round-row strong{font-variant-numeric:tabular-nums}
-#page-demo .match-kill-row{display:grid;grid-template-columns:44px minmax(0,1fr) 22px minmax(0,1fr) minmax(100px,auto);align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #263f5a;font-size:11px}
-#page-demo .match-kill-round,#page-demo .match-kill-meta{color:#8fa7c0;font-size:10px}
-#page-demo .match-kill-arrow{color:#69baff;text-align:center}
-#page-demo .match-kill-victim{color:#ffabb5}
-@media(max-width:700px){#page-demo .match-kill-row{grid-template-columns:38px minmax(0,1fr) 16px minmax(0,1fr)}#page-demo .match-kill-meta{grid-column:2/-1}}
+#openingReport{width:min(1120px,95vw);height:90vh;padding:0;background:var(--bg);color:var(--text);border:1px solid #365472;border-radius:12px}
+#openingReport::backdrop{background:#030911dc}
+#openingReport header{position:sticky;top:0;background:var(--surface);padding:12px 16px;z-index:1;border-bottom:1px solid var(--line)}
+#openingReport header .row{margin:6px 0 0;gap:8px}
+#openingReport [aria-pressed=true]{color:#9bd6ff;border-color:#459ce0;background:#183655}
+#openingReport .opening-body{padding:16px}
+:is(#page-demo,#openingReport) .match-final-score{padding:16px;border:1px solid #29415b;border-radius:10px;background:linear-gradient(120deg,#10243a,#0b1929);margin-bottom:14px}
+:is(#page-demo,#openingReport) .match-final-score>div>small{font-size:10px;letter-spacing:1.2px;color:#91a7c0;font-weight:800}
+:is(#page-demo,#openingReport) .match-score-line{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-top:8px}
+:is(#page-demo,#openingReport) .match-side-card{text-align:center;padding:10px;border-radius:8px;background:#0a1726;border:1px solid #2a435d}
+:is(#page-demo,#openingReport) .match-side-name{font-size:10px;color:#9eb3ca;letter-spacing:.8px;font-weight:800}
+:is(#page-demo,#openingReport) .match-side-score{font-size:34px;line-height:1.2;font-weight:900;color:#edf5ff;font-variant-numeric:tabular-nums}
+:is(#page-demo,#openingReport) .match-side-kda{font-size:11px;color:#9eb3ca}.match-team-roster{font-size:9px;color:#8098b1;margin-top:6px;line-height:1.4}
+:is(#page-demo,#openingReport) .match-score-separator{font-size:20px;color:#6f87a2}
+:is(#page-demo,#openingReport) .match-player-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:14px}
+:is(#page-demo,#openingReport) .match-player-card{padding:12px;border:1px solid #2a435d;border-radius:9px;background:#0c1a2a;cursor:pointer;min-width:0}
+:is(#page-demo,#openingReport) .match-player-card.selected{border-color:#4caeff;box-shadow:inset 0 0 0 1px #4caeff55}
+:is(#page-demo,#openingReport) .match-player-head{display:flex;justify-content:space-between;gap:8px;align-items:center}
+:is(#page-demo,#openingReport) .match-player-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(#page-demo,#openingReport) .match-player-head span{font-size:10px;color:#85bdea}
+:is(#page-demo,#openingReport) .match-player-foot{display:flex;justify-content:space-between;gap:8px;color:#8fa7c0;font-size:9px;overflow-wrap:anywhere}
+:is(#page-demo,#openingReport) .match-selected-detail{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;background:#10243a;border-radius:8px;color:#dcecff}
+:is(#page-demo,#openingReport) .match-selected-detail span{color:#9eb3ca;font-size:11px}
+:is(#page-demo,#openingReport) .match-round-list,:is(#page-demo,#openingReport) .match-kill-list{display:grid;gap:6px}
+:is(#page-demo,#openingReport) .match-round-row{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:10px;padding:9px 11px;background:#0c1a2a;border:1px solid #263f5a;border-radius:7px}
+:is(#page-demo,#openingReport) .match-round-row strong{font-variant-numeric:tabular-nums}
+:is(#page-demo,#openingReport) .match-kill-row{display:grid;grid-template-columns:44px minmax(0,1fr) 22px minmax(0,1fr) minmax(100px,auto);align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #263f5a;font-size:11px}
+:is(#page-demo,#openingReport) .match-kill-round,:is(#page-demo,#openingReport) .match-kill-meta{color:#8fa7c0;font-size:10px}
+:is(#page-demo,#openingReport) .match-kill-arrow{color:#69baff;text-align:center}
+:is(#page-demo,#openingReport) .match-kill-victim{color:#ffabb5}
+@media(max-width:700px){:is(#page-demo,#openingReport) .match-kill-row{grid-template-columns:38px minmax(0,1fr) 16px minmax(0,1fr)}:is(#page-demo,#openingReport) .match-kill-meta{grid-column:2/-1}}
  .round-player-buy-list{display:grid;gap:6px;margin-top:8px}.round-player-buy{display:grid;gap:3px;padding:8px;background:#141e14;border-radius:6px}.round-player-buy span{font-size:11px;color:#dce7da}.round-player-buy small{font-size:10px;color:#9eaa9b}
 /* Slide-away workspace navigation: the content always owns the available width. */
 .layout{transition:grid-template-columns .24s ease}
@@ -416,6 +422,21 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 </aside>
 <main><button type="button" class="workspace-toggle" id="workspaceToggle" aria-label="Открыть боковую панель" aria-expanded="false">☰ <span>Меню</span></button>
 <div class="hud-topbar"><div class="hud-topbrand"><span class="hud-brandmark">✦</span><span>Aqviro<small>CS2 MATCH INTELLIGENCE</small></span></div><div class="hud-topmeta"><span class="hud-live-dot"></span><span id="hudTopStatus">Локальный анализ</span><span class="hud-version">WORKSPACE</span></div></div>
+<dialog id="openingReport" aria-labelledby="openingTitle">
+ <header>
+  <b id="openingTitle"></b>
+  <div class="row">
+   <button class="btn smallbtn" data-view="summary" autofocus>Обзор матча</button>
+   <button class="btn smallbtn" data-view="rounds">Раунды</button>
+   <button class="btn smallbtn" data-view="kills">Kill feed</button>
+   <span class="muted small" role="status">Загружаем полный отчёт, Utility и повторы…</span>
+   <button class="btn smallbtn" data-stop>Вернуться к выбору</button>
+  </div>
+ </header>
+ <div class="opening-body" data-panel="summary" id="openingSummary"></div>
+ <div class="opening-body" data-panel="rounds" id="openingRoundHistory"></div>
+ <div class="opening-body" data-panel="kills" id="openingKillFeed"></div>
+</dialog>
 <section id="page-review">
 <div class="aim-main-head"><div><div class="eyebrow">MATCH INTELLIGENCE / PERSONAL DASHBOARD</div><h1 id="hudWelcome">Твой CS2 прогресс</h1><p id="hudSubtitle">Загрузи демку, чтобы увидеть статистику, игровые тенденции и персональные рекомендации.</p></div><div class="aim-filters"><span class="pill" id="matchBadge">Демка не выбрана</span><button class="btn" id="hudLoadDemo">＋ Добавить демку</button></div></div>
 <div class="card aim-import"><div class="aim-import-label"><span>DEMO WORKSPACE</span><span id="systemState">Локальная аналитика</span></div><div class="row"><div class="field"><label>Путь к .dem / .dem.zst / .dem.gz</label><input id="demoPath" placeholder="C:\CS2\game\csgo\replays\match.dem"></div><button class="btn" id="browseBtn">Обзор</button><button class="btn primary" id="scanBtn">Сканировать демку</button></div><div id="jobStatus" class="status hidden"></div><div id="players" class="player-list"></div></div>
@@ -520,8 +541,13 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function api(url,opts={}){const r=await fetch(url,{method:opts.method||"GET",headers:opts.body?{"Content-Type":"application/json"}:{},body:opts.body?JSON.stringify(opts.body):undefined,signal:opts.signal});if(!r.ok){let msg=await r.text();try{msg=JSON.parse(msg).detail||msg}catch{}throw Error(msg)}return r.json()}
-async function pollApi(url,timeoutMs=8000){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);try{return await api(url,{signal:controller.signal})}finally{clearTimeout(timeout)}}
+async function api(url,opts={}){const r=await fetch(url,{method:opts.method||"GET",headers:opts.body?{"Content-Type":"application/json"}:opts.overview?{Accept:overviewStream}:{},body:opts.body?JSON.stringify(opts.body):undefined,signal:opts.signal});if(!r.ok){let msg=await r.text();try{msg=JSON.parse(msg).detail||msg}catch{}throw Error(msg)}return opts.overview && r.headers.get("content-type")===overviewStream?readOverview(r,opts.overview):r.json()}
+async function pollApi(url,timeoutMs=8000,request=null){
+ const controller=new AbortController(),cancel=()=>controller.abort(),timeout=setTimeout(cancel,timeoutMs);
+ request?.signal.addEventListener("abort",cancel,{once:true});
+ try{return await api(url,{signal:controller.signal,overview:request&&typeof TransformStream==="function"&&typeof $("#openingReport").showModal==="function"?request:null})}
+ finally{clearTimeout(timeout);request?.signal.removeEventListener("abort",cancel)}
+}
 let scan=null,analysis=null,selected=null,jobId=null,jobTimer=null,analysisPollFailures=0,mapInfo=null,mapInfoUpper=null,mapInfoLower=null,roundNum=null,frameTick=0,frameTicks=[],allSnapshots=[],replaySnapshots=[],snapshotsByRound=new Map(),snapshotsByTick=new Map(),initialReplaySides=new Map(),replayDeathPositions=new Map(),settingsSnapshot={},faceitNames={},replayRadarImages={},replayRadarImageUrls={},replayRadarSvgs={};
 function renderWeaponsPage(){
  const utility=analysis?.personal_stats?.utility||{},host=$("#utilityBreakdown");if(!host)return;
@@ -750,8 +776,11 @@ function busyUntilChange(signal,button,reset){
  signal.addEventListener("abort",release,{once:true});
  return release;
 }
-function installReport(report,match,sid){
+function checkReport(report,match,sid){
  if(!match||!sid||!report?.steamid||report.match_id!==match||String(report.steamid)!==String(sid))throw Error("Отчёт изменился. Открой его заново.");
+}
+function installReport(report,match,sid){
+ checkReport(report,match,sid);
  analysis=report;
  selected=String(sid);
  if(viewerSession && viewerSession.identity!==viewerIdentity()){
@@ -865,7 +894,7 @@ async function resolveFaceitNames(steamids=null){
   if(current&&(!source||steamids||current.match_id===source.match_id)){applyFaceitNames();renderAnalysis()}
  }catch(e){if(!signal.aborted&&seq===nameSequence)console.warn("FACEIT name lookup unavailable:",e.message)}
 }
-function applyFaceitNames(){if(!analysis||!faceitNames)return;for(const [sid,profile] of Object.entries(faceitNames)){if(analysis.players?.[sid])analysis.players[sid].name=profile.nickname;if(String(analysis.steamid)===String(sid))analysis.player_name=profile.nickname}}
+function applyFaceitNames(report=analysis,profiles=faceitNames){if(!report||!profiles)return;for(const [sid,profile] of Object.entries(profiles)){if(report.players?.[sid])report.players[sid].name=profile.nickname;if(String(report.steamid)===String(sid))report.player_name=profile.nickname}}
 function renderPlayers(){const el=$("#players");el.innerHTML=(scan?.players||[]).map(p=>'<button class="player" data-id="'+esc(p.steamid)+'">'+esc(p.name===p.steamid?'Игрок без имени':p.name)+'</button>').join("");$$(".player").forEach(b=>b.onclick=()=>selectPlayer(b.dataset.id));if(scan?.players?.length)el.insertAdjacentHTML("beforeend",'<select id="analysisRole" aria-label="Роль"><option value="auto">Авто</option><option value="awper">AWPER</option><option value="rifler">RIFLER</option><option value="entry">ENTRY</option><option value="support">SUPPORT</option><option value="lurker">LURKER</option><option value="igl">IGL</option><option value="anchor">ANCHOR</option><option value="rotator">ROTATOR</option></select><button class="btn primary" id="analyzeSelected">Анализировать выбранного игрока</button>');$("#analyzeSelected")?.addEventListener("click",startAnalysis);$("#analysisRole")?.addEventListener("change",nextIntent)}
 async function selectPlayer(id){nextIntent();scanPlayer=id;$$(".player").forEach(b=>b.classList.toggle("active",b.dataset.id===id));}
 const analysisFiles=new WeakMap();
@@ -894,6 +923,85 @@ async function startAnalysis(){
   $("#scanBtn").disabled=false;
  }
 }
+const overviewStream="application/x-ndjson; profile=aqviro-overview-v1";
+async function readOverview(response,request){
+ // Only buffer the bounded first record. Forward every remaining byte to
+ // the browser JSON reader, even when the delimiter splits a network chunk.
+ const decoder=new TextDecoder("utf-8",{fatal:true});
+ let bytes=0,text="",received=false;
+ const body=response.body.pipeThrough(new TransformStream({
+  transform(chunk,controller){
+   if(received){controller.enqueue(chunk);return}
+   const pos=chunk.indexOf(10),part=pos<0?chunk:chunk.subarray(0,pos);
+   bytes+=part.byteLength;
+   if(bytes>1024*1024)throw Error("Превышен размер сводки.");
+   text+=decoder.decode(part,{stream:pos<0});
+   if(pos<0)return;
+   received=true;
+   const {job_id,overview,votes}=JSON.parse(text);text="";
+   if(job_id!==request.id||overview?.analysis_version!==REPORT_VERSION||!Array.isArray(votes))throw Error("Неверная версия сводки.");
+   checkReport(overview,request.match,request.sid);
+   if(!request.signal.aborted&&request===pendingFile&&jobId===request.id)showOpening(request,overview,votes);
+   if(pos+1<chunk.length)controller.enqueue(chunk.subarray(pos+1));
+  }
+ }));
+ const payload=await new Response(body).json();
+ if(!received||payload?.result?.analysis_version!==REPORT_VERSION)throw Error("Неполный отчёт.");
+ checkReport(payload.result,request.match,request.sid);
+ return payload;
+}
+function showOpening(request,report,votes){
+ const dialog=$("#openingReport"),panels=dialog.querySelectorAll("[data-panel]"),buttons=dialog.querySelectorAll("[data-view]");
+ function switchTo(view){
+  buttons.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
+  panels.forEach(p=>p.hidden=p.dataset.panel!==view);
+  dialog.scrollTop=0;
+ }
+ function close(){
+  request.signal.removeEventListener("abort",close);
+  const view=dialog.querySelector('[aria-pressed="true"]')?.dataset.view;
+  const details=[...dialog.querySelectorAll("details")];
+  const expanded=details.map(el=>el.open),focus=details.indexOf(document.activeElement?.closest("details"));
+  const scroll=dialog.scrollTop,header=dialog.querySelector("header").offsetHeight;
+  request.closeOpening=null;
+  dialog.oncancel=dialog.querySelector("[data-stop]").onclick=null;
+  buttons.forEach(b=>b.onclick=null);
+  if(dialog.open)dialog.close();
+  panels.forEach(p=>p.replaceChildren());
+  $("#openingTitle").textContent="";
+  return {view,expanded,focus,scroll,header};
+ }
+ request.closeOpening=close;
+ request.signal.addEventListener("abort",close,{once:true});
+ dialog.oncancel=dialog.querySelector("[data-stop]").onclick=e=>{
+  e.preventDefault();
+  nextIntent();
+  status("Загрузка остановлена. Отчёт сохранён в истории.");
+ };
+ buttons.forEach(b=>b.onclick=()=>switchTo(b.dataset.view));
+ switchTo("summary");
+ applyScanNames(report);
+ $("#openingTitle").textContent=[report.map_name,report.player_name,report.rounds.length+" раундов"].join(" · ");
+ drawMatchCenter(report,request.sid,votes,"opening");
+ dialog.showModal();
+}
+function resumeOpening(opening){
+ if(!opening)return;
+ const tab=$('#analysisOverview [data-sub="'+opening.view+'"]');
+ tab.click();
+ const rounds=$$("#matchRoundHistory details");
+ rounds.forEach((el,i)=>el.open=!!opening.expanded[i]);
+ (rounds[opening.focus]?.querySelector("summary")||tab).focus({preventScroll:true});
+ if(opening.scroll){
+  const page=$("#page-demo"),panel=$("#sub-"+opening.view);
+  page.scrollTop+=panel.getBoundingClientRect().top-page.getBoundingClientRect().top+opening.scroll-opening.header;
+ }
+}
+function applyScanNames(report){
+ const profiles=Object.fromEntries((scan?.players||[]).filter(p=>p.faceit_name).map(p=>[p.steamid,{nickname:p.faceit_name}]));
+ applyFaceitNames(report,profiles);
+ return profiles;
+}
 async function pollAnalysis(){
  clearTimeout(jobTimer);
  const request=pendingFile;
@@ -910,23 +1018,23 @@ async function pollAnalysis(){
    if(j.can_retry||j.status==="cancelled"||j.status==="error")addRetry("analyze");
    return;
   }
-  let resultPayload;
-  try{resultPayload=await pollApi("/api/jobs/"+request.id+"/result",120000)}
+  status("Анализ сохранён. Проверяем телеметрию и открываем обзор…");
+  let resultPayload,opening;
+  try{resultPayload=await pollApi("/api/jobs/"+request.id+"/result",120000,request)}
   catch(resultError){
    if(request!==pendingFile||request.id!==jobId)return;
    $("#scanBtn").disabled=false;
    if(!request.signal.aborted)status("Анализ готов, но не удалось загрузить результат: "+(resultError?.message||resultError),"error");
    return;
-  }
+  }finally{opening=request.closeOpening?.()}
   if(request!==pendingFile||request.id!==jobId)return;
   $("#scanBtn").disabled=false;
   if(request.signal.aborted)return;
   installReport(resultPayload.result,request.match,request.sid);
   analysisFiles.set(analysis,request.path);
-  faceitNames=Object.fromEntries((scan?.players||[]).filter(p=>p.faceit_name).map(p=>[p.steamid,{nickname:p.faceit_name}]));
-  applyFaceitNames();
+  faceitNames=applyScanNames(analysis);
   page("demo");
-  $("#analysisOverview").classList.remove("hidden");$("#noAnalysis").classList.add("hidden");try{renderAnalysis();status("Анализ завершён и сохранён локально.","ok")}catch(renderError){console.error("Analysis rendering failed",renderError);status("Анализ готов, но часть визуализации не загрузилась: "+(renderError?.message||renderError),"error")}$("#matchBadge").textContent=analysis.map_name+" · "+(analysis.rounds||[]).length+" раундов";$("#demoReviewBadge").textContent=analysis.map_name+" · "+(analysis.rounds||[]).length+" раундов";}catch(e){if(request!==pendingFile||request.id!==jobId)return;if(request.signal.aborted){$("#scanBtn").disabled=false;return}console.warn("Analysis status polling failed",e);if(e?.name==="AbortError"||e instanceof TypeError){analysisPollFailures++;if(analysisPollFailures<8){status("Локальный сервер временно не отвечает. Проверка "+analysisPollFailures+"/8…","running");jobTimer=setTimeout(pollAnalysis,2000);return}$("#scanBtn").disabled=false;status("Сервер не отвечает уже 16 секунд. Автопроверка остановлена, чтобы не зацикливаться. Перезапусти Aqviro; если повторится — пришли vodcoach.log.","error");const b=document.createElement("button");b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Проверить снова";b.onclick=()=>{if($("#scanBtn").disabled||pendingFile!==request)return;pendingFile={...request,signal:nextIntent()};analysisPollFailures=0;$("#scanBtn").disabled=true;pollAnalysis()};$("#jobStatus").appendChild(b);return}$("#scanBtn").disabled=false;status("Ошибка получения статуса анализа: "+(e?.message||e)+" · Проверь журнал vodcoach.log","error")}}
+  $("#analysisOverview").classList.remove("hidden");$("#noAnalysis").classList.add("hidden");try{renderAnalysis();resumeOpening(opening);status("Анализ завершён и сохранён локально.","ok")}catch(renderError){console.error("Analysis rendering failed",renderError);status("Анализ готов, но часть визуализации не загрузилась: "+(renderError?.message||renderError),"error")}$("#matchBadge").textContent=analysis.map_name+" · "+(analysis.rounds||[]).length+" раундов";$("#demoReviewBadge").textContent=analysis.map_name+" · "+(analysis.rounds||[]).length+" раундов";}catch(e){if(request!==pendingFile||request.id!==jobId)return;if(request.signal.aborted){$("#scanBtn").disabled=false;return}console.warn("Analysis status polling failed",e);if(e?.name==="AbortError"||e instanceof TypeError){analysisPollFailures++;if(analysisPollFailures<8){status("Локальный сервер временно не отвечает. Проверка "+analysisPollFailures+"/8…","running");jobTimer=setTimeout(pollAnalysis,2000);return}$("#scanBtn").disabled=false;status("Сервер не отвечает уже 16 секунд. Автопроверка остановлена, чтобы не зацикливаться. Перезапусти Aqviro; если повторится — пришли vodcoach.log.","error");const b=document.createElement("button");b.className="btn smallbtn";b.style.marginLeft="10px";b.textContent="Проверить снова";b.onclick=()=>{if($("#scanBtn").disabled||pendingFile!==request)return;pendingFile={...request,signal:nextIntent()};analysisPollFailures=0;$("#scanBtn").disabled=true;pollAnalysis()};$("#jobStatus").appendChild(b);return}$("#scanBtn").disabled=false;status("Ошибка получения статуса анализа: "+(e?.message||e)+" · Проверь журнал vodcoach.log","error")}}
 function hudFmt(v,suffix=""){return v===null||v===undefined||v===""?"—":String(v)+suffix}
 function fmtOneDecimal(v){if(v===null||v===undefined||v==="")return "—";const n=Number(v);return Number.isFinite(n)?n.toFixed(1):String(v)}
 function renderHudRadar(metrics){const labels=["HS RATE","K/D","OPENING","TRADES","UTILITY"],vals=[metrics.aim,metrics.positioning,metrics.gameSense,metrics.teamwork,metrics.decision];if(vals.filter(v=>v!=null).length<3){$("#hudRadar").innerHTML='<div class="empty">Для профиля нужно минимум три доступные метрики. Отсутствующие данные не считаются нулём.</div>';return}const w=340,h=290,cx=170,cy=143,r=94,pts=arr=>arr.map((v,i)=>{const a=-Math.PI/2+i*2*Math.PI/5;return (cx+Math.cos(a)*r*v/100)+","+(cy+Math.sin(a)*r*v/100)}).join(" ");let grid="";for(let k=1;k<=4;k++){const a=labels.map((_,i)=>{const t=-Math.PI/2+i*2*Math.PI/5;return (cx+Math.cos(t)*r*k/4)+","+(cy+Math.sin(t)*r*k/4)}).join(" ");grid+='<polygon points="'+a+'" fill="none" stroke="#29342a" stroke-width="1"/>'}const actual=vals.map(v=>v==null?null:Math.max(0,Math.min(100,v))),complete=actual.every(v=>v!=null),polygon=complete?'<polygon points="'+pts(actual)+'" fill="#70c944" fill-opacity=".22" stroke="#83d84e" stroke-width="2.5"/>':"",names=labels.map((l,i)=>'<text x="'+(cx+Math.cos(-Math.PI/2+i*2*Math.PI/5)*(r+23))+'" y="'+(cy+Math.sin(-Math.PI/2+i*2*Math.PI/5)*(r+23))+'" fill="#aab5a8" font-size="9" text-anchor="middle">'+l+'</text>').join(""),dots=actual.map((v,i)=>{if(v==null)return "";const t=-Math.PI/2+i*2*Math.PI/5;return '<circle cx="'+(cx+Math.cos(t)*r*v/100)+'" cy="'+(cy+Math.sin(t)*r*v/100)+'" r="5" fill="#9be66b" stroke="#0b100d" stroke-width="2"><title>'+labels[i]+': '+Number(v).toFixed(1)+' / 100</title></circle>'}).join("");$("#hudRadar").innerHTML='<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Measured player metrics">'+grid+polygon+dots+names+'</svg>'}
@@ -979,8 +1087,9 @@ function renderAnalysis(){if(!analysis)return;
  const identity=episodeKey();if(replayMatch!==identity){roundNum=null;replaySelected=String(selected);replayMatch=identity;stopReplay2D()}
  renderPageSafely("Dashboard",renderHud,"#hudRecentMatches");$("#analysisOverview").classList.remove("hidden");$("#noAnalysis").classList.add("hidden");const ps=analysis.personal_stats||{},rounds=analysis.rounds||[],kills=analysis.kills||[],snapshots=analysis.map_snapshots||[],nades=analysis.grenade_trajectories||[];snapshotsByRound=new Map();initialReplaySides=new Map();for(const row of snapshots){if(normSideForTrend(row.side)){const id=String(row.steamid),prev=initialReplaySides.get(id);if(!prev||Number(row.tick)<prev.tick)initialReplaySides.set(id,{tick:Number(row.tick),side:normSideForTrend(row.side)})}const rn=Number(row.round);if(!snapshotsByRound.has(rn))snapshotsByRound.set(rn,[]);snapshotsByRound.get(rn).push(row)}replayDeathPositions=new Map();const playerRoundSnapshots=new Map();for(const row of snapshots){const key=Number(row.round)+"|"+String(row.steamid);if(!playerRoundSnapshots.has(key))playerRoundSnapshots.set(key,[]);playerRoundSnapshots.get(key).push(row)}for(const rows of playerRoundSnapshots.values())rows.sort((a,b)=>Number(a.tick)-Number(b.tick));for(const kill of kills){const rows=playerRoundSnapshots.get(Number(kill.round)+"|"+String(kill.victim))||[];let lo=0,hi=rows.length-1,found=-1;while(lo<=hi){const mid=(lo+hi)>>>1;if(Number(rows[mid].tick)<=Number(kill.tick)){found=mid;lo=mid+1}else hi=mid-1}if(found>=0){let idx=found;while(idx>=0&&!snapshotAlive(rows[idx]))idx--;replayDeathPositions.set(kill,rows[idx>=0?idx:found])}}$("#matchKpis").innerHTML=[["Раунды",rounds.length],["Убийства",ps.kills??kills.length],["Смерти",ps.deaths??"—"],["Броски utility",ps.utility?.throws??"—"]].map(x=>'<div class="kpi"><label>'+x[0]+'</label><strong>'+esc(x[1])+'</strong></div>').join("");const matchSeconds=rounds.reduce((sum,r)=>sum+Math.max(0,(Number(r.end_tick||0)-Number(r.start_tick||0))/(Number(analysis.tick_rate)||64)),0),mm=String(Math.floor(matchSeconds/60)).padStart(2,"0"),ss=String(Math.floor(matchSeconds%60)).padStart(2,"0"),utilitySummary=ps.utility||{};const teamRows=Object.entries(analysis.players||{}).reduce((acc,[id,p])=>{const key=String(p.team||"Команда не определена");if(!acc[key])acc[key]={name:key,players:[],kills:0,deaths:0,assists:0};acc[key].players.push(p.name||id);return acc},{});for(const k of kills){if(k.is_duel===false)continue;const a=analysis.players?.[k.attacker]?.team,v=analysis.players?.[k.victim]?.team;if(a&&teamRows[a])teamRows[a].kills++;if(v&&teamRows[v])teamRows[v].deaths++;if(k.assister&&analysis.players?.[k.assister]?.team){const t=analysis.players[k.assister].team;if(teamRows[t])teamRows[t].assists++}}const teamHtml=Object.values(teamRows).map(t=>'<div class="round-team"><b>'+esc(t.name)+' · '+t.players.length+' игроков</b><div>'+t.players.map(esc).join(", ")+'</div><p class="muted small">K '+t.kills+' · D '+t.deaths+' · A '+t.assists+'</p></div>').join("");const sideForRound=r=>{const snap=(snapshotsByRound.get(Number(r.round))||[]).find(x=>String(x.steamid)===String(selected));if(snap?.side)return normSideForTrend(snap.side);const selectedTeam=analysis.players?.[selected]?.team,teamSnap=(snapshotsByRound.get(Number(r.round))||[]).find(x=>selectedTeam&&analysis.players?.[String(x.steamid)]?.team===selectedTeam&&x.side);if(teamSnap?.side)return normSideForTrend(teamSnap.side);const event=kills.find(k=>Number(k.round)===Number(r.round)&&(String(k.attacker)===String(selected)||String(k.victim)===String(selected)));return event?normSideForTrend(String(event.attacker)===String(selected)?event.attacker_side:event.victim_side):null};const history=rounds.map((r,i)=>{const winner=normSideForTrend(r.winner_side),mine=sideForRound(r),state=winner&&mine?(winner===mine?"win":"loss"):"";return '<span class="round '+state+'">Раунд '+esc(r.round??i+1)+' · '+(state==="win"?"Победа":state==="loss"?"Поражение":"результат не определён")+'</span>'}).join("");$("#matchSummary").innerHTML='<p><b>'+esc(analysis.map_name||"Карта неизвестна")+'</b> · '+rounds.length+' раундов · время матча '+mm+':'+ss+'</p><p>Игрок: <b>'+esc(analysis.players?.[selected]?.name||selected||"Не выбран")+'</b></p><p>K/D '+esc(ps.kd??"—")+' · ADR '+esc(fmtOneDecimal(ps.adr))+' · Win rate '+esc($("#hudWinRate").textContent||"—")+'</p><div class="divider"></div><h3>Обе команды</h3><div class="round-teams">'+teamHtml+'</div><h3>История раундов</h3><div class="rounds">'+history+'</div><div class="divider"></div><h3>Utility выбранного игрока</h3><p>Бросков: <b>'+esc(utilitySummary.available?(utilitySummary.throws??0):"нет данных")+'</b> · раундов с бросками: <b>'+esc(utilitySummary.available?(utilitySummary.rounds_with_throws??0):"нет данных")+'</b></p>';renderPageSafely("Rounds",renderRounds,"#roundDetails");renderPageSafely("Key moments",renderDeathReviews,"#deathReviews");renderPageSafely("Weapons & Utility",renderWeaponsPage,"#utilityBreakdown");renderPageSafely("Training",renderTrainingPages,"#trainingPlan");renderPageSafely("Player comparison",renderComparePage,"#compareResult");renderPageSafely("Match overview",renderMatchCenter,"#matchSummary");allSnapshots=snapshots;renderPageSafely("2D Replay",setupReplay,"#mapInner");renderPageSafely("Performance",renderPerformancePage,"#performanceMetrics");window.tactical?.refresh()}
 function normMatchSide(value){const s=String(value??"").toLowerCase();if(s==="3"||s==="ct"||s.includes("counter"))return "CT";if(s==="2"||s==="t"||s.includes("terror"))return "T";return null}
-function buildMatchTeamContext(){
- const players=analysis?.players||{},kills=analysis?.kills||[],snaps=analysis?.map_snapshots||[],ids=Object.keys(players),firstSide=new Map();
+function buildMatchTeamContext(){return matchTeams(analysis,selected)}
+function matchTeams(analysis,selected,votesBySide){
+ const players=analysis?.players||{},kills=analysis?.kills||[],snaps=votesBySide||analysis?.map_snapshots||[],ids=Object.keys(players),firstSide=new Map();
  const observe=(sid,side,round,tick)=>{sid=String(sid||"");side=normMatchSide(side);if(!sid||!side)return;const old=firstSide.get(sid);if(!old||Number(round||999999)<Number(old.round||999999)||(Number(round||999999)===Number(old.round||999999)&&Number(tick||0)<Number(old.tick||0)))firstSide.set(sid,{side,round:Number(round||999999),tick:Number(tick||0)})};
  if(ids.some(id=>!players[id]?.match_team))for(const s of snaps)observe(s.steamid,s.side,s.round,s.tick);
  for(const k of kills){observe(k.attacker,k.attacker_side,k.round,k.tick);observe(k.victim,k.victim_side,k.round,k.tick)}
@@ -991,15 +1100,15 @@ function buildMatchTeamContext(){
  }
  // Count the same side votes in one pass, even for long overtime matches.
  const sideAByRound=new Map(),votes=new Map(),rounds=analysis?.rounds||[];
- function vote(round,id,value){
+ function vote(round,id,value,count=1){
   if(teamForPlayer[String(id)]!=="A")return;
   const side=normMatchSide(value),n=Number(round);
   if(!side||!Number.isFinite(n))return;
   let counts=votes.get(n);
   if(!counts){counts={T:0,CT:0};votes.set(n,counts)}
-  counts[side]++;
+  counts[side]+=count;
  }
- for(const s of snaps)vote(s.round,s.steamid,s.side);
+ for(const s of snaps)vote(s.round,s.steamid,s.side,votesBySide?s.count:1);
  for(const r of rounds){
   const n=Number(r.round??r.num);
   if(!votes.has(n))for(const k of kills)if(Number(k.round)===n){
@@ -1012,9 +1121,10 @@ function buildMatchTeamContext(){
  const hasRealNames=namedTeams.length===2&&!namedTeams.every(x=>["a","b","team a","team b","team a name","team b name"].includes(x.toLowerCase()));
  const labelA=hasRealNames?namedTeams[0]:(selectedTeam==="A"?"Твоя команда":selectedTeam==="B"?"Соперник":"Сторона T первой половины");
  const labelB=hasRealNames?namedTeams[1]:(selectedTeam==="B"?"Твоя команда":selectedTeam==="A"?"Соперник":"Сторона CT первой половины");
- return {teamForPlayer,sideAByRound,ids,labelA,labelB,hasRealNames};
+ return {teamForPlayer,sideAByRound,ids,labelA,labelB,hasRealNames,analysis,selected};
 }
 function playerTableRows(teamKey,ctx){
+ const {analysis}=ctx;
  const players=analysis?.players||{},kills=analysis?.kills||[];
  return ctx.ids.filter(id=>ctx.teamForPlayer[id]===teamKey).map(id=>{
   const mine=kills.filter(k=>String(k.attacker||"")===String(id)&&String(k.attacker||"")!==String(k.victim||"")&&k.is_duel!==false&&(!k.attacker_side||k.attacker_side!==k.victim_side));
@@ -1029,11 +1139,13 @@ function playerTableRows(teamKey,ctx){
  }).sort((a,b)=>Number(b.kills)-Number(a.kills)||a.name.localeCompare(b.name));
 }
 function playerTableHtml(teamKey,ctx){
+ const {selected}=ctx;
  const rows=playerTableRows(teamKey,ctx),label=teamKey==="A"?ctx.labelA:ctx.labelB;
  if(!rows.length)return '<section class="round-team"><b>'+esc(label)+'</b><div class="empty">Состав этой команды не удалось определить по демке.</div></section>';
  return '<section class="round-team"><b>'+esc(label)+' · игроков за матч '+rows.length+'</b><div class="table-wrap"><table><thead><tr><th>Игрок</th><th>K</th><th>D</th><th>A</th><th>HS%</th><th title="Урон противникам за сыгранный раунд. Приоритет у табло CS2. Строки без него помечены отдельно.">ADR</th><th>K/D</th></tr></thead><tbody>'+rows.map(p=>'<tr><td><b>'+esc(p.name)+'</b>'+(p.estimated?' <span class="tag">Нет табло</span>':'')+(String(p.id)===String(selected)?' <span class="tag">Выбран</span>':'')+'</td><td>'+esc(p.kills)+'</td><td>'+esc(p.deaths)+'</td><td>'+esc(p.assists)+'</td><td><b class="hs-emphasis">'+(p.hsPct==null?"—":esc(p.hsPct)+"%")+'</b></td><td>'+esc(p.adr??"—")+'</td><td>'+esc(p.kd)+'</td></tr>').join("")+'</tbody></table></div></section>';
 }
 function roundPlayerBuyGroups(roundNumber,ctx){
+ const {analysis}=ctx;
  const grouped={A:[],B:[]},sideA=ctx.sideAByRound.get(Number(roundNumber));
  const seen=new Set();
  const events=(analysis?.item_events||[]).filter(e=>e&&e.event==="round_buy"&&Number(e.round)===Number(roundNumber));
@@ -1058,16 +1170,18 @@ function roundBuyTeamHtml(roundNumber,teamKey,grouped,aggregate,ownIsA){
  const summary='<p class="muted small">Игроков: '+rows.length+' · Средняя экипировка: '+esc(value==null?"—":value+"$")+' · '+esc(type||"нет оценки")+'</p>';
  return summary+'<div class="round-player-buy-list">'+rows.map(p=>'<div class="round-player-buy"><b>'+esc(p.name)+'</b>'+window.tactical.loadout(p)+'<small>'+(p.freeze?'После дозакупки (было '+esc(p.freeze.money)+'$) · ':'')+'Потрачено: '+esc(p.spent==null?"—":p.spent+"$")+' · Остаток денег: '+esc(p.money==null?"—":p.money+"$")+'</small><small>Оценка инвентаря с выданным оружием: '+esc(p.equipment==null?"—":p.equipment+"$")+'</small></div>').join("")+'</div>';
 }
-function economyWarning(){
- return analysis?.analysis_version===REPORT_VERSION?"":'<p class="evidence" role="alert">Старый отчёт. Стоимость могла относиться к предыдущему раунду. В истории выбери «Импорт заново» и того же игрока.</p>';
+function economyWarning(report=analysis){
+ return report?.analysis_version===REPORT_VERSION?"":'<p class="evidence" role="alert">Старый отчёт. Стоимость могла относиться к предыдущему раунду. В истории выбери «Импорт заново» и того же игрока.</p>';
 }
 function roundBuyDetailsHtml(roundNumber,ctx){
+ const {analysis}=ctx;
  const grouped=roundPlayerBuyGroups(roundNumber,ctx),aggregate=(analysis?.rounds||[]).find(r=>Number(r.round)===Number(roundNumber))||{},sideA=ctx.sideAByRound.get(Number(roundNumber)),playerSide=normMatchSide(aggregate.player_side),ownIsA=sideA&&playerSide?playerSide===sideA:null;
- return economyWarning()+'<p class="muted small">Оценка по инвентарю в конце заморозки с учётом зафиксированных дозакупок. Стоимость включает выданное, сохранённое и переданное оружие. Расход показан отдельно.</p><div class="round-buy-grid"><div><b>'+esc(ctx.labelA)+'</b>'+roundBuyTeamHtml(roundNumber,"A",grouped,aggregate,ownIsA)+'</div><div><b>'+esc(ctx.labelB)+'</b>'+roundBuyTeamHtml(roundNumber,"B",grouped,aggregate,ownIsA)+'</div></div>';
+ return economyWarning(analysis)+'<p class="muted small">Оценка по инвентарю в конце заморозки с учётом зафиксированных дозакупок. Стоимость включает выданное, сохранённое и переданное оружие. Расход показан отдельно.</p><div class="round-buy-grid"><div><b>'+esc(ctx.labelA)+'</b>'+roundBuyTeamHtml(roundNumber,"A",grouped,aggregate,ownIsA)+'</div><div><b>'+esc(ctx.labelB)+'</b>'+roundBuyTeamHtml(roundNumber,"B",grouped,aggregate,ownIsA)+'</div></div>';
 }
 
-function renderMatchCenter(){
- const rounds=analysis?.rounds||[],kills=analysis?.kills||[],players=analysis?.players||{},ctx=buildMatchTeamContext();
+function renderMatchCenter(){drawMatchCenter(analysis,selected,null,"match")}
+function drawMatchCenter(analysis,selected,votesBySide,prefix){
+ const rounds=analysis?.rounds||[],kills=analysis?.kills||[],players=analysis?.players||{},ctx=matchTeams(analysis,selected,votesBySide);
  const totals={A:{k:0,d:0,a:0},B:{k:0,d:0,a:0}};
  for(const k of kills){const a=ctx.teamForPlayer[String(k.attacker||"")],v=ctx.teamForPlayer[String(k.victim||"")],as=ctx.teamForPlayer[String(k.assister||"")];if(k.attacker&&String(k.attacker)!==String(k.victim||"")&&a)totals[a].k++;if(v)totals[v].d++;if(as)totals[as].a++}
  let scoreA=0,scoreB=0,mapped=0,decided=0;
@@ -1086,9 +1200,9 @@ function renderMatchCenter(){
  const missing=ctx.ids.filter(id=>!analysis.player_stats?.[id]).length;
  const excluded=(analysis.warnings||[]).find(w=>/^Вне состава · только неактивные кадры без подтверждения участия · [0-9]+\.$/.test(w));
  const rosterNote='Раунды участия подтверждены у '+credited+' из '+ctx.ids.length+'. Без строки статистики парсера · '+missing+'. '+(excluded||'');
- $("#matchSummary").innerHTML='<div class="match-final-score"><div><small>ИТОГОВЫЙ СЧЁТ · '+rounds.length+' РАУНДОВ</small><div class="match-score-line">'+sideCard("A",ctx.labelA,scoreA)+'<div class="match-score-separator">—</div>'+sideCard("B",ctx.labelB,scoreB)+'</div>'+roundsLabel+'</div></div><p><b>'+esc(analysis.map_name||"Карта неизвестна")+'</b> · '+Object.keys(players).length+' игроков · '+rounds.length+' раундов</p><div class="match-team-tables">'+playerTableHtml("A",ctx)+playerTableHtml("B",ctx)+'</div><p class="muted small">Состав за весь матч может включать замены. SteamID скрыты. '+esc(rosterNote)+' HS% рассчитан по убийствам. ADR доступен при наличии статистики парсера.</p><div class="divider"></div><h3>Utility выбранного игрока: '+esc(playerName)+'</h3><p class="muted small">Показатели ниже относятся только к выбранному игроку, а не ко всей команде и не ко всему матчу.</p><p>Бросков: <b>'+esc(utility.available?(utility.throws??0):"нет данных")+'</b> · раундов с бросками: <b>'+esc(utility.available?(utility.rounds_with_throws??0):"нет данных")+'</b></p>';
- $("#matchRoundHistory").innerHTML=roundRows?'<div class="match-round-list">'+roundRows+'</div>':'<div class="empty">Нет данных о раундах.</div>';
- $("#matchKillFeed").innerHTML=feed?'<div class="match-kill-list">'+feed+'</div>':'<div class="empty">В демке нет kill events.</div>';
+ $("#"+prefix+"Summary").innerHTML='<div class="match-final-score"><div><small>ИТОГОВЫЙ СЧЁТ · '+rounds.length+' РАУНДОВ</small><div class="match-score-line">'+sideCard("A",ctx.labelA,scoreA)+'<div class="match-score-separator">—</div>'+sideCard("B",ctx.labelB,scoreB)+'</div>'+roundsLabel+'</div></div><p><b>'+esc(analysis.map_name||"Карта неизвестна")+'</b> · '+Object.keys(players).length+' игроков · '+rounds.length+' раундов</p><div class="match-team-tables">'+playerTableHtml("A",ctx)+playerTableHtml("B",ctx)+'</div><p class="muted small">Состав за весь матч может включать замены. SteamID скрыты. '+esc(rosterNote)+' HS% рассчитан по убийствам. ADR доступен при наличии статистики парсера.</p><div class="divider"></div><h3>Utility выбранного игрока: '+esc(playerName)+'</h3><p class="muted small">Показатели ниже относятся только к выбранному игроку, а не ко всей команде и не ко всему матчу.</p><p>Бросков: <b>'+esc(utility.available?(utility.throws??0):"нет данных")+'</b> · раундов с бросками: <b>'+esc(utility.available?(utility.rounds_with_throws??0):"нет данных")+'</b></p>';
+ $("#"+prefix+"RoundHistory").innerHTML=roundRows?'<div class="match-round-list">'+roundRows+'</div>':'<div class="empty">Нет данных о раундах.</div>';
+ $("#"+prefix+"KillFeed").innerHTML=feed?'<div class="match-kill-list">'+feed+'</div>':'<div class="empty">В демке нет kill events.</div>';
 }
 function renderRounds(){
  const rounds=analysis?.rounds||[],kills=analysis?.kills||[],snapshots=analysis?.map_snapshots||[],ctx=buildMatchTeamContext();

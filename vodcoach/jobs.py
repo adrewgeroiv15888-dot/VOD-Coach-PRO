@@ -161,6 +161,7 @@ class Job:
         self.t0, self.t_end = time.monotonic(), None
         self.error = None
         self.result = None
+        self.report_revision = None
         self.perf: dict = {}
         self.cancel_requested = False
         self.finishing = False
@@ -242,6 +243,10 @@ class JobManager:
     def get(self, job_id: str) -> dict | None:
         j = self.jobs.get(job_id)
         return j.public() if j else None
+
+    def report_revision(self, job_id: str) -> str | None:
+        job = self.jobs.get(job_id)
+        return job.report_revision if job and job.status == "done" else None
 
     def active_job(self) -> dict | None:
         j = self.jobs.get(self.active) if self.active else None
@@ -433,7 +438,7 @@ class JobManager:
                     job.stage, job.stage_idx = "Сохранение результата", 4
                     save_started = time.monotonic()
                     require_disk(self.store.telemetry_dir)
-                    self.store.save(result, job.spec["path"])
+                    job.report_revision = self.store.save(result, job.spec["path"])
                     job.perf["store_save_s"] = round(time.monotonic() - save_started, 3)
                     # The compressed telemetry sidecar is authoritative. Do not retain
                     # hundreds of thousands of map snapshots in each completed Job.

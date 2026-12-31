@@ -25,7 +25,13 @@ from urllib.request import Request, urlopen
 from fastapi import FastAPI, HTTPException
 from fastapi import Request as LocalRequest
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    Response,
+    StreamingResponse,
+)
 from pydantic import BaseModel, StrictBool
 
 from . import __version__, asset_limits, coach_evidence, llm, replay_cache, voice_cache
@@ -34,6 +40,7 @@ from .ai_cache import review_identity as _demo_ai_cache_identity
 from .captain import register as register_captain
 from .coach_library import CoachLibrary
 from .demo_files import DemoSizeLimitError, prepare_demo_file, require_disk
+from .engine import ANALYSIS_VERSION
 from .jobs import JobBusy, JobManager
 from .local_training import LocalTrainingData
 from .paths import ensure_dirs, is_portable
@@ -61,6 +68,57 @@ from .shared_knowledge_api import register_routes as register_shared_knowledge_r
 from .store import Store
 from .sync import ImportBusy, export_bundle, import_bundle
 from .training import build_plan
+
+OVERVIEW_STREAM = "application/x-ndjson; profile=aqviro-overview-v1"
+
+
+def _overview_line(report, job_id):
+    """Project only the match centre. Never pass these counts off as replay frames."""
+    if (report.get("analysis_version") != ANALYSIS_VERSION or coach_evidence.partial(report)
+            or not report.get("map_snapshots") or not report.get("rounds")
+            or not report.get("players") or not isinstance(report.get("kills"), list)):
+        return None
+    # The UI infers teams from first observations and votes by frame count.
+    # Preserve both, including conflicting samples and original order on tick ties.
+    groups = {}
+    for index, frame in enumerate(report["map_snapshots"]):
+        sid, side = frame.get("steamid"), frame.get("side")
+        rnd, tick = frame.get("round"), frame.get("tick")
+        if not (isinstance(sid, str) and isinstance(side, (int, str))
+                and type(rnd) is int and type(tick) is int):
+            return None
+        key = (sid, side, rnd)
+        if key not in groups:
+            if len(groups) >= 4096:
+                return None
+            groups[key] = [tick, index, 0]
+        sample = groups[key]
+        if tick < sample[0]:
+            sample[:2] = tick, index
+        sample[2] += 1
+    votes = [{"steamid": sid, "side": side, "round": rnd, "tick": tick, "count": count}
+             for (sid, side, rnd), (tick, _, count) in sorted(groups.items(), key=lambda g: g[1][1])]
+    overview = {k: report[k] for k in ("analysis_version", "match_id", "steamid", "player_name", "map_name",
+                                      "players", "player_stats", "rounds", "kills", "warnings") if k in report}
+    overview["item_events"] = [e for e in report.get("item_events", []) if e.get("event") == "round_buy"]
+    stats = report.get("personal_stats") or {}
+    overview["personal_stats"] = {k: stats[k] for k in ("kills", "deaths", "utility") if k in stats}
+    data = JSONResponse({"job_id": job_id, "overview": overview, "votes": votes}).body
+    return data + b"\n" if len(data) <= 1024 * 1024 else None
+
+
+class _OverviewResponse(StreamingResponse):
+    async def __call__(self, scope, receive, send):
+        # Prefer latency over the smallest gzip on loopback. The application
+        # middleware passes an already encoded response through unchanged.
+        await GZipMiddleware(super().__call__, compresslevel=1)(scope, receive, send)
+
+
+def _report_stream(first, report):
+    # The second record is the ordinary full response, from the very same
+    # verified read. StreamingResponse runs this iterator off the event loop.
+    yield first
+    yield JSONResponse({"result": report}).body
 
 
 def web_dir() -> Path:
@@ -1778,7 +1836,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         return j
 
     @app.get("/api/jobs/{job_id}/result")
-    def job_result(job_id: str):
+    def job_result(job_id: str, request: LocalRequest):
         j = manager.get(job_id)
         if j is None:
             raise HTTPException(404, "job not found")
@@ -1786,7 +1844,21 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             raise HTTPException(409, "Результат задачи ещё не готов")
         if j["kind"] == "analyze":
             meta = j.get("result") or {}
-            result = store.get(meta.get("match_id", ""), meta.get("steamid", ""))
+            mid, sid = meta.get("match_id", ""), meta.get("steamid", "")
+            if request.headers.get("accept") == OVERVIEW_STREAM:
+                revision = manager.report_revision(job_id)
+                result = store.get(mid, sid, revision=revision) if revision else None
+                if not result or result.get("match_id") != mid or result.get("steamid") != sid:
+                    raise HTTPException(409, "Сохранённый отчёт изменился. Открой его заново из истории.")
+                if (result.get("timeline") or {}).get("unavailable") == "telemetry_sidecar":
+                    raise HTTPException(409, "Телеметрия повреждена или недоступна. Повтори анализ демки.")
+                report = coach_evidence.desktop_report(result)
+                first = _overview_line(report, job_id)
+                headers = {"Cache-Control": "private, no-store", "Vary": "Accept"}
+                if first:
+                    return _OverviewResponse(_report_stream(first, report), media_type=OVERVIEW_STREAM, headers=headers)
+                return JSONResponse({"result": report}, headers=headers)
+            result = store.get(mid, sid)
             if result is None:
                 raise HTTPException(500, "Сохранённый результат анализа не найден в локальном хранилище")
             return JSONResponse({"result": coach_evidence.desktop_report(result)})

@@ -29,7 +29,8 @@ async function viewer(t){
     return p.promise; // deliberately ignores abort
   };
   w.eval($('script:not([src])').textContent+'\n'+tactical+`
-    api=window.mock;
+    const realApi=api;
+    api=(url,opts)=>opts?.overview?realApi(url,opts):window.mock(url,opts);
     renderAnalysis=()=>{window.rendered=analysis.match_id; window.tactical.refresh()};
     window.state=()=>({analysis,selected,faceitNames});
     window.renderMatchCenter=renderMatchCenter;window.buildMatchTeamContext=buildMatchTeamContext;
@@ -897,4 +898,77 @@ test('Coach preserves verified events without a display roster but rejects contr
   a.kills[0].attacker_side='T';
   click('#coachLocal');
   assert.equal($('.coach-picks button'),null);
+});
+
+test('verified overview precedes full installation, survives tab changes and rejects stale or broken streams',async t=>{
+  const {w,$,click,nav,latest}=await viewer(t);
+  const dialog=$('#openingReport');
+  Object.assign(w,{TransformStream,TextDecoder,Response});
+  dialog.showModal=()=>{dialog.open=true};
+  dialog.close=()=>{dialog.open=false};
+  const type='application/x-ndjson; profile=aqviro-overview-v1';
+  let stream,signal;
+  w.fetch=async (url,opts)=>{
+    assert.ok(url.endsWith('/result'));
+    assert.equal(opts.headers.Accept,type);
+    signal=opts.signal; // Ignore abort deliberately. Late data must be harmless.
+    return new Response(new ReadableStream({start(c){stream=c}}),{headers:{'Content-Type':type}});
+  };
+  nav('review');
+  $('#demoPath').value='fixture.dem';
+  click('#scanBtn');latest('jobs').resolve({job_id:'s'});await flush();
+  latest('jobs/s').resolve({status:'done'});await flush();
+  const players=[{steamid:'1',name:'Тест'},{steamid:'2',name:'Другой'}];
+  latest('jobs/s/result').resolve({result:{match_id:'M',players}});await flush();
+  const votes=[{round:1,side:'T',tick:1,steamid:'1',count:1},{round:1,side:'CT',tick:2,steamid:'1',count:3}];
+  const summary={...report('M'),player_name:'Тест',players:{'1':{name:'Тест',match_team:'A'},'2':{name:'B',match_team:'B'}},
+    rounds:[{round:1,winner_side:'CT'}],player_stats:{'1':{adr:85.4}}};
+  const full={...summary,map_snapshots:votes.flatMap(({count,...s})=>Array(count).fill(s))};
+  async function start(id,overview=summary){
+    click('#players [data-id="1"]');click('#analyzeSelected');
+    latest('jobs').resolve({job_id:id});await flush();
+    latest('jobs/'+id).resolve({status:'done'});await flush();
+    const chunk=Buffer.from(JSON.stringify({job_id:id,overview,votes})+'\n{"result":');
+    const split=chunk.indexOf('Тест')+1;
+    stream.enqueue(chunk.subarray(0,split));await flush();
+    assert.equal(dialog.open,false);
+    stream.enqueue(chunk.subarray(split));await flush();
+  }
+  async function finish(data){
+    stream.enqueue(Buffer.from(data));stream.close();await flush();await flush();
+    assert.equal(dialog.open,false);
+    assert.equal($('#openingSummary').textContent,'');
+    assert.equal($('#scanBtn').disabled,false);
+  }
+  await start('old');
+  assert.equal(dialog.open,true);
+  assert.equal(w.state().analysis,null);
+  assert.match($('#openingTitle').textContent,/Тест/);
+  assert.equal($('#openingSummary .match-side-score').textContent,'1');
+  click('#openingReport [data-stop]');
+  assert.equal(signal.aborted,true);assert.equal(dialog.open,false);
+  click('#players [data-id="2"]');click('#players [data-id="1"]');
+  await finish(JSON.stringify(full)+'}');
+  assert.equal(w.state().analysis,null);
+  await start('broken');
+  await finish('{"steamid":');
+  assert.equal(w.state().analysis,null);assert.ok($('#jobStatus').classList.contains('error'));
+  await start('other');
+  await finish(JSON.stringify({...full,steamid:'2'})+'}');
+  assert.equal(w.state().analysis,null);assert.ok($('#jobStatus').classList.contains('error'));
+  await start('wrong',{...summary,match_id:'other'});await flush();
+  assert.equal(dialog.open,false);assert.ok($('#jobStatus').classList.contains('error'));
+  await start('current');
+  const html=$('#openingSummary').innerHTML;
+  click('#openingReport [data-view=kills]');assert.equal($('#openingKillFeed').hidden,false);
+  click('#openingReport [data-view=rounds]');$('#openingRoundHistory details').open=true;
+  const render=w.renderMatchCenter;
+  w.renderAnalysis=render;
+  await finish(JSON.stringify(full)+'}');
+  assert.equal(w.state().analysis.map_snapshots.length,4);
+  assert.equal($('#analysisOverview [data-sub=rounds]').classList.contains('active'),true);
+  assert.equal($('#matchRoundHistory details').open,true);
+  assert.equal($('#matchSummary').innerHTML,html);
+  click('#analysisOverview [data-sub=summary]');
+  assert.equal($('#sub-summary').classList.contains('hidden'),false);
 });
