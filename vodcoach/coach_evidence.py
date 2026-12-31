@@ -258,33 +258,30 @@ def fallback(report, reason, *, cards=None):
     evidence, coverage = selection(report)
     if partial(report):
         reason += " Телеметрия неполная. Доступны только подтверждённые события."
-    # Greedily add distinct signals and outcomes after the final contact.
-    remaining = list(range(len(evidence)))
+    # Rank the same verified sample as structured review. Preserve its reference indices.
     refs = []
-    seen = set()
+    remaining = list(range(len(evidence)))
+    signals = ("through_smoke", "flash")
 
-    def features(i):
-        e = evidence[i]
-        return {e["action"]} | {k for k in ("through_smoke", "flash") if e[k] is True}
-
-    series = {}
-    for i, event in enumerate(evidence):
-        if event["action"] == "kill":
-            series.setdefault(event["round"], []).append(i)
-    best = max(series.values(), key=len, default=[])
-
+    def priority(i):
+        event = evidence[i]
+        chosen = [evidence[j] for j in refs]
+        n = event["round"]
+        spread = (min(abs(n - e["round"]) for e in chosen) if chosen
+                  else -abs(2 * n - evidence[0]["round"] - evidence[-1]["round"]))
+        return (
+            all(e["round"] != n for e in chosen),
+            all(e["action"] != event["action"] for e in chosen),
+            sum(event[k] is True and not any(e[k] is True for e in chosen) for k in signals),
+            all(e["tick"] != event["tick"] for e in chosen),
+            spread,
+            -i,  # Stable tie-break only. Same-tick rows have no inferred order.
+        )
 
     while remaining and len(refs) < 3:
-        i = (
-            max(remaining, key=lambda i: (len(features(i) - seen), i))
-            if refs
-            else remaining[-1]
-        )
-        if not partial(report) and len(refs) == 1 and len(best) >= 2 and best[-1] in remaining:
-            i = best[-1]
+        i = max(remaining, key=priority)
         refs.append(i)
         remaining.remove(i)
-        seen.update(features(i))
     return {
         **summary(evidence, refs, coverage=coverage, local=True, reason=reason),
         "facts": duel_review(report, cards=cards),
@@ -525,9 +522,10 @@ def round_reviews(report, *, checked=None):
                          and str(p.get("victim") or "").isdecimal()
                          and str(p["victim"]) not in ("0", e["player"])]
                 if prior:
-                    delay = (e["tick"] - max(p["tick"] for p in prior)) / rate
-                    replies.append(f"{clock(e['tick'])} · ответный фраг через {delay:.2f} с после гибели союзника. "
-                                   "Ты выбил именно того, кто забрал напарника. В этом обмене обе стороны потеряли по одному игроку.")
+                    previous_tick = max(p["tick"] for p in prior)
+                    delay = (e["tick"] - previous_tick) / rate
+                    replies.append(f"Гибель союзника (тик {previous_tick}) → твой ответный фраг "
+                                   f"по тому же сопернику (тик {e['tick']}). Интервал {delay:.2f} с.")
         assists_in_round = sorted(assists.get(n, []))
         quick = awp = False
         if n in uncertain:
@@ -579,7 +577,7 @@ def round_reviews(report, *, checked=None):
         if kills and rate and len(kills) >= 3:
             delta = (kills[2][0]["tick"] - kills[0][0]["tick"]) / rate
             if 0 < delta <= 5:
-                reason += f" Первые три фрага разделяют {delta:.2f} с. У соперника было мало времени на перестроение."
+                reason += f" Первые три фрага разделяют {delta:.2f} с."
         if rows and rows[0][1].get("is_duel") is True and rows[0][0]["tick"] == opening_ticks.get(n):
             reason += (" Ты забрал соперника в момент первого фрага раунда."
                        if rows[0][0]["action"] == "kill" else " Твоя гибель пришлась на первый фраг раунда.")

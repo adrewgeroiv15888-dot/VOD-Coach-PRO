@@ -138,3 +138,99 @@ def test_card_scorecard(fixed_selection):
     print("Desktop facts 6/6 (3 events x 2 paths) | rejected 8/8 | missing HP 3/3")
     print("HP templates: question 2/2 | drill 2/2 | contrast controls 4/4")
     print("Regression only | Holdout Unset | Expert/blind review Unset")
+
+
+def test_prescored_signal_and_diversity(monkeypatch):
+    # Target: the confirmed smoke event, utility check. IDs below are sample offsets.
+    raw = synthetic_report()
+    raw["rounds"] = [{**raw["rounds"][0], "round": n, "start_tick": n * 200,
+                      "freeze_end_tick": n * 200 + 20, "end_tick": n * 200 + 190}
+                     for n in range(1, 6)]
+    raw["kills"] = [
+        {**raw["kills"][2 if n == 2 else 0], "round": n, "tick": n * 200 + 60,
+         "thrusmoke": n == 1, "attackerblind": n == 3}
+        for n in range(1, 6)
+    ]
+    # Source order is deliberately different from sample order.
+    raw["kills"].reverse()
+    evidence, coverage = coach.selection(raw)
+    local = coach.fallback(raw, "")
+    assert local["references"] == [2, 1, 0]
+    assert [e["index"] for e in local["episodes"]] == [2, 3, 4]
+    assert len({e["round"] for e in local["episodes"]}) == 3
+    assert {e["action"] for e in local["episodes"]} == {"kill", "death"}
+
+    def grade(result):
+        lines = [line for line in result["text"].splitlines() if line.startswith("Проверка · ")]
+        assert len(lines) == len(result["episodes"])
+        targets = [line for line, event in zip(lines, result["episodes"]) if event["index"] == 4]
+        return bool(targets), any(line == "Проверка · " + coach.CHECKS["utility"] for line in targets)
+
+    assert grade(local) == (True, True)
+    # A legal code can still be irrelevant. This score is specific to the stated question.
+    for ref, code, score in [(0, "utility", (True, True)), (4, "utility", (False, False)),
+                             (0, "angle", (True, False))]:
+        answer = {"text": "review", "references": [ref], "priorities": [code]}
+        monkeypatch.setattr(llm, "_cloud_text", lambda *_, value=answer: json.dumps(value))
+        result = llm.run_demo(({}, {"coverage": coverage}, evidence), "", "", "", "fixture")
+        assert grade(result) == score
+    print("Smoke target + relevant code: local 1/1 | fixed controls 3/3")
+
+
+def test_timing_result_and_missing_evidence(fixed_selection):
+    if not shutil.which("node") or not (UI / "node_modules/jsdom").exists():
+        pytest.skip("Desktop scorecard needs Node 24 and the project's jsdom")
+    raw = synthetic_report()
+    raw["kills"][0]["thrusmoke"] = True
+    raw["kills"][1]["attackerblind"] = True
+    # Same tick, distinct sources. A flag supplied by a response cannot change the source.
+    reply = {**fixed_selection[1], "match_id": "synthetic", "steamid": "1"}
+    reply["episodes"][0]["through_smoke"] = True
+
+    def render():
+        data = {"report": coach.desktop_report(raw), "reply": reply, "invalid": []}
+        result = subprocess.run(["node", str(UI / "coach-scorecard.mjs")], check=True, timeout=45,
+                                capture_output=True, input=json.dumps(data), encoding="utf-8")
+        return json.loads(result.stdout)
+
+    out = render()
+    for cards in (out["local"], out["fixed"]["cards"], out["missing"]["cards"]):
+        assert len(cards) == 3
+        for c in cards:
+            q, d = c["question"], c["drill"]
+            assert "до пяти" in d and "число «да» из проверенных" in d and "Пропуски" in d
+            assert q.endswith("?") and not c["disabled"]
+            if "P2" in c["subject"]:
+                assert "через дым" in c["subject"] and "выиграла раунд" in q and "фрагом" in q
+                assert "фрагов с известным исходом" in d
+            elif "P3" in c["subject"]:
+                assert "в ослеплении" in c["subject"] and "до твоего фрага" in q
+                assert "меньше 30 секунд" in q and "заморозки" in d and "00:30" in d
+            else:
+                assert "P4" in c["subject"] and "дым" not in c["subject"]
+                if cards is out["missing"]["cards"]:
+                    assert "до твоей гибели" in q and "гибелей" in d and "00:30" in d
+                else:
+                    assert all(map(all, rubric(q, d, "death")))
+    raw["map_snapshots"] = []
+    raw["rounds"][0].update(time_known=False, won=None)
+    for k in raw["kills"]:
+        k["phase"] = "round"
+    out = render()
+    for cards in (out["local"], out["fixed"]["cards"]):
+        assert len(cards) == 3
+        assert all("Недостаточно данных" in c["question"] and c["disabled"] and not c["drill"] for c in cards)
+    # Three otherwise identical frags in three rounds get different measurable checks.
+    raw = synthetic_report()
+    raw["rounds"] = [{**raw["rounds"][0], "round": n, "start_tick": n * 200,
+                      "freeze_end_tick": n * 200 + 20, "end_tick": n * 200 + 190}
+                     for n in range(1, 4)]
+    raw["kills"] = [{**raw["kills"][0], "round": n, "tick": n * 200 + 60} for n in range(1, 4)]
+    raw["map_snapshots"] = [{"round": n, "tick": n * 200 + t, "steamid": "1", "health": 80}
+                            for n in range(1, 4) for t in (59, 61)]
+    reply = {**reply, "episodes": coach.events(raw)}
+    out = render()
+    for cards in (out["local"], out["fixed"]["cards"]):
+        assert len(cards) == 3
+        assert all(word in c["question"] for word, c in zip(("HP", "30 секунд", "выиграла"), cards))
+    print("Clock, outcome and insufficient evidence | local + fixed")

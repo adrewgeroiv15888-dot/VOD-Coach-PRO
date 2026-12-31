@@ -28,7 +28,8 @@ function cards() {
     subject: card.querySelector('small').textContent,
     links: [...card.querySelectorAll('button')].map(b => b.getAttribute('aria-label')),
     question: card.querySelector('p').textContent,
-    drill: card.querySelector('p:last-child').textContent,
+    drill: card.querySelector('p:last-child')?.textContent ?? '',
+    disabled: card.querySelector('select').disabled,
     assessment: card.querySelector('select').value
   }));
 }

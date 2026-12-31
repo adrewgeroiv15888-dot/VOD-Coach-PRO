@@ -1908,7 +1908,7 @@ function showCoachReview(r,offline=false){
    }
  }
  const picks=document.createElement("div");picks.className="ti-grid coach-picks";
- const seen=new Set();
+ const seen=new Set(),usedChecks=new Map();
  let kills=0;
  for(const d of r.episodes||[]){
    const event=window.tactical.coachEvent(d,!r.local);
@@ -1916,7 +1916,7 @@ function showCoachReview(r,offline=false){
    seen.add(d.index);
    if(event.action==="kill")kills++;
    const card=document.createElement("section");card.className="evidence";
-   card.innerHTML=window.tactical.coachCard(event);
+   card.innerHTML=window.tactical.coachCard(event,usedChecks);
    addCoachLinks(card.querySelector(".ti-row"),event);
    picks.append(card);
  }

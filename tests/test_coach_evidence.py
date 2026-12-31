@@ -180,7 +180,8 @@ def test_late_ot_selection_and_partial_links():
     assert events == coach_evidence.events(data)
     assert all(data["kills"][e["index"]]["tick"] == e["tick"] for e in events)
     local = coach_evidence.fallback(data, "")
-    assert [e["index"] for e in local["episodes"]] == [163, 160, 158]
+    assert [e["index"] for e in local["episodes"]] == [158, 163, 0]
+    assert [e["round"] for e in local["episodes"]] == [40, 41, 1]
     assert "неполная" in local["text"] and "128 из 164" in local["text"]
     data["rounds"] = []
     assert not coach_evidence.fallback(data, "")["episodes"]
@@ -517,3 +518,31 @@ def test_legacy_contact_does_not_prove_live_phase_for_coach():
     for bad in ({"phase": None}, {"phase": "post_round"}, {"victim_side": None}, {"victim_side": "CT"}):
         data["kills"] = [{**kill, **bad}]
         assert not coach_evidence._verified(data, contact_only=True)
+
+
+def test_reply_is_one_pair_even_when_another_frag_intervenes():
+    data = report()
+    data["tick_rate"] = 10
+    data["kills"] = [
+        {"round": 1, "tick": t, "attacker": a, "victim": v, "attacker_side": side,
+         "victim_side": "T" if side == "CT" else "CT", "phase": "round", "is_duel": True}
+        for t, a, v, side in [(30, "2", "3", "T"), (35, "4", "5", "CT"), (42, "1", "2", "CT")]
+    ]
+    card, = coach_evidence.round_reviews(data)
+    note, = card["replies"]
+    assert "тик 30" in note and "тик 42" in note and "1.20 с" in note
+    assert "по одному" not in note
+    data["kills"][2]["victim"] = "6"
+    assert not coach_evidence.round_reviews(data)[0]["replies"]
+
+
+def test_quick_series_measures_elapsed_time_only():
+    data = report()
+    data["tick_rate"] = 10
+    data["kills"] = [
+        {"round": 1, "tick": t, "attacker": "1", "victim": str(v), "phase": "round", "is_duel": True}
+        for v, t in enumerate((20, 33, 48), 2)
+    ]
+    card, = coach_evidence.round_reviews(data)
+    assert "Первые три фрага разделяют 2.80 с." in card["reason"]
+    assert "перестроение" not in card["reason"]
