@@ -1,0 +1,93 @@
+// Run from tools/cs2-replay-viewer with playwright-core and Chromium.
+// One fixed-camera synthetic glTF, no game files, no timing loop.
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright-core');
+const esbuild=require(process.cwd()+'/frontend/node_modules/esbuild');
+
+async function probe(){
+  const canvas=document.querySelector('canvas');
+  const viewer=new ReplayScene(canvas);
+  viewer.setRendering(false);
+  const vertices=new Float32Array([
+    -8,-4,0, -8,4,0, 8,-4,0, 8,-4,0, -8,4,0, 8,4,0,
+    0,4,0, 0,4,-12, 8,4,0, 8,4,0, 0,4,-12, 8,4,-12,
+    ...Array(6).fill([0,0,-1]).flat(), ...Array(6).fill([0,-1,0]).flat(),
+    0,0, 0,1, 1,0, 1,0, 0,1, 1,1
+  ]);
+  function image(top,bottom){
+    const el=document.createElement('canvas');el.width=el.height=2;
+    const ctx=el.getContext('2d');
+    ctx.fillStyle=top;ctx.fillRect(0,0,2,1);ctx.fillStyle=bottom;ctx.fillRect(0,1,2,1);
+    return {uri:el.toDataURL()};
+  }
+  const uri=URL.createObjectURL(new Blob([vertices]));
+  // Light at (0,.6,-.8) relative to the target. The +X half has a roof.
+  const scene={
+    asset:{version:'2.0'},scene:0,scenes:[{nodes:[0,1,2]}],
+    extensionsUsed:['KHR_lights_punctual'],
+    extensions:{KHR_lights_punctual:{lights:[{type:'directional',intensity:2049}]}},
+    nodes:[{mesh:0},{mesh:1},{rotation:[-Math.sqrt(.9),0,0,Math.sqrt(.1)],
+      extensions:{KHR_lights_punctual:{light:0}}}],
+    buffers:[{uri,byteLength:vertices.byteLength}],
+    bufferViews:[0,1,2,3,4].map(i=>({buffer:0,byteOffset:i*72,byteLength:i===4?48:72})),
+    accessors:[{min:[-8,-4,0],max:[8,4,0]},{min:[0,4,-12],max:[8,4,0]},{},{},{}]
+      .map((a,i)=>({...a,bufferView:i,componentType:5126,count:6,type:i===4?'VEC2':'VEC3'})),
+    meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:2,TEXCOORD_0:4},material:0}]},
+      {primitives:[{attributes:{POSITION:1,NORMAL:3},material:1}]}],
+    materials:[{name:'wall',pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor:0,roughnessFactor:.85},
+      normalTexture:{index:1}},{doubleSided:true,pbrMetallicRoughness:{metallicFactor:0}}],
+    images:[image('#bcac98','#978775'),image('#8080ff','#8080ff')],
+    textures:[{source:0,sampler:0},{source:1,sampler:0}],samplers:[{magFilter:9728,minFilter:9728}]
+  };
+  const url=URL.createObjectURL(new Blob([JSON.stringify(scene)],{type:'model/gltf+json'}));
+  try{
+    await viewer.loadMap(url);
+    viewer.setTick(64);
+    viewer.camera.position.set(0,0,-9);viewer.camera.lookAt(0,0,0);
+    const wall=viewer.mapRoot.children[0], original=wall.material;
+    const gl=viewer.renderer.getContext(),w=canvas.width,h=canvas.height;
+    function read(){
+      viewer.renderPovLayers();
+      return [-.1,.1].flatMap(y=>[-.22,.22].map(x=>{
+        const pixel=new Uint8Array(4);
+        gl.readPixels(Math.floor(w/2+x*h),Math.floor(h/2+y*h),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+        return Array.from(pixel.slice(0,3));
+      }));
+    }
+    const game=read();
+    viewer.setAnalysisMode(true);
+    const analysis=read();
+    viewer.setAnalysisMode(false);
+    return {w,h,game,analysis,back:read(),tick:viewer.tick,
+      direction:viewer.sunLight.position.clone().sub(viewer.sunLight.target.position).normalize().toArray(),
+      same:wall.material===original,base:original.map.colorSpace,normal:original.normalMap.colorSpace,
+      exposure:viewer.renderer.toneMappingExposure,light:viewer.sunLight.intensity};
+  }finally{viewer.dispose();URL.revokeObjectURL(uri);URL.revokeObjectURL(url)}
+}
+(async()=>{
+  const bundle=esbuild.buildSync({bundle:true,format:'iife',write:false,alias:{$lib:process.cwd()+'/src/lib'},
+    stdin:{resolveDir:process.cwd(),contents:"import {ReplayScene} from './src/lib/renderer/ReplayScene.ts'; window.probe="+probe.toString()}});
+  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',
+    args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-networking']});
+  try{
+    for(const [width,height] of [[1366,768],[1920,1080]]){
+      const page=await browser.newPage({viewport:{width,height},offline:true});
+      await page.setContent('<body style="margin:0"><canvas style="width:100vw;height:100vh"></canvas>');
+      await page.addScriptTag({content:bundle.outputFiles[0].text});
+      const result=await page.evaluate(()=>window.probe());
+      console.log(JSON.stringify(result));
+      assert.deepEqual([result.w,result.h,result.tick],[width,height,64]);
+      assert.deepEqual([result.exposure,result.light,result.base,result.normal,result.same],[.95,1.65,'srgb','',true]);
+      assert.ok(result.direction.every((v,i)=>Math.abs(v-[0,.6,-.8][i])<1e-6));
+      assert.deepEqual(result.game,result.back);
+      // Left in the image is +X in world space, under the roof.
+      for(const i of [0,2]){
+        const covered=result.game[i], exposed=result.game[i+1];
+        assert.ok(exposed.every((v,c)=>v>covered[c]+10 && v<255));
+        assert.deepEqual(result.analysis[i],result.analysis[i+1]);
+      }
+      assert.ok(result.game[1][0]>result.game[3][0]);
+      await page.close();
+    }
+  }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});

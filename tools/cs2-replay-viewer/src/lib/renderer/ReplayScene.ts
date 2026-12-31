@@ -3,7 +3,7 @@ import { isSmokeEffect, smokeActive, smokeEnvelope } from '$lib/replay/smoke';
 import { probeSegment } from './segment';
 import { actionAge, eyeAt, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
-import { prepareWorldTransforms } from './static-world';
+import { prepareWorldTransforms, takeMapSunDirection } from './static-world';
 import { clipKey, movementClip, ankleDistance, figureCycles, figurePose } from './locomotion';
 import {
   AmbientLight,
@@ -1044,11 +1044,6 @@ export class ReplayScene {
       throw new Error('В сцене нет геометрии карты');
     }
     this.inspectMaterials(gltf.scene,'Карта');
-    // The viewer already owns the sun and shadow camera. VRF's second sun
-    // (2049 lux on Mirage) clips both agent and world materials at this exposure.
-    gltf.scene.traverse(node => {
-      if (node instanceof DirectionalLight) node.visible = false;
-    });
     gltf.scene.name = 'map';
     if (this.mapRoot) {
       this.mapRoot.removeFromParent();
@@ -1066,6 +1061,8 @@ export class ReplayScene {
     this.cameraRegion = undefined;
     this.cameraFragments.length = 0;
     prepareWorldTransforms(gltf.scene, gltf.animations.length > 0);
+    const sunDirection = takeMapSunDirection(gltf.scene);
+    this.assetReport.push(sunDirection ? 'Направление солнца из glTF · яркость условная' : 'Условное направление солнца');
     gltf.scene.traverse((object) => {
       if (object instanceof Mesh) {
         object.castShadow = true;
@@ -1087,7 +1084,9 @@ export class ReplayScene {
     const size = bounds.getSize(new Vector3()).length();
     bounds.getCenter(this.mapCenter);
     const shadowExtent = Math.max(256, size * 0.55);
-    this.sunLight.position.copy(this.mapCenter).add(new Vector3(shadowExtent, shadowExtent * 1.8, shadowExtent));
+    const fallbackOffset = new Vector3(shadowExtent, shadowExtent * 1.8, shadowExtent);
+    const offset = sunDirection?.multiplyScalar(fallbackOffset.length()) ?? fallbackOffset;
+    this.sunLight.position.copy(this.mapCenter).add(offset);
     this.sunLight.target.position.copy(this.mapCenter);
     this.sunLight.shadow.camera.left = -shadowExtent;
     this.sunLight.shadow.camera.right = shadowExtent;
