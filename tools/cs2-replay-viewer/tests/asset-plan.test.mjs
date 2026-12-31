@@ -156,13 +156,13 @@ test('quick test requests only observed core POV and effects, then full plan can
   const ui=setup(success);
   await ui.refresh(['ak-47','awp','desert eagle','step','p250','m4a1-s','m4a4']);
   const agents=[];
-  assert.equal(ui.panel.brief().needsQuick,true);
+  assert.equal(ui.panel.brief().remaining,7);
   await ui.panel.run({},ui.actions.signal,'quick',async key=>{
     assert.match(ui.panel.brief().progress,/CT\/T/);
     agents.push(key);
   });
   assert.equal(ui.panel.brief().progress,'');
-  assert.equal(ui.panel.brief().needsQuick,false);
+  assert.equal(ui.panel.brief().remaining,1);
   assert.equal(ui.panel.brief().wav,1);
   assert.deepEqual(agents,['v4-A']);
   assert.deepEqual(ui.calls.map(c=>c.weapon),['ak-47','awp','desert eagle','step','m4a1-s','m4a4']);
@@ -245,12 +245,59 @@ test('quick retry uses the active PB label, not the canonical M4 cache key',asyn
     return {...success(body),status:'partial',selectable:false};
   },w=>retry.push(w));
   await panel.refresh({},['M4A1','M4A4'],new Map(),signal);
-  assert.equal(panel.brief().needsQuick,true);
+  assert.equal(panel.brief().remaining,1);
   await panel.run({},signal,'quick');
-  assert.equal(panel.brief().needsQuick,false);
+  assert.equal(panel.brief().remaining,0);
   assert.match(panel.snapshot(),/POV полностью 1 · частично 1/);
   assert.match(panel.snapshot(),/M4A1-S Частично · M4A4 В кэше/);
   await panel.run({},signal,'quick');
   assert.deepEqual(calls,['m4a1-s']);
   assert.deepEqual(retry,['M4A1']);
+});
+
+test('primary preparation includes pistol POV after quick WAV preparation and retries only unresolved work',async()=>{
+  const nodes={},calls=[],retry=[],signal=new AbortController().signal;
+  const doc={createElement:element,getElementById:id=>nodes[id]??=element()};
+  const entries=[
+    ['pov','glock-18','Glock-18','missing'],['pov','usp-s','USP-S','invalid'],
+    ['pov','p250','P250','partial'],['pov','awp','AWP','ready'],
+    ['effect','usps','USP-S','missing'],['effect','glock','Glock-18','missing'],
+    ['effect','step','step','missing'],['effect','smoke','smoke','unsupported']
+  ].map(([kind,key,name,status])=>({kind,key,names:[name],status,selectable:!['ready','unsupported'].includes(status)}));
+  let fail=true;
+  const panel=assetPanel(doc,async(url,body)=>{
+    if(url.endsWith('/asset-plan'))return {identity:'rev',items:entries};
+    const item=entries.find(e=>e.key===body.weapon);
+    assert.equal(body.identity,'rev');
+    assert.equal(body.extract,true);
+    assert.equal(url,'/api/3d-viewer/'+(item.kind==='effect'?'effect':'viewmodel'));
+    calls.push(item.key);
+    if(fail&&item.key==='glock-18'){fail=false;throw Object.assign(Error('VPK'),{status:422})}
+    return {...item,status:item.key==='usp-s'?'partial':'ready',selectable:false};
+  },name=>retry.push(name));
+  let checked=0,done;
+  doc.getElementById('plan-auto').click=()=>{done=panel.run({},signal,true)};
+  panel.prepareInline(()=>checked++);
+  assert.equal(checked,1);
+  assert.equal(done,undefined);
+  const effects=replayEffects(eventCues({noises:['shooting','shooting','footstep','running']
+    .map((noiseType,i)=>({tick:i+1,steamId:1n,noiseType})),bombs:[],nades:[]}),
+    cue=>cue.tick===1?'USP-S':'Glock-18');
+  assert.deepEqual([...effects.keys()],['usps','glock','step']);
+  await panel.refresh({},['Glock-18','USP-S','P250','AWP'],effects,signal);
+  assert.deepEqual(calls,[]);
+  await panel.run({},signal,'quick');
+  assert.deepEqual(calls,['usps','glock','step']);
+  assert.equal(panel.brief().remaining,3);
+  panel.prepareInline(assert.fail);
+  await done;
+  assert.deepEqual(calls.slice(3),['glock-18','usp-s','p250']);
+  assert.match(panel.snapshot(),/Glock-18 422 VPK/);
+  assert.equal(panel.brief().remaining,1);
+  panel.prepareInline(assert.fail);
+  await done;
+  assert.deepEqual(calls.slice(6),['glock-18']);
+  assert.deepEqual(retry,['USP-S','P250','Glock-18']);
+  assert.equal(panel.brief().remaining,0);
+  assert.match(panel.snapshot(),/Glock-18 В кэше · USP-S Частично/);
 });

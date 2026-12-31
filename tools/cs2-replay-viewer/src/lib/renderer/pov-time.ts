@@ -52,6 +52,8 @@ export function clipAt(clips: {idle:{duration:number};draw?:{duration:number};sh
 // Keep the diagnostic restricted to fixed labels, even for imported replays.
 export function quickWeaponLabel(weapon: string) {
   switch (weapon.toLowerCase()) {
+    case 'glock': case 'glock-18': return 'Glock-18';
+    case 'usp_silencer': case 'usp-s': return 'USP-S';
     case 'awp': return 'AWP';
     case 'deagle': case 'desert eagle': return 'Deagle';
     case 'ak47': case 'ak-47': return 'AK-47';

@@ -46,3 +46,8 @@ test('active quick POV distinguishes reader M4 labels and hides arbitrary names'
   assert.deepEqual(['AK-47','M4A1','M4A1-S','M4A4','AWP','Desert Eagle','M4A1 private','P250']
     .map(quickWeaponLabel),['AK-47','M4A1-S','M4A1-S','M4A4','AWP','Deagle','','']);
 });
+
+test('portable pistol labels reveal only canonical names',()=>{
+  assert.deepEqual(['Glock-18','USP-S','usp_silencer','Glock-18 user'].map(quickWeaponLabel),
+    ['Glock-18','USP-S','USP-S','']);
+});

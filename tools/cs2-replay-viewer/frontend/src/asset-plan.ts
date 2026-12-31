@@ -28,6 +28,7 @@ const limit=6;
 const quickGuns=new Map([
   ['awp','AWP'],['desert eagle','Deagle'],['ak-47','AK-47'],['m4a1-s','M4A1-S'],['m4a4','M4A4']
 ]);
+const povLabels=new Map([...quickGuns, ['glock-18','Glock-18'], ['usp-s','USP-S']]);
 const sounds=new Set('step hegrenade flashbang m4a1 m4a1s m4a4 usps usp ak47 awp glock galilar deagle mp9 mac10 aug famas ssg08 p250 tec9 mp7 scar20 mag7 xm1014 negev fiveseven elite'.split(' '));
 
 export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void) {
@@ -68,8 +69,9 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
   }
   let check='не проверен', lastRun='не запускалась', progress='';
   const quickItem=(e:Entry)=>e.item.kind==='effect'||quickGuns.has(e.item.key);
-  function quickCache(){
-    return [...quickGuns].flatMap(([key,label])=>{
+  const needsWork=(e:Entry)=>e.item.selectable && ['missing','partial','invalid'].includes(e.item.status);
+  function visibleCache(){
+    return [...povLabels].flatMap(([key,label])=>{
       const gun=entries.find(e=>e.item.kind==='pov'&&e.item.key===key);
       return gun?[{label,status:gun.item.status}]:[];
     });
@@ -77,16 +79,16 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
   function brief(){
     const effects=entries.filter(e=>e.item.kind==='effect');
     return {identified:!!identity,check,progress,lastRun,stopping:!!progress&&stopping,
-      guns:quickCache(),
+      guns:visibleCache(),
       wav:effects.filter(e=>e.item.status==='ready').length,
       unsupported:effects.filter(e=>['unknown','unsupported'].includes(e.item.status)).length,
-      needsQuick:entries.some(e=>quickItem(e)&&e.item.selectable&&e.item.status!=='ready')};
+      remaining:entries.filter(needsWork).length};
   }
   function snapshot(){
     const cache=(kind:Resource['kind'])=>entries.filter(e=>e.item.kind===kind&&e.item.status==='ready').length;
     const partial=entries.filter(e=>e.item.kind==='pov'&&e.item.status==='partial').length;
     return 'План · '+check+' · POV полностью '+cache('pov')+' · частично '+partial+' · WAV '+cache('effect')+
-      '\n'+quickCache().map(g=>g.label+' '+states[g.status]).join(' · ')+'\nОчередь · '+lastRun;
+      '\n'+visibleCache().map(g=>g.label+' '+states[g.status]).join(' · ')+'\nОчередь · '+lastRun;
   }
   function reset(newReplay=true){
     if(newReplay)lastRun='не запускалась';
@@ -142,8 +144,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     // Scope only server-canonical entries already observed in this replay.
     const inScope=(e:Entry)=>automatic!=='quick'||quickItem(e);
     const id=generation, key=identity, tasks=automatic
-      ? entries.filter(e=>inScope(e) && e.item.selectable &&
-        (['missing','partial'].includes(e.item.status)||(automatic==='quick'&&e.item.status==='invalid')))
+      ? entries.filter(e=>inScope(e) && needsWork(e))
       : selected();
     if(!key){
       lastRun='нет ревизии';
@@ -178,7 +179,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         if(stale()||stopping)break;
         const {item}=e;
         const label=item.kind==='effect'?(sounds.has(item.key)?'WAV · '+item.key:'WAV'):
-          (quickGuns.get(item.key)??'POV');
+          (povLabels.get(item.key)??'POV');
         progress=(++position)+' / '+tasks.length+' · '+label;
         summary.textContent=position+' / '+tasks.length+' · '+e.label;
         e.text.textContent='Подготовка…';
@@ -198,7 +199,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
         }catch(error){
           if(stale())break;
           failed++;
-          failures.add((item.kind==='effect'?'WAV':(quickGuns.get(item.key)??'POV'))+' '+failureCode(error));
+          failures.add((item.kind==='effect'?'WAV':(povLabels.get(item.key)??'POV'))+' '+failureCode(error));
           e.text.textContent='Ошибка · '+(error instanceof Error?error.message:String(error));
           if(fatal(error))stopping=true;
         }
@@ -221,5 +222,11 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
     }
     return {sound:!stale()&&!!identity&&sound};
   }
-  return {reset,refresh,run,snapshot,brief};
+  // The primary button and the full plan share the same serial action, including
+  // revision checks, stop and retry. A cache check never implies consent to export.
+  function prepareInline(refreshPlan:()=>void){
+    if(!identity){refreshPlan();return}
+    doc.getElementById('plan-auto')!.click();
+  }
+  return {reset,refresh,run,snapshot,brief,prepareInline};
 }

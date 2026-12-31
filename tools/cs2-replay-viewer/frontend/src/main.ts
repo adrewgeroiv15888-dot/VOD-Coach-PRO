@@ -1078,8 +1078,8 @@ const prepareStop=$<HTMLButtonElement>('prepare-stop');
 let prepareError='';
 prepareButton.onclick=()=>{
   if(controls.disabled||planCheck)return;
-  if(!plan.brief().identified){refreshPlan();paintPreparation();return}
-  $('plan-quick').click();
+  plan.prepareInline(refreshPlan);
+  paintPreparation();
 };
 prepareStop.onclick=()=>{$('plan-stop').click();paintPreparation()};
 
@@ -1100,17 +1100,17 @@ function paintPreparation(){
   ].join('   /   '));
   text('prepare-detail',p.identified?
     'Кэш POV · '+(p.guns.map(g=>g.label+' '+cache(g.status)).join(' · ')||'—')+' · без образца '+p.unsupported+
-    '   /   Другие модели → Графика → полный план':
+    '   /   Осталось POV и WAV · '+p.remaining:
     p.check==='проверка'?'Проверяю локальный кэш…':
     p.check+' · Steam → CS2 → Управление → Просмотреть локальные файлы. Проверьте game/csgo/pak01_dir.vpk и откройте 3D заново.');
   text('prepare-progress',busy?(p.stopping?'Остановка после текущей позиции…':p.progress||'Проверяю ресурсы…'):
     [report&&'Очередь '+report,prepareError].filter(Boolean).join(' · ')||
-      (p.identified&&(!ready||p.needsQuick)?'CT/T, оружие POV и эффекты из установленной CS2 · только на этом ПК':''));
+      (p.identified&&(!ready||p.remaining)?'Полный план повтора · CT/T, POV и эффекты из локальной CS2 · до 4 ГиБ':''));
   prepareStop.hidden=!p.progress;
   prepareStop.disabled=p.stopping;
-  prepareButton.hidden=!!p.progress||(p.identified&&ready&&!p.needsQuick&&!retryPov&&!prepareError);
+  prepareButton.hidden=!!p.progress||(p.identified&&ready&&!p.remaining&&!retryPov&&!prepareError);
   prepareButton.disabled=busy||!!planCheck;
-  text('prepare-inline',!p.identified?'Проверить кэш CS2':report?'Повторить подготовку':'Подготовить модели и звуки CS2');
+  text('prepare-inline',!p.identified?'Проверить кэш CS2':report?'Повторить подготовку':'Подготовить ресурсы повтора');
 }
 // Sample live scene state without touching the playback clock or queue.
 const prepareTimer=setInterval(paintPreparation,500);
