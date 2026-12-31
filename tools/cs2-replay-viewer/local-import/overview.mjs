@@ -26,12 +26,14 @@ export function overview(meta,model){
       played:available?p.Played:null,contributed:p.Contributed};
   });
   const rounds=model.rounds.map(r=>({number:r.Number,winner:r.Winner===3?'CT':r.Winner===2?'T':'—'}));
-  return {players,rounds,score:model.score,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};
+  return {players,rounds,score:model.score,scoreReason:model.scoreReason,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};
 }
 
 export function mountOverview(data,who,round){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id),body=el('standings');
   el('score').textContent=data.map+' · '+data.score+' · Раундов: '+data.rounds.length;
+  el('scoreNote').textContent=data.scoreReason?'Счёт недоступен. '+data.scoreReason:
+    'Счёт по раундам записи · стартовые стороны CT : T';
   who.replaceChildren(...data.players.map(p=>new doc.defaultView.Option(p.id+' · '+p.name,p.id)));
   round.replaceChildren(...data.rounds.map((r,i)=>new doc.defaultView.Option('Раунд '+r.number,i)));
   const buttons=data.rounds.map(({number,winner},i)=>{

@@ -21,17 +21,35 @@ export function indexReport(meta,buffer,pose,gear){
     left=Math.min(x,left);right=Math.max(x,right);bottom=Math.min(y,bottom);top=Math.max(y,top);
   }
   if(!Number.isFinite(left))throw Error();
-  let first=0,second=0,known=true;
+  let ct=0,t=0,scoreReason='';
   const teams=new Map();
   for(const [index,r] of rounds.entries()){
     const votes=new Set();
     for(const [id,side] of r.roster)if(teams.has(id))votes.add(teams.get(id)===side);
-    if((index && votes.size!==1) || ![2,3].includes(r.Winner) || new Set(r.roster.values()).size!==2){
-      known=false;continue;
+    if(r.conflicts.size||votes.size>1){
+      teams.clear();
+      scoreReason='В раунде '+r.Number+' противоречат друг другу данные о сторонах игроков.';
+      break;
+    }
+    if(r.Number!==index+1){
+      scoreReason='В записи нет раунда '+(index+1)+'.';
+      break;
+    }
+    if(new Set(r.roster.values()).size!==2){
+      scoreReason='В раунде '+r.Number+' нет данных об обеих сторонах.';
+      break;
+    }
+    if(index&&!votes.size){
+      scoreReason='В раунде '+r.Number+' нет общих игроков с известными составами.';
+      break;
     }
     const same=!index||votes.has(true);
     for(const [id,side] of r.roster)teams.set(id,same?side:5-side);
-    if((r.Winner===2)===same)first++;else second++;
+    // An unknown outcome does not invalidate observed team membership.
+    if(![2,3].includes(r.Winner)){
+      scoreReason||='Победитель раунда '+r.Number+' неизвестен.';
+    }else if((r.Winner===3)===same)ct++;
+    else t++;
   }
   function samples(round){
     const result=new Map();
@@ -62,5 +80,5 @@ export function indexReport(meta,buffer,pose,gear){
     }
     return [...frames.values()].some(ids=>ids?.size===round.roster.size);
   }
-  return {low,high,rounds,teams,confirmsAlive,score:known?second+' : '+first:'—',samples,left,right,bottom,top};
+  return {low,high,rounds,teams,confirmsAlive,scoreReason,score:scoreReason?'—':ct+' : '+t,samples,left,right,bottom,top};
 }

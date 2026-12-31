@@ -16,7 +16,7 @@
 </details>
 <div id="report" hidden>
 <div class="overview">
-<div><small>MATCH OVERVIEW</small><h2 id="score"></h2><small>Счёт по стартовым сторонам CT : T</small></div>
+<div><small>MATCH OVERVIEW</small><h2 id="score"></h2><small id="scoreNote"></small></div>
 <div class="results"><small>Победитель по стороне · выберите раунд</small><div id="outcomes"></div></div>
 </div>
 <div class="board">
@@ -83,8 +83,8 @@
 <small>HS — фраги в голову, D — смерти от оружия. Выстрелы включают время после исхода. HP и события урона — по врагам до исхода. Дробь, прострел или огонь могут дать несколько событий. Число попавших выстрелов и точность неизвестны.</small>
 <p id="weaponNote"></p><div id="weaponEvents"></div>
 </div>
-<table id="teamTable"><thead><tr><th>Старт · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody></table>
-<p id="origin">Команды по первой стороне CT / T. Расчёт по событиям DEM. Табло CS2 и FACEIT могут отличаться.</p>
+<table id="teamTable"><thead><tr><th>Сторона команды<br>на старте · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody></table>
+<p id="origin">CT и T в таблице обозначают сторону команды в первом раунде записи. Расчёт по событиям DEM. Табло CS2 и FACEIT могут отличаться.</p>
 <details id="definitions"><summary>Как считаются показатели</summary>
 <p>Убийства, смерти и ассисты до исхода раунда. В ассисты входят и флеш-ассисты. ADR — потеря здоровья соперников до исхода за сыгранный раунд. Урон после исхода не входит.</p>
 <p>KAST — доля сыгранных раундов с убийством, ассистом, выживанием или разменом. Размен получают все жертвы из одной команды, за которых союзник ответил в течение 5,25 с. Каждый раунд учитывается один раз. Прочерк означает, что данных недостаточно. Данные FACEIT не загружались.</p></details>

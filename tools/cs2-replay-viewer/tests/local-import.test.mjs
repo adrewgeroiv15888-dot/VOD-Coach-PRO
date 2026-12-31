@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 function match(sides){
-  const meta={Players:[{},{}],Rounds:sides.map((_,i)=>({Start:i*20,Live:i*20+5,End:i*20+19,Winner:3}))};
+  const meta={Players:[{},{}],Rounds:sides.map((_,i)=>({Number:i+1,Start:i*20,Live:i*20+5,End:i*20+19,Winner:3}))};
   const data=new ArrayBuffer(40*sides.length),view=new DataView(data);
   sides.forEach((side,i)=>side.forEach((team,j)=>{
     const at=i*40+j*20;
