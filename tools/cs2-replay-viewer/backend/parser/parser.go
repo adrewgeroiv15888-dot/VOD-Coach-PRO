@@ -97,7 +97,14 @@ type PlayerInfo struct {
 	FlashAssists            int
 }
 
+// RoundCredit is private evidence at the scoring event, before playback padding.
+type RoundCredit struct {
+	Side        int
+	Contributed bool
+}
+
 type RoundData struct {
+	Credits              map[uint64]RoundCredit `json:"-"`
 	RoundNumber          int
 	StartTick            int
 	EndTick              int
@@ -867,6 +874,15 @@ func confirmedKnifeRound(round RoundData, kills []KillEvent) bool {
 	return false
 }
 
+func (r *frameRecorder) creditRound(id uint64, side int, stats *roundStats, alive bool) {
+	contributed := stats.kills[id] || stats.assists[id] || stats.trades[id] || (alive && !stats.deaths[id])
+	r.playerTotalRounds[id]++
+	if contributed {
+		r.playerRoundContributions[id]++
+	}
+	r.currentRound.Credits[id] = RoundCredit{Side: side, Contributed: contributed}
+}
+
 func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	if r.currentRound == nil {
 		return
@@ -909,7 +925,7 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	if r.currentRound.EndTick > r.maxTick {
 		r.maxTick = r.currentRound.EndTick
 	}
-	r.rounds = append(r.rounds, *r.currentRound)
+	r.currentRound.Credits = make(map[uint64]RoundCredit)
 
 	// Compute KAST contributions for this round
 	roundNum := r.currentRound.RoundNumber
@@ -937,23 +953,17 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 				continue
 			}
 			counted[steamID] = true
-			r.playerTotalRounds[steamID]++
-
-			contributed := stats.kills[steamID] || stats.assists[steamID] || stats.trades[steamID] || (player.IsAlive() && !stats.deaths[steamID])
-			if contributed {
-				r.playerRoundContributions[steamID]++
-			}
+			r.creditRound(steamID, int(player.Team), stats, player.IsAlive())
 		}
 		for id := range r.roundPlayers {
 			if !counted[id] {
-				r.playerTotalRounds[id]++
-				if stats.kills[id] || stats.assists[id] || stats.trades[id] {
-					r.playerRoundContributions[id]++
-				}
+				// A disconnected participant still counts, but has no confirmed outcome side.
+				r.creditRound(id, 0, stats, false)
 			}
 		}
 	}
 
+	r.rounds = append(r.rounds, *r.currentRound)
 	r.currentRound = nil
 }
 

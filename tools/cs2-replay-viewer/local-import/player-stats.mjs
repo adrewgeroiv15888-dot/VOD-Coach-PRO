@@ -37,7 +37,10 @@ export function playerRounds(player,rounds,events){
   return {rows,sides};
 }
 
-export const sideLimits='ADR и KAST по сторонам недоступны. Нельзя сверить урон до и после исхода с табло. Для KAST известно только общее число раундов с вкладом.';
+export function sideLimits(missingADR,missingKAST){
+  return (missingADR?' Для ADR не подтверждена сверка урона с табло.':'')+
+    (missingKAST?' Для KAST не подтверждён вклад по сторонам.':'');
+}
 
 export function mountPlayerStats(data,model,events,who,round){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id);
@@ -69,6 +72,12 @@ export function mountPlayerStats(data,model,events,who,round){
         const label=doc.createElement('small');
         label.textContent=row.number?'R'+row.number+' · '+side:side+' · Раундов: '+row.played;
         node.append(label,row.played===0?'—':[row.kills,row.deaths,row.assists].join(' / '));
+        if(!row.number&&row.played){
+          const [adr,kast]=player.sideMetrics?.[row.side-2]??['—','—'];
+          const rates=doc.createElement('small');
+          rates.textContent='ADR '+adr+' · KAST '+kast;
+          node.append(rates);
+        }
         return node;
       };
       el('bySide').replaceChildren(...(split?split.sides.map(s=>card(s,doc.createElement('div'))):[]));
@@ -79,7 +88,8 @@ export function mountPlayerStats(data,model,events,who,round){
       }):[];
       el('roundStats').replaceChildren(...buttons);
       el('splitNote').textContent=!model.direct?'В ZQ2 статистика игрока недоступна. Откройте исходную DEM.':
-        split?'K / D / A по сторонам и раундам. Выберите раунд для повтора. '+sideLimits:
+        split?'K / D / A по сторонам и раундам. Выберите раунд для повтора.'+
+          sideLimits(!player.sideMetrics||player.sideMetrics.some(m=>m?.[0]==='—'),!player.sideMetrics):
         'Разбивка недоступна. Не хватает подтверждённых раундов, сторон или событий.';
     }
     buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===+round.value)));

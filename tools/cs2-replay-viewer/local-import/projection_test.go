@@ -178,8 +178,8 @@ func TestReviewFrameBoundary(t *testing.T) {
 }
 
 // Desktop rejects event ADR when live + post does not match the final board.
-// The same local report can represent either case, even with every hit present.
-func TestLocalDamageCannotProveDesktopCoverage(t *testing.T) {
+// Without outcome credits this still produces indistinguishable legacy reports.
+func TestSideCoverageNeedsOutcomeAndBoard(t *testing.T) {
 	var p parser.PlayerInfo
 	if err := json.Unmarshal([]byte(`{"SteamID":1,"RoundsPlayed":2,"StatsAvailable":true,"ADR":10,"TotalDamage":20,"DamageAudit":{"Live":20,"Capped":20,"Post":5},"Board":{"Tick":57,"Damage":25}}`), &p); err != nil {
 		t.Fatal(err)
@@ -201,5 +201,57 @@ func TestLocalDamageCannotProveDesktopCoverage(t *testing.T) {
 	partial, other, err := project(r)
 	if err != nil || !bytes.Equal(valid, partial) || !bytes.Equal(frames, other) {
 		t.Fatal("projection changed, re-evaluate side ADR coverage")
+	}
+
+	r.Players[0].Board.Damage--
+	r.Players[0].KASTRounds = 1
+	r.Rounds[0].WinnerTeam = 3
+	r.Rounds[1].WinnerTeam = 2
+	before, err := serialize.Clean(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Rounds[0].Credits = map[uint64]parser.RoundCredit{1: {Side: 3, Contributed: true}, 2: {Side: 2}}
+	r.Rounds[1].Credits = map[uint64]parser.RoundCredit{1: {Side: 2}, 2: {Side: 3}}
+	after, err := serialize.Clean(r)
+	raw, _ := json.Marshal(r)
+	if err != nil || !bytes.Equal(before, after) || bytes.Contains(raw, []byte("Credits")) {
+		t.Fatal("private credits leaked")
+	}
+	read := func() *[2]sideTotal {
+		b, _, err := project(r)
+		var got report
+		if err != nil || json.Unmarshal(b, &got) != nil || bytes.Contains(b, []byte("Credits")) || bytes.Contains(b, []byte("Board")) || *got.Players[0].ADR != 10 || got.Players[0].Contributed != 1 {
+			t.Fatal("unexpected match metadata")
+		}
+		return got.Players[0].Sides
+	}
+	a := read()
+	if a == nil || a[0].Played != 1 || a[1].Played != 1 || a[0].Contributed != 0 || a[1].Contributed != 1 || *a[0].HP != 0 || *a[1].HP != 20 {
+		t.Fatal("side switch or post-score damage counted incorrectly")
+	}
+	r.Players[0].Board.Damage++
+	if a = read(); a == nil || a[0].HP != nil || a[1].HP != nil || a[1].Contributed != 1 {
+		t.Fatal("board mismatch must only block ADR")
+	}
+	r.Players[0].Board.Damage--
+	r.Players[0].DamageAudit.UnknownPost++
+	if read()[1].HP != nil {
+		t.Fatal("unknown tail accepted")
+	}
+	r.Players[0].DamageAudit.UnknownPost--
+	r.DamageEvents[0].AttackerTeam = 2
+	r.DamageEvents[0].VictimTeam = 3
+	if read()[1].HP != nil {
+		t.Fatal("event contradicts roster")
+	}
+	r.PlayerFrames[0].Team = 2
+	if read() != nil {
+		t.Fatal("frame contradicts outcome")
+	}
+	r.PlayerFrames[0].Team = 3
+	delete(r.Rounds[1].Credits, 1)
+	if read() != nil {
+		t.Fatal("missing outcome accepted")
 	}
 }

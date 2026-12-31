@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {overview} from '../local-import/overview.mjs';
 import {comparison} from '../local-import/comparison.mjs';
 
 const model={direct:true,rounds:[
@@ -93,4 +94,38 @@ test('one survival in two played rounds cannot be assigned from zero recorded de
     assert.equal(rows[0][1],1);
     assert.equal(rows[3][1],'—');
   }
+});
+
+test('only reconciled direct outcome counters supply side ADR and KAST',()=>{
+  const observed={...model,teams:new Map(),rounds:model.rounds.map(r=>({...r,Winner:3}))};
+  const direct={...meta,Rounds:observed.rounds,Players:players.map(({stats:[K,D,A]})=>({
+    K,D,A,Available:true,Played:2,Contributed:1,ADR:10,
+    Sides:[{Played:1,Contributed:0,HP:0},{Played:1,Contributed:1,HP:20}]
+  }))};
+  // Player 2 kills as T, dies on both sides and earns no CT contribution.
+  direct.Players[1].Sides.reverse();
+  direct.Players[0].Contributed=2;
+  direct.Players[0].Sides[0].Contributed=1;
+  const read=()=>{
+    const data=overview(direct,observed);
+    return comparison(data.players,observed,direct);
+  };
+  const metrics=(side)=>read()(2,1,side).slice(2,4).map(r=>r[1]);
+  assert.deepEqual(metrics(2),['20.0','100.0%']);
+  assert.deepEqual(metrics(3),['0.0','0.0%']);
+  assert.deepEqual(metrics(0),['10.0','50.0%']);
+  assert.equal(overview(direct,{...observed,direct:false}).players[0].sideMetrics,null);
+  const ct=direct.Players[1].Sides[1];
+  for(const HP of [null,1,-1,0.1]){
+    ct.HP=HP;
+    assert.deepEqual(metrics(2),['—','100.0%']);
+    assert.deepEqual(metrics(3),['—','0.0%']);
+  }
+  ct.HP=0;
+  ct.Contributed=1;
+  assert.deepEqual(metrics(2),['—','—']);
+  ct.Contributed=0;
+  ct.Played=2;
+  assert.deepEqual(metrics(3),['—','—']);
+  assert.deepEqual(metrics(0),['10.0','50.0%']);
 });

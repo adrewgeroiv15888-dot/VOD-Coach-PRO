@@ -179,3 +179,25 @@ func TestOnePointLossesAndMultiVictimTradeRemainNative(t *testing.T) {
 		t.Fatal("native trades are not restricted to the last victim")
 	}
 }
+
+func TestOutcomeSideUsesSameContributionAsMatch(t *testing.T) {
+	r := frameRecorder{currentRound: &RoundData{Credits: map[uint64]RoundCredit{}}, playerTotalRounds: map[uint64]int{}, playerRoundContributions: map[uint64]int{}}
+	// Flash assists enter the same assists set as other valid assists.
+	s := &roundStats{assists: map[uint64]bool{1: true, 2: true}, trades: map[uint64]bool{1: true, 3: true}, deaths: map[uint64]bool{1: true, 3: true, 4: true}}
+	for id := uint64(1); id <= 5; id++ {
+		r.creditRound(id, 3, s, id >= 4)
+		got := r.currentRound.Credits[id]
+		want := 1
+		if id == 4 {
+			want = 0
+		}
+		if got.Side != 3 || got.Contributed != (want == 1) || r.playerTotalRounds[id] != 1 || r.playerRoundContributions[id] != want {
+			t.Fatal(id, got)
+		}
+	}
+	r.currentRound = &RoundData{Credits: map[uint64]RoundCredit{}}
+	r.creditRound(1, 0, &roundStats{}, false)
+	if r.playerTotalRounds[1] != 2 || r.playerRoundContributions[1] != 1 || r.currentRound.Credits[1].Side != 0 {
+		t.Fatal("disconnect counted as survival or assigned to a side")
+	}
+}

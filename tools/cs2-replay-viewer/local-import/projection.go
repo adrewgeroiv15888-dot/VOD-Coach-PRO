@@ -11,7 +11,12 @@ import (
 )
 
 type round struct{ Number, Start, Live, End, Winner int }
+type sideTotal struct {
+	Played, Contributed int
+	HP                  *int
+}
 type row struct {
+	Sides                        *[2]sideTotal `json:",omitempty"` // T, CT
 	Name                         string
 	K, D, A, Played, Contributed int
 	ADR                          *float64
@@ -33,8 +38,10 @@ type hurtEvent struct {
 }
 
 type hurtReport struct {
-	Total  int
-	Events []hurtEvent
+	sideHP       [2]int
+	sideMismatch bool
+	Total        int
+	Events       []hurtEvent
 }
 
 // Reconcile the parser's live enemy HP audit per player. A missing channel
@@ -57,7 +64,8 @@ func weaponDamage(r *parser.ReplayData, ids map[uint64]byte) map[byte]*hurtRepor
 	for _, d := range r.DamageEvents {
 		by, target := ids[d.AttackerSteamID], ids[d.VictimSteamID]
 		h := out[by]
-		if !recorded(r, d.Tick) {
+		rd := recordedRound(r, d.Tick)
+		if rd == nil {
 			continue
 		}
 		if by == 0 {
@@ -71,6 +79,9 @@ func weaponDamage(r *parser.ReplayData, ids map[uint64]byte) map[byte]*hurtRepor
 			continue
 		}
 		if d.AttackerTeam == d.VictimTeam {
+			if target == 0 {
+				h.sideMismatch = true
+			}
 			continue
 		}
 		if target == 0 || by == target || len(d.Weapon) > 80 || strings.TrimSpace(d.Weapon) == "" ||
@@ -87,10 +98,17 @@ func weaponDamage(r *parser.ReplayData, ids map[uint64]byte) map[byte]*hurtRepor
 			continue
 		}
 		seen[key] = by
+		if rd.Credits[d.AttackerSteamID].Side != d.AttackerTeam || rd.Credits[d.VictimSteamID].Side != d.VictimTeam {
+			h.sideMismatch = true
+		}
+		h.sideHP[d.AttackerTeam-2] += d.DamageHealthTaken
 		h.Events = append(h.Events, hurtEvent{d.Tick, target, d.Weapon, d.DamageHealthTaken})
 		sums[by] += d.DamageHealthTaken
 	}
 	for id, h := range out {
+		if len(seen) == 0 {
+			h.sideMismatch = true
+		}
 		if sums[id] != h.Total {
 			delete(out, id)
 		}
@@ -126,9 +144,13 @@ type report struct {
 	Rounds  []round
 }
 
-func recorded(r *parser.ReplayData, tick int) bool {
+func recorded(r *parser.ReplayData, tick int) bool { return recordedRound(r, tick) != nil }
+func recordedRound(r *parser.ReplayData, tick int) *parser.RoundData {
 	i := sort.Search(len(r.Rounds), func(i int) bool { return r.Rounds[i].StartTick > tick })
-	return i > 0 && tick <= r.Rounds[i-1].EndTick
+	if i > 0 && tick <= r.Rounds[i-1].EndTick {
+		return &r.Rounds[i-1]
+	}
+	return nil
 }
 
 func utility(r *parser.ReplayData, ids map[uint64]byte) *utilityReport {
@@ -232,6 +254,41 @@ func weapons(r *parser.ReplayData, ids map[uint64]byte) *weaponReport {
 	return out
 }
 
+// Only emit counts for complete participation. Frame sides corroborate the
+// outcome roster, never survival. Missing damage evidence does not erase KAST.
+func sideTotals(r *parser.ReplayData, p parser.PlayerInfo, h *hurtReport) *[2]sideTotal {
+	if !p.StatsAvailable || p.RoundsPlayed != len(r.Rounds) {
+		return nil
+	}
+	var totals [2]sideTotal
+	for i, rd := range r.Rounds {
+		credit := rd.Credits[p.SteamID]
+		if rd.RoundNumber != i+1 || (rd.WinnerTeam != 2 && rd.WinnerTeam != 3) || (credit.Side != 2 && credit.Side != 3) {
+			return nil
+		}
+		t := &totals[credit.Side-2]
+		t.Played++
+		if credit.Contributed {
+			t.Contributed++
+		}
+	}
+	if totals[0].Contributed+totals[1].Contributed != p.KASTRounds {
+		return nil
+	}
+	// Require the scoring board and known post-score HP as an independent
+	// cross-check. Neither post-score damage nor the board supplies live HP.
+	a, b := p.DamageAudit, p.Board
+	last := r.Rounds[len(r.Rounds)-1]
+	if h != nil && !h.sideMismatch && a != nil && a.UnknownPost == 0 && b != nil &&
+		b.Tick >= last.StartTick && b.Tick <= last.EndTick && a.Live+a.Post == b.Damage &&
+		h.sideHP[0]+h.sideHP[1] == p.TotalDamage {
+		for i := range totals {
+			totals[i].HP = &h.sideHP[i]
+		}
+	}
+	return &totals
+}
+
 // Use local roster indices, never Steam IDs.
 func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	bad := errors.New("incomplete")
@@ -242,7 +299,7 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	ids := map[uint64]byte{}
 	for i, p := range r.Players {
 		ids[p.SteamID] = byte(i + 1)
-		a := row{p.Name, p.Kills, p.Deaths, p.Assists, p.RoundsPlayed, p.KASTRounds, nil, p.StatsAvailable && p.RoundsPlayed > 0}
+		a := row{nil, p.Name, p.Kills, p.Deaths, p.Assists, p.RoundsPlayed, p.KASTRounds, nil, p.StatsAvailable && p.RoundsPlayed > 0}
 		if a.Available && r.DamageMeasured && p.DamageAudit != nil && p.DamageAudit.UnknownLive == 0 {
 			v := p.ADR
 			a.ADR = &v
@@ -253,7 +310,15 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 		m.Rounds = append(m.Rounds, round{v.RoundNumber, v.StartTick, v.FreezetimeEndTick, v.EndTick, v.WinnerTeam})
 	}
 	data := make([]byte, len(r.PlayerFrames)*20)
+	conflicts := map[uint64]bool{}
+	var rd *parser.RoundData
 	for i, f := range r.PlayerFrames {
+		if rd == nil || f.Tick < rd.StartTick || f.Tick > rd.EndTick {
+			rd = recordedRound(r, f.Tick)
+		}
+		if rd != nil && f.Tick >= rd.FreezetimeEndTick && (f.Team == 2 || f.Team == 3) && rd.Credits[f.SteamID].Side != f.Team {
+			conflicts[f.SteamID] = true
+		}
 		b := data[i*20:]
 		binary.LittleEndian.PutUint32(b, uint32(f.Tick))
 		for j, x := range [3]float32{f.X, f.Y, f.Z} {
@@ -270,7 +335,25 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	}
 	m.Weapons = weapons(r, ids)
 	m.Utility = utility(r, ids)
+	if len(ids) == len(r.Players) && ids[0] == 0 {
+		for i, p := range r.Players {
+			if conflicts[p.SteamID] {
+				continue
+			}
+			var h *hurtReport
+			if m.Weapons != nil {
+				h = m.Weapons.Damage[byte(i+1)]
+			}
+			m.Players[i].Sides = sideTotals(r, p, h)
+		}
+	}
 	meta, err := json.Marshal(m)
+	if len(meta) > 128<<10 {
+		for i := range m.Players {
+			m.Players[i].Sides = nil
+		}
+		meta, err = json.Marshal(m)
+	}
 	if len(meta) > 128<<10 && m.Weapons != nil && m.Weapons.Damage != nil {
 		m.Weapons.Damage = nil
 		meta, err = json.Marshal(m)

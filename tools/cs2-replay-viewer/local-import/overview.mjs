@@ -14,6 +14,26 @@ export function validateOverview(meta){
   }
 }
 
+// Direct-only Go counters, indexed by team number minus two (T, CT).
+// Reconcile integers before formatting. Never split rounded match ratios.
+function sideMetrics(p,id,rounds){
+  const rows=p.Sides;
+  if(!Array.isArray(rows)||rows.length!==2||p.Played!==rounds.length)return null;
+  const played=[0,0];
+  for(const r of rounds){
+    const side=r.roster?.get(id);
+    if(![2,3].includes(side)||r.conflicts?.has(id)||![2,3].includes(r.Winner))return null;
+    played[side-2]++;
+  }
+  if(!rows.every((s,i)=>s?.Played===played[i]&&count(s.Contributed)&&s.Contributed<=s.Played)||
+      rows[0].Contributed+rows[1].Contributed!==p.Contributed)return null;
+  const damage=rows.every(s=>count(s.HP)&&(s.Played||!s.HP))&&
+    (rows[0].HP+rows[1].HP)/p.Played===p.ADR;
+  return rows.map(s=>s.Played?[
+    damage?(s.HP/s.Played).toFixed(1):'—',(100*s.Contributed/s.Played).toFixed(1)+'%'
+  ]:null);
+}
+
 export function overview(meta,model){
   const players=meta.Players.map((p,i)=>{
     const id=i+1,available=model.direct&&p.Available===true&&count(p.Played)&&
@@ -23,7 +43,7 @@ export function overview(meta,model){
     stats.push(available&&count(p.Contributed)&&p.Contributed<=p.Played?
       (100*p.Contributed/p.Played).toFixed(1)+'%':'—');
     return {id,name:p.Name?.trim()||'№'+id,side:model.teams.get(id),stats,
-      played:available?p.Played:null,contributed:p.Contributed};
+      played:available?p.Played:null,contributed:p.Contributed,sideMetrics:available?sideMetrics(p,id,model.rounds):null};
   });
   const rounds=model.rounds.map(r=>({number:r.Number,winner:r.Winner===3?'CT':r.Winner===2?'T':'—'}));
   return {players,rounds,score:model.score,scoreReason:model.scoreReason,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};

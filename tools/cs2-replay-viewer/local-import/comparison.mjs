@@ -22,7 +22,7 @@ export function comparison(players,model,meta){
     const {played,kills,deaths,assists}=split??{played:p.played,kills:k,deaths:d,assists:a};
     const groups=view?.sides.filter(s=>!side||s.side===side);
     const total=key=>groups.reduce((sum,s)=>sum+s[key],0);
-    return [played,[kills,deaths,assists].join(' / '),side?dash:adr,side?dash:kast,
+    return [played,[kills,deaths,assists].join(' / '),...(side?p.sideMetrics?.[side-2]??[dash,dash]:[adr,kast]),
       groups?total('kills')+' / '+total('deaths'):dash,groups?total('trades'):dash];
   }
   return (first,second,side)=>{
@@ -61,7 +61,7 @@ export function mountComparison(data,model,meta,who){
     const rows=compare(+first.value,+second.value,+scope.value);
     note.textContent=!second.value?'Выберите второго игрока этого матча.':
       !rows?'Сравнение недоступно. Проверьте участие во всех раундах и данные выбранной стороны.':
-      +scope.value?sideLimits:'Все раунды матча';
+      +scope.value?'Раунды за выбранную сторону.'+sideLimits(rows[2].includes(dash),rows[3].includes(dash)):'Все раунды матча';
     body.replaceChildren(...(rows||[]).map(values=>{
       const row=doc.createElement('tr');
       values.forEach((value,i)=>{
