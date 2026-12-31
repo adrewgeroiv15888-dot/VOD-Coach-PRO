@@ -81,6 +81,18 @@ export function firstCueAfter(cues: readonly {tick:number}[], tick: number): num
   return lo;
 }
 
+// Limit lookups separately from Web Audio sources. A missing sample must
+// neither consume a source slot nor get retried on a later update.
+export function startCueBatch(cues: readonly AudioCue[], previous: number, tick: number,
+    start: (event: AudioCue) => boolean) {
+  const begin = firstCueAfter(cues, previous);
+  const end = Math.min(cues.length, begin + 32);
+  let started = 0;
+  for (let i = begin; i < end && cues[i].tick <= tick && started < 12; i++) {
+    if (start(cues[i])) started++;
+  }
+}
+
 type Batch = Record<string, string | {pcm:string}>;
 
 // A decode already submitted to Web Audio cannot be cancelled. Serialize across

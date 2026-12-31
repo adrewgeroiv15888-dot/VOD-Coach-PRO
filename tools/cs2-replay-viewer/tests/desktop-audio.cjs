@@ -71,11 +71,13 @@ function fixture(){
    header:{mapName:'de_test',tickRate:64,totalTicks:100},
    players:[{steamId:1n,name:'Test'},{steamId:2n,name:'Listener'}],rounds:[{roundNumber:1,startTick:1,freezetimeEndTick:2,endTick:100}],
    frames:[{steamId:1n,tick:1,weapon:'Glock-18',isAlive:true},{steamId:1n,tick:5,weapon:'USP-S',isAlive:true,onGround:true},
-     {steamId:2n,tick:1,y:900,isAlive:true}],
+     {steamId:1n,tick:24,weapon:'USP-S',isAlive:true,onGround:true},{steamId:2n,tick:1,y:900,isAlive:true}],
    nades:[{nadeType:'hegrenade',detonationTick:10,effectRadius:240}],
    // The jump supersedes the last grounded sample, even if the step arrives first in the PB.
-   noises:['shooting','shooting','footstep','running','footstep','jump']
-     .map((noiseType,i)=>({noiseType,tick:[2,6,7,8,9,8][i],steamId:1n}))
+   noises:[...['shooting','shooting','footstep','running','footstep','jump']
+     .map((noiseType,i)=>({noiseType,tick:[2,6,7,8,9,8][i],steamId:1n})),
+     ...Array.from({length:12},(_,i)=>({noiseType:'weapon_reload',tick:17+i,steamId:1n})),
+     {noiseType:'footstep',tick:29,steamId:1n}]
  })));
 }
 async function test(browser,js,width,height){
@@ -103,7 +105,7 @@ async function test(browser,js,width,height){
      return route.fulfill({json:{models:{ct:'ct',t:'t'},warnings:[]}});
    }
    if(path==='/api/3d-viewer/asset-plan'){
-     assert.deepEqual(data.effects,['glock','usps','step','hegrenade']);
+     assert.deepEqual(data.effects,['glock','usps','step','hegrenade','reload']);
      assert.deepEqual(data.weapons,['Glock-18','USP-S']);
      return route.fulfill({json:{identity:revision,items,auto_ready:true}});
    }
@@ -190,10 +192,15 @@ async function test(browser,js,width,height){
  await expect(11,0,0);
  await p.evaluate(()=>window.refresh());
  await drive(1);await drive(2);await expect(12,1,glock);
+ // Twelve reloads have no sample. The grounded step at the end of the same
+ // update must play once. A direct seek to that tick must stay silent.
+ const seek=t=>p.locator('#tick').evaluate((e,t)=>{e.value=t;e.dispatchEvent(new Event('input'))},t);
+ await seek(16);await drive(29);await drive(29);await expect(13,1,.5*.08/Math.sqrt(2));
+ await p.evaluate(()=>window.stopAll());await seek(29);await drive(29);await expect(13,0,0);
  await p.evaluate(()=>window.refresh()); // installation conflict
  assert.deepEqual(await p.evaluate(()=>window.snapshot()),[]);
- await expect(12,0,0);
- await drive(1);await drive(2);await expect(12,0,0);
+ await expect(13,0,0);
+ await drive(1);await drive(2);await expect(13,0,0);
  assert.equal(reads,5);
  assert.deepEqual(calls.slice(initialCalls),['agents',...items.map(i=>i.key)]);
  revision=identity;

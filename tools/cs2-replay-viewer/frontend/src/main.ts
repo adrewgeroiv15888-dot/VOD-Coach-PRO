@@ -4,7 +4,7 @@ import { heading, copyReport } from './measurement';
 import {PlaybackSample} from './portable-check';
 import {assetPanel,claimPreparation,failureCode} from './asset-plan';
 import { AssetActions } from '$lib/replay/asset-actions';
-import { replayEffects, resetSoundCursor, EffectCache, playbackCues, firstCueAfter, effectKey, type AudioCue } from '$lib/replay/effects';
+import { replayEffects, resetSoundCursor, EffectCache, playbackCues, startCueBatch, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov, paintRadar } from './pov';
@@ -458,13 +458,15 @@ soundButton.addEventListener('click', async () => {
   } catch { if (lifetime.aborted) return; muteEffects(); soundButton.textContent = 'Звук недоступен'; }
   finally { if (!lifetime.aborted) soundButton.disabled = false; }
 });
-function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade', x?: number, y?: number, weapon?:string, effect?:string) {
-  if (!audio || !effectsOutput || !audioEnabled || audio.state !== 'running') return;
+function cue(event: AudioCue): boolean {
+  if (!audio || !effectsOutput || !audioEnabled || audio.state !== 'running') return false;
+  const {tick: eventTick, kind, x, y, effect} = event;
   const ctx = audio, now = ctx.currentTime;
-  if (kind === 'shot' && !weapon) return;
-  const key = kind==='shot'?effectKey(weapon||''):effect||kind;
+  const weapon = kind === 'shot' ? observedWeapon(event) : '';
+  if (kind === 'shot' && !weapon) return false;
+  const key = kind === 'shot' ? effectKey(weapon) : effect || kind;
   const buffer=samples.get(key) ?? cachedEffects.samples.get(key);
-  if(!buffer)return;
+  if (!buffer) return false;
   const source=ctx.createBufferSource(),gain=ctx.createGain();
   source.buffer=buffer;
   gain.gain.value = kind === 'shot' ? 0.22 : 0.08;
@@ -483,16 +485,14 @@ function cue(eventTick: number, kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nad
   source.onended = () => { activeSounds.delete(source); source.disconnect(); gain.disconnect(); pan.disconnect(); };
   source.start(now);
   startedEffects++;
+  return true;
 }
 function advanceAudio(tick: number) {
   if (!replay || !audioEnabled) { audioCursor = tick; return; }
   if (tick < audioCursor || tick - audioCursor > tickRate * 0.5) {
     stopSounds(); audioCursor = tick; return;
   }
-  let count = 0;
-  for (let i = firstCueAfter(audioCues,audioCursor); i < audioCues.length && audioCues[i].tick <= tick && count < 12; i++, count++) {
-    const event = audioCues[i]; cue(event.tick,event.kind,event.x,event.y,observedWeapon(event),event.effect);
-  }
+  startCueBatch(audioCues, audioCursor, tick, cue);
   audioCursor = tick;
 }
 

@@ -1,9 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EffectCache, resetSoundCursor, eventCues, playbackCues, firstCueAfter, effectKey, replayEffects} from '../src/lib/replay/effects.ts';
+import {EffectCache, resetSoundCursor, eventCues, playbackCues, firstCueAfter, startCueBatch, effectKey, replayEffects} from '../src/lib/replay/effects.ts';
 import {hudTimeline} from '../src/lib/replay/hud-clock.ts';
 import {indexFrames, latestFrameAt} from '../src/lib/replay/index.ts';
 import {clipAt} from '../src/lib/renderer/pov-time.ts';
+
+test('unavailable samples do not crowd out a recorded step or play on a later update',()=>{
+  const cues = Array.from({length:14},(_,i)=>({tick:10+i,kind:i===2 || i===12 ? 'step' : 'shot'}));
+  const played = [];
+  startCueBatch(cues,9,22,event=>{
+    if (event.kind !== 'step') return false;
+    played.push(event.tick);
+    return true;
+  });
+  assert.deepEqual(played,[12,22]);
+  // All samples now available, including those missed during the first batch.
+  const ready = event=>{played.push(event.tick);return true};
+  startCueBatch(cues,22,22,ready);
+  startCueBatch(cues,22,23,ready);
+  assert.deepEqual(played,[12,22,23]);
+});
+
+test('dense same-tick audio bounds both candidate checks and actual sources',()=>{
+  const cues = Array.from({length:100},()=>({tick:20,kind:'shot'}));
+  let checked = 0;
+  startCueBatch(cues,19,20,()=>{checked++;return false});
+  assert.equal(checked,32);
+  checked = 0;
+  startCueBatch(cues,19,20,()=>++checked % 2 === 0);
+  assert.equal(checked,24); // 12 starts
+});
 
 test('only explicit footsteps and detonations, no duplicate trajectory or ambiguous legacy noise',()=>{
   const nade={nadeType:'hegrenade',detonationTick:90,endX:10,endY:20};
