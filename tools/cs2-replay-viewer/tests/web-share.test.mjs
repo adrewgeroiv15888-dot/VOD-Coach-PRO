@@ -498,3 +498,111 @@ test('pinned discard includes a part committed between lookup and discard lock',
   assert.equal(objects.size,0);
   assert.equal(db.prepare("SELECT used FROM meters WHERE kind LIKE 'remove%'").get().used,2);
 });
+
+async function pendingPin(t){
+  const f=await accountFixture(t);
+  const {manifest,chunks}=await pack(body);
+  const index=JSON.stringify(manifest);
+  f.env.PAID_PIN={root:sha(index),map:'de_fixture',scene:sha('glb'),sceneBytes:3,
+    bytes:inspect(manifest).bytes,index:index.length};
+  const {id}=await (await f.send(f.a,'windows',index)).json();
+  const meter=kind=>f.db.prepare("SELECT used FROM meters WHERE kind=?||strftime('%Y-%m','now')").get(kind)?.used||0;
+  const row=()=>f.db.prepare('SELECT * FROM uploads WHERE id=?').get(id);
+  const expire=()=>f.db.prepare('UPDATE uploads SET until=0 WHERE id=?').run(id);
+  return {...f,id,row,expire,meter,put:()=>f.send(f.a,id+'/part/0',chunks[0]),discard:()=>f.send(f.a,id+'/discard')};
+}
+
+test('pinned discard admits one in-flight delete and charges only its keys',async t=>{
+  const {env,discard,meter,row,send,id,b}=await pendingPin(t);
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  let attempts=0;
+  env.PRIVATE.delete=async()=>{if(++attempts===1){entered.resolve();await release.promise}};
+  const first=discard();
+  await entered.promise;
+  const other=await send(b,id+'/discard');
+  const duplicate=await discard();
+  const retained=row()?.state;
+  release.resolve();
+  const result=await first;
+  assert.deepEqual([other.status,duplicate.status,result.status,retained,attempts,meter('remove')],
+    [404,409,200,'discarding',1,1]);
+});
+
+test('pinned part only charges the winner and never reopens an uncertain PUT',async t=>{
+  const {env,put,discard,expire,meter,row}=await pendingPin(t);
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  let attempts=0;
+  env.PRIVATE.put=async()=>{attempts++;entered.resolve();await release.promise;throw Error('lost ack')};
+  const first=put();
+  await entered.promise;
+  expire();
+  assert.equal((await put()).status,409);
+  assert.equal((await discard()).status,409);
+  release.resolve();
+  assert.equal((await first).status,503);
+  assert.equal((await put()).status,409);
+  assert.ok(row().busy);
+  assert.deepEqual([attempts,meter('a')],[1,1]);
+});
+
+test('pinned lost DELETE and failed D1 completion preserve storage through bounded retries',async t=>{
+  const {env,db,put,discard,expire,meter,row,objects,calls}=await pendingPin(t);
+  assert.equal((await put()).status,200);
+  const remove=env.PRIVATE.delete;
+  env.PRIVATE.delete=async keys=>{await remove(keys);throw Error('lost ack')};
+  assert.equal((await discard()).status,503);
+  assert.equal(objects.size,0);
+  const original=row();
+  assert.equal(original.state,'discarding');
+  assert.ok(original.until>Math.floor(Date.now()/1000)+850);
+  assert.equal((await discard()).status,409);
+  assert.equal((await put()).status,409);
+  assert.equal(meter('remove'),2);
+  expire();
+  env.PRIVATE.delete=remove;
+  db.exec("CREATE TRIGGER offline BEFORE DELETE ON uploads BEGIN SELECT RAISE(ABORT,'offline'); END");
+  assert.equal((await discard()).status,503);
+  assert.equal(row().size,original.size);
+  assert.notEqual(row().busy,original.busy);
+  assert.equal((await discard()).status,409);
+  assert.equal(meter('remove'),4);
+  db.exec('DROP TRIGGER offline');
+  expire();
+  assert.equal((await discard()).status,200);
+  assert.equal(row(),undefined);
+  assert.equal(meter('remove'),6);
+  assert.deepEqual(calls,['put','delete','delete','delete']);
+});
+
+test('pinned late DELETE cannot release a newer discard reservation',async t=>{
+  const {env,discard,expire,meter,row}=await pendingPin(t);
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  env.PRIVATE.delete=async()=>{entered.resolve();await release.promise};
+  const first=discard();
+  await entered.promise;
+  expire();
+  env.PRIVATE.delete=async()=>{throw Error('offline')};
+  assert.equal((await discard()).status,503);
+  const retry=row();
+  release.resolve();
+  assert.equal((await first).status,409);
+  assert.deepEqual(row(),retry);
+  assert.equal((await discard()).status,409);
+  assert.equal(meter('remove'),2);
+});
+
+test('pinned D1 meter failures release only pre-dispatch locks',async t=>{
+  const {db,put,discard,row,calls}=await pendingPin(t);
+  db.exec(`CREATE TRIGGER offline BEFORE INSERT ON meters
+    WHEN NEW.kind LIKE 'a%' OR NEW.kind LIKE 'remove%' BEGIN SELECT RAISE(ABORT,'offline'); END`);
+  assert.equal((await put()).status,503);
+  assert.equal(row().busy,null);
+  assert.equal(row().state,'pending');
+  assert.equal((await discard()).status,503);
+  assert.equal(row().busy,null);
+  assert.equal(row().state,'discarding');
+  assert.deepEqual(calls,[]);
+  db.exec('DROP TRIGGER offline');
+  assert.equal((await discard()).status,200);
+  assert.deepEqual(calls,['delete']);
+});

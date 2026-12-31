@@ -160,7 +160,8 @@ async function serve(req,env,path){
   }
   if(path==='/owner/history'){
     const rows=await db.prepare(`SELECT id,map,size,substr(chunks,1,1)='{' AS windows,
-      CASE WHEN busy IS NOT NULL AND until<=unixepoch() THEN 'uncertain'
+      CASE WHEN state='discarding' THEN state
+      WHEN busy IS NOT NULL AND until<=unixepoch() THEN 'uncertain'
       WHEN busy IS NOT NULL THEN 'writing'
       WHEN state='ready' AND NOT EXISTS(SELECT 1 FROM approved_replays v WHERE v.upload=uploads.id
         AND v.sha=uploads.sha AND v.map=uploads.map) THEN 'unchecked' ELSE state END state,done,created,
@@ -217,6 +218,16 @@ async function serve(req,env,path){
   const manifest=row.chunks.startsWith('{')?JSON.parse(row.chunks):null;
   if(manifest&&!localV2)fail(404);
   const count=manifest?manifest.parts.length:Math.ceil(row.size/unit);
+  // Reserve only after claiming a pinned operation. A meter failure can
+  // release our own claim here because no R2 call has been dispatched yet.
+  async function reserveClaim(kind,n,lock,state){
+    try{await reserve(db,kind,n)}
+    catch(error){
+      if(lock)await first(`UPDATE uploads SET busy=NULL,until=0
+        WHERE id=? AND uid=? AND busy=? AND state=? RETURNING id`,id,uid,lock,state);
+      throw error;
+    }
+  }
   if(op==='part'){
     const i=Number(number);
     if(!Number.isInteger(i)||i>=count||row.state!=='pending'||row.done!==i)fail(409);
@@ -228,10 +239,11 @@ async function serve(req,env,path){
       if(bytes.length!==length||await hash(bytes)!==JSON.parse(row.chunks)[i])fail(422);
       if(i===0)envelope(bytes,row.map);
     }
-    await reserve(db,'a');
+    if(!pin)await reserve(db,'a');
     const lock=random();
     if(!await first(`UPDATE uploads SET busy=?,until=unixepoch()+900 WHERE id=? AND uid=? AND
       state='pending' AND done=? AND busy IS NULL AND until<=unixepoch() RETURNING id`,lock,id,uid,i))fail(409);
+    if(pin)await reserveClaim('a',1,lock,'pending');
     // A rejected PUT can still commit remotely. Only a confirmed completion
     // permits releasing the fence, even after the diagnostic deadline.
     const put=await env.PRIVATE.put(key(id,i),bytes,manifest?{sha256:manifest.parts[i][0]}:undefined);
@@ -289,16 +301,25 @@ async function serve(req,env,path){
     return ok({id});
   }
   if(op==='discard'){
-    const locked=await first(`UPDATE uploads SET state='discarding' WHERE id=? AND uid=? AND
-      state IN ('pending','discarding') AND busy IS NULL AND until<=unixepoch() RETURNING done`,id,uid);
+    // A pinned discard may reclaim only an expired DELETE on immutable keys.
+    // Never take over a PUT, even if its diagnostic deadline has expired.
+    const lock=pin?'delete:'+random():null;
+    const locked=await first(`UPDATE uploads SET state='discarding',busy=?,until=CASE WHEN ? IS NULL THEN 0 ELSE unixepoch()+900 END
+      WHERE id=? AND uid=? AND state IN ('pending','discarding') AND until<=unixepoch()
+      AND (busy IS NULL OR (? IS NOT NULL AND state='discarding' AND busy GLOB 'delete:*'))
+      RETURNING done`,lock,lock,id,uid,lock);
     if(!locked)fail(409);
     // Use the prefix at the state transition, not the earlier SELECT. A completed
     // PUT may have lost its D1 confirmation, but no later part can then exist.
     if(pin&&(!Number.isSafeInteger(locked.done)||locked.done<0||locked.done>count))fail(409);
     const keys=pin?Math.min(count,locked.done+1):count;
-    await reserve(db,'remove',keys);
+    await reserveClaim('remove',keys,lock,'discarding');
+    // A failed DELETE or D1 completion keeps the storage reservation. Only
+    // the current attempt may finalize, even if an older response arrives late.
     await env.PRIVATE.delete(Array.from({length:keys},(_,i)=>key(id,i)));
-    await first("DELETE FROM uploads WHERE id=? AND uid=? AND state='discarding' RETURNING id",id,uid);
+    const removed=await first(`DELETE FROM uploads WHERE id=? AND uid=?
+      AND state='discarding' AND busy IS ? RETURNING id`,id,uid,lock);
+    if(pin&&!removed)fail(409);
     return ok({});
   }
   if(op==='revoke'){
