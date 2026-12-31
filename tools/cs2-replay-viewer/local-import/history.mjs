@@ -79,9 +79,54 @@ export function canPersist(win){
     ['http:','https:'].includes(win.location.protocol)&&['localhost','127.0.0.1','[::1]'].includes(win.location.hostname);
 }
 
+// Filter and order a copy. Equal values keep their insertion order.
+const metrics={adr:3,kast:4};
+export function orderedHistory(rows,map,order){
+  const view=rows.filter(e=>!map||e.map===map);
+  const [metric,direction]=order.split('-'),index=metrics[metric];
+  if(order==='oldest')return view.reverse();
+  if(index===undefined)return view;
+  return view.sort((a,b)=>{
+    const x=a.stats[index],y=b.stats[index];
+    if(x==='—'||y==='—')return Number(x==='—')-Number(y==='—');
+    return (parseFloat(x)-parseFloat(y))*(direction==='asc'?1:-1);
+  });
+}
+
+// IndexedDB returns new objects. Never inherit a selection on re-insertion.
+export function retainSelection(picked,rows){
+  return picked.map(p=>rows.find(e=>e.id===p.id&&e.token===p.token)).filter(Boolean);
+}
+
+// Differences are between the displayed values. KAST is in percentage points.
+export function historyDifference(pair){
+  const [a,b]=pair;
+  if(pair.length!==2||!validEntry(a)||!validEntry(b)||a.id===b.id)return null;
+  return [...a.stats,a.played].map((x,i)=>{
+    const y=i===5?b.played:b.stats[i];
+    if(x==='—'||y==='—')return '—';
+    const decimal=i===3||i===4;
+    const delta=decimal?Math.round(parseFloat(y)*10)-Math.round(parseFloat(x)*10):y-x;
+    return (delta>0?'+':'')+(decimal?(delta/10).toFixed(1):String(delta))+(i===4?' п. п.':'');
+  });
+}
+
+const label=e=>e.map+' · №'+e.slot+' · '+e.id.slice(0,10);
+const letters=['А','Б'];
+function comparisonRow(name,stats){
+  const tr=document.createElement('tr'),heading=document.createElement('th');
+  heading.scope='row';
+  heading.textContent=name;
+  tr.append(heading);
+  for(const value of [stats.slice(0,3).join(' / '),...stats.slice(3)])tr.insertCell().textContent=value;
+  return tr;
+}
+
 export function mountHistory(el,who){
   const toggle=el('historyLocal'),save=el('historyAdd'),list=el('historyList'),status=el('historyStatus');
+  const map=el('historyMap'),sort=el('historySort'),clear=el('historyClear'),table=el('historyRows');
   let memory=[],persistent=false,busy=false,current;
+  let rows=[],picked=[],buttons=[];
   toggle.hidden=!canPersist(window);
   function controls(){
     toggle.disabled=busy;
@@ -90,38 +135,91 @@ export function mountHistory(el,who){
     save.textContent=current?'Добавить №'+current.slot+(persistent?' в браузер':' во вкладку'):'Нужна DEM со статистикой';
     el('historyMode').textContent=persistent?'Профиль браузера · этот адрес':'Память вкладки · до перезагрузки';
   }
-  function draw(rows){
-    list.replaceChildren(...rows.map(e=>{
+  function compare(){
+    for(const [e,button] of buttons){
+      const i=picked.indexOf(e);
+      button.textContent=i<0?'Выбрать':letters[i]+' · Убрать';
+      button.setAttribute('aria-label',button.textContent+' · '+label(e));
+      button.setAttribute('aria-pressed',String(i>=0));
+      button.disabled=i<0&&picked.length===2;
+    }
+    clear.disabled=!picked.length;
+    el('historyCount').textContent='Выбрано '+picked.length+' из 2';
+    const delta=historyDifference(picked);
+    el('historyComparison').hidden=!delta;
+    table.replaceChildren();
+    if(delta){
+      picked.forEach((e,i)=>table.append(comparisonRow(letters[i]+' · '+label(e),[...e.stats,e.played])));
+      table.append(comparisonRow('Б − А',delta));
+    }
+  }
+  function draw(){
+    const visible=orderedHistory(rows,map.value,sort.value);
+    const metric=sort.value.split('-')[0];
+    buttons=[];
+    list.replaceChildren();
+    let separated=false;
+    for(const e of visible){
+      if(!separated&&e.stats[metrics[metric]]==='—'){
+        const heading=document.createElement('strong');
+        heading.textContent='Нет данных по '+metric.toUpperCase();
+        list.append(heading);
+        separated=true;
+      }
       const card=document.createElement('div'),title=document.createElement('b');
       title.textContent=e.map+' · '+e.score+' · №'+e.slot;
       const info=document.createElement('small');
       info.textContent='Дата неизвестна · Раунды '+e.played+'/'+e.rounds+' · DEM / Go · '+e.id.slice(0,10);
-      const del=document.createElement('button');
+      const pick=document.createElement('button'),del=document.createElement('button');
+      buttons.push([e,pick]);
+      pick.onclick=()=>{
+        if(picked.includes(e))picked=picked.filter(row=>row!==e);
+        else if(picked.length<2)picked.push(e);
+        compare();
+      };
       del.textContent='Удалить';
+      del.setAttribute('aria-label','Удалить · '+label(e));
       del.onclick=()=>{
         if(!busy&&confirm('Удалить только эту сводку? '+title.textContent+' · '+e.id.slice(0,10)))update(persistent,false,e);
       };
-      card.append(title,'K/D/A '+e.stats.slice(0,3).join('/')+' · ADR '+e.stats[3]+' · KAST '+e.stats[4],info,del);
-      return card;
-    }));
-    status.textContent=rows.length?'Сводок: '+rows.length+' из '+limit:'Здесь пока нет сводок.';
+      card.append(title,'K/D/A '+e.stats.slice(0,3).join('/')+' · ADR '+e.stats[3]+' · KAST '+e.stats[4],info,pick,' ',del);
+      list.append(card);
+    }
+    status.textContent=rows.length?'Показано '+visible.length+' из '+rows.length+' · лимит '+limit:'Здесь пока нет сводок.';
+    compare();
   }
+  function load(next,target){
+    const switched=persistent!==target;
+    persistent=target;
+    rows=next;
+    const previous=map.value;
+    const names=[...new Set(rows.map(e=>e.map))].sort();
+    map.replaceChildren(new Option('Все карты',''),...names.map(m=>new Option(m==='—'?'Карта неизвестна':m,m)));
+    if(!switched&&names.includes(previous))map.value=previous;
+    if(switched)sort.value='newest';
+    picked=switched?[]:retainSelection(picked,rows);
+    el('historyTools').hidden=!rows.length;
+    draw();
+  }
+  map.onchange=()=>{picked=[];draw()};
+  sort.onchange=draw;
+  clear.onclick=()=>{picked=[];compare()};
   async function update(target,add=false,remove=null){
     if(busy)return;
     busy=true;controls();
     try{
       const entry=add?await summary(current.data,current.model,current.slot):null;
       if(add&&!entry)throw Error('entry');
-      const rows=target?await stored(entry,remove):change(memory,entry,remove);
-      if(!target)memory=rows;
-      persistent=target;draw(rows);
+      const next=target?await stored(entry,remove):change(memory,entry,remove);
+      if(!target)memory=next;
+      load(next,target);
     }catch(error){
       const reason=error?.message;
       if(reason==='duplicate')status.textContent='Эта сводка уже добавлена.';
       else if(reason==='limit')status.textContent='Достигнут предел. Сначала удалите ненужную сводку.';
       else if(reason==='entry')status.textContent='Недостаточно проверенных данных.';
       else{
-        persistent=false;draw(memory);
+        load(memory,false);
         status.textContent='Операция не выполнена. Доступна только память вкладки.';
       }
     }finally{busy=false;controls()}
@@ -130,7 +228,7 @@ export function mountHistory(el,who){
     if(persistent||confirm('Только для выделенного локального адреса. Другие страницы этого адреса и пользователи профиля смогут читать сводки. Открыть хранилище браузера? Сводки вкладки не переносятся.'))update(!persistent);
   };
   save.onclick=()=>{if(current)update(persistent,true)};
-  draw(memory);controls();
+  load(memory,false);controls();
   return (data,model)=>{
     const slot=+who.value;
     current=model.direct&&data.players[slot-1]?.played?{data,model,slot}:null;

@@ -149,6 +149,14 @@ main{padding:0 2vw}
 #historyList{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr));max-height:300px;overflow:auto}
 #historyList>div{padding:8px 12px;background:#171c23;border-radius:8px;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #historyList b{color:#ffaa55}
+.historyFilters{display:flex;gap:6px 16px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.historyFilters select{max-width:100%;padding:6px}
+#historyList>strong{grid-column:1/-1;color:#ffbf81;font-size:14px;letter-spacing:normal}
+#historyList button[aria-pressed=true]{background:#ffaa55;color:#14171b}
+#historyComparison{overflow-x:auto;margin-top:8px}
+#historyComparison th:first-child{text-align:left}
+#historyComparison td{text-align:right;white-space:nowrap}
+#historyRows tr:last-child{color:#ffbf81;font-weight:bold}
 #trainingPanel>small{display:block;color:#abb8ca;margin:8px 0}
 #trainingGoal:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:8px}
 #trainingGoal select,#goalValue{display:block;width:100%;padding:7px;background:#202630;border:1px solid #394858;color:white;border-radius:7px;font:inherit}

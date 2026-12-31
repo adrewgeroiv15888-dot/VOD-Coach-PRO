@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canPersist,change,summary,validEntry} from '../local-import/history.mjs';
+import {canPersist,change,historyDifference,orderedHistory,retainSelection,summary,validEntry} from '../local-import/history.mjs';
 
 const player={id:1,name:'private',played:1,stats:[1,0,0,'80.0','100.0%']};
 const data={map:'de_mirage',score:'1 : 0',players:[player,{...player,id:2}]};
@@ -54,4 +54,50 @@ test('do not migrate, overwrite or evict malformed or full history',async()=>{
   const full=Array.from({length:100},(_,i)=>({...a,id:i.toString(16).padStart(64,'0')}));
   assert.throws(()=>change(full,a),/limit/);
   assert.equal(full.length,100);
+});
+
+test('history sorts a filtered copy numerically, keeping ties stable and unknowns last',async()=>{
+  const a=await summary(data,model,1);
+  const b=await summary({...data,map:'de_nuke'},model,1);
+  const c=await summary({...data,players:[{...player,stats:[0,0,0,'100.0','0.0%']}]},model,1);
+  const d=await summary({...data,players:[{...player,stats:[0,0,0,'—','—']}]},model,1);
+  const rows=Object.freeze([d,a,c,b]);
+  assert.deepEqual(orderedHistory(rows,'','newest'),rows);
+  assert.deepEqual(orderedHistory(rows,'','oldest'),[b,c,a,d]);
+  assert.deepEqual(orderedHistory(rows,'','adr-desc'),[c,a,b,d]);
+  assert.deepEqual(orderedHistory(rows,'','adr-asc'),[a,b,c,d]);
+  assert.deepEqual(orderedHistory(rows,'de_mirage','kast-asc'),[c,a,d]);
+  assert.deepEqual(orderedHistory(rows,'de_mirage','kast-desc'),[a,c,d]);
+  assert.deepEqual(orderedHistory(rows,'—','newest'),[]);
+});
+
+test('only two distinct summaries produce signed differences in selection order',async()=>{
+  const a=await summary(data,model,1);
+  const b=await summary({...data,score:'—',players:[{...player,played:3,stats:[0,1,0,'80.1','66.7%']}]},
+    {...model,rounds:[1,2,3].map(n=>({...model.rounds[0],Number:n,Start:n*100,Live:n*100+10,End:n*100+99}))},1);
+  const replacement=await summary(data,model,1);
+  for(const pair of [[],[a],[a,replacement],[a,b,replacement],[a,{...b,extra:true}]])
+    assert.equal(historyDifference(pair),null);
+  assert.deepEqual(historyDifference([a,b]),['-1','+1','0','+0.1','-33.3 п. п.','+2']);
+  assert.deepEqual(historyDifference([b,a]),['+1','-1','0','-0.1','+33.3 п. п.','-2']);
+});
+
+test('unknown components stay unknown independently, including zero vs missing',async()=>{
+  const a=await summary({...data,players:[{...player,stats:['—',0,0,'—','0.0%']}]},model,1);
+  const b=await summary({...data,players:[{...player,id:2,stats:[0,0,'—','0.0','—']}]},model,2);
+  assert.deepEqual(historyDifference([a,b]),['—','0','—','—','—','0']);
+  assert.deepEqual(historyDifference([b,a]),['—','0','—','—','—','0']);
+});
+
+test('a refreshed history keeps manual order and drops deleted or replaced picks',async()=>{
+  const a=await summary(data,model,1),b=await summary(data,model,2);
+  const next=await summary(data,model,1);
+  const rows=structuredClone([b,a]);
+  const pair=retainSelection([a,b],rows);
+  assert.equal(pair[0],rows[1]);
+  assert.equal(pair[1],rows[0]);
+  const removed=change(rows,null,a);
+  assert.deepEqual(retainSelection(pair,removed),[b]);
+  assert.deepEqual(retainSelection(pair,change(removed,next)),[b]);
+  assert.deepEqual(retainSelection([],rows),[]);
 });

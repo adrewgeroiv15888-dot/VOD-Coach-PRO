@@ -12,7 +12,26 @@
 <small>Добавляется только сводка выбранного игрока текущего отчёта без имени и файла. Счёт по стартовым сторонам CT : T, ADR до исхода. Для повтора заново выберите DEM.</small>
 <div><button id="historyAdd" disabled></button> <button id="historyLocal" hidden></button></div>
 <p id="historyStatus" role="status"></p>
+<div id="historyTools" hidden>
+<small>Выберите две сопоставимые сводки вручную. Даты матчей и личности игроков неизвестны. Номер игрока относится только к своему отчёту. Разница не доказывает личный прогресс.</small>
+<div class="historyFilters">
+<label>Карта <select id="historyMap"></select></label>
+<label>Порядок <select id="historySort">
+<option value="newest">Последние добавленные</option><option value="oldest">Первые добавленные</option>
+<option value="adr-desc">ADR по убыванию</option><option value="adr-asc">ADR по возрастанию</option>
+<option value="kast-desc">KAST по убыванию</option><option value="kast-asc">KAST по возрастанию</option>
+</select></label>
+<span id="historyCount" role="status"></span><button id="historyClear">Сбросить выбор</button>
+</div>
 <div id="historyList"></div>
+<div id="historyComparison" hidden>
+<table aria-label="Сравнение выбранных сводок в порядке выбора">
+<thead><tr><th>Сводка</th><th>K / D / A</th><th>ADR</th><th>KAST</th><th>Сыграно раундов</th></tr></thead>
+<tbody id="historyRows"></tbody>
+</table>
+<small>Б − А по указанным значениям. KAST в процентных пунктах. Прочерк означает, что данных недостаточно.</small>
+</div>
+</div>
 </details>
 <div id="report" hidden>
 <div class="overview">
