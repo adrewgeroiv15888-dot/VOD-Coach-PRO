@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Bone, Group, Mesh, PointLight, Scene, Vector3 } from 'three';
+import { Bone, Box3, BoxGeometry, DirectionalLight, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PointLight, Scene, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { prepareWorldTransforms, takeMapSunDirection } from '../src/lib/renderer/static-world.ts';
+import { fitMapShadow, mapShadowBounds, prepareWorldTransforms, takeMapSunDirection } from '../src/lib/renderer/static-world.ts';
 import { indexFrames } from '../src/lib/replay/index.ts';
 
 async function world(suns) {
@@ -76,4 +76,69 @@ test('shared HUD and scene index keeps original frame order intact', () => {
   assert.deepEqual(byPlayer.get(1n),[frames[2],frames[0]]);
   assert.equal(byPlayer.get(2n)[0],frames[1]);
   assert.equal(frames[0].tick,20);
+});
+
+test('shadow bounds exclude hidden subtrees and clear primitives without guessing by name',()=>{
+  const root=new Group(), hidden=new Group();
+  const box=new BoxGeometry(2,2,2);
+  const add=(parent,x,options)=>{
+    const mesh=new Mesh(box,new MeshStandardMaterial(options));
+    mesh.name='same';
+    mesh.position.x=x;
+    parent.add(mesh);
+    return mesh;
+  };
+  root.add(hidden);
+  hidden.visible=false;
+  add(hidden,700,{});
+  const clear=add(root,-500,{transparent:true,opacity:0});
+  const disabled=add(root,600,{visible:false});
+  const cut=add(root,-400,{alphaTest:.5,opacity:.25});
+  const wall=add(root,0,{opacity:0}); // OPAQUE ignores alpha.
+  const mask=add(root,1,{alphaTest:.5,opacity:.5});
+  const blended=add(root,3,{transparent:true,opacity:.35});
+  const child=add(clear,505,{}); // A transparent parent doesn't hide its children.
+  prepareWorldTransforms(root,false);
+  const bounds=mapShadowBounds(root);
+  assert.deepEqual(bounds.min.toArray(),[-1,-1,-1]);
+  assert.deepEqual(bounds.max.toArray(),[6,1,1]);
+  for(const mesh of [wall,mask,blended,child])assert.equal(mesh.castShadow,true);
+  for(const mesh of [clear,disabled,cut])assert.equal(mesh.castShadow,false);
+  assert.equal(clear.visible,true);
+  assert.equal(mask.material.alphaTest,.5);
+});
+
+test('fixed metric shadow includes off-centre instances, edge actors and depth for all sun directions',()=>{
+  const root=new Group(), light=new DirectionalLight();
+  root.position.set(152,24,-225);
+  root.rotation.y=Math.PI/2;
+  const blocks=new InstancedMesh(new BoxGeometry(2,4,8),new MeshStandardMaterial(),2);
+  blocks.setMatrixAt(0,new Matrix4().makeTranslation(-25,0,0));
+  blocks.setMatrixAt(1,new Matrix4().makeTranslation(40,5,0));
+  root.add(blocks);
+  prepareWorldTransforms(root,false);
+  const bounds=mapShadowBounds(root);
+  assert.ok(bounds.min.distanceTo(new Vector3(148,22,-266))<1e-9);
+  assert.ok(bounds.max.distanceTo(new Vector3(156,31,-199))<1e-9);
+  const large=new Box3(new Vector3(-405,-70,-180),new Vector3(440,90,155));
+  for(const world of [bounds,large,new Box3().expandByPoint(new Vector3(6,4,2))]){
+    for(const sun of [null,new Vector3(0,1,0),new Vector3(-1,.001,1).normalize(),new Vector3(0,.6,-.8)]){
+      light.shadow.needsUpdate=false;
+      fitMapShadow(light,world,sun);
+      assert.equal(light.shadow.needsUpdate,true);
+      light.updateMatrixWorld();
+      light.shadow.updateMatrices(light);
+      const dir=light.position.clone().sub(light.target.position).normalize();
+      assert.ok(dir.distanceTo(sun??new Vector3(1,1.8,1).normalize())<1e-9);
+      const {camera,matrix}=light.shadow;
+      assert.ok(camera.near>0 && camera.far>camera.near);
+      if(world===bounds)assert.ok(camera.right-camera.left<80);
+      for(const x of [world.min.x,world.max.x])
+        for(const y of [world.min.y,world.max.y,world.max.y+1.9])
+          for(const z of [world.min.z,world.max.z]){
+            const p=new Vector3(x,y,z).applyMatrix4(matrix);
+            assert.ok(p.toArray().every(t=>t>0 && t<1));
+          }
+    }
+  }
 });

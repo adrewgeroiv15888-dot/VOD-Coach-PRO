@@ -4,7 +4,7 @@ import { smokeSurface, softenSmoke } from './smoke-surface';
 import { probeSegment } from './segment';
 import { actionAge, eyeAt, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
-import { prepareWorldTransforms, takeMapSunDirection } from './static-world';
+import { fitMapShadow, mapShadowBounds, prepareWorldTransforms, takeMapSunDirection } from './static-world';
 import { clipKey, movementClip, ankleDistance, figureCycles, figurePose } from './locomotion';
 import {
   AmbientLight,
@@ -1084,7 +1084,6 @@ export class ReplayScene {
     this.assetReport.push(sunDirection ? 'Направление солнца из glTF · яркость условная' : 'Условное направление солнца');
     gltf.scene.traverse((object) => {
       if (object instanceof Mesh) {
-        object.castShadow = true;
         object.receiveShadow = true;
         if (this.isRaycastableMapMesh(object.name)) this.mapColliders.push(object);
         else if (object.name.includes('_agg_merge_') && !/overlay|blocklight/i.test(object.name)) {
@@ -1102,19 +1101,19 @@ export class ReplayScene {
     const bounds = new Box3().setFromObject(gltf.scene);
     const size = bounds.getSize(new Vector3()).length();
     bounds.getCenter(this.mapCenter);
-    const shadowExtent = Math.max(256, size * 0.55);
-    const fallbackOffset = new Vector3(shadowExtent, shadowExtent * 1.8, shadowExtent);
-    const offset = sunDirection?.multiplyScalar(fallbackOffset.length()) ?? fallbackOffset;
-    this.sunLight.position.copy(this.mapCenter).add(offset);
-    this.sunLight.target.position.copy(this.mapCenter);
-    this.sunLight.shadow.camera.left = -shadowExtent;
-    this.sunLight.shadow.camera.right = shadowExtent;
-    this.sunLight.shadow.camera.top = shadowExtent;
-    this.sunLight.shadow.camera.bottom = -shadowExtent;
-    this.sunLight.shadow.camera.far = Math.max(3000, size * 2.5);
-    this.sunLight.shadow.camera.updateProjectionMatrix();
-    this.sunLight.shadow.needsUpdate = true;
-    this.sunLight.target.updateMatrixWorld();
+    const shadowBounds = mapShadowBounds(gltf.scene);
+    if (!this.software) {
+      // Include moving casters once at load, even beyond the static geometry.
+      // Never refit to the current camera, round or playback tick.
+      const point = new Vector3();
+      for (const samples of this.frames.values()) {
+        for (const frame of samples) {
+          if (frame.isAlive && Number.isFinite(frame.x + frame.y + frame.z))
+            shadowBounds.expandByPoint(sourceToThree(frame.x, frame.y, frame.z, point));
+        }
+      }
+    }
+    fitMapShadow(this.sunLight, shadowBounds, sunDirection);
     this.mapBindingReport = (baseOnly ? 'Загрузка без карт освещения · PBR неизвестен' : bindings.summary()) +
       ' · направление солнца ' + (sunDirection ? 'glTF' : 'условное');
     this.camera.far = Math.max(10_000, size * 4);

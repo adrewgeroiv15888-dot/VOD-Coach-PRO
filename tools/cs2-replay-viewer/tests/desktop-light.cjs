@@ -23,19 +23,24 @@ async function probe(){
   const uri=URL.createObjectURL(new Blob([vertices]));
   // Light at (0,.6,-.8) relative to the target. The +X half has a roof.
   const scene={
-    asset:{version:'2.0'},scene:0,scenes:[{nodes:[0,1,2]}],
+    asset:{version:'2.0'},scene:0,scenes:[{nodes:[0,1,2,3,4]}],
     extensionsUsed:['KHR_lights_punctual'],
     extensions:{KHR_lights_punctual:{lights:[{type:'directional',intensity:2049}]}},
     nodes:[{mesh:0},{mesh:1},{rotation:[-Math.sqrt(.9),0,0,Math.sqrt(.1)],
-      extensions:{KHR_lights_punctual:{light:0}}}],
+      extensions:{KHR_lights_punctual:{light:0}}},
+      // A fully clear layer over the open wall and a 12 cm solid strip at x = -1 m.
+      {mesh:2,translation:[-6,0,0],scale:[.35,1,1]},
+      {mesh:1,translation:[-1.06,0,0],scale:[.015,1,1]}],
     buffers:[{uri,byteLength:vertices.byteLength}],
     bufferViews:[0,1,2,3,4].map(i=>({buffer:0,byteOffset:i*72,byteLength:i===4?48:72})),
     accessors:[{min:[-8,-4,0],max:[8,4,0]},{min:[0,4,-12],max:[8,4,0]},{},{},{}]
       .map((a,i)=>({...a,bufferView:i,componentType:5126,count:6,type:i===4?'VEC2':'VEC3'})),
     meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:2,TEXCOORD_0:4},material:0}]},
-      {primitives:[{attributes:{POSITION:1,NORMAL:3},material:1}]}],
+      {primitives:[{attributes:{POSITION:1,NORMAL:3},material:1}]},
+      {primitives:[{attributes:{POSITION:1,NORMAL:3},material:2}]}],
     materials:[{name:'wall',pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor:0,roughnessFactor:.85},
-      normalTexture:{index:1}},{doubleSided:true,pbrMetallicRoughness:{metallicFactor:0}}],
+      normalTexture:{index:1}},{doubleSided:true,pbrMetallicRoughness:{metallicFactor:0}},
+      {doubleSided:true,alphaMode:'BLEND',pbrMetallicRoughness:{baseColorFactor:[1,1,1,0]}}],
     images:[image('#bcac98','#978775'),image('#8080ff','#8080ff')],
     textures:[{source:0,sampler:0},{source:1,sampler:0}],samplers:[{magFilter:9728,minFilter:9728}]
   };
@@ -55,10 +60,39 @@ async function probe(){
       }));
     }
     const game=read();
+    // Compare the same row of the textured wall in world metres.
+    const row=new Uint8Array(w*4);
+    gl.readPixels(0,Math.floor(.6*h),w,1,gl.RGBA,gl.UNSIGNED_BYTE,row);
+    const px=x=>Math.floor((1+viewer.camera.position.clone().set(x,0,0).project(viewer.camera).x)*w/2);
+    const red=x=>row[4*px(x)];
+    const shadow=viewer.sunLight.shadow, camera=shadow.camera;
+    const samples={roof:red(2),open:red(-2),clear:red(-4.5),strip:red(-1)};
+    const metres=(camera.right-camera.left)/shadow.mapSize.x;
+    let transition=0;
+    for(let x=px(.5);x<px(-.5);x++){
+      const r=row[4*x];
+      if(r>samples.roof+4 && r<samples.open-4)transition++;
+    }
+    const depth=camera.far-camera.near;
     viewer.setAnalysisMode(true);
     const analysis=read();
     viewer.setAnalysisMode(false);
-    return {w,h,game,analysis,back:read(),tick:viewer.tick,
+    const back=read();
+    // Camera/seek must not move the shadow grid. No extra GPU frames.
+    const grid=shadow.matrix.clone();
+    const frames=[64,72].map((tick,i)=>({tick,steamId:1n,x:-200,y:i*16,z:0,yaw:0,pitch:0,
+      isAlive:true,team:3,health:100,weapon:'',utilities:[]}));
+    viewer.setReplay({header:{tickRate:64},players:[{steamId:1n,name:'Test',team:3}],frames,
+      rounds:[{startTick:1,endTick:128}],bombs:[],nades:[],noises:[],flashes:[],droppedEquipment:[]});
+    const steps=[];
+    for(const [mode,tick] of [['player',64],['player',72],['free',72],['player',64],['free',64]]){
+      viewer.setCamera(mode,1n);
+      viewer.setTick(tick);
+      viewer.scene.updateMatrixWorld();
+      shadow.updateMatrices(viewer.sunLight);
+      steps.push([viewer.tick,viewer.camera.position.x,viewer.playerVisuals.get(1n).body.visible,grid.equals(shadow.matrix)]);
+    }
+    return {w,h,game,samples,metres,depth,transition,analysis,back,steps,tick:viewer.tick,
       direction:viewer.sunLight.position.clone().sub(viewer.sunLight.target.position).normalize().toArray(),
       same:wall.material===original,base:original.map.colorSpace,normal:original.normalMap.colorSpace,
       exposure:viewer.renderer.toneMappingExposure,light:viewer.sunLight.intensity};
@@ -80,6 +114,12 @@ async function probe(){
       assert.deepEqual([result.exposure,result.light,result.base,result.normal,result.same],[.95,1.65,'srgb','',true]);
       assert.ok(result.direction.every((v,i)=>Math.abs(v-[0,.6,-.8][i])<1e-6));
       assert.deepEqual(result.game,result.back);
+      const {roof,open,clear,strip}=result.samples;
+      assert.ok(clear>roof+20 && open>strip+20 && Math.abs(roof-strip)<5);
+      assert.ok(result.metres<.015 && result.depth<30 && result.transition<6);
+      const moved=16*.0254;
+      assert.deepEqual(result.steps,[[64,0,false,true],[72,moved,false,true],[72,moved,true,true],
+        [64,0,false,true],[64,0,true,true]]);
       // Left in the image is +X in world space, under the roof.
       for(const i of [0,2]){
         const covered=result.game[i], exposed=result.game[i+1];
