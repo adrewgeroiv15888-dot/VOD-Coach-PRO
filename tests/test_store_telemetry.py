@@ -311,3 +311,28 @@ def test_legacy_and_limited_export_keep_original_read_path(tmp_path, monkeypatch
     del legacy["_telemetry_manifest"]
     assert store._hydrate(json.dumps(legacy))["shot_events"] == data["shot_events"]
     store.close()
+
+
+def test_verified_ipc_frames_match_sidecar_and_manifest_byte_for_byte(tmp_path):
+    from vodcoach import demo_files
+
+    result = _result()
+    result["map_snapshots"][0].update(code=2**64-1, x=-0.0, y=0.10000000000000002,
+                                      nested=[True, None, "юникод 🎮"], fields={"n": 2**53+1})
+    path = tmp_path / "analysis-result.json"
+    span = demo_files.write_job_json(path, result, track_snapshots=True)
+    assert span
+    full = demo_files.read_job_json(path)
+    forwarded = demo_files.read_job_json(path, snapshots=span)
+    path.unlink()  # The worker directory is gone before the commit.
+    contents = []
+    for name, report in (("original", full), ("forwarded", forwarded)):
+        store = Store(tmp_path / name / "history.sqlite")
+        revision = store.save(report)
+        compact = json.loads(store.db.execute("SELECT payload FROM analyses").fetchone()[0])
+        sidecar = (store.telemetry_dir / compact["_telemetry_file"]).read_bytes()
+        hydrated = store.get(result["match_id"], result["steamid"], revision=revision)
+        assert hydrated["map_snapshots"] == result["map_snapshots"] and not hydrated["warnings"]
+        contents.append((gzip.decompress(sidecar), compact["_telemetry_manifest"], json.dumps(hydrated)))
+        store.close()
+    assert contents[0] == contents[1]

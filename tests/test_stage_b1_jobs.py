@@ -488,3 +488,61 @@ def test_preparation_failure_and_worker_start_failure_release_slot(env, monkeypa
     assert manager.active_job() is None
     assert not list(manager.tmp_root.glob("job_*"))
     assert demo.exists()
+
+
+def test_cached_worker_snapshots_are_job_local_and_cancel_before_save(env, monkeypatch):
+    from fake_loaders import _match
+
+    from vodcoach import jobs
+
+    demo, _, store = env
+    manager = mgr(env, "fake_loaders:boom")  # A cache miss must not silently pass.
+    match = _match()
+    match.map_snapshots = [
+        {"steamid": "1", "round": 1, "tick": i, "side": "T", "x": float(i), "y": 1.0, "is_alive": True}
+        for i in range(2000)
+    ]
+    cache.save(manager.cache_dir, str(demo), match)
+    entered, release = threading.Event(), threading.Event()
+    reads = []
+
+    def intercept(path, *, snapshots=None):
+        assert snapshots is not None
+        reads.append(snapshots)
+        if len(reads) == 1:
+            entered.set()
+            assert release.wait(15)
+        elif len(reads) == 2:
+            # Valid same-length JSON with the wrong frame must not reach the store.
+            with path.open("r+b") as stream:
+                stream.seek(snapshots.start)
+                frame = stream.read(100)
+                assert b'"tick":0' in frame
+                stream.seek(snapshots.start)
+                stream.write(frame.replace(b'"tick":0', b'"tick":9'))
+        return demo_files.read_job_json(path, snapshots=snapshots)
+
+    monkeypatch.setattr(jobs, "read_job_json", intercept)
+    first = manager.submit("analyze", {"path": str(demo), "steamid": "1", "role": "rifler"})
+    try:
+        assert entered.wait(60)
+        assert manager.cancel(first.id)
+    finally:
+        release.set()
+    assert wait(manager, first)["status"] == "cancelled"
+    assert not store.list_analyses()
+    broken = manager.retry(first.id)
+    state = wait(manager, broken)
+    assert state["status"] == "error" and "Повреждён" in state["error"]
+    assert not store.list_analyses() and not list(store.telemetry_dir.iterdir())
+
+    for sid, role in (("1", "rifler"), ("2", "awper"), ("1", "entry")):
+        job = manager.submit("analyze", {"path": str(demo), "steamid": sid, "role": role})
+        state = wait(manager, job)
+        assert state["status"] == "done" and state["perf"]["cache_hit"]
+        restored = store.get(match.match_id, sid, revision=job.report_revision)
+        assert restored["role_requested"] == role and restored["steamid"] == sid
+        assert restored["map_snapshots"] == match.map_snapshots
+    assert len(reads) == 5 and len(store.list_analyses()) == 2
+    assert len(list(store.telemetry_dir.glob("*.json.gz"))) == 2
+    assert store.get(match.match_id, "2")["role_requested"] == "awper"

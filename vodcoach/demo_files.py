@@ -5,10 +5,11 @@ from __future__ import annotations
 import bz2
 import errno
 import gzip
+import hashlib
 import json
 import shutil
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 
 try:
     from pydantic_core import from_json
@@ -46,21 +47,61 @@ def check_json(path: Path) -> None:
         raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
 
 
-def read_job_json(path: Path) -> dict:
-    """Read one complete document produced by write_job_json, after the size gate."""
-    check_json(path)
-    # Decode the existing UTF-8 bytes directly. Reuse repeated field names, not
-    # player names or other string values. Never accept a partial document.
+class SnapshotSpan(NamedTuple):
+    """Produced by the encoder and sent through the worker queue, never read from disk."""
+    start: int
+    end: int
+    digest: bytes
+
+
+class EncodedSnapshots(NamedTuple):
+    """Immutable slice of this job's verified JSON, for the telemetry writer only."""
+    data: memoryview
+
+
+def _decode_job_json(data: bytes) -> dict:
     if from_json is not None:
         try:
-            return from_json(path.read_bytes(), cache_strings="keys", allow_partial=False)
+            return from_json(data, cache_strings="keys", allow_partial=False)
         except TypeError:  # Older pydantic-core lacks the decoder options.
             pass
-    with path.open("r", encoding="utf-8") as stream:
-        return json.load(stream)
+    return json.loads(data.decode("utf-8"))
 
 
-def _job_chunks(data, encoder):
+def _snapshot_digest(digest, start, end):
+    # Bind both offsets to the exact bytes emitted by this worker.
+    digest.update(f"|{start}:{end}".encode("ascii"))
+    return digest.digest()
+
+
+def read_job_json(path: Path, *, snapshots: SnapshotSpan | None = None) -> dict:
+    """Read one complete document produced by write_job_json, after the size gate."""
+    check_json(path)
+    if snapshots is None and from_json is None:
+        with path.open("r", encoding="utf-8") as stream:
+            return json.load(stream)
+    raw = path.read_bytes()
+    if len(raw) > MAX_JOB_JSON:
+        raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
+    if snapshots is None:
+        return _decode_job_json(raw)
+
+    # The array was validated in the worker before encoding. Verify the *whole*
+    # IPC file against that worker's message before trusting any byte ranges.
+    start, end, digest = snapshots
+    key = b'"map_snapshots":'
+    if not (len(key) < start < end < len(raw) and raw.startswith(key + b"[", start - len(key))
+            and raw[end - 1:end] == b"]" and _snapshot_digest(hashlib.sha256(raw), start, end) == digest):
+        raise ValueError("Повреждён временный результат анализа.")
+    view = memoryview(raw)
+    result = _decode_job_json(b"".join((view[:start], b"null", view[end:])))
+    if result["map_snapshots"] is not None:
+        raise ValueError("Неверные границы кадров анализа.")
+    result["map_snapshots"] = EncodedSnapshots(view[start:end])
+    return result
+
+
+def _job_chunks(data, encoder, mark_snapshots=None):
     """Use the fast JSON encoder on bounded slices of the two dense frame streams."""
     if not isinstance(data, dict) or not all(isinstance(k, str) for k in data):
         yield from encoder.iterencode(data)
@@ -74,35 +115,53 @@ def _job_chunks(data, encoder):
         if key == "match":  # Parsed cache wraps the streams one level deeper.
             yield from _job_chunks(value, encoder)
         elif key in ("micro_frames", "map_snapshots") and isinstance(value, list):
+            if mark_snapshots and key == "map_snapshots":
+                mark_snapshots()
             yield "["
             for start in range(0, len(value), 128):
                 if start:
                     yield ","
                 yield encoder.encode(value[start:start + 128])[1:-1]
             yield "]"
+            if mark_snapshots and key == "map_snapshots":
+                mark_snapshots()
         else:
             yield from encoder.iterencode(value)
     yield "}"
 
 
-def write_job_json(path: Path, data: dict) -> None:
+def write_job_json(path: Path, data: dict, *, track_snapshots: bool = False) -> SnapshotSpan | None:
     # Batch small encoder tokens. Check actual UTF-8 bytes before each write.
     total = 0
     buf = bytearray()
+    bounds = []
+    digest = hashlib.sha256() if track_snapshots else None
+
+    def mark():
+        bounds.append(total)
+
+    def flush():
+        require_disk(path.parent, len(buf))
+        if digest is not None:
+            digest.update(buf)
+        stream.write(buf)
+        buf.clear()
+
     with path.open("xb") as stream:
         encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
-        for chunk in _job_chunks(data, encoder):
+        for chunk in _job_chunks(data, encoder, mark if track_snapshots else None):
             raw = chunk.encode()
             total += len(raw)
             if total > MAX_JOB_JSON:
                 raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
             buf.extend(raw)
             if len(buf) >= CHUNK_SIZE:
-                require_disk(path.parent, len(buf))
-                stream.write(buf)
-                buf.clear()
-        require_disk(path.parent, len(buf))
-        stream.write(buf)
+                flush()
+        flush()
+    # Keep the regular reader if excluding the frames would still copy most of the file.
+    if digest is not None and len(bounds) == 2 and bounds[1] - bounds[0] > total // 2:
+        return SnapshotSpan(*bounds, _snapshot_digest(digest, *bounds))
+    return None
 
 
 class DemoSizeLimitError(ValueError):

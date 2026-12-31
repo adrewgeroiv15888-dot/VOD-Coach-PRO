@@ -16,7 +16,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from .demo_files import from_json
+from .demo_files import CHUNK_SIZE, EncodedSnapshots, from_json
 
 
 def default_db_path() -> Path:
@@ -69,7 +69,12 @@ def _field_digest(value, output=None):
     def encode(data):
         return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
-    if isinstance(value, list):
+    if isinstance(value, EncodedSnapshots) and output is not None:
+        # Same canonical UTF-8 JSON as the list encoder. Hash and compress
+        # the verified slice without rebuilding every frame in the parent.
+        for start in range(0, len(value.data), CHUNK_SIZE):
+            emit(value.data[start:start + CHUNK_SIZE])
+    elif isinstance(value, list):
         emit(b"[")
         for start in range(0, len(value), 512):
             if start:
@@ -85,6 +90,8 @@ def _write_fields(stream, telemetry):
     manifest = {}
     stream.write(b"{")
     for key, value in telemetry.items():
+        if isinstance(value, EncodedSnapshots) and key != "map_snapshots":
+            raise ValueError("invalid snapshot field")
         if manifest:
             stream.write(b",")
         stream.write(json.dumps(key).encode() + b":")

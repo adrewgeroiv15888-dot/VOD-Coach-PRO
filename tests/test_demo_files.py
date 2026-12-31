@@ -134,3 +134,46 @@ def test_worker_result_rejects_incomplete_trailing_or_invalid_utf8(tmp_path, mon
         monkeypatch.setattr(demo_files, "from_json", decoder)
         with pytest.raises(ValueError):
             demo_files.read_job_json(path)
+
+
+def test_snapshot_span_preserves_ipc_bytes_and_rejects_changed_report(tmp_path, monkeypatch):
+    import json
+
+    frames = [{"round": 1, "tick": i, "name": 'игрок 🎮 ]\n"map_snapshots":[', "x": -0.0}
+              for i in range(257)]
+    result = {"steamid": "A", "name": "тест", "map_snapshots": frames,
+              "raw_events": [{"fields": {"map_snapshots": [], "id": 2**64 - 1}}]}
+    path = tmp_path / "analysis-result.json"
+    monkeypatch.setattr(demo_files, "CHUNK_SIZE", 97)
+    span = demo_files.write_job_json(path, result, track_snapshots=True)
+    raw = path.read_bytes()
+    assert raw == json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
+    assert span and json.loads(raw[span.start:span.end]) == frames
+    for decoder in (demo_files.from_json, None, lambda data: {}):
+        monkeypatch.setattr(demo_files, "from_json", decoder)
+        loaded = demo_files.read_job_json(path, snapshots=span)
+        encoded = loaded.pop("map_snapshots")
+        assert encoded.data.readonly and encoded.data == raw[span.start:span.end]
+        assert dict(loaded, map_snapshots=frames) == result
+    for damage in (raw.replace(b'"A"', b'"B"'), raw.replace(b'"tick":1,', b'"tick":9,', 1),
+                   raw.replace(b'"id":1', b'"id":2'), raw[:-1], raw + b"{}"):
+        assert damage != raw
+        path.write_bytes(damage)
+        with pytest.raises(ValueError, match="Повреждён"):
+            demo_files.read_job_json(path, snapshots=span)
+    path.write_bytes(raw)
+    with pytest.raises(ValueError, match="Повреждён"):
+        demo_files.read_job_json(path, snapshots=span._replace(end=raw.rindex(b"]") + 1))
+    monkeypatch.setattr(demo_files, "MAX_JOB_JSON", len(raw) - 1)
+    monkeypatch.setattr(type(path), "read_bytes", lambda *_: pytest.fail("opened oversized result"))
+    with pytest.raises(demo_files.DemoSizeLimitError):
+        demo_files.read_job_json(path, snapshots=span)
+
+
+def test_snapshot_span_is_only_for_a_dominant_top_level_array(tmp_path):
+    for i, data in enumerate(({"map_snapshots": []}, {"micro_frames": [{"x": 1}] * 100},
+                              {"match": {"map_snapshots": [{"tick": 5}] * 100}},
+                              {"map_snapshots": [{"tick": 1}], "other": "x" * 1000})):
+        path = tmp_path / str(i)
+        assert demo_files.write_job_json(path, data, track_snapshots=True) is None
+        assert demo_files.read_job_json(path) == data

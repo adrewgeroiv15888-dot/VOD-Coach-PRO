@@ -33,9 +33,10 @@ from .demo_files import (
     require_disk,
     write_job_json,
 )
-from .engine import analyze
+from .engine import ANALYSIS_VERSION, analyze
 from .models import Role
 from .perf import PeakMemory
+from .store import _valid_field
 
 log = logging.getLogger("vodcoach.jobs")
 STAGE_TOTAL = 4
@@ -138,12 +139,13 @@ def worker_main(q, kind, spec, loader_spec, workdir, cache_dir):
         result, perf = run_job_payload(kind, spec, loader, Path(cache_dir) if cache_dir else None, Path(workdir),
                                        lambda name, idx: q.put(("stage", name, idx)))
         if kind == "analyze":
-            # Avoid pickling a multi-hundred-megabyte telemetry object through
-            # multiprocessing.Queue. The worker writes a streamed JSON file;
-            # only its small path and timings cross the process boundary.
+            # On a cache hit these are already JSON-native values. Validate
+            # the current job's frames before forwarding their encoding.
+            frames = result.get("map_snapshots")
+            track = bool(perf["cache_hit"] and frames and _valid_field("map_snapshots", frames))
             result_path = Path(workdir) / "analysis-result.json"
-            write_job_json(result_path, result)
-            q.put(("done_file", str(result_path), perf))
+            span = write_job_json(result_path, result, track_snapshots=track)
+            q.put(("done_file", span, perf))
         else:
             q.put(("done", result, perf))
     except BaseException as e:  # noqa: BLE001 - everything must be reported to the parent
@@ -313,7 +315,11 @@ class JobManager:
                 terminal = self._supervise(job, proc, q, workdir)
                 if terminal[0] == "done_file":
                     proc.join(timeout=5)  # release the worker's result object before parent deserialization
-                    result = read_job_json(workdir / "analysis-result.json")
+                    path = workdir / "analysis-result.json"
+                    span = terminal[1]
+                    result = read_job_json(path, snapshots=span) if span else read_job_json(path)
+                    if result["steamid"] != job.spec["steamid"] or result["analysis_version"] != ANALYSIS_VERSION:
+                        raise ValueError("Результат не соответствует игроку или версии анализа.")
                     terminal = ("done", result, terminal[2])
         except BaseException as e:  # noqa: BLE001
             terminal = ("error", describe_error(e), traceback.format_exc())
