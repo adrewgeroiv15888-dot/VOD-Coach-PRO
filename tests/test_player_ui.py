@@ -151,3 +151,36 @@ assert.match(html,/data-tick="55"/);
 assert.match(awpMovement({distance_xy:0,elapsed:2}),/округления/);
 assert.match(awpMovement({distance_xy:null,elapsed:2}),/Нет двух позиций/);
 """)
+
+
+def test_desktop_radar_retains_free_offsets_and_resets_on_round_or_rewind():
+    run(section("function radarPlacements", "function drawLiveRadar", HTML) + """
+let snapshotsByTick=new Map(),replaySeconds=0,mapInfoLower=null;
+const a={id:"a",x:100,y:100,name:"aaaaaaaa"},b={id:"b",x:189,y:100,name:"b"};
+const initial=radarPlacements([a,b],290,260,currentRadarAnchors());
+assert.equal(initial[0].label.x,112);
+const seen=currentRadarAnchors();
+for(const x of [188,189,188,189]){
+  replaySeconds+=.125;
+  const rows=radarPlacements([{...b,x},a],290,260,currentRadarAnchors());
+  assert.deepEqual(rows.map(p=>p.id),["a","b"]);
+  const box=rows[0].label;
+  assert.ok(Math.abs(box.x-112)<=2 && box.y===92 && box.x+box.w<=x-9);
+  assert.equal(rows[1].label.x-x,12);
+  assert.equal(rows[0].x,a.x);
+}
+const kept=seen.get("a");
+const moved=radarPlacements([{...a,x:104,y:102}],290,260,currentRadarAnchors());
+assert.equal(moved[0].label.x,104+kept.dx);
+assert.equal(moved[0].label.y,102+kept.dy);
+assert.ok(!seen.has("b"));
+replaySeconds=0;
+assert.deepEqual(radarPlacements([b,a],290,260,currentRadarAnchors()),initial);
+snapshotsByTick=new Map();
+assert.equal(currentRadarAnchors().size,0);
+const prior=currentRadarAnchors();
+replaySeconds+=5;
+assert.notEqual(currentRadarAnchors(),prior);
+mapInfoLower={};
+assert.equal(currentRadarAnchors(),null);
+""")

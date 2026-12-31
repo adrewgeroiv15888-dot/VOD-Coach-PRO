@@ -55,7 +55,8 @@ def test_map_hud_and_round_buy_ui_are_present():
     assert 'id="play2d"' in html and 'id="tickLabel"' in html
     assert 'data-speed="2"' in html and 'data-speed="4"' in html and 'data-speed="8"' in html
     assert 'textContent=(snap<freezeTick?"BUY · ":"")+clock' in html
-    assert "freezeTick=Number(roundData.freeze_end_tick" in html
+    assert "freezeTick=replayLiveTick(roundData)" in html
+    assert 'freezeTick==null?"—"' in html
     assert 'skull.textContent="☠"' in html
     assert 'function snapshotAlive(p)' in html
     assert 'p.is_alive===true||p.is_alive===1' in html

@@ -87,8 +87,7 @@ test('2D slider can seek the tick before, at and after a death without moving th
   const dom=new JSDOM('<input type="range" id="tickSlider">');
   t.after(()=>dom.window.close());
   const slider=dom.window.document.querySelector('input');
-  const functions=['configureReplayTimeline','frameIndexAtTick','setReplayElapsed']
-    .map(name=>html.split('\n').find(line=>line.startsWith('function '+name+'('))).join('\n');
+  const functions=html.slice(html.indexOf('function replayLiveTick('),html.indexOf('for(const mapViewport of'));
   const seek=new Function('$','analysis',`
     let replayTickRate,replayRoundStart,replayRoundEnd,replaySeconds,frameTick;
     const frameTicks=[100,108],drawMap=()=>{};
@@ -97,11 +96,50 @@ test('2D slider can seek the tick before, at and after a death without moving th
     return tick=>setReplayElapsed((tick-replayRoundStart)/replayTickRate);
   `);
   for(const rate of [64,128]){
-    const jump=seek(()=>slider,{rounds:[{round:1,start_tick:100,end_tick:108}],tick_rate:rate});
-    for(const tick of [102,103,104,102,103]){
+    const jump=seek(()=>slider,{rounds:[{round:1,start_tick:100,freeze_end_tick:105,end_tick:108}],tick_rate:rate});
+    assert.equal(100+Number(slider.value)*rate,105);
+    for(const tick of [100,102,103,104,102,103]){
       jump(tick);
       assert.equal(Number(slider.step)*rate,1);
       assert.equal(100+Number(slider.value)*rate,tick);
     }
   }
+});
+
+test('2D starts and restarts at the recorded live tick, respecting explicit seeks and unknown boundaries', t=>{
+  const html=readFileSync(new URL('../../vodcoach/web/index.html',import.meta.url),'utf8');
+  const dom=new JSDOM('<input type="range" id="tickSlider"><button id="play2d"></button>');
+  t.after(()=>dom.window.close());
+  const $=s=>dom.window.document.querySelector(s);
+  const clock=html.slice(html.indexOf('function replayLiveTick('),html.indexOf('for(const mapViewport of'));
+  const play=html.slice(html.indexOf('function stopReplay2D('),html.indexOf('document.addEventListener("visibilitychange",',html.indexOf('function startReplay2D(')));
+  const make=new Function('$','analysis',`
+    let replayTickRate,replayRoundStart,replayRoundEnd,replaySeconds,frameTick,roundNum;
+    const frameTicks=[100,108,116,140,220],drawMap=()=>{},performance={now:()=>0};
+    let replay2dTimer=null,replay2dSpeed=1,pending=null;
+    const requestAnimationFrame=fn=>{pending=fn;return 1},cancelAnimationFrame=()=>{pending=null};
+    ${clock}
+    ${play}
+    return {
+      open(n){stopReplay2D();roundNum=n;configureReplayTimeline(n)},
+      state(){return [replayRoundStart+replaySeconds*replayTickRate,frameTick,!!pending]},
+      seek(t){setReplayElapsed((t-replayRoundStart)/replayTickRate)},
+      play:startReplay2D,pause:stopReplay2D,step(ms){pending(ms)}
+    }
+  `);
+  const rd={round:1,start_tick:100,freeze_end_tick:111,end_tick:220};
+  const a={tick_rate:64,rounds:[rd,{...rd,round:2,freeze_end_tick:140}]};
+  const v=make($,a);
+  v.open(1);assert.deepEqual(v.state(),[111,1.375,false]);
+  v.play();v.step(1000);v.pause();assert.deepEqual(v.state(),[175,3.4375,false]);
+  v.seek(100);v.play();v.step(125);v.pause();assert.deepEqual(v.state(),[108,1,false]);
+  v.open(2);assert.deepEqual(v.state(),[140,3,false]);
+  v.play();v.step(2000);assert.deepEqual(v.state(),[220,4,false]);
+  v.play();assert.deepEqual(v.state(),[140,3,true]);
+  for(const freeze_end_tick of [null,undefined,0,99,100,111.5,'111',220,221]){
+    a.rounds[0]={...rd,freeze_end_tick};
+    v.open(1);assert.deepEqual(v.state(),[100,0,false]);
+  }
+  a.rounds[0]={...rd,time_known:false};
+  v.open(1);assert.deepEqual(v.state(),[100,0,false]);
 });
