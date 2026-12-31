@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import asset_limits
+from . import asset_limits, map_instances
 
 # Match the viewer's replay-body.ts budget. No inference about protobuf validity.
 REPLAY_BYTES = 256 << 20
@@ -100,6 +100,10 @@ def map_complete(root, name):
 
 def _scene_doc(scene):
     data = _bounded(map_path(scene.parent.parent, scene), asset_limits.GLTF_BYTES)
+    return _decode_scene(data)
+
+
+def _decode_scene(data):
     if sum(data.count(c) for c in (b"{", b"[", b",")) > 1500000:
         raise ValueError("Слишком сложная структура glTF карты")
     doc = json.loads(data.decode("utf-8-sig"))
@@ -162,18 +166,18 @@ def _valid(scene, marker):
         return False
 
 
-def normalize_export_paths(scene: Path, check=None) -> None:
+def normalize_export_paths(scene: Path, check=None, *, placements=None) -> None:
     with _scene_lock:
-        _normalize(scene, check)
+        _normalize(scene, check, placements)
 
 
-def _normalize(scene, check):
+def _normalize(scene, check, placements):
     """Resolve exported glTF resources against the scene or the VPK export root."""
     from urllib.parse import quote
 
     doc = _scene_doc(scene)
     root = scene.parent.parent.absolute()
-    changed = False
+    changed = map_instances.take_visual(doc, placements) if placements is not None else False
     for resource in doc.get("images", []) + doc.get("buffers", []):
         uri = resource.get("uri")
         if not uri or uri.startswith("data:"):
@@ -204,6 +208,26 @@ def _normalize(scene, check):
         if check:
             check()
         tmp.replace(scene)
+
+
+def write_instance_report(scene, vpk, stamp, placements, budget):
+    """Stage only the private inventory alongside the sanitized, normalized scene."""
+    root = scene.parent.parent
+    scene_digest = hashlib.sha256(_bounded(map_path(root, scene), asset_limits.GLTF_BYTES)).hexdigest()
+    physics = {"status": "absent"}
+    other = map_path(root, scene.with_name(scene.stem + "_physics.gltf"))
+    if other.is_file():
+        try:
+            data = _bounded(other, asset_limits.GLTF_BYTES)
+            physics = map_instances.physics_groups(_decode_scene(data))
+            physics["gltf_sha256"] = hashlib.sha256(data).hexdigest()
+        except (ValueError, IndexError, KeyError, TypeError, AttributeError, RecursionError, OSError):
+            physics = {"status": "unreadable"}
+    digest = map_instances.source_digest(vpk, stamp, budget.shutdown)
+    payload = map_instances.encode(digest, scene_digest, placements, physics)
+    budget.check(len(payload))
+    with map_path(root, root / map_instances.FILENAME).open("xb") as stream:
+        stream.write(payload)
 
 
 def shared_vpk_identity(folder: Path) -> str:

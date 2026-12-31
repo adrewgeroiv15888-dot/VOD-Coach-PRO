@@ -34,7 +34,15 @@ from fastapi.responses import (
 )
 from pydantic import BaseModel, StrictBool
 
-from . import __version__, asset_limits, coach_evidence, llm, replay_cache, voice_cache
+from . import (
+    __version__,
+    asset_limits,
+    coach_evidence,
+    llm,
+    map_instances,
+    replay_cache,
+    voice_cache,
+)
 from .ai_cache import AICache
 from .ai_cache import review_identity as _demo_ai_cache_identity
 from .captain import register as register_captain
@@ -970,11 +978,12 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             stage.mkdir()
             budget = asset_limits.MapBudget(cache.parents[1], Path(tmp), external_process_shutdown_event)
             scene = stage / "maps" / f"{map_name}.gltf"
+            stamp = map_instances.source_stamp(vpk)
             args = [
                 str(extractor), "-i", str(vpk), "-o", str(stage), "-d",
                 "--game", str(vpk.parents[1]),
                 "--vpk_filepath", f"maps/{map_name}.vmap_c",
-                "--gltf_export_format", "gltf", "--gltf_export_materials",
+                "--gltf_export_format", "gltf", "--gltf_export_materials", "--gltf_export_extras",
                 "--gltf_textures_adapt", "--threads", str(max(2, min(8, os.cpu_count() or 4))),
             ]
             completed = _run_external_process(args, cwd=extractor.parent, timeout=1800,
@@ -984,11 +993,13 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 detail = (completed.stderr or completed.stdout or "Source 2 extractor failed").strip()
                 raise RuntimeError(f"Не удалось извлечь 3D-карту {map_name}: {detail[-1200:]}")
             try:
-                normalize_export_paths(scene, budget.check)
+                placements = {}
+                normalize_export_paths(scene, budget.check, placements=placements)
             except (ValueError, KeyError, TypeError, RecursionError, AttributeError) as exc:
                 raise RuntimeError(f"Ошибка glTF карты. Проверьте ресурсы игры и повторите. {str(exc)[:200]}") from exc
             if not scene_valid(scene):
                 raise RuntimeError("Экспорт карты повреждён или нет привязанных цветовых текстур. Проверьте pak01_dir.vpk и части pak01_*.vpk в game\\csgo.")
+            replay_cache.write_instance_report(scene, vpk, stamp, placements, budget)
             budget.check(64)
             with (stage / ".extraction-complete").open("x", encoding="utf-8") as marker:
                 marker.write(map_name)
@@ -1535,7 +1546,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         try:
             root = map_path(dirs["data"], dirs["data"] / "3d_maps" / map_name / cache_key)
             target = map_path(root, root / asset_path)
-            if not map_complete(root, map_name) or not target.is_file() or target.name.startswith("."):
+            if (not map_complete(root, map_name) or not target.is_file()
+                    or target.name.startswith(".") or target.resolve().name.startswith(".")):
                 raise ValueError
         except (OSError, ValueError) as exc:
             raise HTTPException(404, "Ресурс карты не найден") from exc
