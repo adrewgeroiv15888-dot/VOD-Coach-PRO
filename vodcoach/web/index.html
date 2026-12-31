@@ -2023,9 +2023,9 @@ function showCoachReview(r,offline=false){
  }
  const picks=document.createElement("div");picks.className="ti-grid coach-picks";
  const seen=new Set();
- const moments=offline?window.tactical.coachMoments():[];
+ const {moments,priority}=offline?window.tactical.coachReview():{moments:[]};
  const picksToShow=window.tactical.coachPicks(moments);
- function addMoments(host,t,links){
+ function addMoments(host,t,links,focus=false){
    const {round,player}=t.event;
    for(const [caption,tick] of links){
      const line=document.createElement("div");line.className="ti-row";
@@ -2037,7 +2037,9 @@ function showCoachReview(r,offline=false){
        btn.setAttribute("aria-label",btn.title);
        btn.onclick=()=>{
          if(!btn.isConnected||current!==analysis||identity!==reviewKey())return;
-         if(!window.tactical.coachMoments(round).some(x=>JSON.stringify(x)===JSON.stringify(t)))return;
+         if(focus){
+           if(JSON.stringify(window.tactical.coachReview().priority)!==JSON.stringify(priority))return;
+         }else if(!window.tactical.coachMoments(round).some(x=>JSON.stringify(x)===JSON.stringify(t)))return;
          if(mode==="2D")jump2D({round,tick},player,true);
          else coach3D(round,tick);
        };
@@ -2092,13 +2094,33 @@ function showCoachReview(r,offline=false){
  const note=document.createElement("p");note.className="muted";
  note.textContent=(r.local&&!offline?"AI не дал проверенного ответа. ":"")+
    (current.local_coach?.partial?"Запись неполная. ":"")+
-   (moments.length&&!picksToShow.length?"В записи есть ответный контакт. Этого недостаточно, чтобы назвать решение ошибкой или советовать другой выход.":
+   (priority?"":moments.length&&!picksToShow.length?"В записи есть ответный контакт. Этого недостаточно, чтобы назвать решение ошибкой или советовать другой выход.":
     offline&&!picksToShow.length&&seen.size?"В этом разборе подтверждены только отдельные события. Для вывода о совместной игре данных недостаточно.":"");
  if(offline&&!picksToShow.length&&seen.size){
    const more=document.createElement("details");more.innerHTML="<summary>События и ссылки на повтор</summary>";
    more.append(picks);output.prepend(intro,note,more);
  }else output.prepend(intro,note,picks);
  if(!note.textContent)note.remove();
+ if(priority){
+   const card=document.createElement("section");card.className="evidence coach-priority";
+   card.innerHTML=`<b>Приоритет тренировки · первый контакт за ${priority.side}</b>
+     <p>${esc(priority.fact)}</p><p>${esc(priority.contrast)}</p>
+     <p class="trade-action">${esc(priority.action)}</p><p class="trade-drill">${esc(priority.drill)}</p>
+     <details><summary>Сравнение раундов · 5 в 5 до установки</summary>
+       <p>Здесь только первые смерти в перестрелке при 5 в 5 с полной записью до конца окна размена. Для 4 в 4 напарник должен убить того же соперника следующим фрагом. Возможность выйти на размен по этим данным неизвестна.</p>
+     </details>`;
+   const details=card.querySelector("details");
+   for(const t of priority.pool){
+     const label=t.kind==="gap"?"Без ответного урона":t.kind==="trade"?"С разменом":"Другой исход";
+     const links=[[label+" · раунд "+t.event.round,t.event.tick]];
+     if(t.wounded)links.unshift(["Твоё попадание · раунд "+t.event.round,t.wounded.hit]);
+     if(t.second)links.push(["Вторая потеря",t.second]);
+     if(t.support)links.unshift(["Напарник уже попал · раунд "+t.event.round,t.support]);
+     if(t.reply)links.push(["Размен в 4 в 4",t.reply]);
+     addMoments(details,t,links,true);
+   }
+   output.prepend(card);
+ }
  const others=moments.filter(t=>!picksToShow.includes(t));
  if(others.length){
    const more=document.createElement("details");more.className="coach-links";

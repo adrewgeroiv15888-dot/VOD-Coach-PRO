@@ -1689,7 +1689,102 @@
     return {...result,kind:"split",hit:hit.tick,target,left,hp,partner:partner.steamid,partnerHP:partner.health};
   }
 
-  function coachMoments(onlyRound) {
+  // Compare the same player's opening deaths on one side. Reconcile the killer's HP
+  // through the entire window before counting a lack of recorded damage.
+  function openingLoss(r,rows,damage,confirmed,sample,roster,windowTicks) {
+    const first=rows[0],a=first?.k,side=r.player_side,n=r.round;
+    if(!analysis.match_id||roster.length!==10||a?.victim!==selected||a.victim_side!==side||
+       !confirmed(a,first.index)||!Array.isArray(analysis.bomb_events))return;
+    const start=a.tick,until=start+windowTicks,enemy=a.attacker;
+    const event=coachEvent({source:"kills",round:n,player:selected,tick:start,index:first.index,action:"death"});
+    if(!event||until>=r.end_tick||analysis.bomb_events.some(b=>!Number.isSafeInteger(b?.round)||b.round===n&&
+       (!Number.isSafeInteger(b.tick)||b.tick<=until&&!["plant_begin","plant_aborted"].includes(b.event_type)))||
+       analysis.kill_events.some(k=>k?.tick>=r.freeze_end_tick&&k.tick<=until&&(k.round!==n||k.phase!=="round")))return;
+
+    const pre=sample(start,true),post=sample(start,false),last=sample(until,false);
+    const stable=group=>group&&roster.every(id=>group.get(id).side===pre.get(id).side);
+    if(!pre||!stable(post)||!stable(last)||pre.get(selected).side!==side||pre.get(enemy)?.side!==a.attacker_side||
+       [...pre.values()].filter(p=>p.side===side).length!==5||!roster.every(id=>pre.get(id).is_alive)||
+       post.get(selected).is_alive||rows.some(({k})=>!Number.isSafeInteger(k.tick)||k.tick<r.freeze_end_tick))return;
+    const replies=rows.slice(1).filter(({k})=>k.tick<=until);
+    if(replies.some(({k,index})=>!confirmed(k,index)||pre.get(k.attacker)?.side!==k.attacker_side||
+       pre.get(k.victim)?.side!==k.victim_side||rows.some(x=>x.k.tick<k.tick&&x.k.victim===k.attacker)))return;
+
+    if(damage.some(({d})=>!Number.isSafeInteger(d.tick)))return;
+    const hits=damage.map(x=>x.d).filter(d=>d.tick>=r.freeze_end_tick&&d.tick<=until);
+    if(hits.some(d=>!pre.has(d.fields?.victim_steamid)))return;
+    const fatal=k=>{
+      const deaths=hits.filter(d=>d.tick===k.tick&&d.fields?.victim_steamid===k.victim);
+      const d=deaths[0],f=d?.fields;
+      const source=analysis.kill_events.find(e=>e?.round===n&&e.tick===k.tick);
+      return source?.weapon===k.weapon&&deaths.length===1&&gunHit(d)&&f.health_after===0&&f.attacker_steamid===k.attacker&&
+        f.attacker_side===k.attacker_side&&f.victim_side===k.victim_side&&normalize(f.weapon)===normalize(k.weapon);
+    };
+    if(!fatal(a))return;
+    const target=hits.filter(d=>d.fields?.victim_steamid===enemy);
+    const next=replies[0],b=next?.k;
+    const item={event,side,enemy,until,kind:"other"};
+    if(!confirmed(a,first.index,"traded",replies.some(x=>x.k.victim===enemy)))return;
+    if(b?.victim===enemy){
+      if(!confirmed(b,next.index,"trade_kill")||!fatal(b))return;
+      const after=sample(b.tick,false);
+      if(!stable(after)||after.get(enemy).is_alive||!after.get(b.attacker).is_alive||
+         replies.slice(1).some(x=>x.k.tick<=after.get(enemy).tick))return;
+      // Earlier support is a separate claim. A frame may precede the last hit.
+      if(target.some((d,i)=>!gunHit(d)||d.tick===start||d.tick>b.tick||d.fields.attacker_side!==side||
+         d.fields.victim_side!==a.attacker_side||pre.get(d.fields.attacker_steamid)?.side!==side||
+         rows.some(x=>x.k.victim===d.fields.attacker_steamid&&x.k.tick<=d.tick)||
+         i&&(target[i-1].tick===d.tick||target[i-1].fields.health_after!==d.fields.health_before)))return;
+      const before=target.filter(d=>d.tick<=pre.get(enemy).tick).at(-1);
+      if(pre.get(enemy).health!==(before?.fields.health_after??target[0].fields.health_before))return;
+      const together=target.filter(d=>d.tick>=start-analysis.tick_rate&&d.tick<start);
+      const support=together.find(d=>d.fields.attacker_steamid===b.attacker);
+      const shared=support&&together.some(d=>d.fields.attacker_steamid===selected);
+      const full=target[0].fields.health_before===100&&target.every(d=>d.tick>start&&d.fields.attacker_steamid===b.attacker);
+      return {...item,kind:"trade",mate:b.attacker,reply:b.tick,support:shared?support.tick:null,full};
+    }
+    if(replies.some(x=>x.k.victim_side!==side)||
+       !last.get(enemy).is_alive||target.some(d=>d.fields.attacker_steamid!==selected||d.tick>=start))return item;
+    let hp=100;
+    for(const d of target){
+      if(!gunHit(d)||d.fields.attacker_side!==side||d.fields.victim_side!==a.attacker_side||
+         d.fields.health_before!==hp)return;
+      hp=d.fields.health_after;
+    }
+    if(!hp||post.get(enemy).health!==hp||last.get(enemy).health!==hp||
+       pre.get(enemy).health!==(target.filter(d=>d.tick<=pre.get(enemy).tick).at(-1)?.fields.health_after??100))return;
+    const second=b?.attacker===enemy&&fatal(b)?b.tick:null;
+    const hit=target.at(-1)?.tick;
+    const wounded=hit>=start-analysis.tick_rate?{hit,hp}:null;
+    return {...item,kind:"gap",second,secondVictim:second?b.victim:null,wounded};
+  }
+
+  function coachReview() {
+    const openings=[],moments=coachMoments(null,openings);
+    const choices=["CT","T"].map(side=>{
+      const pool=openings.filter(x=>x.side===side);
+      const gaps=pool.filter(x=>x.kind==="gap"),trades=pool.filter(x=>x.kind==="trade");
+      if(gaps.length<2||!trades.length)return;
+      const double=gaps.some(x=>x.second),shared=trades.some(x=>x.support);
+      const wound=gaps.find(x=>x.wounded)?.wounded;
+      const problem=double?" В одном из них он следом убил ещё и твоего напарника. Остались втроём против пятерых.":
+        wound?" В одном из них ты оставил ему "+wound.hp+" HP.":"";
+      const contrast=shared?"При размене вы с напарником успели попасть по одной цели ещё до твоей смерти. Напарник добил соперника, и стало 4 в 4.":
+        trades.some(x=>x.full)?"А в раунде с разменом напарник сам снял сопернику все 100 HP уже после твоей смерти. Сразу стало 4 в 4.":
+        "Когда напарник разменял тебя следующим фрагом, вы вернулись в 4 в 4.";
+      const action=shared?
+        "Сыграйте так же в паре. Заранее решите, кто даёт первый контакт. Сразу назови цель, чтобы второй успел попасть по тому же сопернику, пока ты ещё в дуэли.":
+        side==="T"?"Перед пиком скажи второму, какой угол открываешь. Выходи под его «готов», второй пикает туда же сразу за тобой. Так у CT меньше шансов сыграть два отдельных 1 в 1.":
+        "Если держите точку вдвоём, заранее решите, кто встречает первым. Пока напарник не готов поддержать, по возможности оттянись за укрытие и выйди вместе с ним.";
+      return {side,pool,gaps:gaps.length,
+        fact:"В "+gaps.length+" из "+pool.length+" раундов, где ты погиб первым до установки, команда осталась в меньшинстве, а соперник не получил ответного урона."+problem,
+        contrast,action,
+        drill:"За следующие три матча подними долю быстрых разменов в 4 в 4. Сейчас за "+side+" это "+trades.length+" из "+pool.length+". Считай только такие же раунды, где ты погиб первым до установки."};
+    }).filter(Boolean);
+    return {moments,priority:choices.sort((a,b)=>b.gaps-a.gaps||b.pool.length-a.pool.length)[0]};
+  }
+
+  function coachMoments(onlyRound,openings) {
     const {local_coach:plan,kills,kill_events:log,players,tick_rate:rate}=analysis;
     const windowTicks=plan?.trade_window_ticks;
     if(plan?.partial!==false||!Array.isArray(plan.duel_indices)||!Array.isArray(plan.uncertain_rounds)||
@@ -1726,6 +1821,10 @@
           if(d?.round===n)damage.push({d,index});
         });
         damage.sort((a,b)=>a.d.tick-b.d.tick);
+        if(openings){
+          const opening=openingLoss(r,rows,damage,confirmed,sample,roster,windowTicks);
+          if(opening)openings.push(opening);
+        }
         trades.push(...flashPlays(r,rows,damage,confirmed,sample,rate));
         for(const row of rows){
           if(!confirmed(row.k,row.index,"traded",false))continue;
@@ -3029,7 +3128,7 @@
       }
     }
   });
-  window.tactical = { coachEvent, coachCard, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { coachEvent, coachCard, coachReview, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
   else route("review");
 })();
