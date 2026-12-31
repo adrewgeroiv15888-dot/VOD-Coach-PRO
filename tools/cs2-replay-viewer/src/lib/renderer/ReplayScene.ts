@@ -2,7 +2,7 @@ import {FrameProfile, renderRatio, type Quality} from './profile';
 import { isSmokeEffect, smokeActive, smokeEnvelope } from '$lib/replay/smoke';
 import { smokeSurface, softenSmoke } from './smoke-surface';
 import { probeSegment } from './segment';
-import { actionAge, eyeAt, scopeZoom } from './pov-time';
+import { povAction, eyeAt, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
 import { fitMapShadow, mapShadowBounds, prepareWorldTransforms, takeMapSunDirection } from './static-world';
 import { agentStride, stridePeriods } from './agent-stride';
@@ -213,6 +213,7 @@ function isDeathMotion(clip: AnimationClip) {
 export class ReplayScene {
   readonly viewModel = new ViewModel(() => { this.frameDirty = true; }, root => this.disposeObject(root));
   private shots = new Map<bigint, number[]>();
+  private reloads = new Map<bigint, number[]>();
   private readonly scene = new Scene();
   // Map exports omit the Source 2 sky. A camera-centred dome keeps the
   // horizon level under pitch changes without writing depth or casting shadows.
@@ -575,10 +576,13 @@ export class ReplayScene {
     this.flashEventsBySteamId.clear();
     this.noiseEvents = [...replay.noises].sort((left, right) => left.tick - right.tick);
     this.shots.clear();
+    this.reloads.clear();
     for (const noise of this.noiseEvents) {
-      if (noise.noiseType !== 'shooting') continue;
-      if (!this.shots.has(noise.steamId)) this.shots.set(noise.steamId, []);
-      this.shots.get(noise.steamId)!.push(noise.tick);
+      const index = noise.noiseType === 'shooting' ? this.shots :
+        noise.noiseType === 'weapon_reload' ? this.reloads : undefined;
+      if (!index) continue;
+      if (!index.has(noise.steamId)) index.set(noise.steamId, []);
+      index.get(noise.steamId)!.push(noise.tick);
     }
     this.maxNoiseLookbackTicks = this.noiseEvents.reduce((maximum, noise) => {
       const runningTail = this.normalizeNoiseType(noise.noiseType) === 'running'
@@ -1336,12 +1340,13 @@ export class ReplayScene {
         if (alive) {
           weapon = a.weapon;
           zoom = scopeZoom(weapon, a.zoomLevel);
-          const age = actionAge(samples, this.tick, tickRate, round?.startTick ?? 0);
-          if (a.isReloading) reloadAge = age;
-          else drawAge = age;
-          const last = this.latestTickAtOrBefore(this.shots.get(steamId) ?? [], this.tick);
-          if (last >= (round?.startTick ?? 0) && frameAt(samples, last)?.[0].weapon === weapon)
-            shotAge = (this.tick - last) / tickRate;
+          if (round) {
+            const action = povAction(samples, this.tick, tickRate, round.startTick, round.endTick,
+              this.shots.get(steamId) ?? [], this.reloads.get(steamId) ?? []);
+            if (action?.kind === 'reload') reloadAge = action.age;
+            if (action?.kind === 'draw') drawAge = action.age;
+            if (action?.kind === 'shoot1') shotAge = action.age;
+          }
         }
       }
       const ducking = a.isDucking;

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import { ReplayClock } from '../src/lib/replay/clock.ts';
+import { clipAt } from '../src/lib/renderer/pov-time.ts';
 import { hudFrameAt } from '../src/lib/replay/index.ts';
 
 // Exercise ReplayScene.setTick and a real Three mixer without a GPU or game files.
@@ -52,7 +53,7 @@ function rig(t, input, rounds, planted=false) {
     cameraMode:'player', selectedPlayer:7n, camera:new PerspectiveCamera(73.74),
     agentTemplates:new Map([[2,{scene:model,animations}]]), frames:new Map([[7n,input]]),
     replay:{players:[{steamId:7n,team:2}],header:{tickRate:64},rounds},
-    playerVisuals:new Map([[7n,visual]]), deathTicks:new Map(), shots:new Map(),
+    playerVisuals:new Map([[7n,visual]]), deathTicks:new Map(), shots:new Map(), reloads:new Map(),
     setPlayerInventory(){}, setPlayerLabel(){}, updateSightLineGeometry(){}, updateBombMarker(){},
     updateUtilities(){}, updateFlashVisuals(){}, updateNoises(){}, updateMuzzleFlashes(){},
     updateDroppedEquipment(){}, viewModel:{update(weapon,seconds){this.seconds=seconds;}}
@@ -147,4 +148,27 @@ test('gaps, deaths, side changes and teleports break a stride, missing ground fl
   const mixed=stridePeriods(new Map([['run_n_rifle',{duration:.7}],['run_ne_rifle',{duration:.9}],
     ['crouch_n_rifle',{duration:0}],['idle_rifle',{duration:1}],['walk_custom',{duration:1}]]));
   assert.deepEqual([...mixed],[['run',0],['crouch',0]]);
+});
+
+test('POV passes only the selected current action to the hand rig across seeks', t=>{
+  const input = frames.map((f,i)=>({...f, weapon:i ? 'USP-S' : 'Knife', isReloading:i===3 || i===4}));
+  const {scene} = rig(t,input,[round]);
+  scene.shots.set(7n,[69,82]);
+  scene.reloads.set(7n,[74]);
+  scene.reloads.set(8n,[73]);
+  const clips = {idle:{duration:1}, draw:{duration:1}, reload:{duration:2}};
+  let pose;
+  scene.viewModel.update = (_,time,...ages)=>{pose=clipAt(clips,time,...ages);};
+  const at = tick=>{scene.setTick(tick);return pose;};
+  assert.deepEqual(at(68), ['draw',0]);
+  assert.equal(at(69)[0], 'idle'); // missing shoot1 must not reveal draw
+  clips.shoot1={duration:3/64};
+  assert.deepEqual(at(69), ['shoot1',0]);
+  assert.equal(at(73)[0], 'idle'); // expired shoot1, other player's reload
+  assert.deepEqual(at(74), ['reload',0]);
+  assert.deepEqual(at(76), ['reload',2/64]);
+  assert.deepEqual(at(82), ['shoot1',0]); // before the flag falls at 84
+  assert.deepEqual(at(84), ['shoot1',2/64]);
+  assert.equal(at(85)[0], 'idle');
+  assert.deepEqual(at(75), ['reload',1/64]);
 });
