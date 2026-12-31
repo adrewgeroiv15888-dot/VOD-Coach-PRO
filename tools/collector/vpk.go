@@ -250,6 +250,24 @@ func (v entry) read(r *os.Root, pack string) ([]byte, error) {
 
 // Source 2 external references only. No schema guessing or arbitrary file reads.
 func refs(b []byte) ([]string, error) {
+	links, err := resourceRefs(b)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(links))
+	for i, ref := range links {
+		names[i] = ref.name
+	}
+	return names, nil
+}
+
+// The RERL ID identifies a resource, never a placed instance of that resource.
+type resourceRef struct {
+	id   uint64
+	name string
+}
+
+func resourceRefs(b []byte) ([]resourceRef, error) {
 	if len(b) < 16 {
 		return nil, invalid
 	}
@@ -257,7 +275,7 @@ func refs(b []byte) ([]string, error) {
 	if count > 2048 || table+12*count > len(b) {
 		return nil, invalid
 	}
-	var names []string
+	var links []resourceRef
 	for j := range count {
 		p := table + 12*j
 		if string(b[p:p+4]) != "RERL" {
@@ -286,9 +304,9 @@ func refs(b []byte) ([]string, error) {
 			if !safe(name) {
 				return nil, invalid
 			}
-			names = append(names, name)
+			links = append(links, resourceRef{le.Uint64(b[q-8:]), name})
 		}
-		return names, nil
+		return links, nil
 	}
-	return names, nil
+	return links, nil
 }

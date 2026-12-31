@@ -8,7 +8,7 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 out = Path(sys.argv[1])
 exe = "Aqviro-3D-Resource-Collector.exe"
 files = {exe: (out / exe).read_bytes(), "README.txt": Path("README.txt").read_bytes()}
-for name in ("go.mod", "main.go", "vpk.go", "plan.go", "profile.go",
+for name in ("go.mod", "main.go", "vpk.go", "mapaudit.go", "mapaudit_test.go", "plan.go", "profile.go",
              "platform_linux.go", "platform_windows.go", "collector_test.go"):
     files["source/" + name] = Path(name).read_bytes()
 for name in files:

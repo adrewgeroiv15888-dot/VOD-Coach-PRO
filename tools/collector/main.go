@@ -117,18 +117,20 @@ func run(in *bufio.Scanner, base string) error {
 		fmt.Println("Найдено:", p, "\nEnter — принять найденную папку.")
 	}
 	fmt.Println("Для одной таблицы звуков оружия введите 3 и нажмите Enter. Будет записано 50 712 байт без аудио.")
+	fmt.Println("Для проверки объектов всех установленных карт введите 4. Будет записан только локальный JSON без ресурсов.")
 	fmt.Println("Для обычного плана вставьте полный путь к папке CS2 либо game\\csgo и нажмите Enter:")
 	if !in.Scan() {
 		return nil
 	}
 	metadata := strings.TrimSpace(in.Text()) == "3"
-	if metadata && p == "" {
+	mapAudit := strings.TrimSpace(in.Text()) == "4"
+	if (metadata || mapAudit) && p == "" {
 		fmt.Println("Введите полный путь к папке CS2 или game\\csgo и нажмите Enter:")
 		if !in.Scan() {
 			return nil
 		}
 		p = locate(strings.Trim(strings.TrimSpace(in.Text()), "\""))
-	} else if s := strings.Trim(strings.TrimSpace(in.Text()), "\""); !metadata && s != "" {
+	} else if s := strings.Trim(strings.TrimSpace(in.Text()), "\""); !metadata && !mapAudit && s != "" {
 		p = locate(s)
 	}
 	if p == "" {
@@ -152,6 +154,9 @@ func run(in *bufio.Scanner, base string) error {
 		return invalid
 	}
 	defer dst.Close()
+	if mapAudit {
+		return writeMapAudit(src, dst)
+	}
 	if metadata {
 		if err := eventTable(src, dst, reference, stamp{CRC: 0x3629ddc2, Size: 50712}, 116226016); err != nil {
 			return err
