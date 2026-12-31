@@ -60,9 +60,8 @@ export function teamUtility(player,players,model,views){
     totals.reduce((n,row)=>n+row[i],0):'—');
 }
 
-export function mountUtility(data,model,source,who,round,jump){
+export function mountUtility(data,model,views,who,round,jump){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id),list=el('utilityEvents');
-  const views=new Map(data.players.map(p=>[p.id,utilityView(p,model,source)]));
   let last;
   return ()=>{
     const player=data.players[+who.value-1];

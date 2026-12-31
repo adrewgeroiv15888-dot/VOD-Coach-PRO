@@ -99,7 +99,19 @@
 <select id="who" aria-label="Игрок"></select>
 <select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
 <select id="camera" hidden aria-label="Камера"><option value="follow">Сзади</option><option value="pov">POV</option></select>
-<button id="mode">3D</button></div><input id="seek" type="range" aria-label="Позиция в раунде">
+<button id="mode">3D</button></div>
+<div id="timeline" role="group" aria-label="Шкала времени фрагмента">
+<div class="timeRow"><label for="seek">Время фрагмента <b id="fragmentTime"></b> / <b id="fragmentDuration"></b></label>
+<span id="fragmentTick"></span><small id="freezeLabel"></small>
+<button type="button" id="allMarks" aria-expanded="false" aria-controls="markPanel"></button></div>
+<div id="timeMarks" role="group" aria-label="Отметки фрагмента"></div>
+<div id="timeBand" aria-hidden="true"><div id="freezeBand"></div></div>
+<input id="seek" type="range" step="1" aria-label="Время от начала фрагмента" aria-describedby="freezeLabel markKey">
+<div id="timeGuides" aria-hidden="true"></div>
+<small id="markKey"><span>У · убийство</span><span>C4 · бомба</span><span id="utilityKey">Г · гранаты</span><span>Число · группа отметок</span></small>
+<div id="markPanel" hidden><div class="timeRow"><b id="markTitle"></b>
+<button type="button" id="closeMarks">Закрыть</button></div>
+<div id="markList" role="group" aria-labelledby="markTitle"></div></div></div>
 <div id="replayView">
 <div id="ctRoster" class="roster ct" role="group" aria-label="CT в этом раунде"><b>CT</b><div></div></div>
 <div id="centerView">

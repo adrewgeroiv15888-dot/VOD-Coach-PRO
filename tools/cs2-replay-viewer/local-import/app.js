@@ -5,7 +5,8 @@ import {mountHistory} from './history.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountEpisodes} from './episodes.mjs';
 import {mountTactics} from './tactics.mjs';
-import {mountUtility} from './utility.mjs';
+import {indexTimeline,mountTimeline} from './timeline.mjs';
+import {mountUtility,utilityView} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
 import {validateOverview,overview,mountOverview} from './overview.mjs';
@@ -26,6 +27,7 @@ const errors={archive:'Не удалось проверить ZQ2. Файл по
   timeout:'Разбор остановлен через 10 минут.',cancel:'Разбор отменён.'};
 const space=el('space'),mode=el('mode'),who=el('who'),speed=el('speed'),orbit=el('orbit');
 let scene,archive;
+const timeline=mountTimeline(el,seek);
 const scheme=mountScheme(flat,el,who,draw);
 el('save').onclick=()=>{
   if(!archive||!confirm('В файле нет имён и SteamID, но по движениям и событиям можно узнать участников. Сохранить на этом устройстве?'))return;
@@ -138,7 +140,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();scheme.reset();model=next;rate=meta.Rate;assetState.textContent=plan();
-  const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,victim:e.Victim}))??[];
+  const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,by:e.By,victim:e.Victim}))??[];
   prepareRoster=()=>mountRoster(el,who,roundRoster(current,samples,meta.Players,deaths,rate,model.direct));
   const data=overview(meta,model);
   const summary=mountOverview(data,who,rounds);
@@ -150,7 +152,9 @@ function render(meta,buffer,pose,gear,hud,reopened){
     if(!space.hidden)mode.click();
     rounds.value=String(index);openRound(tick);
   };
-  const utility=mountUtility(data,model,meta.Utility,who,rounds,jump2D);
+  const views=new Map(data.players.map(p=>[p.id,utilityView(p,model,meta.Utility)]));
+  model.timeline=indexTimeline(model.rounds,data.players,deaths,hud?.bombs,views);
+  const utility=mountUtility(data,model,views,who,rounds,jump2D);
   const tactics=mountTactics(data,model,meta,who,rounds,jump2D);
   const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump2D);
   const training=mountTraining(data,model,meta,who,rounds,jump2D);
@@ -171,11 +175,13 @@ function openRound(tick){
   el('tScore').textContent=score?.t??'—';
   el('beforeRound').textContent='Счёт перед раундом '+current.Number;
   el('scoreWarning').textContent=score?score.reason||'':model.scoreReason;
+  timeline.open(model.timeline[+rounds.value],rate);
   seek.min=current.Start;seek.max=current.End;seek.value=tick??(current.Live||current.Start);draw();
 }
 function draw(){
   if(!current)return;
   const tick=+seek.value;
+  timeline.update(tick);
   const alive=space.hidden?paintRoster(tick):null;
   let hp=alive?.get(+who.value);
   const points=[];

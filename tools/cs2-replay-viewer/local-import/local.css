@@ -4,7 +4,7 @@ td,th{text-align:right;padding:6px;border-bottom:1px solid #343b45}
 td:nth-child(2){text-align:left;overflow-wrap:anywhere;max-width:180px}
 .ct{color:#74b8ff}.t{color:#ffb36b}
 canvas{height:clamp(280px,56vh,720px);background:#11151a;border-radius:12px}
-#seek{width:100%;margin:16px 0;accent-color:#ff782e}button:disabled{opacity:.5}
+button:disabled{opacity:.5}
 @media(max-width:900px){#report{grid-template-columns:1fr}td,th{padding:3px}}
 #controls select{max-width:170px}#controls button{min-width:72px}
 #archive{overflow-wrap:anywhere}#save{margin:8px 0}
@@ -60,7 +60,7 @@ main{padding:0 2vw}
 .board td:nth-child(2){width:39%;max-width:110px}
 #origin,#definitions,#archive{font-size:12px;overflow-wrap:anywhere}
 #definitions summary{color:#ffaa55;cursor:pointer}
-#seek{margin:6px 0}
+
 #stage canvas{height:clamp(260px,48vh,720px)}
 #stage.radar canvas:first-child{height:clamp(150px,16vw,240px)}
 @media(max-width:960px){#report,.overview{grid-template-columns:minmax(0,1fr)}.board{overflow:auto}}
@@ -197,3 +197,29 @@ main{padding:0 2vw}
 #stage:not(.radar) canvas.zoomed:active{cursor:grabbing}
 #schemeTools button:focus-visible,#stage canvas.zoomed:focus-visible{outline:2px solid white;outline-offset:-2px}
 #centerView:has(#space:not([hidden])) #schemeTools,#turn:not([hidden]) + #schemeHelp{display:none}
+#timeline{margin:6px 0 10px;padding:6px 9px;background:#11151a;border-radius:10px;font-size:13px;font-variant-numeric:tabular-nums}
+.timeRow,#markKey{display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap}
+.timeRow label{white-space:nowrap}
+#fragmentTime{color:#ffb36b}
+#freezeLabel{color:#95caff}
+#timeline button{min-width:0;border-radius:6px;background:#263344;color:#edf2fa;padding:5px 9px;font-size:12px}
+#timeline button:hover{background:#374a60}
+#timeline :focus-visible{outline:2px solid #fff;outline-offset:1px}
+.timeRow button{margin-left:auto}
+#timeMarks{position:relative;height:28px;margin-top:3px}
+#timeMarks button{position:absolute;width:30px;height:26px;padding:0;background:#3a4659}
+#timeMarks button[data-kind]{background:#1d2631}
+#timeMarks button[data-kind=kill]{color:#ff9b87}
+#timeMarks button[data-kind=bomb]{color:#ffd06b}
+#timeMarks button[data-kind=utility]{color:#8edbc3}
+#timeBand{margin:0 15px;height:3px;background:#39485c}
+#freezeBand{background:#74b8ff;height:100%}
+#seek{display:block;width:100%;min-width:0;margin:0;padding:0 7px;accent-color:#ff782e;cursor:pointer;height:20px}
+#timeGuides{position:relative;height:17px}
+#timeGuides:empty{display:none}
+#timeGuides span{position:absolute;width:30px;text-align:center;font-size:11px}
+#timeGuides span:before{content:"";display:block;width:1px;height:4px;margin:-2px auto 0;background:#8192a8}
+#markKey{justify-content:center}
+#markPanel{margin-top:5px;border-top:1px solid #343e4c;padding-top:5px}
+#markList{display:grid;gap:3px;max-height:155px;overflow:auto;padding:3px}
+#markList button{text-align:left;overflow-wrap:anywhere;line-height:1.45}
