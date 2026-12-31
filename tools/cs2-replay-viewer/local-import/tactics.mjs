@@ -5,6 +5,16 @@ import {utilityView} from './utility.mjs';
 const sideName=side=>side===3?'CT':'T';
 const validSide=side=>side===2||side===3;
 
+export function completeDeaths(players,model,meta){
+  // A missing death can change the first duel or the trade attribution
+  // for someone else, even if that player's own K/D still reconciles.
+  const events=meta?.Weapons?.Events;
+  return model.direct&&Array.isArray(events)&&events.length<=8192&&
+    players.every(p=>Number.isSafeInteger(p.stats[1])&&
+      events.filter(e=>e?.Victim===p.id).length===p.stats[1])&&
+    players.reduce((n,p)=>n+p.stats[1],0)===events.length;
+}
+
 // Like the desktop duel list, keep the entire first enemy-kill tick.
 // Responses are counted once, even when the opponent killed multiple allies.
 export function tacticsView(player,model,meta){

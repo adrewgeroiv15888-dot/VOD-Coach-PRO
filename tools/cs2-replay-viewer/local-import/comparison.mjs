@@ -1,4 +1,4 @@
-import {tacticsView} from './tactics.mjs';
+import {tacticsView,completeDeaths} from './tactics.mjs';
 
 const labels=['Раунды','K / D / A','ADR','KAST','Открытия K / D','Размены'];
 const dash='—';
@@ -7,13 +7,7 @@ const dash='—';
 // or contribution counts across sides, even when a player never switched.
 export function comparison(players,model,meta){
   const cache=new Map();
-  // A missing death can change the first duel or the trade attribution
-  // for someone else, even if that player's own K/D still reconciles.
-  const events=meta?.Weapons?.Events;
-  const complete=model.direct&&Array.isArray(events)&&events.length<=8192&&
-    players.every(p=>Number.isSafeInteger(p.stats[1])&&
-      events.filter(e=>e?.Victim===p.id).length===p.stats[1])&&
-    players.reduce((n,p)=>n+p.stats[1],0)===events.length;
+  const complete=completeDeaths(players,model,meta);
   function column(p,side){
     if(!p.played||p.played!==model.rounds.length)return null;
     if(!cache.has(p.id)){

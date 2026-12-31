@@ -122,7 +122,8 @@ main{padding:0 2vw}
 #episodeList button{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-top:4px}
 #episodeList button:hover{background:#303845}
 #episodeList small{display:inline-block;min-width:78px;color:#9ecaff}
-#showComparison{grid-column:1/-1}
+#showComparison{grid-column:span 2}
+@media(max-width:540px){#showComparison{grid-column:auto}}
 .board:has(#showComparison[aria-pressed=true]) .focus{display:none}
 #compareControls:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 85px;gap:6px;color:#abb8ca}
 #compareControls select{display:block;width:100%;margin-top:5px;padding:8px 4px}
@@ -138,3 +139,15 @@ main{padding:0 2vw}
 #historyList{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr));max-height:300px;overflow:auto}
 #historyList>div{padding:8px 12px;background:#171c23;border-radius:8px;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #historyList b{color:#ffaa55}
+#trainingPanel>small{display:block;color:#abb8ca;margin:8px 0}
+#trainingGoal:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:8px}
+#trainingGoal select,#goalValue{display:block;width:100%;padding:7px;background:#202630;border:1px solid #394858;color:white;border-radius:7px;font:inherit}
+#goalStatus,#trainingList b{color:#ffaa55}
+#trainingList{max-height:35vh;overflow:auto;font-variant-numeric:tabular-nums}
+#trainingList>div{padding:10px;background:#171c23;margin-bottom:7px;border-left:3px solid #343b45}
+#trainingList .current{border-color:#ff782e}
+#trainingList button{display:block;text-align:left;width:100%;font-size:12px;overflow-wrap:anywhere;background:#202630;color:#9ecaff;padding:7px;margin:4px 0}
+#trainingList button:hover{background:#303845}
+#trainingPanel input{min-width:0}
+#trainingList button.priority{display:inline-block;width:auto;margin-left:8px;text-align:center}
+#trainingList button.priority[aria-pressed=true]{background:#ff782e;color:#11151a}

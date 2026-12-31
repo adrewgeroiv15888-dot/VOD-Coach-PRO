@@ -1,3 +1,4 @@
+import {mountTraining} from './training.mjs';
 import {mountHistory} from './history.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountEpisodes} from './episodes.mjs';
@@ -138,8 +139,13 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const utility=mountUtility(data,model,meta.Utility,who,rounds,jump2D);
   const tactics=mountTactics(data,model,meta,who,rounds,jump2D);
   const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump2D);
+  const training=mountTraining(data,model,meta,who,rounds,jump2D);
   const compare=mountComparison(data,model,meta,who);
-  updateOverview=()=>{summary();player();weapons();utility();episodes(tactics());compare();updateHistory(data,model)};
+  updateOverview=()=>{
+    summary();player();weapons();utility();
+    const view=tactics();
+    episodes(view);training(view);compare();updateHistory(data,model);
+  };
   el('report').hidden=false;rounds.onchange();
 }
 rounds.onchange=()=>openRound();

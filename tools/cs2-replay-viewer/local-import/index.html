@@ -27,13 +27,27 @@
 <button id="showUtility" aria-controls="utilityPanel">Гранаты</button>
 <button id="showTactics" aria-controls="tacticPanel">Тактика</button>
 <button id="showEpisodes" aria-controls="episodePanel">Эпизоды</button>
-<button id="showComparison" aria-controls="comparePanel">Сравнение игроков</button></div>
+<button id="showComparison" aria-controls="comparePanel">Сравнение игроков</button>
+<button id="showTraining" aria-controls="trainingPanel">Тренировки и цели</button></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div></div>
 <div id="individual" hidden>
 <div id="metrics"></div>
 <p id="participation"></p>
 <small>ADR по событиям до исхода раунда. Табло может включать более поздний урон.</small>
 <p id="splitNote"></p><div id="bySide"></div><div id="roundStats"></div>
+</div>
+<div id="trainingPanel" hidden>
+<small>Упражнения по правилам DEM. Эпизод не доказывает ошибку. AI Coach в автономном режиме недоступен.</small>
+<div id="trainingGoal">
+<label>Цель за матч<select id="goalMetric" autocomplete="off">
+<option value="">Выберите показатель</option><option value="contributed">Раунды с вкладом KAST</option>
+<option value="trades">Размены</option><option value="assists">Ассисты</option><option value="kills">Фраги</option></select></label>
+<label>Не менее<input id="goalValue" type="number" min="1" step="1" autocomplete="off"></label>
+</div>
+<p id="goalStatus" role="status"></p>
+<small>Цель и отметки действуют для игрока только в этом отчёте. Динамика по матчам не оценивается.</small>
+<p id="trainingNote"></p>
+<div id="trainingList"></div>
 </div>
 <div id="comparePanel" hidden>
 <div id="compareControls">
