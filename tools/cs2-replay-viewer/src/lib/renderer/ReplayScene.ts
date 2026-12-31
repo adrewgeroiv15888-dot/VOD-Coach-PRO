@@ -72,7 +72,7 @@ import { hudTimeline } from '$lib/replay/hud-clock';
 import { getRoundDisplayEndTick, getRoundForTick } from '$lib/replay/rounds';
 import { SOURCE_UNIT_METERS, sourceToThree, sourceViewDirection } from './coordinates';
 import { CompactMapBitmaps, softwareRenderer } from './map-bitmaps';
-import { prepareMapDefaults, skipLightingTextures, sourceWater } from './map-materials';
+import { MapBindings, prepareMapDefaults, skipLightingTextures, sourceWater } from './map-materials';
 
 export type CameraMode = 'free' | 'follow' | 'player';
 
@@ -272,6 +272,7 @@ export class ReplayScene {
   private animationFrame = 0;
   private resizeObserver: ResizeObserver;
   private mapRoot: Group | null = null;
+  private mapBindingReport = '';
   private physicsRoot: Group | null = null;
   private analysisMode = false;
   teamTags = false;
@@ -323,6 +324,20 @@ export class ReplayScene {
       if(v.body.visible) v.agentModel ? bound++ : fallback++;
     }
     return {ct:this.agentTemplates.has(3),t:this.agentTemplates.has(2),bound,fallback};
+  }
+
+  mapLightingReport() {
+    if (!this.mapBindingReport) return 'Карта · материал и свет неизвестны';
+    const mode = this.analysisMode ? 'анализ · упрощённые материалы' : 'игровой';
+    const sun = this.sunLight, renderer = this.renderer;
+    const ambient = this.scene.children.find(node => node instanceof AmbientLight);
+    const sky = this.scene.children.find(node => node instanceof HemisphereLight);
+    return this.mapBindingReport + '\nРежим ' + mode +
+      ' · ' + (renderer.toneMapping === ACESFilmicToneMapping ? 'ACES' : 'тон ?') +
+      ' × ' + renderer.toneMappingExposure + (renderer.outputColorSpace === SRGBColorSpace ? ' → sRGB' : ' → ?') +
+      '\nСвет · фон ' + (ambient?.intensity ?? '?') + ' · полусфера ' + (sky?.intensity ?? '?') +
+      ' · солнце ' + sun.intensity + ' · тени ' +
+      (renderer.shadowMap.enabled && sun.castShadow ? sun.shadow.mapSize.x : 'выкл');
   }
 
   portableModels() {
@@ -1011,6 +1026,7 @@ export class ReplayScene {
     let failedResource = '';
     const manager = new LoadingManager();
     this.assetReport.length=0;
+    this.mapBindingReport = '';
     manager.setURLModifier(url=>url.replaceAll('\\','/'));
     manager.onError = (resourceUrl) => {
       failedResource = resourceUrl;
@@ -1023,7 +1039,8 @@ export class ReplayScene {
       this.assetReport.push('Программный рендер · текстуры карты до 512 px');
     }
     loader.register(sourceWater);
-    if (this.analysisMode) loader.register(skipLightingTextures);
+    const baseOnly = this.analysisMode;
+    if (baseOnly) loader.register(skipLightingTextures);
     let gltf;
     try {
       gltf = await loader.loadAsync(url);
@@ -1052,7 +1069,8 @@ export class ReplayScene {
     }
     this.analysisMaterials.forEach((material) => material.dispose());
     this.analysisMaterials.clear();
-    if (prepareMapDefaults(gltf.scene, gltf.parser)) {
+    const bindings = new MapBindings();
+    if (prepareMapDefaults(gltf.scene, gltf.parser, bindings)) {
       this.assetReport.unshift('Часть геометрии без назначенных материалов. Проверьте путь к полной установке CS2 и файлы игры в Steam, затем откройте карту заново.');
     }
     this.mapRoot = gltf.scene;
@@ -1097,6 +1115,8 @@ export class ReplayScene {
     this.sunLight.shadow.camera.updateProjectionMatrix();
     this.sunLight.shadow.needsUpdate = true;
     this.sunLight.target.updateMatrixWorld();
+    this.mapBindingReport = (baseOnly ? 'Загрузка без карт освещения · PBR неизвестен' : bindings.summary()) +
+      ' · направление солнца ' + (sunDirection ? 'glTF' : 'условное');
     this.camera.far = Math.max(10_000, size * 4);
     this.camera.updateProjectionMatrix();
     if (this.cameraMode === 'free') {

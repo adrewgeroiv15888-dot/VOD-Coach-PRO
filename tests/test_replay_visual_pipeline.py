@@ -13,7 +13,8 @@ def test_replay_opens_with_original_pbr_materials_and_lighting():
     assert "HemisphereLight" in source
     assert "this.renderer.shadowMap.enabled = true;" in source
     assert "object.receiveShadow = true;" in source
-    assert "if (this.analysisMode) loader.register(skipLightingTextures);" in source
+    assert "const baseOnly = this.analysisMode;" in source
+    assert "if (baseOnly) loader.register(skipLightingTextures);" in source
 
 
 def test_grenade_effects_are_present_even_when_trajectory_is_available():

@@ -1,4 +1,4 @@
-import { Mesh, MeshStandardMaterial, type Object3D } from 'three';
+import { Mesh, MeshStandardMaterial, NoColorSpace, SRGBColorSpace, type Object3D, type Texture } from 'three';
 import type { GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 type MapMaterial = {
@@ -54,16 +54,68 @@ export function sourceWater({ json }: GLTFParser): GLTFLoaderPlugin {
   };
 }
 
+const dataSlots = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'] as const;
+const channels = ['map', ...dataSlots, 'emissiveMap', 'lightMap'] as const;
+
+// Count mesh/material bindings, not files. One material can be reused with
+// different UV attributes. Never retain the scene or export asset metadata.
+export class MapBindings {
+  private slots = 0;
+  private bound = new Map<string, number>();
+  private incomplete = 0;
+  private secondUV = 0;
+  corrected = 0;
+
+  add(mesh: Mesh, material: MeshStandardMaterial) {
+    this.slots++;
+    if (mesh.geometry.getAttribute('uv1')) this.secondUV++;
+    for (const slot of channels) {
+      const tex = material[slot];
+      if (!tex) continue;
+      if (!tex.image || !mesh.geometry.getAttribute(tex.channel ? 'uv' + tex.channel : 'uv')) {
+        this.incomplete++;
+        continue;
+      }
+      this.bound.set(slot, (this.bound.get(slot) ?? 0) + 1);
+    }
+  }
+
+  summary() {
+    if (!this.slots) return 'Карта · PBR-привязок нет';
+    return 'Карта · исходные PBR-слоты ' + this.slots + ' · с UV2 ' + this.secondUV +
+      '\nТекстуры с UV · цвет/нормали/шероховатость/металл/AO/эмиссия/свет ' +
+      channels.map(k => this.bound.get(k) ?? 0).join('/') +
+      '\nБез изображения или UV ' + this.incomplete + ' · исправлено sRGB → данные ' + this.corrected;
+  }
+}
+
 // GLTFLoader's implicit material is a perfect metal. With no environment
 // reflection it goes black in shadow, even in an otherwise textured scene.
-export function prepareMapDefaults(root: Object3D, parser: GLTFParser): boolean {
+export function prepareMapDefaults(root: Object3D, parser: GLTFParser, audit?: MapBindings): boolean {
+  const dataViews = new Map<Texture, Texture>();
   let unassigned = false;
   root.traverseVisible(node => {
     if (!(node instanceof Mesh)) return;
     for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
+      if (!(mat instanceof MeshStandardMaterial)) continue;
+      // GLTFLoader caches by image + sampler. A shared base/emissive map can
+      // leak sRGB into a data slot, even via a cloned TEXCOORD_1 transform.
+      for (const slot of dataSlots) {
+        const texture = mat[slot];
+        if (texture?.colorSpace !== SRGBColorSpace) continue;
+        let data = dataViews.get(texture);
+        if (!data) {
+          data = texture.clone(); // share the decoded source, keep UV and sampler
+          data.colorSpace = NoColorSpace;
+          dataViews.set(texture, data);
+        }
+        mat[slot] = data;
+        if (audit) audit.corrected++;
+      }
+      audit?.add(node, mat);
       // GLTFLoader preserves the source index on clones for vertex colours.
       // An authored material can be untextured, metallic, or at index zero.
-      if (!(mat instanceof MeshStandardMaterial) || mat.map ||
+      if (mat.map ||
           parser.associations.get(mat)?.materials !== undefined) continue;
       mat.metalness = 0;
       if (!node.geometry.getAttribute('color')) unassigned = true;

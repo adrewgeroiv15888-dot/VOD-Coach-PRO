@@ -1235,6 +1235,7 @@ $('copy-support').onclick=()=>{
   const sound=audioEnabled?(audio?.state==='running'?'вкл':'приостановлен'):'выкл';
   supportData.value=[
     'Aqviro 3D · геометрия '+(mapStatus?'есть':loadFailed?'ошибка':'ожидание')+' · агенты API '+agentSource,
+    mapStatus ? scene.mapLightingReport() : 'Карта · материал и свет неизвестны',
     scene.portableModels(),plan.snapshot(),
     'Звук '+sound+' · WAV из кэша '+cachedEffects.samples.size+' · ручных '+samples.size+
       ' · чтение '+wavRead+' · запусков Web Audio '+startedEffects,
@@ -1252,7 +1253,7 @@ function showAssets() {
     : 'Карта ещё не загружена';
 }
 function showCounters() {
-  $('graphics-info').textContent = scene.diagnostics() + '\n' + scene.agentCoverage() + '\n\n' +
+  $('graphics-info').textContent = scene.diagnostics() + '\n' + (mapStatus ? scene.mapLightingReport() + '\n' : '') + scene.agentCoverage() + '\n\n' +
     rosterEvidence3D(replay, framesByPlayer, activeRound, currentTick, tickRate, selectedPlayer);
 }
 $('graphics').onclick = () => {
