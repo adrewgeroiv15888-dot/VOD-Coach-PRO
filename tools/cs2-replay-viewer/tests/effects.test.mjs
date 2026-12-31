@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EffectCache, resetSoundCursor, eventCues, firstCueAfter, effectKey} from '../src/lib/replay/effects.ts';
+import {EffectCache, resetSoundCursor, eventCues, playbackCues, firstCueAfter, effectKey, replayEffects} from '../src/lib/replay/effects.ts';
+import {hudTimeline} from '../src/lib/replay/hud-clock.ts';
+import {indexFrames, latestFrameAt} from '../src/lib/replay/index.ts';
 import {clipAt} from '../src/lib/renderer/pov-time.ts';
 
 test('only explicit footsteps and detonations, no duplicate trajectory or ambiguous legacy noise',()=>{
@@ -15,6 +17,40 @@ test('only explicit footsteps and detonations, no duplicate trajectory or ambigu
   assert.equal(firstCueAfter(cues,1),0);
   assert.equal(effectKey('Desert Eagle'),'deagle');
   assert.equal(effectKey('AK-47'),'ak47');
+});
+
+function queue(data) {
+  const index=indexFrames(data);
+  const hud=hudTimeline(data.rounds,data.bombs,data.header.tickRate);
+  return playbackCues(data,hud,(id,tick)=>latestFrameAt(index.get(id)??[],tick));
+}
+
+test('desktop validates explicit steps at their own tick against raw movement and interruptions',()=>{
+  const frame=(tick,extra={})=>({tick,steamId:1n,onGround:true,isAlive:true,...extra});
+  const noise=(tick,noiseType='footstep',steamId=1n)=>({tick,noiseType,steamId});
+  const data={header:{tickRate:64}, rounds:[{startTick:1,freezetimeEndTick:4,endTick:64}],
+    frames:[frame(1),frame(4),frame(8,{onGround:false}),frame(12),frame(16),frame(20,{isAlive:false})],
+    noises:[noise(2),noise(4),noise(5,'running'),noise(7),noise(8),noise(13),noise(14),
+      noise(16),noise(17),noise(18),noise(20),noise(21,'shooting'),noise(7,'jump',2n),
+      noise(14,'jump'),noise(6,'jump'),noise(7,'footstep',3n),noise(13,'footstep',0n)],
+    kills:[{tick:18,victimSteamId:1n}],bombs:[],nades:[]};
+  const cues=queue(data);
+  assert.deepEqual(cues.map(e=>[e.tick,e.kind]),[[4,'step'],[13,'step'],[16,'step'],[17,'step'],[21,'shot']]);
+  assert.equal(eventCues(data).filter(e=>e.kind==='step').length,12);
+  assert.equal(firstCueAfter(cues,17),4);
+  assert.equal(firstCueAfter(cues,4),1);
+});
+
+test('unknown phase, missing ground evidence and stale or cross-round samples cannot request step audio',()=>{
+  const rounds=[{startTick:1,endTick:9},{startTick:10,freezetimeEndTick:11,endTick:50}];
+  const data={header:{tickRate:64},rounds,frames:[8,12,16].map(tick=>({
+    tick,steamId:1n,isAlive:true,onGround:tick===12?undefined:true})),
+    noises:[8,11,12,33,50,51].map(tick=>({tick,steamId:1n,noiseType:'footstep'})),kills:[],bombs:[],nades:[]};
+  assert.equal(replayEffects(queue(data),()=> '').size,0);
+  data.noises.push({tick:32,steamId:1n,noiseType:'footstep'});
+  assert.deepEqual(queue(data).map(e=>e.tick),[32]);
+  data.header.tickRate=0;
+  assert.deepEqual(queue(data),[]);
 });
 
 test('static idle and missing or expired clips survive switching, reload and backward seek',()=>{

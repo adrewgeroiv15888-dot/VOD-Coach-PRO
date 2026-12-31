@@ -15,6 +15,7 @@ function pcm(level){
 }
 // Bundle the desktop entry with a renderer double. No WebGL, files or network.
 const scene=`
+ import {hudTimeline} from '$lib/replay/hud-clock';
  export class ReplayScene {
    assetReport=[]; profile={record(){},interrupt(){}}; viewModel={resetReplay(){},portableStatus(){return ''},
      missingQuickRig(){return false},retry(){},retryMissing(){}};
@@ -23,7 +24,8 @@ const scene=`
    loadPlayerModels(){this.loaded=true;return this.modelState()}
    hudAt(){return {clock:{phase:'unknown',label:'',time:'—'}}}
    agentCoverage(){return ''} diagnostics(){return ''}
-   setPlayerSelectHandler(){} setRendering(){} setTick(){} resetHudTimeline(){} setReplay(){}
+   setPlayerSelectHandler(){} setRendering(){} setTick(){} resetHudTimeline(){}
+   setReplay(r){this.hudAt=hudTimeline(r.rounds,r.bombs,r.header.tickRate)}
    setAnalysisMode(){} setAnalysisOverlays(){} setSightSettings(){} setPlayerEquipmentSettings(){}
    setDroppedEquipmentSettings(){} loadMap(){} dispose(){}
  }`;
@@ -55,7 +57,7 @@ async function bundle(){
    stdin:{contents:read('frontend/src/main.ts')+hooks,loader:'ts',resolveDir:process.cwd()+'/frontend/src'},
    alias:{$lib:process.cwd()+'/src/lib'},loader:{'.css':'empty'},
    plugins:[{name:'fixture',setup(build){
-     build.onLoad({filter:/ReplayScene\.ts$/},()=>({contents:scene}));
+     build.onLoad({filter:/ReplayScene\.ts$/},()=>({contents:scene,resolveDir:process.cwd()+'/frontend/src'}));
    }}]});
  return result.outputFiles[0].text;
 }
@@ -64,10 +66,12 @@ function fixture(){
  const {ReplayDataSchema}=require('../src/lib/types/replay/replay_pb.ts');
  return Buffer.from(toBinary(ReplayDataSchema,create(ReplayDataSchema,{
    header:{mapName:'de_test',tickRate:64,totalTicks:100},
-   players:[{steamId:1n,name:'Test'},{steamId:2n,name:'Listener'}],rounds:[{roundNumber:1,startTick:1,endTick:100}],
-   frames:[{steamId:1n,tick:1,weapon:'Glock-18',isAlive:true},{steamId:1n,tick:5,weapon:'USP-S',isAlive:true},
+   players:[{steamId:1n,name:'Test'},{steamId:2n,name:'Listener'}],rounds:[{roundNumber:1,startTick:1,freezetimeEndTick:2,endTick:100}],
+   frames:[{steamId:1n,tick:1,weapon:'Glock-18',isAlive:true},{steamId:1n,tick:5,weapon:'USP-S',isAlive:true,onGround:true},
      {steamId:2n,tick:1,y:900,isAlive:true}],
-   noises:['shooting','shooting','footstep','running'].map((noiseType,i)=>({noiseType,tick:[2,6,7,8][i],steamId:1n}))
+   // The jump supersedes the last grounded sample, even if the step arrives first in the PB.
+   noises:['shooting','shooting','footstep','running','footstep','jump']
+     .map((noiseType,i)=>({noiseType,tick:[2,6,7,8,9,8][i],steamId:1n}))
  })));
 }
 async function test(browser,js,width,height){
@@ -138,7 +142,7 @@ async function test(browser,js,width,height){
  await effects(100);await drive(2);await expect(1,1,glock);
  await p.evaluate(()=>window.stopAll());await expect(1,0,0);
  await drive(6);await expect(2,1,glock/2);
- await p.evaluate(()=>window.stopAll());await drive(7);await drive(8);await expect(3,1,.5*.08/Math.sqrt(2));
+ await p.evaluate(()=>window.stopAll());await drive(7);await drive(8);await drive(9);await expect(3,1,.5*.08/Math.sqrt(2));
  await drive(1);await expect(3,0,0);
  // Rewind, listener 900 units away at hard right. A new cue also inherits the setting.
  await effects(50);await drive(2,2n);await expect(4,1,0,.25*.22/4);

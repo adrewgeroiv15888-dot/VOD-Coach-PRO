@@ -1,4 +1,5 @@
-import type { ReplayData } from '$lib/types/replay/replay_pb';
+import type { PlayerFrame, ReplayData } from '$lib/types/replay/replay_pb';
+import type { hudTimeline } from './hud-clock';
 
 export type AudioCue = { player?: bigint; tick: number; kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade';
   x: number; y: number; effect?: string };
@@ -44,7 +45,37 @@ export function eventCues(data: ReplayData): AudioCue[] {
   return cues.sort((a,b) => a.tick - b.tick);
 }
 
-export function firstCueAfter(cues: AudioCue[], tick: number): number {
+// Build the desktop queue once. A movement sample can veto a recorded
+// footstep, but can never create one or establish the surface.
+export function playbackCues(data: ReplayData, hudAt: ReturnType<typeof hudTimeline>,
+    frameAt: (id: bigint, tick: number) => PlayerFrame | null) {
+  const rate = data.header?.tickRate;
+  const breaks = new Map<bigint, {tick:number}[]>();
+  function interrupt(id: bigint, tick: number) {
+    if (!breaks.has(id)) breaks.set(id, []);
+    breaks.get(id)!.push({tick});
+  }
+  for (const n of data.noises) if (n.noiseType === 'jump') interrupt(n.steamId,n.tick);
+  for (const k of data.kills) interrupt(k.victimSteamId,k.tick);
+  for (const events of breaks.values()) events.sort((a,b)=>a.tick-b.tick);
+
+  return eventCues(data).filter(({kind,player,tick}) => {
+    if (kind !== 'step') return true;
+    if (!player || !rate || !Number.isFinite(rate) || rate <= 0) return false;
+    const {round,clock} = hudAt(tick);
+    if (!round || !['play','planting','planted','defusing'].includes(clock.phase)) return false;
+    const frame = frameAt(player,tick);
+    if (!frame?.isAlive || !frame.onGround || frame.tick < round.startTick ||
+        frame.tick > tick || tick-frame.tick > rate/4) return false;
+    // A jump or death can fall between samples. Never assume an ordering
+    // within one tick. Require a newer grounded sample before resuming.
+    const events = breaks.get(player);
+    const last = events && events[firstCueAfter(events,tick)-1];
+    return !last || last.tick < frame.tick;
+  });
+}
+
+export function firstCueAfter(cues: readonly {tick:number}[], tick: number): number {
   let lo = 0, hi = cues.length;
   while (lo < hi) { const mid = (lo + hi) >>> 1; if (cues[mid].tick <= tick) lo = mid + 1; else hi = mid; }
   return lo;
