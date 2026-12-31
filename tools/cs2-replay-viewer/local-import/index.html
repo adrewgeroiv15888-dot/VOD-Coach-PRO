@@ -109,13 +109,21 @@
 <output id="time" title="Серверный лимит неизвестен. Фрагмент может включать время после исхода раунда."></output></div>
 <div class="t"><b id="tScore"></b> T</div>
 <small id="scoreWarning"></small></div>
-<div id="stage"><canvas aria-label="Схема позиций в координатах DEM"></canvas>
+<div id="schemeTools" role="group" aria-label="Масштаб схемы координат">
+<small>Схема координат · без карты</small>
+<button type="button" id="zoomOut" aria-label="Уменьшить масштаб">−</button>
+<output id="zoomLevel" aria-label="Масштаб"></output>
+<button type="button" id="zoomIn" aria-label="Увеличить масштаб">+</button>
+<button type="button" id="centerPlayer" title="Показать выбранного игрока в центре">К игроку</button>
+<button type="button" id="resetView" aria-label="Сбросить масштаб и положение">Сброс</button></div>
+<div id="stage"><canvas aria-label="Схема позиций в координатах DEM" aria-describedby="schemeHelp"></canvas>
 <canvas id="space" hidden aria-label="Координатная схема 3D"></canvas>
 <div id="feed" aria-label="Последние убийства за 6 секунд"></div><div id="selectedHud"></div></div></div>
 <div id="tRoster" class="roster t" role="group" aria-label="T в этом раунде"><b>T</b><div></div></div>
 <div id="unknownRoster" class="roster" role="group" aria-label="Сторона неизвестна" hidden><b>Сторона неизвестна</b><div></div></div>
 </div>
 <label id="turn" hidden>Поворот <input type="range" id="orbit" min="-180" max="180" value="0"></label>
+<small id="schemeHelp">При увеличении перемещайте схему мышью или стрелками. Home — сброс.</small>
 <small id="notice"></small></div></div></main>
 <footer>Только на этом устройстве · до 512 МиБ на входе и 768 МиБ после распаковки · без голоса и отправки файлов · радар без разделения этажей</footer>
 <script type="module" src="app.js"></script></html>

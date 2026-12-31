@@ -1,0 +1,142 @@
+// View coordinates and marker sizes are in CSS pixels. Only the backing
+// bitmap depends on DPR. The camera centre stays in recorded world units.
+const levels=[1,1.5,2,3,4],radius=11;
+const clamp=(value,min,max)=>Math.max(min,Math.min(value,max));
+
+export function viewport(bounds,width,height,level=0,center){
+  const {left,right,top,bottom}=bounds;
+  level=clamp(level,0,levels.length-1);
+  const w=Math.max(1,width-50),h=Math.max(1,height-50);
+  const scale=levels[level]*Math.min(w/Math.max(1,right-left),h/Math.max(1,top-bottom));
+  function axis(lo,hi,span,value){
+    const half=span/(2*scale);
+    if(value==null||hi-lo<=2*half)return (lo+hi)/2;
+    return clamp(value,lo+half,hi-half);
+  }
+  const x=axis(left,right,w,center?.x),y=axis(bottom,top,h,center?.y);
+  return {width,height,level,x,y,scale,
+    project:p=>({x:width/2+(p.x-x)*scale,y:height/2-(p.y-y)*scale}),
+    pan:(dx,dy)=>({x:x-dx/scale,y:y+dy/scale})
+  };
+}
+
+export function pointer(view,rect,event){
+  return {x:(event.clientX-rect.left)*view.width/rect.width,
+    y:(event.clientY-rect.top)*view.height/rect.height};
+}
+
+export function pick(markers,{x,y}){
+  let id=null;
+  for(const m of markers){
+    if(Math.hypot(x-m.x,y-m.y)<=radius){
+      if(id!==null)return null;
+      id=m.id;
+    }
+  }
+  return id;
+}
+
+export function mountScheme(canvas,el,who,redraw){
+  const ctx=canvas.getContext('2d');
+  let view,center,focus,drag,level=0,markers=[];
+  function reset(){
+    level=0;center=drag=null;
+  }
+  function zoom(step){
+    if(!view)return;
+    const next=clamp(level+step,0,levels.length-1);
+    if(next===level)return;
+    // Keep the selected marker under the same screen point when possible.
+    const anchor=markers.find(m=>m.selected);
+    if(anchor){
+      const factor=1-levels[level]/levels[next];
+      center=view.pan((view.width/2-anchor.x)*factor,(view.height/2-anchor.y)*factor);
+    }
+    level=next;
+    redraw();
+  }
+  el('zoomIn').onclick=()=>zoom(1);
+  el('zoomOut').onclick=()=>zoom(-1);
+  el('resetView').onclick=()=>{reset();redraw()};
+  el('centerPlayer').onclick=()=>{if(view&&level&&focus){center=focus;redraw()}};
+  canvas.onkeydown=e=>{
+    if(!view||!level||e.ctrlKey||e.altKey||e.metaKey)return;
+    const delta={ArrowLeft:[48,0],ArrowRight:[-48,0],ArrowUp:[0,48],ArrowDown:[0,-48]}[e.key];
+    if(delta)center=view.pan(...delta);
+    else if(e.key==='Home')reset();
+    else return;
+    e.preventDefault();redraw();
+  };
+  const position=e=>pointer(view,canvas.getBoundingClientRect(),e);
+  canvas.onpointerdown=e=>{
+    if(!view||!e.isPrimary||e.button!==0)return;
+    const start=position(e);
+    drag={pointer:e.pointerId,start,view,id:pick(markers,start)};
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove=e=>{
+    if(!drag||drag.pointer!==e.pointerId)return;
+    const p=position(e),dx=p.x-drag.start.x,dy=p.y-drag.start.y;
+    if(!drag.moved&&Math.hypot(dx,dy)<4)return;
+    drag.moved=true;
+    if(level){center=drag.view.pan(dx,dy);redraw()}
+  };
+  canvas.onlostpointercapture=canvas.onpointercancel=e=>{
+    if(drag?.pointer===e.pointerId)drag=null;
+  };
+  canvas.onpointerup=e=>{
+    if(!drag||drag.pointer!==e.pointerId)return;
+    const {id,moved,start}=drag,p=position(e);
+    drag=null;
+    // Playback may have advanced between press and release.
+    if(moved||id===null||Math.hypot(p.x-start.x,p.y-start.y)>=4||pick(markers,p)!==id)return;
+    who.value=String(id);who.dispatchEvent(new Event('change'));
+  };
+
+  function paint(model,points,active){
+    const width=canvas.clientWidth,height=canvas.clientHeight;
+    const dpr=active?canvas.ownerDocument.defaultView.devicePixelRatio||1:1;
+    const w=Math.round(width*dpr),h=Math.round(height*dpr);
+    if(canvas.width!==w)canvas.width=w;
+    if(canvas.height!==h)canvas.height=h;
+    markers=[];
+    if(!active||!w||!h){drag=view=null;canvas.tabIndex=-1;canvas.classList.remove('zoomed')}
+    if(!w||!h)return;
+    const frame=viewport(model,width,height,active?level:0,active?center:null);
+    if(active){
+      const previous=canvas.ownerDocument.activeElement;
+      if(view?.level!==level){
+        canvas.tabIndex=level?0:-1;
+        canvas.classList.toggle('zoomed',level>0);
+        el('zoomLevel').textContent=String(levels[level]).replace('.',',')+'×';
+        el('zoomOut').disabled=el('resetView').disabled=!level;
+        el('zoomIn').disabled=level===levels.length-1;
+      }
+      view=frame;
+      center={x:view.x,y:view.y};
+      focus=points.find(p=>p.selected);
+      const disabled=!level||!focus;
+      if(el('centerPlayer').disabled!==disabled)el('centerPlayer').disabled=disabled;
+      // Keep keyboard navigation inside the scheme when a limit disables its button.
+      if(previous?.disabled&&el('schemeTools').contains(previous)){
+        (level?canvas:el('zoomIn')).focus({preventScroll:true});
+      }
+    }
+    ctx.setTransform(w/width,0,0,h/height,0,0);
+    ctx.clearRect(0,0,width,height);
+    // Only draw confirmed points provided by the roster. Paint selection last.
+    for(const p of points){
+      const {x,y}=frame.project(p);
+      if(!(x>=0&&x<=width&&y>=0&&y<=height))continue;
+      markers.push({id:p.id,team:p.team,selected:p.selected,x,y});
+    }
+    if(active)markers.sort((a,b)=>Number(a.selected)-Number(b.selected));
+    for(const {x,y,id,team,selected} of markers){
+      ctx.fillStyle=team===2?'#ffaa55':'#5eaaff';
+      ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();
+      if(selected){ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke()}
+      ctx.fillStyle='#11151a';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(id,x,y+4);
+    }
+  }
+  return {reset,paint};
+}

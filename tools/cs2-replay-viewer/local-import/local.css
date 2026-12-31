@@ -186,3 +186,14 @@ main{padding:0 2vw}
   #replayView:has(#space[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
   #centerView{grid-column:1/-1;grid-row:1}
 }
+#schemeTools{display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;margin:6px 0}
+#schemeTools small{margin-right:auto}
+#schemeTools button{min-width:30px;height:30px;padding:0 7px;background:#202630;color:#edf2fa;font-size:13px}
+#schemeTools :is(#zoomIn,#zoomOut){font-size:18px}
+#schemeTools button:enabled:hover{background:#343e4c}
+#zoomLevel{min-width:0;width:36px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
+#stage:not(.radar) canvas:first-child{cursor:crosshair}
+#stage:not(.radar) canvas.zoomed{cursor:grab;touch-action:none}
+#stage:not(.radar) canvas.zoomed:active{cursor:grabbing}
+#schemeTools button:focus-visible,#stage canvas.zoomed:focus-visible{outline:2px solid white;outline-offset:-2px}
+#centerView:has(#space:not([hidden])) #schemeTools,#turn:not([hidden]) + #schemeHelp{display:none}

@@ -1,3 +1,4 @@
+import {mountScheme} from './scheme.mjs';
 import {roundRoster,mountRoster} from './roster.mjs';
 import {mountTraining} from './training.mjs';
 import {mountHistory} from './history.mjs';
@@ -18,7 +19,6 @@ import {frameAt,lerpAngleDegrees} from '../src/lib/replay/index.ts';
 const el=id=>document.getElementById(id);
 const file=el('file'),start=el('start'),stop=el('stop'),progress=el('progress');
 const rounds=el('round'),seek=el('seek'),play=el('play'),flat=document.querySelector('canvas');
-const ctx=flat.getContext('2d');
 const errors={archive:'Не удалось проверить ZQ2. Файл повреждён, несовместим или превышает лимит. Выберите исходный экспорт.',size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
   parse:'Не удалось разобрать запись. Проверьте целостность файла и доступную память.',
   limit:'Превышен лимит распаковки, раундов или кадров.',incomplete:'Нет полного набора раундов и позиций.',
@@ -26,6 +26,7 @@ const errors={archive:'Не удалось проверить ZQ2. Файл по
   timeout:'Разбор остановлен через 10 минут.',cancel:'Разбор отменён.'};
 const space=el('space'),mode=el('mode'),who=el('who'),speed=el('speed'),orbit=el('orbit');
 let scene,archive;
+const scheme=mountScheme(flat,el,who,draw);
 el('save').onclick=()=>{
   if(!archive||!confirm('В файле нет имён и SteamID, но по движениям и событиям можно узнать участников. Сохранить на этом устройстве?'))return;
   const url=URL.createObjectURL(archive.blob),a=document.createElement('a');
@@ -136,7 +137,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.hud=roundHud(next.rounds,meta.Players,hud,meta.Rate);next.direct=!reopened;
   next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
-  pause();model=next;rate=meta.Rate;assetState.textContent=plan();
+  pause();scheme.reset();model=next;rate=meta.Rate;assetState.textContent=plan();
   const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,victim:e.Victim}))??[];
   prepareRoster=()=>mountRoster(el,who,roundRoster(current,samples,meta.Players,deaths,rate,model.direct));
   const data=overview(meta,model);
@@ -190,7 +191,7 @@ function draw(){
   }
   paintHud(el('time'),el('selectedHud'),el('feed'),model.hud(current,tick,+who.value,hp));
   el('notice').textContent=(points.some(p=>p.selected)?'':'Нет активной позиции выбранного игрока. ')+
-    (space.hidden?'Контуром выделен выбранный игрок.':'Белый маркер — выбранный игрок. Сетка координат не показывает геометрию карты.');
+    (space.hidden?'Выбор по маркеру или в составе. При наложении используйте состав.':'Белый маркер — выбранный игрок. Сетка координат не показывает геометрию карты.');
   el('stage').classList.toggle('radar',!space.hidden);
   flat.hidden=false;
   if(!space.hidden){
@@ -200,19 +201,7 @@ function draw(){
     }
     catch{unavailable();return draw()}
   }
-  if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
-  if(flat.height!==flat.clientHeight)flat.height=flat.clientHeight;
-  ctx.clearRect(0,0,flat.width,flat.height);
-  const {left,right,top,bottom}=model;
-  const scale=Math.min((flat.width-50)/Math.max(1,right-left),(flat.height-50)/Math.max(1,top-bottom));
-  for(const p of points){
-    const x=flat.width/2+(p.x-(left+right)/2)*scale;
-    const y=flat.height/2-(p.y-(bottom+top)/2)*scale;
-    ctx.fillStyle=p.team===2?'#ffaa55':'#5eaaff';
-    ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.fill();
-    if(p.selected){ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke()}
-    ctx.fillStyle='#11151a';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(p.id,x,y+4);
-  }
+  scheme.paint(model,points,space.hidden);
 }
 function unavailable(){
   space.hidden=el('turn').hidden=true;flat.hidden=false;
