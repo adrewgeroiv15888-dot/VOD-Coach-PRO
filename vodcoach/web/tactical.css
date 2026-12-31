@@ -241,7 +241,7 @@
     .primary,
     button.active,
     #play2d,
-    #coachBtn,
+    #coachLocal,
     #scanBtn,
     #ti-open,
     [data-review],
@@ -1564,7 +1564,6 @@
   border:1px solid var(--edge) !important;
 }
 #ti #coachState:empty {display:none}
-#ti #coachQuery {flex:1; min-width:min(300px,100%)}
 #ti #page-coach .card:has(#coachBtn) {border-left:3px solid var(--orange)}
 #ti #ti-tactical .side-rounds button {font-variant-numeric:tabular-nums}
 #ti #ti-tactical .ti-box:has(#ti-map-health) {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
@@ -1654,8 +1653,18 @@
 #ti .aq-feed em {color:var(--gold);margin-inline:5px;font-weight:700}
 
 /* Round evidence, training log and owner catalogue */
-#ti #page-coach .card:has(#coachBtn)>.row {display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,25%) auto;gap:14px}
+#ti #page-coach .card:has(#coachBtn)>.row {display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:22px;align-items:end}
 #ti #coachOutput {margin-top:14px}
+#ti #coachQuery {flex:1 1 210px}
+#ti #coachOutput .coach-picks {margin-top:12px}
+#ti .coach-picks .evidence {margin:0;min-width:0;padding:14px}
+#ti .coach-picks b {color:var(--gold)}
+#ti .coach-picks .ti-row {margin-top:8px}
+#ti .coach-picks small {margin-right:auto}
+#ti .coach-picks label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#ti .coach-picks p {margin:10px 0 0}
+#ti .coach-picks p:last-child {color:var(--dim);font-size:13px}
+#ti #page-coach:has(.coach-picks) #ti-coach .ti-box:has([data-local-step]) {display:none}
 #ti #coachOutput details,#ti #cap-editor,#ti :is(#ti-training,#ti-goals) details {border-top:1px solid var(--edge);padding:10px 0}
 #ti .aq-rounds h3 {color:var(--dim);font-size:13px;font-weight:500}
 #ti .aq-rounds>.ti-row {gap:5px}

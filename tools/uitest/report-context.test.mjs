@@ -799,3 +799,102 @@ test('flash review requires the selected thrower and exact recipient even on a s
   assert.ok($('#ti-evidence [data-tactic]'));
   assert.match($('#ti-evidence').textContent,/Длительность эффекта · 1.25 с/);
 });
+
+test('Coach starts locally without a request, validates the role and keeps a manual check separate',async t=>{
+  const {w,$,click,requests}=await coach(t);
+  const a=w.state().analysis;
+  click('#coachLocal');
+  assert.match($('#coachOutput').textContent,/Недостаточно данных/);
+  assert.equal($('#coachOutput button'),null);
+  const e={source:'kills',index:0,round:1,tick:100,action:'kill',player:'1'};
+  Object.assign(a.rounds[0],{winner_side:'CT',won:true,score:[1,0]});
+  a.local_coach={duel_indices:[0],partial:true,steps:[e,e,{...e,action:'death'},{...e,tick:101},{...e,player:'9'}]};
+  click('#coachLocal');
+  assert.match($('#coachState').textContent,/Локально · без AI/);
+  assert.match($('#coachOutput').textContent,/неполная/);
+  const cards=$('.coach-picks');
+  assert.equal(cards.children.length,1);
+  assert.match(cards.textContent,/Фраг · тик 100.*победа.*1:0.*HP.*пяти/s);
+  const check=$('.coach-picks select');
+  assert.equal(check.value,'Не оценено');
+  check.value='Да';
+  check.dispatchEvent(new w.Event('change',{bubbles:true}));
+  assert.equal(requests('explain-').length,0);
+  const calls=[];
+  w.jump2D=(e,id,exact)=>calls.push([e.round,e.tick,id,exact]);
+  w.coach3D=(round,tick)=>calls.push([round,tick]);
+  const [flat,spatial]=cards.querySelectorAll('button');
+  flat.click();spatial.click();
+  assert.deepEqual(calls,[[1,100,'1',true],[1,100]]);
+  a.kills[0].attacker='7';
+  flat.click();spatial.click();
+  assert.equal(calls.length,2);
+});
+
+test('Coach provider fallback, rejection and cache are explicit and never automatically retried',async t=>{
+  const {w,$,click,nav,requests,latest}=await coach(t);
+  w.eval(`api=(url,opts)=>url==='/api/settings'?Promise.resolve({ai_provider:'deepseek',ai_key_configured:false}):window.mock(url,opts)`);
+  nav('coach');await flush();
+  assert.match($('#coachProvider').textContent,/DeepSeek.*платной.*ключ не сохранён/);
+  assert.equal(requests('explain-demo').length,0);
+  $('#coachQuery').value='review';
+  click('#coachBtn');
+  assert.equal(latest('explain-demo').body.analysis.question,'review');
+  latest('explain-demo').resolve({...answer('no key'),local:true,episodes:[]});await flush();
+  assert.match($('#coachState').textContent,/без ответа AI/);
+  assert.equal(requests('explain-demo').length,1);
+  click('#coachBtn');
+  latest('explain-demo').reject(Error('unavailable'));await flush();
+  assert.match($('#coachOutput').textContent,/unavailable.*вручную/);
+  assert.equal(requests('explain-demo').length,2);
+  click('#coachBtn');click('#coachBtn');
+  const event=answer('fixture').episodes[0];
+  latest('explain-demo').resolve({...answer('fixture'),facts:'verified',local:false,cache_hit:true,
+    episodes:[{...event,action:'death'},{...event,action:'kill'}]});await flush();
+  assert.equal(requests('explain-demo').length,3);
+  assert.match($('#coachState').textContent,/AI · кэш/);
+  assert.match($('.coach-picks').textContent,/Фраг · тик 100/);
+  assert.doesNotMatch($('.coach-picks').textContent,/Гибель|fixture/);
+  assert.equal($('.coach-picks').children.length,1);
+});
+
+test('Coach local choice supersedes pending AI and A B A clears question and old response',async t=>{
+  const {click,$,open,nav,latest,requests}=await coach(t);
+  $('#coachQuery').value='A only';
+  click('#coachBtn');const first=latest('explain-demo');
+  click('#coachLocal');
+  first.resolve(answer('late'));await flush();
+  assert.match($('#coachState').textContent,/Локально/);
+  assert.doesNotMatch($('#coachOutput').textContent,/late/);
+  click('#coachBtn');const second=latest('explain-demo');
+  for(const [id,sid] of [['B','2'],['A','1']]){
+    nav('history');await flush();open(id);
+    latest('analyses/'+id).resolve(report(id,sid));await flush();nav('coach');
+    assert.equal($('#coachQuery').value,'');
+    assert.equal($('.coach-picks'),null);
+  }
+  click('#coachBtn');
+  assert.equal(requests('explain-demo').length,2);
+  second.resolve(answer('stale'));await flush();
+  assert.doesNotMatch($('#coachOutput').textContent,/stale/);
+  click('#coachBtn');
+  assert.equal(requests('explain-demo').length,3);
+  latest('explain-demo').resolve(answer('current'));await flush();
+  assert.match($('#coachOutput').textContent,/current/);
+});
+
+test('Coach preserves verified events without a display roster but rejects contradictory sides',async t=>{
+  const {w,$,click}=await coach(t);
+  const a=w.state().analysis;
+  a.players={};
+  const e={source:'kills',index:0,round:1,tick:100,action:'kill',player:'1'};
+  a.local_coach={duel_indices:[0],steps:[e]};
+  a.kills[0].attacker_side='CT';
+  a.rounds[0].time_known=false;
+  click('#coachLocal');
+  assert.match($('.coach-picks').textContent,/Фраг · тик 100/);
+  assert.doesNotMatch($('.coach-picks').textContent,/\+00:|победа|поражение/);
+  a.kills[0].attacker_side='T';
+  click('#coachLocal');
+  assert.equal($('.coach-picks button'),null);
+});

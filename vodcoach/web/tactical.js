@@ -650,8 +650,8 @@
   document.addEventListener("pointerover",graphHint);
   document.addEventListener("focusin",graphHint);
   // Desktop review only. Keep the event anchor separate from the clip boundaries.
-  function reviewRound(e) {
-    if (!e || !selected || selected!==analysis.steamid || e.player!==selected || !analysis.players?.[selected] ||
+  function reviewRound(e, requireRoster=true) {
+    if (!e || !selected || selected!==analysis.steamid || e.player!==selected || (requireRoster&&!analysis.players?.[selected]) ||
         !Number.isSafeInteger(e.round) || e.round<1 || !Number.isSafeInteger(e.tick)) return null;
     const rows=analysis.rounds.filter(r=>r.round===e.round), r=rows[0];
     if (rows.length!==1 || !Number.isSafeInteger(r.start_tick) || !Number.isSafeInteger(r.end_tick) ||
@@ -1460,12 +1460,40 @@
         `<section class="evidence"><b>R${rd.round} · ${esc(rd.player_side||"—")}</b>${roundFacts(rd.round)}
         ${control("W"+rd.round,"Оружие",null,true)}${control("R"+rd.round,"Функция",choices[rd.player_side])}</section>`).join("")+"</div></details>");
   }
+  // Bind a pick to the selected participant and exact source row, including simultaneous events.
+  function coachEvent(step, legacy=false) {
+    // Older reports can identify the participant in kills even without a display roster.
+    const rd=reviewRound(step,false);
+    if(!rd||step.source!=="kills"||!Number.isSafeInteger(step.index)||step.index<0)return null;
+    const k=analysis.kills?.[step.index];
+    if(!coachDuel(k,rd,step.index)||k.tick!==step.tick)return null;
+    const action=String(k.attacker)===selected?"kill":String(k.victim)===selected?"death":null;
+    if(!action||(step.action!==action&&!(legacy&&step.action===undefined)))return null;
+    const side=action==="kill"?k.attacker_side:k.victim_side;
+    if(["CT","T"].includes(rd.player_side)&&["CT","T"].includes(side)&&side!==rd.player_side)return null;
+    return {source:"kills",index:step.index,player:selected,round:rd.round,tick:k.tick,action};
+  }
   function verifiedStep(i) {
-    const step=analysis.local_coach?.steps?.[i],k=analysis.kills?.[step?.index];
-    if(!k||!Number.isInteger(step.index)||!["kill","death"].includes(step.action)||step.source!=="kills"||step.player!==String(selected)||step.player!==String(analysis.steamid)||
-       k.round!==step.round||k.tick!==step.tick||!Number.isInteger(step.tick)||
-       String(step.action==="kill"?k.attacker:k.victim)!==step.player)return null;
-    return analysis.rounds.some(r=>coachDuel(k,r,step.index))?step:null;
+    return coachEvent(analysis.local_coach?.steps?.[i]);
+  }
+  function coachCard(e){
+    const r=reviewRound(e,false),k=analysis.kills[e.index],kill=e.action==="kill";
+    const rate=analysis.tick_rate;
+    const health=Number.isFinite(rate)&&rate>=1&&rate<=1024?reviewFrames(e,r,rate)[0]:"Нет надёжного интервала для HP.";
+    const clock=r.time_known!==false&&Number.isSafeInteger(r.freeze_end_tick)&&r.freeze_end_tick>r.start_tick&&r.freeze_end_tick<=e.tick&&r.freeze_end_tick<r.end_tick?
+      roundTimeLabel(analysis,e.round,e.tick):"—";
+    const opponent=analysis.players?.[kill?k.victim:k.attacker]?.name;
+    const question=kill?"Уменьшились ли твои HP между кадрами до и после фрага?":"Было ли у тебя меньше 100 HP на кадре перед гибелью?";
+    const drill=kill?"фрагов с обеими отметками HP":"гибелей с отметкой HP до события";
+    return `<b>R${e.round} · ${kill?"Фраг":"Гибель"} · тик ${e.tick}</b>
+      <div>${clock==="—"?"":"+"+esc(clock)+" · "}${esc(reviewResult(r))}</div>
+      <div>${esc(health)}</div>
+      <div class="ti-row"><small>${kill?"Твой фраг":"Фраг соперника"} · ${esc(k.weapon||"—")}${opponent?" · соперник "+esc(opponent):""}</small></div>
+      <p>${question}</p>
+      <label>Моя проверка <select aria-label="Моя проверка · R${e.round} · тик ${e.tick}">
+        <option>Не оценено</option><option>Да</option><option>Нет</option><option>Не удалось проверить</option>
+      </select></label>
+      <p>Упражнение в повторе · проверь до пяти ${drill}. Запиши число «да» из проверенных. Пропуски считай отдельно.</p>`;
   }
   function localSteps(){
     const plan=analysis.local_coach;
@@ -1473,11 +1501,11 @@
       const step=verifiedStep(i);
       if(!step)return "";
       const action=step.action==="kill"?"Фраг":"Гибель";
-      const effect=step.through_smoke===true?" · через дым по DEM":step.flash===true?" · стрелявший ослеплён по DEM":"";
+      const effect=plan.steps[i].through_smoke===true?" · через дым по DEM":plan.steps[i].flash===true?" · стрелявший ослеплён по DEM":"";
       const rd=analysis.rounds.find(r=>r.round===step.round);
       const time=rd.time_known===false?"—":roundTimeLabel(analysis,step.round,step.tick);
       return `<article class="evidence"><b>R${step.round} · ${time==="—"?"тик "+step.tick:time} · ${action}${effect}</b>
-        <p>${esc(plan.reviews?.find(c=>c.round===step.round)?.reason||step.exercise)}</p><button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
+        <p>${esc(plan.reviews?.find(c=>c.round===step.round)?.reason||plan.steps[i].exercise)}</p><button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
     }).join("");
     return box("Моменты матча · локально",timelineWarning(analysis)+
       (steps&&(plan?.uncertain_rounds?.length||plan?.partial||!Array.isArray(analysis.timeline?.events))?
@@ -2360,11 +2388,11 @@
   function refresh() {
     if (!analysis) return;
     if (loaded !== analysis) {
-      const reopened = loaded && loaded.match_id === analysis.match_id;
       loaded = analysis;
       roleSettings.replaceChildren();
-      q("#coachOutput").textContent = reopened ? "Прежний обзор может быть устаревшим. Проверь разбор заново." : "Для текущего отчёта запусти AI-разбор.";
-      q("#coachState").textContent = "";
+      q("#coachQuery").value = "";
+      q("#coachOutput").textContent = "Выбери тип разбора для игрока " + (analysis.player_name || "из отчёта") + ". Запрос AI запускается только по кнопке.";
+      q("#coachState").textContent = "AI не запущен";
       mapScope = roleScope = weaponScope = utilityScope = "";
       loadSeries();
       q("#matchBadge").textContent = analysis.map_name + " · " + analysis.rounds.length + " раундов";
@@ -2550,7 +2578,7 @@
       }
     }
   });
-  window.tactical = { weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { coachEvent, coachCard, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
   else route("review");
 })();

@@ -460,8 +460,22 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <div id="replayRosterText" style="white-space:pre-wrap;user-select:text"></div></details>
 <details class="replay-loadout"><summary>Экипировка в конце заморозки</summary><div id="replayBuys"></div></details></section>
 <section id="page-3d" class="hidden"><div class="intro"><div><div class="eyebrow">SPATIAL REVIEW</div><h1>3D Replay</h1><p>Просмотр демки внутри Aqviro.</p></div><button class="btn" id="close3d">← 2D Replay</button></div><div class="card"><div id="viewerEmpty" class="empty">Загрузи демку, чтобы открыть 3D Replay.</div><iframe id="viewerFrame" class="viewer hidden" title="CS2 3D Replay" src="about:blank"></iframe></div></section>
-<section id="page-coach" class="hidden"><div class="intro"><div><div class="eyebrow">EVIDENCE-BASED COACHING</div><h1>AI Coach</h1><p>Выводы привязаны к событиям демки. Исторические pro-примеры — контекст сравнения, не доказательство текущего эпизода.</p></div><span class="pill" id="coachState">Ожидает анализа</span></div>
-<div class="card"><div class="row"><div><h2>Разбор всего матча</h2><p class="muted small">Автоматически по всем доступным раундам. Выводы и время рассчитываются по DEM. При доступном AI он выделяет до трёх эпизодов из выборки. Без ключа работает локальный разбор.</p></div><input id="coachQuery" maxlength="400" placeholder="Вопрос для AI (необязательно)"><button class="btn primary" id="coachBtn">Разобрать матч</button></div><div id="coachOutput" class="ai-output"><div class="empty">После анализа нажми «Разобрать матч».</div></div></div><div class="card"><h2>Разборы с доказательствами</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
+<section id="page-coach" class="hidden">
+<div class="intro"><div><div class="eyebrow">РАЗБОР ИГРОКА</div><h1>AI Coach</h1></div><span class="pill" role="status" id="coachState">Ожидает отчёта</span></div>
+<div class="card">
+ <div class="row">
+  <div><h2>По записи матча</h2>
+   <p class="muted">Эпизоды игрока и разбор по раундам. Работает без ключа и отправки данных.</p>
+   <button class="btn primary" id="coachLocal">Начать без AI</button>
+  </div>
+  <div><h2>Подбор эпизодов с AI</h2>
+   <p class="muted" id="coachProvider">Провайдер из настроек. Запрос может быть платным.</p>
+   <div class="ti-row"><input id="coachQuery" maxlength="400" aria-label="Вопрос для AI" placeholder="Вопрос для AI (необязательно)">
+    <button class="btn" id="coachBtn" aria-describedby="coachProvider">Запросить AI</button></div>
+  </div>
+ </div>
+ <div id="coachOutput" class="ai-output" tabindex="-1">Сначала открой отчёт игрока.</div>
+</div><div class="card"><h2>Разборы с доказательствами</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
 </section>
 <section id="page-training" class="hidden"><div class="intro"><div><div class="eyebrow">PERSONAL TRAINING</div><h1>Тренировка</h1><p>План по повторяющимся событиям и отдельные наблюдения текущего матча.</p></div></div><div id="trainingFocus"></div><div class="card"><h2>Упражнения текущего матча</h2><div id="trainingPlan">Сначала проанализируй демку.</div></div></section>
 <section id="page-goals" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Цели на следующий матч</h1><p>Измеримые цели по результатам матча.</p></div></div><div class="card"><h2>Исходные показатели и критерии · открытый матч</h2><div id="goalContent">После анализа появятся цели.</div></div></section>
@@ -819,7 +833,7 @@ function page(name,subnav=null,command=null){
  const target=document.getElementById("page-"+name);if(!target)return;const main=document.querySelector("main");if(main)main.scrollTop=0;window.scrollTo(0,0);main?.querySelectorAll(":scope > section[id^=page-]").forEach(x=>{x.classList.toggle("hidden",x!==target);x.hidden=x!==target});document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("active",x.dataset.page===name&&(subnav?x.dataset.subnav===subnav:!x.dataset.subnav)));if(!analysis)renderPageEmptyState(name);window.tactical?.route(name);
  const renderers={performance:()=>renderPerformancePage(),history:()=>loadHistory(),knowledge:()=>loadKnowledge(),settings:()=>loadSettings(),training:()=>renderTrainingPages(),goals:()=>renderTrainingPages(),compare:()=>renderComparePage(),tactical:()=>renderRounds(),episodes:()=>renderDeathReviews()};
  const hosts={performance:"#performanceMetrics",history:"#historyList",knowledge:"#sharedStatus",settings:"#systemInfo",training:"#trainingPlan",goals:"#goalContent",compare:"#compareResult",tactical:"#roundDetails",episodes:"#deathReviews",coach:"#coachOutput"};
- if(renderers[name])renderPageSafely(name,renderers[name],hosts[name]);if(name==="coach")renderCoachEpisodes();
+ if(renderers[name])renderPageSafely(name,renderers[name],hosts[name]);if(name==="coach"){renderCoachEpisodes();showCoachProvider()}
  stopReplay2D();viewerVisibility();if(name==="replay"&&analysis&&subnav!=="seek")renderPageSafely(name,()=>setupReplay(),"#mapInner");if(name==="demo"){const wanted=subnav||"summary";const tab=$('#analysisOverview [data-sub="'+wanted+'"]');if(tab)tab.click();else if(wanted!=="summary"){const summary=$('#analysisOverview [data-sub="summary"]');if(summary)summary.click()}}}
 document.querySelectorAll("#nav button").forEach(b=>b.addEventListener("click",()=>{page(b.dataset.page,b.dataset.subnav||null);document.getElementById("appLayout")?.classList.remove("sidebar-open");document.getElementById("workspaceToggle")?.setAttribute("aria-expanded","false")}));
 $("#workspaceToggle").onclick=()=>{const layout=$("#appLayout"),open=layout.classList.toggle("sidebar-open");$("#workspaceToggle").setAttribute("aria-expanded",String(open))};$("#sidebarBackdrop").onclick=()=>{$("#appLayout").classList.remove("sidebar-open");$("#workspaceToggle").setAttribute("aria-expanded","false")};
@@ -1829,50 +1843,106 @@ function renderCoachAnswer(r){
    else if(item){if(!list){list=document.createElement("ul");body.append(list)}const li=document.createElement("li");inline(li,item[1]);list.append(li)}
    else{list=null;const p=document.createElement("p");inline(p,s);body.append(p)}
  }
+ if(!r.coverage)return;
  const meta=document.createElement("details");meta.className="coach-meta";
  const summary=document.createElement("summary");summary.textContent="Данные анализа"+(r.cache_hit?" · из кэша":"");meta.append(summary);
  const p=document.createElement("p");const v=r.coverage||{};p.textContent="Урон: "+(v.damage_events??"—")+" · Бомба: "+(v.bomb_events??"—")+" · Ослепления: "+(v.blind_events??"—")+" · Чат: "+(v.chat_events??"—")+" · События: "+(v.raw_events??"—")+" · Предметы: "+(v.item_events??"—")+" · Позиции: "+(v.position_samples??"—")+" · Пакеты: "+(v.batches??"—");meta.append(p);host.append(meta);
 }
+async function showCoachProvider(){
+ const hint=$("#coachProvider"),signal=reportIntent.signal;
+ hint.textContent="Провайдер из настроек. Данные могут быть отправлены во внешний сервис за плату.";
+ try{
+  const s=await api("/api/settings",{signal});
+  if(signal.aborted)return;
+  if(s.ai_provider==="ollama")hint.textContent="Ollama · запрос на сервер из настроек. До трёх эпизодов.";
+  else if(["deepseek","openai"].includes(s.ai_provider)){
+   const name=s.ai_provider==="deepseek"?"DeepSeek":"OpenAI";
+   hint.textContent=name+" · отправка данных матча и вопроса может быть платной."+
+     (s.ai_key_configured===false?" В настройках ключ не сохранён.":"");
+  }
+ }catch{} // Availability is decided by the desktop server, including its cache and environment.
+}
+$("#coachLocal").onclick=()=>{
+ if(!analysis||String(analysis.steamid)!==selected)return $("#coachOutput").textContent="Сначала открой отчёт игрока.";
+ // Ignore a late provider response, but keep its duplicate guard until it settles.
+ nextIntent();
+ const plan=analysis.local_coach;
+ showCoachReview({local:true,episodes:plan?.steps,round_reviews:plan?.reviews},true);
+};
 $("#coachBtn").onclick=async()=>{
  if(!analysis)return $("#coachOutput").textContent="Сначала запусти анализ демки.";
  const request=coachRequest($("#coachBtn"),"demo",msg=>{
- $("#coachState").textContent="Повторить";$("#coachOutput").textContent=msg;
-});
-if(!request)return;
-$("#coachState").textContent="Анализирует…";$("#coachOutput").textContent="Проверяю события игрока и кэш. Повторные платные запросы автоматически не запускаются; при ошибке будет показана причина.";try{const current=analysis,identity=reviewKey();
- const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{match_id:current.match_id,steamid:String(selected),analysis_version:current.analysis_version,personal_stats:current.personal_stats,kills:current.kills,structured_review:true,round_roles:window.tactical.roundRoles(),weapon_roles:window.tactical.weaponRoles(),question:$("#coachQuery").value.trim()}}});
- if(!request.valid())return;
- checkCoachAnswer(r);
- renderCoachAnswer(r.facts?{...r,text:"Локальный разбор по DEM\n"+r.facts}:r);
- if(r.facts&&r.text){
-   const appendix=document.createElement("details"),title=document.createElement("summary"),body=document.createElement("p");
-   title.textContent="Что проверить в демке · "+(r.local?"локальный подбор и ограничения":"подбор AI и упражнения");
-   body.style.whiteSpace="pre-wrap";body.textContent=r.text;appendix.append(title,body);$("#coachOutput").append(appendix);
- }
+  $("#coachState").textContent="Повторить";$("#coachOutput").textContent=msg;
+ });
+ if(!request)return;
+ $("#coachState").textContent="Запрос AI…";
+ $("#coachOutput").textContent="Проверяю кэш и жду ответ. Автоматического повтора нет. Переход к локальному разбору не отменит отправленный запрос.";
+ try{
+  const current=analysis;
+  const r=await api("/api/explain-demo",{method:"POST",body:{analysis:{match_id:current.match_id,steamid:String(selected),analysis_version:current.analysis_version,personal_stats:current.personal_stats,kills:current.kills,structured_review:true,round_roles:window.tactical.roundRoles(),weapon_roles:window.tactical.weaponRoles(),question:$("#coachQuery").value.trim()}}});
+  if(!request.valid())return;
+  checkCoachAnswer(r);
+  showCoachReview(r);
+ }catch(e){
+  if(!request.valid())return;
+  $("#coachOutput").textContent="Ответ AI не получен. "+e.message+" Выбери «Начать без AI» или повтори вручную кнопкой «Запросить AI».";
+  $("#coachState").textContent="Ошибка AI";
+ }finally{request.finish()}
+};
+function showCoachReview(r,offline=false){
+ const current=analysis,identity=reviewKey();
+ const mode=offline?"Локально · без AI":r.local?"Локально · без ответа AI":r.cache_hit?"AI · кэш":"AI · выбор эпизодов";
+ $("#coachState").textContent=mode;
  const output=$("#coachOutput");
- let picks=output;
- if(r.round_reviews?.length){
-   const facts=document.createElement("details");
-   facts.innerHTML="<summary>Сводка матча · "+(r.facts||r.local?"локальный разбор":"ответ AI")+"</summary>";
-   facts.append(output.querySelector(".coach-answer"));output.prepend(facts);
-   picks=document.createElement("details");picks.innerHTML="<summary>"+(r.local?"Локальная подборка":"Эпизоды по выбору AI")+"</summary>";
+ output.replaceChildren();
+ if(!offline){
+   renderCoachAnswer(r.facts?{...r,text:"Локальный разбор по DEM\n"+r.facts}:r);
+   const summaryBox=document.createElement("details");
+   summaryBox.innerHTML="<summary>Сводка матча · "+(r.facts||r.local?"локальный разбор":"ответ AI")+"</summary>";
+   summaryBox.append(output.querySelector(".coach-answer"));
+   output.prepend(summaryBox);
+   if(r.facts&&r.text){
+     const appendix=document.createElement("details"),title=document.createElement("summary"),body=document.createElement("p");
+     title.textContent=r.local?"Почему показан локальный разбор":"Подбор AI и вопросы для проверки";
+     body.style.whiteSpace="pre-wrap";body.textContent=r.text;appendix.append(title,body);output.append(appendix);
+   }
  }
+ const picks=document.createElement("div");picks.className="ti-grid coach-picks";
+ const seen=new Set();
+ let kills=0;
  for(const d of r.episodes||[]){
-  const k=current.kills?.[d.index];
-  if(d.source!=="kills"||d.player!==String(selected)||!k||!coachDuel(k,current.rounds.find(r=>r.round===d.round),d.index)||k.round!==d.round||k.tick!==d.tick||![k.attacker,k.victim].map(String).includes(d.player))continue;
-  const card=r.round_reviews?.find(c=>c.round===d.round);
-  const eventIndex=card?.events.findIndex(e=>e.index===d.index&&e.tick===d.tick);
-  const line=document.createElement("p");line.textContent="Раунд "+d.round+" · "+(card?.timeline[eventIndex]|| (d.action==="death"?"Гибель":"Фраг"))+" ";line.title="Кадр "+d.tick;
-  for(const [text,fn] of [["2D",()=>jump2D(d,d.player,true)],["3D",()=>coach3D(d.round,d.tick)]]){
-    const button=document.createElement("button");button.textContent=text;button.onclick=()=>{if(button.isConnected&&current===analysis&&identity===reviewKey())fn()};line.append(button)
-  }
-  if(card?.alternative){
-    const reason=document.createElement("span");reason.textContent=" "+card.reason+" "+card.alternative;line.append(reason);
-  }
-  picks.append(line);
+   const event=window.tactical.coachEvent(d,!r.local);
+   if(!event||seen.has(d.index))continue;
+   seen.add(d.index);
+   if(event.action==="kill")kills++;
+   const card=document.createElement("section");card.className="evidence";
+   card.innerHTML=window.tactical.coachCard(event);
+   addCoachLinks(card.querySelector(".ti-row"),event);
+   picks.append(card);
  }
+ function addCoachLinks(host,event){
+   for(const mode of ["2D","3D"]){
+     const b=document.createElement("button");b.textContent=mode;b.className="secondary";
+     b.setAttribute("aria-label",mode+" · R"+event.round+" · тик "+event.tick);
+     b.onclick=()=>{
+       if(!b.isConnected||current!==analysis||identity!==reviewKey()||!window.tactical.coachEvent(event))return;
+       if(mode==="2D")jump2D(event,event.player,true);
+       else coach3D(event.round,event.tick);
+     };
+     host.append(b);
+   }
+ }
+ const intro=document.createElement("h3");
+ intro.textContent=picks.childElementCount?
+   (current.player_name?current.player_name+" · ":"")+(r.local?"Локальная подборка":"Выбор AI")+
+   " · фрагов "+kills+" · гибелей "+(seen.size-kills):
+   "Недостаточно данных для подтверждения эпизодов игрока.";
+ const note=document.createElement("p");note.className="muted";
+ note.textContent=(r.local&&!offline?"AI не дал проверенного ответа. ":"")+
+   (current.local_coach?.partial?"Запись неполная. ":"")+
+   "Факты из DEM. Видимость и намерения не установлены. Прочерк означает пропуск данных. Твоя оценка остаётся только в этом разборе.";
+ output.prepend(intro,note,picks);
  if(r.round_reviews?.length){
-   if(picks.childElementCount>1)output.append(picks);
    const details=document.createElement("section"),summary=document.createElement("h3");
    details.className="aq-rounds";
    const choices=document.createElement("div");choices.className="ti-row";
@@ -1892,26 +1962,23 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
      };
      choices.append(tab);
      const heading=document.createElement("b");heading.textContent="Раунд "+c.round+" · "+(rd.player_side||"сторона неизвестна");row.append(heading);
-     for(const text of [c.reason,...c.replies,c.alternative&&"Следующее действие · "+c.alternative,c.drill&&"Упражнение по DEM · "+c.drill].filter(Boolean)){
+     for(const text of [c.reason,...(c.replies||[]),c.alternative&&"Следующее действие · "+c.alternative,c.drill&&"Упражнение по DEM · "+c.drill].filter(Boolean)){
        const p=document.createElement("p");p.textContent=text;row.append(p);
      }
-     c.events.forEach((e,i)=>{
-       const k=current.kills?.[e.index];
-       if(!coachDuel(k,rd,e.index)||!["kill","death"].includes(e.action)||e.source!=="kills"||e.player!==String(selected)||e.round!==rd.round||k.round!==rd.round||e.tick!==k.tick||
-          k.tick<rd.start_tick||k.tick>rd.end_tick||String(e.action==="kill"?k.attacker:k.victim)!==e.player)return;
-       const line=document.createElement("div");line.className="ti-row";line.textContent=(c.timeline[i]||"Событие")+" · тик "+e.tick+" ";
-       for(const mode of ["2D","3D"]){
-         const b=document.createElement("button");b.textContent=mode;b.className="secondary";
-         b.onclick=()=>{if(b.isConnected&&current===analysis&&identity===reviewKey())mode==="2D"?jump2D(e,e.player,true):coach3D(e.round,e.tick)};
-         line.append(b);
-       }
+     for(const [i,e] of (c.events||[]).entries()){
+       const event=window.tactical.coachEvent(e);
+       if(!event||event.round!==rd.round)continue;
+       const line=document.createElement("div");line.className="ti-row";
+       line.textContent=(c.timeline?.[i]||"Событие")+" · тик "+e.tick+" ";
+       addCoachLinks(line,event);
        row.append(line);
-     });
+     }
      details.append(row);
    }
-   output.prepend(details);
+   picks.after(details);
  }
- $("#coachState").textContent=r.local?"Локально · без ответа AI":r.cache_hit?"AI · кэш":"AI · выбор эпизодов"}catch(e){if(!request.valid())return;$("#coachOutput").textContent="AI-разбор не выполнен: "+e.message;$("#coachState").textContent="Ошибка · нажми «Разобрать матч» для повтора"}finally{request.finish()}}
+ if(offline)output.focus({preventScroll:true});
+}
 async function loadHistory(){
  const seq=++historySequence,signal=reportIntent.signal;
  try{
