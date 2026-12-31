@@ -5,6 +5,7 @@ import { probeSegment } from './segment';
 import { actionAge, eyeAt, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
 import { fitMapShadow, mapShadowBounds, prepareWorldTransforms, takeMapSunDirection } from './static-world';
+import { agentStride, stridePeriods } from './agent-stride';
 import { clipKey, movementClip, ankleDistance, figureCycles, figurePose } from './locomotion';
 import {
   AmbientLight,
@@ -63,7 +64,8 @@ import type {
   NadeTrajectoryPoint,
   NoiseEvent,
   PlayerFrame,
-  ReplayData
+  ReplayData,
+  RoundData
 } from '$lib/types/replay/replay_pb';
 import { getWeaponIconPath } from '$lib/equipment-icons';
 import { frameAt, indexFrames, latestFrameIndex, lerpAngleDegrees, type FrameIndex } from '$lib/replay';
@@ -153,6 +155,8 @@ interface PlayerVisual {
     walk: AnimationAction | null;
     run: AnimationAction | null;
     clips?: Map<string, AnimationClip>;
+    periods?: ReadonlyMap<string, number>;
+    stride?: ReturnType<typeof agentStride>;
     crouch?: AnimationAction; death?: AnimationAction;
     current: AnimationAction | null;
   };
@@ -544,6 +548,10 @@ export class ReplayScene {
   // The web viewer retains the scene, camera and roster across validated frame windows.
   setFrameWindow(frames:FrameIndex):void {
     this.frames=frames;
+    for (const visual of this.playerVisuals.values()) {
+      visual.agentActions.stride = undefined;
+      visual.cycles = undefined;
+    }
     this.deathTicks.clear();
     for(const [id,samples] of frames)this.deathTicks.set(id,this.findDeathTicks(samples));
   }
@@ -987,6 +995,7 @@ export class ReplayScene {
     visual.agentMixer = mixer;
     visual.agentActions = {
       clips: indexed,
+      periods: stridePeriods(indexed),
       crouch: crouch ? mixer.clipAction(crouch) : undefined,
       death: death ? mixer.clipAction(death) : undefined,
       idle: idleClip ? mixer.clipAction(idleClip) : null,
@@ -996,7 +1005,8 @@ export class ReplayScene {
     };
   }
 
-  private updateAgentAnimation(visual: PlayerVisual, key: string, tickRate: number): void {
+  private updateAgentAnimation(visual: PlayerVisual, key: string, tickRate: number,
+                               samples: PlayerFrame[], round?: RoundData): void {
     const actions = visual.agentActions;
     const clip = actions.clips?.get(key);
     // Bind only directions actually played by this actor. Three caches each
@@ -1019,7 +1029,17 @@ export class ReplayScene {
       actions.current = target;
     }
     const duration = target.getClip().duration;
-    if (duration > 0) visual.agentMixer.setTime((this.tick / tickRate) % duration);
+    if (!(duration > 0)) return;
+    let time = (this.tick / tickRate) % duration;
+    const gait = key.slice(0, key.indexOf('_'));
+    if (round && actions.periods?.get(gait) === duration &&
+        (clip || target.getClip() === actions.clips?.get(gait + '_n_rifle'))) {
+      if (actions.stride?.round !== round) {
+        actions.stride = agentStride(samples, tickRate, round, actions.periods);
+      }
+      time = actions.stride.timeAt(this.tick, duration) ?? time;
+    }
+    visual.agentMixer.setTime(time);
   }
 
   async loadMap(url: string, signal?: AbortSignal): Promise<void> {
@@ -1422,7 +1442,7 @@ export class ReplayScene {
       const frameSeconds = frameTicks / tickRate;
       if (visual.agentModel) {
         const key = movementClip(b.x - a.x, b.y - a.y, frameSeconds, interpolatedYaw, ducking);
-        this.updateAgentAnimation(visual, key, tickRate);
+        this.updateAgentAnimation(visual, key, tickRate, samples, round);
       } else {
         visual.cycles ??= figureCycles(samples, tickRate);
         const speed = Math.hypot(b.x - a.x, b.y - a.y) / frameSeconds;

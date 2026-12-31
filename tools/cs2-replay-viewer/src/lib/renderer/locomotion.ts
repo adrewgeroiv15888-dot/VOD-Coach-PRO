@@ -4,7 +4,7 @@ import type {PlayerFrame} from '$lib/types/replay/replay_pb';
 // relative to the agent's aim, independent of the spectator camera.
 const directions = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
 
-function gaitFor(speed:number, duck:boolean) {
+export function gaitFor(speed:number, duck:boolean) {
   return speed < 5 ? 'idle' : duck ? 'crouch' : speed > 143 ? 'run' : 'walk';
 }
 
