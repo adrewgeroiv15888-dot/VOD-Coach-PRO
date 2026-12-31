@@ -2219,15 +2219,38 @@ func (r *frameRecorder) pickUpDroppedDefuseKit(tick int, frame PlayerFrame) {
 	)
 }
 
-func isEquipmentDropped(equipment *common.Equipment, p demoinfocs.Parser) bool {
+// Only the existence of an owner matters. Key on the full handle (including
+// serial) and delegate misses, including overflow, to the original resolver.
+// A nil cache keeps the desktop and round-boundary paths uncached.
+type frameOwners struct {
+	handles [16]uint64
+	dropped [16]bool
+	used    int
+}
+
+func isEquipmentDropped(equipment *common.Equipment, p demoinfocs.Parser, owners *frameOwners) bool {
 	if equipment == nil || equipment.Entity == nil {
 		return false
 	}
 	ownerValue, ok := equipment.Entity.PropertyValue("m_hOwnerEntity")
-	if ok && ownerValue.Any != nil {
-		return p.GameState().Participants().FindByPawnHandle(ownerValue.Handle()) == nil
+	if !ok || ownerValue.Any == nil {
+		return equipment.Owner == nil
 	}
-	return equipment.Owner == nil
+	handle := ownerValue.Handle()
+	if owners != nil {
+		for i, key := range owners.handles[:owners.used] {
+			if key == handle {
+				return owners.dropped[i]
+			}
+		}
+	}
+	dropped := p.GameState().Participants().FindByPawnHandle(handle) == nil
+	if owners != nil && owners.used < len(owners.handles) {
+		owners.handles[owners.used] = handle
+		owners.dropped[owners.used] = dropped
+		owners.used++
+	}
+	return dropped
 }
 
 func (r *frameRecorder) rememberCurrentlyDroppedEquipment(p demoinfocs.Parser) {
@@ -2236,7 +2259,7 @@ func (r *frameRecorder) rememberCurrentlyDroppedEquipment(p demoinfocs.Parser) {
 	}
 	for entityID, equipment := range p.GameState().Weapons() {
 		_, supported := droppedEquipmentCategory(equipment)
-		if supported && isEquipmentDropped(equipment, p) {
+		if supported && isEquipmentDropped(equipment, p, nil) {
 			r.priorRoundDroppedEntities[entityID] = struct{}{}
 		}
 	}
@@ -2250,16 +2273,22 @@ func (r *frameRecorder) recordDroppedEquipment(p demoinfocs.Parser, tick int) {
 	}
 
 	seen := make(map[int]struct{})
+	// Browser review processes messages sequentially. Never reuse the snapshot
+	// across calls, even when the tick number is unchanged.
+	var owners *frameOwners
+	if r.reviewOnly {
+		owners = &frameOwners{}
+	}
 	remainingPriorRoundEntities := make(map[int]struct{})
 	for entityID, equipment := range p.GameState().Weapons() {
 		category, supported := droppedEquipmentCategory(equipment)
 		if _, carriedOver := r.priorRoundDroppedEntities[entityID]; carriedOver {
-			if supported && !(category == "c4" && r.isBombUnavailableAt(tick)) && isEquipmentDropped(equipment, p) {
+			if supported && !(category == "c4" && r.isBombUnavailableAt(tick)) && isEquipmentDropped(equipment, p, owners) {
 				remainingPriorRoundEntities[entityID] = struct{}{}
 			}
 			continue
 		}
-		if !supported || (category == "c4" && r.isBombUnavailableAt(tick)) || !isEquipmentDropped(equipment, p) {
+		if !supported || (category == "c4" && r.isBombUnavailableAt(tick)) || !isEquipmentDropped(equipment, p, owners) {
 			continue
 		}
 
