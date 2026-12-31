@@ -24,6 +24,7 @@ type ThrowEvidence struct {
 	Position *[3]float32
 }
 type ReplayData struct {
+	ObjectDeaths     []MapObjectDeath `json:"ObjectDeaths,omitempty"`
 	reviewFires      reviewFires
 	Throws           []ThrowEvidence `json:"-"`
 	VoicePackets     int
@@ -359,6 +360,11 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 		priorRoundDroppedEntities: make(map[int]struct{}),
 	}
 
+	var objects objectRecorder
+	if mode == desktopParse {
+		objects.bind(p)
+	}
+
 	var fires reviewFires
 	if mode == browserReview || mode == reviewReference {
 		fires = make(reviewFires)
@@ -495,6 +501,7 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 
 	replay := recorder.buildReplayData(p)
 	replay.reviewFires = fires
+	replay.ObjectDeaths = objects.timeline(replay.Rounds)
 	return replay, nil
 }
 
