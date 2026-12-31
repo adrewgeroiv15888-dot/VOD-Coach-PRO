@@ -2028,7 +2028,9 @@ function showCoachReview(r,offline=false){
    const card=document.createElement("section");card.className="evidence";
    card.innerHTML=window.tactical.tradeCard(trade);
    const {round,player}=trade.event;
-   for(const [key,tick] of [["first",trade.start],["reply",trade.end]]){
+   const moments=[["first",trade.start],["reply",trade.end]];
+   if(trade.secondLoss)moments.push(["loss",trade.secondLoss]);
+   for(const [key,tick] of moments){
      const host=card.querySelector(".trade-"+key);
      for(const mode of ["2D","3D"]){
        const btn=document.createElement("button");btn.className="secondary";
@@ -2080,8 +2082,8 @@ function showCoachReview(r,offline=false){
  const note=document.createElement("p");note.className="muted";
  note.textContent=(r.local&&!offline?"AI не дал проверенного ответа. ":"")+
    (current.local_coach?.partial?"Запись неполная. ":"")+
-   (trades.length?"В каждом эпизоде есть ответный фраг по тому же сопернику. Число живых игроков указано с твоей стороны.":
-     offline&&seen.size?"Для разбора размена нужны два последовательных фрага и подтверждённый состав до и после. Здесь подтверждены только отдельные события.":"");
+   (trades.length?"Размен — это ответный фраг по тому же сопернику. Попадание подтверждает контакт, но не доказывает, что соперника можно было добить.":
+     offline&&seen.size?"В этом разборе подтверждены только отдельные события. Без ответного фрага или попадания по тому же сопернику нельзя судить, был ли шанс на размен.":"");
  output.prepend(intro,note,picks);
  if(r.round_reviews?.length){
    const details=document.createElement("section"),summary=document.createElement("h3");

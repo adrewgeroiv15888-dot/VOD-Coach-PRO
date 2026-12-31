@@ -1490,6 +1490,64 @@
     }
     return byId;
   }
+  // A player_hurt row identifies both participants. weapon_fire has no target.
+  // Require an intact window and a living attacker at its end, not just a
+  // missing kill row. The HP change describes this hit, not the whole fight.
+  function tradeContact(r,rows,first,damage,frames,roster,rate,windowTicks) {
+    const {k:death,index}=first,n=r.round,side=r.player_side;
+    const start=death.tick,until=start+windowTicks,enemy=death.attacker;
+    if(death.victim_side!==side||until>=r.end_tick||
+       rows.some(({k})=>k.tick>start&&k.tick<=until&&k.victim===enemy)||
+       analysis.kill_events.some(k=>k?.tick>=start&&k.tick<=until&&(k.round!==n||k.phase!=="round")))return;
+    const hits=damage.filter(({d})=>d.tick>start&&d.tick<=until&&d.fields?.victim_steamid===enemy);
+    if(!hits.length)return;
+    const {d,index:hitIndex}=hits[0],f=d.fields,shooter=f.attacker_steamid,end=d.tick;
+    const role=shooter===selected?"hit":death.victim===selected?"helped":null;
+    if(!role||!roster.includes(shooter)||shooter===death.victim||shooter===enemy||
+       !Number.isSafeInteger(end)||d.event!=="player_hurt"||(d.phase!=null&&d.phase!=="round")||
+       f.attacker_side!==side||f.victim_side!==death.attacker_side||
+       typeof f.weapon!=="string"||weaponClass(f.weapon)==="other"||
+       hits.some(({d:x},i)=>x.fields.attacker_steamid!==shooter||(i>0&&x.tick===end))||
+       rows.some(({k})=>k.tick>start&&k.tick<=end))return;
+    const {health_before:hp,health_after:left,dmg_health_taken:loss}=f;
+    if(![hp,left,loss].every(Number.isInteger)||hp>100||left<=0||hp<=left||
+       hp-left!==loss||f.dmg_health!==loss)return;
+    const event=role==="hit"?{source:"damage_events",player:selected,round:n,index:hitIndex,tick:end,side}:
+      coachEvent({source:"kills",player:selected,round:n,index,tick:start,action:"death"});
+    if(!reviewRound(event))return;
+
+    // The death, the HP transition and the end of the window must each
+    // agree with the closest roster sample, including the other players.
+    const sample=(tick,before)=>{
+      let time=null;
+      for(const p of frames){
+        const t=p.tick;
+        if(!Number.isSafeInteger(t)||p.round!==n||t<r.freeze_end_tick||t>r.end_tick||
+           (t<tick)!==before||Math.abs(t-tick)>rate/4)continue;
+        if(time===null||Math.abs(t-tick)<Math.abs(time-tick))time=t;
+      }
+      if(time===null)return;
+      const group=tradeRoster(frames,n,time,roster);
+      if(!group)return;
+      const deaths=rows.filter(({k})=>k.tick<=time);
+      const dead=new Set(deaths.map(({k})=>k.victim));
+      if(dead.size!==deaths.length||deaths.some(({k})=>group.get(k.victim)?.side!==k.victim_side)||
+         !roster.every(id=>group.get(id).is_alive===!dead.has(id)))return;
+      return group;
+    };
+    const pre=sample(start,true),before=sample(end,true),after=sample(end,false),last=sample(until,false);
+    if(!pre||!before||!after||!last||pre.get(enemy).side!==death.attacker_side||
+       pre.get(death.victim).side!==side||pre.get(shooter).side!==side||
+       ![before,after,last].every(group=>roster.every(id=>group.get(id).side===pre.get(id).side))||
+       !pre.get(death.victim).is_alive||after.get(death.victim).is_alive||
+       !before.get(shooter).is_alive||!after.get(shooter).is_alive||
+       rows.some(({k})=>k.tick>end&&k.tick<=after.get(shooter).tick)||
+       before.get(enemy).health!==hp||after.get(enemy).health!==left||!last.get(enemy).is_alive)return;
+    const alive=roster.filter(id=>after.get(id).is_alive);
+    const us=alive.filter(id=>after.get(id).side===side).length;
+    return {event,role,side,us,them:alive.length-us,first:index,hitIndex,start,end,hp,left,weapon:f.weapon,
+      participants:[enemy,death.victim,shooter]};
+  }
   function coachTrades(onlyRound) {
     const {local_coach:plan,kills,kill_events:log,players,tick_rate:rate}=analysis;
     const windowTicks=plan?.trade_window_ticks;
@@ -1511,6 +1569,32 @@
       const rows=(byRound.get(n)||[]).sort((a,b)=>a.k.tick-b.k.tick);
       const mirror=log.filter(k=>k?.round===n&&k.phase==="round");
       if(rows.length!==r.kills.length||rows.length!==mirror.length)continue;
+      const confirmed=(k,index,flag,expected=true)=>{
+        if(!coachDuel(k,r,index)||k.is_duel!==true||!["T","CT"].includes(k.attacker_side)||
+           !["T","CT"].includes(k.victim_side)||rows.filter(t=>t.k.tick===k.tick).length!==1)return false;
+        const source=mirror.filter(t=>t.tick===k.tick),derived=r.kills.filter(t=>t?.tick===k.tick);
+        return source.length===1&&derived.length===1&&(!flag||derived[0][flag]===expected)&&
+          ["attacker","victim","attacker_side","victim_side","is_duel"].every(key=>source[0][key]===k[key])&&
+          derived[0].attacker_side===k.attacker_side&&derived[0].victim_side===k.victim_side;
+      };
+      const frames=snapshotsByRound.get(n)||[];
+      if(Array.isArray(analysis.damage_events)){
+        const damage=[];
+        analysis.damage_events.forEach((d,index)=>{
+          if(d?.round===n)damage.push({d,index});
+        });
+        damage.sort((a,b)=>a.d.tick-b.d.tick);
+        for(const row of rows){
+          if(!confirmed(row.k,row.index,"traded",false))continue;
+          const contact=tradeContact(r,rows,row,damage,frames,roster,rate,windowTicks);
+          if(!contact)continue;
+          const [enemy,,shooter]=contact.participants;
+          const loss=rows.find(({k})=>k.tick>contact.end&&k.tick<=contact.start+windowTicks&&
+            k.attacker===enemy&&k.victim===shooter&&k.attacker_side===row.k.attacker_side&&k.victim_side===side);
+          if(loss&&confirmed(loss.k,loss.index))contact.secondLoss=loss.k.tick;
+          trades.push(contact);
+        }
+      }
       for(let i=1;i<rows.length;i++){
         const {k:a,index:first}=rows[i-1],{k:b,index:reply}=rows[i];
         if(a.tick<live||b.tick<=a.tick||b.tick-a.tick>windowTicks||a.attacker!==b.victim||
@@ -1522,19 +1606,10 @@
         const event=coachEvent({source:"kills",player:selected,round:n,index:personal,tick:kills[personal].tick,
           action:role==="covered"?"death":"kill"});
         if(!event)continue;
-        const confirmed=(k,index,flag)=>{
-          if(!coachDuel(k,r,index)||k.is_duel!==true||!["T","CT"].includes(k.attacker_side)||
-             !["T","CT"].includes(k.victim_side)||rows.filter(t=>t.k.tick===k.tick).length!==1)return false;
-          const source=mirror.filter(t=>t.tick===k.tick),derived=r.kills.filter(t=>t?.tick===k.tick);
-          return source.length===1&&derived.length===1&&derived[0][flag]===true&&
-            ["attacker","victim","attacker_side","victim_side","is_duel"].every(key=>source[0][key]===k[key])&&
-            derived[0].attacker_side===k.attacker_side&&derived[0].victim_side===k.victim_side;
-        };
         if(!confirmed(a,first,"traded")||!confirmed(b,reply,"trade_kill"))continue;
 
         // Require complete, fresh samples on both sides of the exchange.
         // No assumed 5v5, order within a tick, or missing death filled from HP.
-        const frames=snapshotsByRound.get(n)||[];
         let before=null,after=null;
         for(const p of frames){
           const t=p.tick;
@@ -1577,10 +1652,46 @@
       candidates.sort((a,b)=>score(b)-score(a));
       if(candidates.length)picks.push(candidates[0]);
     }
+    // Supplement the existing lessons without replacing a successful trade.
+    const contacts=trades.filter(t=>t.hitIndex!=null&&!picks.some(p=>p.event.round===t.event.round));
+    if(contacts.length)picks.push(contacts.find(t=>t.role==="hit")||contacts[0]);
     return picks;
   }
 
+  function contactCard(t) {
+    const reply=t.role==="hit",enemy=t.side==="CT"?"атакующему":"защитнику";
+    const fact=reply?"После гибели напарника ты попал по тому же "+enemy+".":
+      "После твоей гибели напарник попал по тому же "+enemy+".";
+    // The second death has its own trade window and may have been avenged.
+    const result=t.secondLoss?(reply?"Следом тот же соперник забрал и тебя. Быстро разменять напарника не получилось.":
+      "Следом тот же соперник забрал и напарника. Быстро разменять тебя не получилось."):
+      "Соперник пережил ответ. Быстрого размена не было.";
+    let decision,drill;
+    if(!reply){
+      decision="Если выходишь первым, назови угол до пика и дождись ответа второго. Так он сможет подключиться, пока вы оба в игре.";
+      drill="За "+t.side+" на этой карте сыграйте пять выходов в паре против одного. Назови угол, получи ответ «готов» и выходи первым. Цель — трижды забрать соперника без потерь.";
+    }else if(t.secondLoss){
+      decision="Когда идёшь вторым, договорись с первым о сигнале на пик. Если можно выйти вместе, подключайся по сигналу, пока напарник ещё в игре.";
+      drill="За "+t.side+" на этой карте сыграйте пять выходов 2 на 1. Иди вторым. Цель — четыре раза из пяти забрать соперника без потерь или сразу разменять первого.";
+    }else if(t.us===1){
+      decision="Ты остался один. Если можно уйти за укрытие, смени угол перед следующим пиком. Урон сам по себе не гарантирует, что хватит ещё одного попадания.";
+      drill="Сыграй за "+t.side+" пять дуэлей 1 на 1 на этой карте. После первого попадания уйди за укрытие и выйди с другого угла. Цель — выиграть три дуэли со сменой угла.";
+    }else{
+      decision="Если рядом есть ещё один напарник, сразу назови, где задел соперника. Договоритесь о совместном пике, чтобы не выходить по одному.";
+      drill="За "+t.side+" на этой карте сыграйте пять раундов 2 на 1. После попадания назови позицию соперника и выйдите вместе по сигналу. Цель — трижды закончить раунд вдвоём.";
+    }
+    return `<b>R${t.event.round} · ${t.side} · Попадание без размена</b>
+      <p class="trade-fact">${fact} ${result}</p>
+      <div class="trade-score">HP соперника при этом попадании · ${t.hp} → ${t.left} · В живых на тот момент · ${t.us} в ${t.them}</div>
+      <p class="trade-action"><strong>В следующий раз</strong> · ${decision}</p>
+      <p class="trade-drill"><strong>Тренировка</strong> · ${drill}</p>
+      <div class="ti-row trade-first"><small>${reply?"Гибель напарника":"Твоя гибель"}</small></div>
+      <div class="ti-row trade-reply"><small>${reply?"Твоё попадание":"Попадание напарника"}</small></div>
+      ${t.secondLoss?`<div class="ti-row trade-loss"><small>${reply?"Твоя гибель":"Гибель напарника"}</small></div>`:""}`;
+  }
+
   function tradeCard(t) {
+    if(t.hitIndex!=null)return contactCard(t);
     const {role,side,us,them,plant}=t;
     const enemy=side==="CT"?"атакующего":"защитника";
     const practice=plant?"на "+plant+" после установки":"на этой карте";
