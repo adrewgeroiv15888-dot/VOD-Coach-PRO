@@ -48,3 +48,49 @@ test('missing event evidence leaves independent totals and never fabricates a si
   const oneSide={...model,rounds:model.rounds.map(r=>({...r,roster:model.rounds[0].roster}))};
   assert.equal(comparison(players,oneSide,meta)(1,2,2),null);
 });
+
+test('a reconciled HP sum and a traded flash assistant do not prove side ADR or KAST',()=>{
+  // Player 3 dies, then gets both a flash assist and a traded death at 5.25 s.
+  // They count once. No death in R2 does not prove survival at the outcome.
+  const all=structuredClone(players);
+  all[2].stats=[0,1,1,'10.0','50.0%'];
+  all[2].contributed=1;
+  const source=structuredClone(meta);
+  Object.assign(source.Weapons.Events[1],{Assist:3,Flash:true});
+  source.Weapons.Damage={3:{Total:20,Events:[{Tick:10,Target:2,Weapon:'AK',HP:20}]}};
+  const compare=comparison(all,model,source);
+  const column=side=>compare(3,1,side).map(row=>row[1]);
+  assert.deepEqual(column(0).slice(0,4),[2,'0 / 1 / 1','10.0','50.0%']);
+  assert.deepEqual(column(3).slice(0,4),[1,'0 / 1 / 1','—','—']);
+  assert.deepEqual(column(2).slice(0,4),[1,'0 / 0 / 0','—','—']);
+  assert.equal(column(3)[5],0); // The responder, not the victim, made the reply.
+});
+
+test('missing or conflicting side samples and unmatched tail deaths block side comparisons',()=>{
+  for(const change of [r=>r.roster.delete(1),r=>r.conflicts=new Set([1])]){
+    const partial=structuredClone(model);
+    change(partial.rounds[1]);
+    assert.equal(comparison(players,partial,meta)(1,2,3),null);
+  }
+  const tail=structuredClone(meta);
+  tail.Weapons.Events.push(event(2,1,1000));
+  const compare=comparison(players,model,tail);
+  assert.equal(compare(1,2,2),null);
+  assert.deepEqual(compare(1,2,0).slice(2,4).map(r=>r[1]),['96.5','100.0%']);
+});
+
+test('one survival in two played rounds cannot be assigned from zero recorded deaths',()=>{
+  // A participant sampled alive early in both rounds can disconnect before
+  // either outcome. Both orders give Played=2, Contributed=1 and no deaths.
+  const observed=structuredClone(model);
+  observed.rounds[0].roster.set(4,3);
+  observed.rounds[1].roster.set(4,2);
+  const p={id:4,played:2,contributed:1,stats:[0,0,0,'—','50.0%']};
+  const compare=comparison([...players,p],observed,meta);
+  assert.equal(compare(4,1,0)[3][1],'50.0%');
+  for(const side of [3,2]){
+    const rows=compare(4,1,side);
+    assert.equal(rows[0][1],1);
+    assert.equal(rows[3][1],'—');
+  }
+});

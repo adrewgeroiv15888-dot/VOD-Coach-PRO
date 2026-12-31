@@ -1,3 +1,4 @@
+import {sideLimits} from './player-stats.mjs';
 import {tacticsView,completeDeaths} from './tactics.mjs';
 
 const labels=['Раунды','K / D / A','ADR','KAST','Открытия K / D','Размены'];
@@ -60,7 +61,7 @@ export function mountComparison(data,model,meta,who){
     const rows=compare(+first.value,+second.value,+scope.value);
     note.textContent=!second.value?'Выберите второго игрока этого матча.':
       !rows?'Сравнение недоступно. Проверьте участие во всех раундах и данные выбранной стороны.':
-      +scope.value?'У каждого игрока учтены только раунды за выбранную сторону.':'Все раунды матча';
+      +scope.value?sideLimits:'Все раунды матча';
     body.replaceChildren(...(rows||[]).map(values=>{
       const row=doc.createElement('tr');
       values.forEach((value,i)=>{

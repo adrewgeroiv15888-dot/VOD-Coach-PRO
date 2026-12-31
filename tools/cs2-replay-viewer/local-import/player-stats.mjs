@@ -37,6 +37,8 @@ export function playerRounds(player,rounds,events){
   return {rows,sides};
 }
 
+export const sideLimits='ADR и KAST по сторонам недоступны. Нельзя сверить урон до и после исхода с табло. Для KAST известно только общее число раундов с вкладом.';
+
 export function mountPlayerStats(data,model,events,who,round){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id);
   const tabs=[el('showOverview'),el('showStats'),el('showWeapons'),el('showUtility'),el('showTactics'),el('showEpisodes'),el('showComparison'),el('showTraining')];
@@ -77,7 +79,7 @@ export function mountPlayerStats(data,model,events,who,round){
       }):[];
       el('roundStats').replaceChildren(...buttons);
       el('splitNote').textContent=!model.direct?'В ZQ2 статистика игрока недоступна. Откройте исходную DEM.':
-        split?'K / D / A по сторонам и раундам. Выберите раунд для повтора. ADR и KAST доступны только по матчу при наличии данных.':
+        split?'K / D / A по сторонам и раундам. Выберите раунд для повтора. '+sideLimits:
         'Разбивка недоступна. Не хватает подтверждённых раундов, сторон или событий.';
     }
     buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===+round.value)));

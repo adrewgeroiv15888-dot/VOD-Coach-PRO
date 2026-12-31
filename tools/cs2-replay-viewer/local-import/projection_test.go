@@ -176,3 +176,30 @@ func TestReviewFrameBoundary(t *testing.T) {
 		t.Fatal("C4 evidence lost")
 	}
 }
+
+// Desktop rejects event ADR when live + post does not match the final board.
+// The same local report can represent either case, even with every hit present.
+func TestLocalDamageCannotProveDesktopCoverage(t *testing.T) {
+	var p parser.PlayerInfo
+	if err := json.Unmarshal([]byte(`{"SteamID":1,"RoundsPlayed":2,"StatsAvailable":true,"ADR":10,"TotalDamage":20,"DamageAudit":{"Live":20,"Capped":20,"Post":5},"Board":{"Tick":57,"Damage":25}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	hp := 100
+	r := &parser.ReplayData{
+		Header: parser.DemoHeader{TickRate: 64}, DamageMeasured: true,
+		Players:      []parser.PlayerInfo{p, {SteamID: 2}},
+		Rounds:       []parser.RoundData{{RoundNumber: 1, StartTick: 10, EndTick: 30}, {RoundNumber: 2, StartTick: 31, EndTick: 60}},
+		PlayerFrames: []parser.PlayerFrame{{Tick: 15, SteamID: 1, Team: 3, IsAlive: true}, {Tick: 15, SteamID: 2, Team: 2, IsAlive: true}, {Tick: 40, SteamID: 1, Team: 2, IsAlive: true}, {Tick: 40, SteamID: 2, Team: 3, IsAlive: true}},
+		DamageEvents: []parser.DamageEvent{{Tick: 15, AttackerSteamID: 1, VictimSteamID: 2, AttackerTeam: 3, VictimTeam: 2, Weapon: "AK", HealthBefore: &hp, HealthAfter: 80, DamageHealthTaken: 20}},
+	}
+	valid, frames, err := project(r)
+	var m report
+	if err != nil || json.Unmarshal(valid, &m) != nil || m.Weapons == nil || m.Weapons.Damage[1] == nil || m.Weapons.Damage[1].Total != 20 {
+		t.Fatal("missing enemy HP evidence")
+	}
+	r.Players[0].Board.Damage++
+	partial, other, err := project(r)
+	if err != nil || !bytes.Equal(valid, partial) || !bytes.Equal(frames, other) {
+		t.Fatal("projection changed, re-evaluate side ADR coverage")
+	}
+}
