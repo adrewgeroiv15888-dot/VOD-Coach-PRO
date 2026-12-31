@@ -1,3 +1,4 @@
+import {mountHistory} from './history.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountEpisodes} from './episodes.mjs';
 import {mountTactics} from './tactics.mjs';
@@ -115,6 +116,7 @@ el('pack').onchange=async e=>{
     if(request===controller){request=null;el('removePack').hidden=!pack}
   }
 };
+const updateHistory=mountHistory(el,who);
 let updateOverview;
 function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
@@ -137,7 +139,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const tactics=mountTactics(data,model,meta,who,rounds,jump2D);
   const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump2D);
   const compare=mountComparison(data,model,meta,who);
-  updateOverview=()=>{summary();player();weapons();utility();episodes(tactics());compare()};
+  updateOverview=()=>{summary();player();weapons();utility();episodes(tactics());compare();updateHistory(data,model)};
   el('report').hidden=false;rounds.onchange();
 }
 rounds.onchange=()=>openRound();

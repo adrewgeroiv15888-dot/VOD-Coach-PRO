@@ -130,3 +130,11 @@ main{padding:0 2vw}
 #compareRows th{width:38%;text-align:left;white-space:normal}
 #compareRows td{text-align:center;width:auto;font-weight:700;background:#171c23}
 #compareRows td:nth-child(2){color:#ffaa55;background:#28201d}
+#matchHistory{margin:8px 0;background:#11151a;border:1px solid #2a3340;border-radius:10px;padding:9px 14px}
+#matchHistory summary{cursor:pointer;color:#ffaa55;font-weight:700}
+#matchHistory small,#historyList b{display:block;margin:5px 0}
+#matchHistory button{margin:5px 0;padding:7px 10px;font-size:13px}
+#historyLocal,#historyList button{background:#303845;color:#fff}
+#historyList{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr));max-height:300px;overflow:auto}
+#historyList>div{padding:8px 12px;background:#171c23;border-radius:8px;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#historyList b{color:#ffaa55}

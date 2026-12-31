@@ -7,6 +7,13 @@
 <button id="start" disabled>Разобрать</button><button id="stop" disabled>Отменить</button>
 <progress id="progress" max="100" value="0" hidden></progress></header>
 <main><p id="status" role="status">Выберите локальный файл .dem, .dem.zst или .zq2. Он останется в браузере.</p>
+<details id="matchHistory">
+<summary>История матчей · <span id="historyMode"></span></summary>
+<small>Добавляется только сводка выбранного игрока текущего отчёта без имени и файла. Счёт по стартовым сторонам CT : T, ADR до исхода. Для повтора заново выберите DEM.</small>
+<div><button id="historyAdd" disabled></button> <button id="historyLocal" hidden></button></div>
+<p id="historyStatus" role="status"></p>
+<div id="historyList"></div>
+</details>
 <div id="report" hidden>
 <div class="overview">
 <div><small>MATCH OVERVIEW</small><h2 id="score"></h2><small>Счёт по стартовым сторонам CT : T</small></div>
