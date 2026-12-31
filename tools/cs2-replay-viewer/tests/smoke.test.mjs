@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { MeshBasicMaterial, ShaderChunk, ShaderLib, Texture } from 'three';
+import { smokeSurface, softenSmoke } from '../src/lib/renderer/smoke-surface.ts';
 import { isSmokeEffect, smokeActive } from '../src/lib/replay/smoke.ts';
 
 test('cloud is separate from projectile, seek is reversible and reset clears old smoke', () => {
@@ -32,4 +34,35 @@ test('radar interpolates camera yaw and floor without borrowing future HP or cro
   for(const patch of [{team:2},{tick:150},{isAlive:false},{x:2000}])
     assert.equal(radarFrameAt([a,{...b,...patch}],104,100,200),a);
   assert.equal(at(99),null);
+});
+
+test('cloud texture is repeatable, continuous across the UV seam and converges at the poles', () => {
+  const n = 256, pixels = smokeSurface(n);
+  assert.deepEqual(pixels, smokeSurface(n));
+  const pixel = (x, y) => pixels.subarray((y * n + x) * 4, (y * n + x + 1) * 4);
+  for (let i = 0; i < n; i++) {
+    assert.deepEqual(pixel(0, i), pixel(n-1, i));
+    assert.deepEqual(pixel(i, 0), pixel(0, 0));
+    assert.deepEqual(pixel(i, n-1), pixel(0, n-1));
+  }
+  const equator = Array.from({length:n}, (_, i) => pixel(i, n/2)[1]);
+  assert.ok(Math.max(...equator) - Math.min(...equator) > 40);
+});
+
+test('smoke patches the installed basic shader without changing projection, depth or shared materials', () => {
+  const base = new MeshBasicMaterial({map:new Texture(), transparent:true, opacity:.455, depthWrite:false});
+  const smoke = base.clone();
+  softenSmoke(smoke);
+  assert.notEqual(smoke.customProgramCacheKey(), base.customProgramCacheKey());
+  assert.equal(smoke.opacity, base.opacity);
+  assert.equal(smoke.map, base.map);
+  assert.equal(smoke.depthWrite, false);
+  const shader = {...ShaderLib.basic};
+  smoke.onBeforeCompile(shader);
+  assert.match(ShaderChunk.project_vertex, /vec4 mvPosition/);
+  assert.match(ShaderChunk.map_fragment, /vec4 sampledDiffuseColor/);
+  assert.match(shader.vertexShader, /#include <project_vertex>[\s\S]*smokeView = -mvPosition.xyz/);
+  assert.match(shader.fragmentShader, /#include <map_fragment>[\s\S]*diffuseColor.a \*= smoothstep/);
+  assert.match(shader.fragmentShader, /#include <logdepthbuf_fragment>/);
+  assert.doesNotMatch(ShaderLib.basic.fragmentShader, /smokeView/);
 });

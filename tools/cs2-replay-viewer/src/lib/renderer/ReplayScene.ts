@@ -1,5 +1,6 @@
 import {FrameProfile, renderRatio, type Quality} from './profile';
 import { isSmokeEffect, smokeActive, smokeEnvelope } from '$lib/replay/smoke';
+import { smokeSurface, softenSmoke } from './smoke-surface';
 import { probeSegment } from './segment';
 import { actionAge, eyeAt, scopeZoom } from './pov-time';
 import { ViewModel } from './viewmodel';
@@ -2057,24 +2058,9 @@ export class ReplayScene {
     if (!context) throw new Error('Canvas 2D context is unavailable for replay effects');
     context.clearRect(0, 0, 256, 256);
     if (kind === 'smoke') {
-      // Spherical UVs wrap. Leave no transparent seam through the cloud.
-      context.fillStyle = '#90969d';
-      context.fillRect(0,0,256,256);
-      for (let index = 0; index < 22; index++) {
-        const angle = index * 2.399963;
-        const radius = 18 + (index % 5) * 19;
-        const x = 128 + Math.cos(angle) * radius;
-        const y = 128 + Math.sin(angle) * radius * 0.82;
-        const blob = 28 + (index % 4) * 10;
-        const gradient = context.createRadialGradient(x, y, 2, x, y, blob);
-        gradient.addColorStop(0, 'rgba(238,242,245,0.42)');
-        gradient.addColorStop(0.48, 'rgba(184,192,201,0.22)');
-        gradient.addColorStop(1, 'rgba(120,130,142,0)');
-        context.fillStyle = gradient;
-        context.beginPath();
-        context.arc(x, y, blob, 0, Math.PI * 2);
-        context.fill();
-      }
+      const image = context.createImageData(canvas.width, canvas.height);
+      image.data.set(smokeSurface(canvas.width));
+      context.putImageData(image, 0, 0);
     } else if (kind === 'fire') {
       const glow = context.createRadialGradient(128, 128, 8, 128, 128, 124);
       glow.addColorStop(0, 'rgba(255,244,190,0.98)');
@@ -2132,6 +2118,7 @@ export class ReplayScene {
     const effect = new Mesh(geometry, material);
     if (!isSmoke) effect.rotation.x = -Math.PI / 2;
     if (isSmoke) {
+      softenSmoke(material);
       // Same observed centre and envelope, with a denser core. No LOS inference.
       const core = new Mesh(new SphereGeometry(radius * .78, 20, 14), material);
       core.rotation.y = Math.PI;

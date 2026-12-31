@@ -20,6 +20,8 @@ def test_grenade_effects_are_present_even_when_trajectory_is_available():
     source = SCENE.read_text(encoding="utf-8")
     assert "const effect = this.createUtilityEffect(nade);" in source
     assert "utilityEffectTexture('smoke')" in source
+    assert "softenSmoke(material);" in source
+    assert "smokeSurface(canvas.width)" in source
     assert "utilityEffectTexture('fire')" in source
     assert "const cloud = smokeEnvelope(age);" in source
     assert "effect.material.opacity = cloud.opacity;" in source
