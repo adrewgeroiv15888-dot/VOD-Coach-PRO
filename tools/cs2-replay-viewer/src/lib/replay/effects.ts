@@ -89,15 +89,35 @@ export class EffectCache {
   samples = new Map<string,AudioBuffer>();
   private pending = Promise.resolve();
   private session?: AbortController;
+  private opening?: AbortSignal;
+  private mapKey?: string;
+  private readonly encoded = new Map<string,number>();
+
+  private readonly reset = () => this.clear();
 
   clear() {
     this.session?.abort();
+    this.opening?.removeEventListener('abort',this.reset);
+    this.opening = undefined;
+    this.mapKey = undefined;
     this.samples.clear();
+    this.encoded.clear();
   }
 
   load(keys:string[], read:(keys:string[], signal:AbortSignal)=>Promise<Batch>,
-       decode:(data:ArrayBuffer)=>Promise<AudioBuffer>, report:(message:string)=>void) {
-    this.clear();
+       decode:(data:ArrayBuffer)=>Promise<AudioBuffer>, report:(message:string)=>void,
+       opening?:AbortSignal, mapKey?:string) {
+    // A local server has one profile. The server validates map_key against
+    // the installation, shared VPKs and exporter on every cache read.
+    if (opening?.aborted) return Promise.resolve();
+    const pinned = opening && mapKey && /^v4-[a-f0-9]{20}(-r[1-4])?$/.test(mapKey);
+    if (pinned && this.opening===opening && this.mapKey===mapKey) this.session?.abort();
+    else {
+      this.clear();
+      this.opening = opening;
+      this.mapKey = pinned ? mapKey : undefined;
+      opening?.addEventListener('abort',this.reset,{once:true});
+    }
     const session = this.session = new AbortController();
     const {signal} = session;
     const unique = [...new Set(keys.filter(k=>/^[a-z0-9]{1,48}$/.test(k)))];
@@ -105,8 +125,22 @@ export class EffectCache {
     this.pending = this.pending.then(async()=>{
       if (signal.aborted) return;
       const batch = wanted.length ? await read(wanted,signal) : {};
+      if (signal.aborted) return;
       const counts = {missing:0,unsupported:0,corrupt:0,limit:unique.length-wanted.length};
-      let remaining = 12<<20, decoded = 48<<20;
+      // Limit both the response and the union of old and new samples. Only
+      // replace a working buffer after the corresponding decode succeeds.
+      let remaining = 12<<20, encoded = 0, decoded = 0, kept = 0;
+      const size = (buffer?:AudioBuffer) => buffer ? buffer.length*buffer.numberOfChannels*4 : 0;
+      for (const [key,buffer] of this.samples) {
+        if (!wanted.includes(key)) {
+          this.samples.delete(key);
+          this.encoded.delete(key);
+        } else {
+          encoded += this.encoded.get(key)!;
+          decoded += size(buffer);
+          kept++;
+        }
+      }
       for (const key of wanted) {
         if (signal.aborted) return;
         const item = batch[key];
@@ -114,19 +148,29 @@ export class EffectCache {
         if (!item || typeof item==='string') { counts.corrupt++; continue; }
         try {
           if (item.pcm.length > 4*Math.ceil(Math.min(remaining,4<<20)/3)) { counts.limit++; continue; }
-          const bytes = Uint8Array.from(atob(item.pcm), c=>c.charCodeAt(0));
-          if (bytes.length > Math.min(remaining,4<<20)) { counts.limit++; continue; }
-          remaining -= bytes.length;
+          const raw = atob(item.pcm);
+          // decodeAudioData detaches its ArrayBuffer. Account for the WAV first.
+          const length = raw.length;
+          if (length > Math.min(remaining,4<<20)) { counts.limit++; continue; }
+          remaining -= length;
+          const nextEncoded = encoded - (this.encoded.get(key) ?? 0) + length;
+          if (nextEncoded > (12<<20)) { counts.limit++; continue; }
+          const bytes = new Uint8Array(length);
+          for (let i=0; i<length; i++) bytes[i] = raw.charCodeAt(i);
           const buffer = await decode(bytes.buffer);
           if (signal.aborted) return;
-          const size = buffer.length*buffer.numberOfChannels*4;
-          if (size>decoded) { counts.limit++; continue; }
-          decoded -= size;
+          const old = this.samples.get(key);
+          const nextDecoded = decoded - size(old) + size(buffer);
+          if (nextDecoded > (48<<20)) { counts.limit++; continue; }
+          if (old) kept--;
+          encoded = nextEncoded;
+          decoded = nextDecoded;
+          this.encoded.set(key,length);
           this.samples.set(key,buffer);
         } catch { counts.corrupt++; }
       }
-      if (!signal.aborted) report(`Кэш WAV: ${this.samples.size} · отсутствуют: ${counts.missing} · не поддерживаются: ${counts.unsupported} · повреждены: ${counts.corrupt} · сверх лимита: ${counts.limit}`);
-    }).catch(()=>{ if (!signal.aborted) report('Не удалось проверить кэш WAV. Проверьте путь и версию CS2.'); });
+      if (!signal.aborted) report(`Кэш WAV: ${this.samples.size} · отсутствуют: ${counts.missing} · не поддерживаются: ${counts.unsupported} · повреждены: ${counts.corrupt} · сверх лимита: ${counts.limit} · сохранено прежних: ${kept}`);
+    }).catch(()=>{ if (!signal.aborted) report('Не удалось проверить кэш WAV. Сохранено прежних: '+this.samples.size+'. Проверьте путь и версию CS2.'); });
     return this.pending;
   }
 }

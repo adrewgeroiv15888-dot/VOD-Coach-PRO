@@ -46,7 +46,8 @@ const quickGuns=new Map([
 const povLabels=new Map([...quickGuns, ['glock-18','Glock-18'], ['usp-s','USP-S']]);
 const sounds=new Set('step hegrenade flashbang m4a1 m4a1s m4a4 usps usp ak47 awp glock galilar deagle mp9 mac10 aug famas ssg08 p250 tec9 mp7 scar20 mag7 xm1014 negev fiveseven elite'.split(' '));
 
-export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void) {
+export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void,
+    revision?:(identity:string|null)=>void) {
   const list=doc.getElementById('plan-list')!;
   const summary=doc.getElementById('plan-summary')!;
   const coverage=doc.getElementById('plan-coverage')!;
@@ -130,6 +131,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
       const plan=await post<Plan>('/api/3d-viewer/asset-plan',{...body,weapons,effects:[...effects.keys()]},signal);
       if(signal.aborted||id!==generation)return;
       identity=plan.identity;
+      revision?.(identity);
       check=identity?'ревизия найдена':plan.detail?.includes('pak01_dir')?'нет pak01':
         plan.detail?.includes('изменилась')?'смена ревизии':'нет доступа к CS2';
       for(const item of plan.items){
@@ -176,7 +178,7 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void)
       throw Error(automatic?'План превышает 96 позиций':'Выберите от 1 до 6 позиций');
     const fatal=(error:unknown)=>{
       const code=(error as {status?:number})?.status;
-      if(code===409)identity=null;
+      if(code===409){identity=null;revision?.(null)}
       return (error as {limited?:boolean})?.limited||code===409||code===413||code===507||!!code&&code>=500||
         error instanceof TypeError||error instanceof DOMException;
     };

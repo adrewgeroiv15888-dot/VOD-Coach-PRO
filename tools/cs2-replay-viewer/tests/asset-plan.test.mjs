@@ -18,7 +18,7 @@ function element(){
   return {children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]}};
 }
 function setup(exportOne){
-  const nodes={}, calls=[], retry=[], actions=new AssetActions();
+  const nodes={}, calls=[], retry=[], revisions=[], actions=new AssetActions();
   const doc={createElement:element,getElementById:id=>nodes[id]??=element()};
   const panel=assetPanel(doc,async(url,body)=>{
     if(url.endsWith('/asset-plan'))return {identity:'v4-A',items:body.weapons.map(key=>({
@@ -26,12 +26,12 @@ function setup(exportOne){
       status:key==='cached'?'ready':key==='partial'?'partial':'missing',selectable:key!=='cached'}))};
     calls.push(body);
     return exportOne(body);
-  },w=>retry.push(w));
+  },w=>retry.push(w),id=>revisions.push(id));
   const refresh=keys=>panel.refresh({},keys,new Map(),actions.signal);
   const run=()=>panel.run({},actions.signal);
   const check=i=>nodes['plan-list'].children[i].children[0];
   const select=i=>{check(i).checked=true;check(i).onchange()};
-  return {nodes,actions,refresh,run,check,select,calls,retry,panel};
+  return {nodes,actions,refresh,run,check,select,calls,retry,panel,revisions};
 }
 const success=body=>({kind:body.weapon==='step'?'effect':'pov',key:body.weapon,status:'ready',selectable:false,detail:''});
 
@@ -79,6 +79,7 @@ test('stop waits for current export, then a changed identity blocks remaining it
   assert.deepEqual(ui.retry,['a']);
   await ui.run();
   assert.equal(ui.calls.length,2);
+  assert.deepEqual(ui.revisions,['v4-A',null]);
   assert.equal(ui.nodes['plan-start'].disabled,true);
 });
 

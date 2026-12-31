@@ -126,3 +126,90 @@ test('PB display labels and raw item names keep separate shot event keys',()=>{
     'Glock-18':'glock','Galil AR':'galilar',
   }))assert.equal(effectKey(name),key);
 });
+
+const pin='v4-'+ '1'.repeat(20);
+const pcm={pcm:'AA=='};
+const sample=id=>({id,length:10,numberOfChannels:1});
+
+test('same opening keeps verified samples until each successful replacement, including interrupted reads',async()=>{
+  const c=new EffectCache(), {signal}=new AbortController(), reports=[];
+  const load=(read,decode)=>c.load(['glock','usps','step'],read,decode,m=>reports.push(m),signal,pin);
+  await load(async()=>({glock:pcm,step:pcm}),async()=>sample('old'));
+  const old=c.samples.get('glock');
+  const pending=Promise.withResolvers(), started=Promise.withResolvers();
+  const slow=load(async()=>({glock:pcm}),()=>{started.resolve();return pending.promise});
+  await started.promise;
+  assert.equal(c.samples.get('glock'),old);
+  const next=load(async()=>({usps:pcm,step:'limit'}),async()=>sample('new'));
+  pending.resolve(sample('stale'));
+  await Promise.all([slow,next]);
+  assert.equal(reports.length,2);
+  assert.match(reports.at(-1),/сохранено прежних: 2/);
+  assert.equal(c.samples.get('glock'),old);
+  assert.equal(c.samples.get('usps').id,'new');
+  assert.equal(c.samples.get('step').id,'old');
+  await load(async()=>{throw Error('timeout')},assert.fail);
+  assert.equal(c.samples.size,3);
+  await load(async()=>({glock:pcm,usps:pcm,step:pcm}),async()=>sample('updated'));
+  assert.deepEqual([...c.samples.values()].map(v=>v.id),Array(3).fill('updated'));
+});
+
+test('opening A → B → A, unpinned refresh and map revision cannot inherit or revive an old decode',async()=>{
+  const c=new EffectCache(), a=new AbortController(), b=new AbortController(), again=new AbortController();
+  const reports=[], pending=Promise.withResolvers(), started=Promise.withResolvers();
+  const load=(id,opening,map=pin,decode=async()=>sample(id))=>c.load(['step'],async()=>({step:pcm}),
+    decode,()=>reports.push(id),opening.signal,map);
+  await load('A',a);
+  const slow=load('stale',a,pin,()=>{started.resolve();return pending.promise});
+  await started.promise;
+  const second=load('B',b);
+  assert.equal(c.samples.size,0);
+  pending.resolve(sample('stale'));
+  await Promise.all([slow,second]);
+  assert.equal(c.samples.get('step').id,'B');
+  const third=load('A2',again);
+  assert.equal(c.samples.size,0);
+  await third;
+  a.abort();b.abort();
+  await load('old action',a);
+  assert.deepEqual(reports,['A','B','A2']);
+  assert.equal(c.samples.get('step').id,'A2');
+  const change=load('new revision',again,pin+'-r1');
+  assert.equal(c.samples.size,0);
+  await change;
+  again.abort();
+  assert.equal(c.samples.size,0);
+  for(const key of ['', 'unknown']){
+    const local=new AbortController();
+    await load('one',local,key);
+    const read=load('two',local,key);
+    assert.equal(c.samples.size,0);
+    await read;
+    local.abort();
+    assert.equal(c.samples.size,0);
+  }
+});
+
+test('retained and replacement WAVs share the same decoded and encoded budgets',async()=>{
+  const c=new EffectCache(), {signal}=new AbortController();
+  const keys=['glock','usps','step','awp'];
+  const load=(batch,decode)=>c.load(keys,async()=>batch,decode,()=>{},signal,pin);
+  const full=async()=>({length:2**21,numberOfChannels:2});
+  await load({glock:pcm,usps:pcm,step:pcm},full);
+  const old=c.samples.get('step');
+  await load({step:pcm,awp:pcm},full);
+  assert.notEqual(c.samples.get('step'),old);
+  assert.deepEqual([...c.samples.keys()],keys.slice(0,3));
+  c.clear();
+  const wav={pcm:Buffer.alloc(4<<20).toString('base64')};
+  await load({glock:wav,usps:wav,step:wav},async data=>{
+    structuredClone(data,{transfer:[data]}); // decodeAudioData detaches the input.
+    return sample('ok');
+  });
+  let calls=0;
+  await load({awp:pcm},async()=>{calls++;return sample('over')});
+  assert.equal(calls,0);
+  assert.deepEqual([...c.samples.keys()],keys.slice(0,3));
+  await load({glock:pcm,awp:pcm},async()=>sample('fits'));
+  assert.equal(c.samples.get('awp').id,'fits');
+});

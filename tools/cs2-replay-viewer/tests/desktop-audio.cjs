@@ -23,7 +23,7 @@ const scene=`
    modelState(){return {ct:this.loaded,t:this.loaded,fallback:0}}
    loadPlayerModels(){this.loaded=true;return this.modelState()}
    hudAt(){return {clock:{phase:'unknown',label:'',time:'—'}}}
-   agentCoverage(){return ''} diagnostics(){return ''}
+   mapLightingReport(){return ''} agentCoverage(){return ''} diagnostics(){return ''}
    setPlayerSelectHandler(){} setRendering(){} setTick(){} resetHudTimeline(){}
    setReplay(r){this.hudAt=hudTimeline(r.rounds,r.bombs,r.header.tickRate)}
    setAnalysisMode(){} setAnalysisOverlays(){} setSightSettings(){} setPlayerEquipmentSettings(){}
@@ -51,6 +51,9 @@ const hooks=`
  })];
  window.ready=()=>cachedEffects.samples.size===3;
  window.stopAll=pausePlayback;
+ window.refresh=restoreEffects;
+ window.checkPlan=()=>readPlan(actions.signal);
+ window.snapshot=()=>[...cachedEffects.samples.keys()];
 `;
 async function bundle(){
  const result=await esbuild.build({bundle:true,write:false,format:'iife',target:'es2022',
@@ -69,6 +72,7 @@ function fixture(){
    players:[{steamId:1n,name:'Test'},{steamId:2n,name:'Listener'}],rounds:[{roundNumber:1,startTick:1,freezetimeEndTick:2,endTick:100}],
    frames:[{steamId:1n,tick:1,weapon:'Glock-18',isAlive:true},{steamId:1n,tick:5,weapon:'USP-S',isAlive:true,onGround:true},
      {steamId:2n,tick:1,y:900,isAlive:true}],
+   nades:[{nadeType:'hegrenade',detonationTick:10,effectRadius:240}],
    // The jump supersedes the last grounded sample, even if the step arrives first in the PB.
    noises:['shooting','shooting','footstep','running','footstep','jump']
      .map((noiseType,i)=>({noiseType,tick:[2,6,7,8,9,8][i],steamId:1n}))
@@ -78,9 +82,10 @@ async function test(browser,js,width,height){
  const page=await browser.newPage({viewport:{width,height},offline:true});
  const host='http://127.0.0.1:9175',id='0123456789abcdef',calls=[],unexpected=[];
  const identity='v4-'+'1'.repeat(20),map_key='v4-'+'2'.repeat(20);
- const items=['glock-18','usp-s','glock','usps','step'].map((key,i)=>({
+ const items=['glock-18','usp-s','glock','usps','step','hegrenade'].map((key,i)=>({
    kind:i<2?'pov':'effect',names:[key],key,status:'missing',selectable:true}));
- let keys;
+ let keys,reads=0,revision=identity;
+ const resume=Promise.withResolvers();
  page.on('pageerror',e=>{console.error(e);unexpected.push(e.message)});
  await page.route('**/*',async route=>{
    const req=route.request(),path=req.url().slice(host.length);
@@ -98,9 +103,9 @@ async function test(browser,js,width,height){
      return route.fulfill({json:{models:{ct:'ct',t:'t'},warnings:[]}});
    }
    if(path==='/api/3d-viewer/asset-plan'){
-     assert.deepEqual(data.effects,['glock','usps','step']);
+     assert.deepEqual(data.effects,['glock','usps','step','hegrenade']);
      assert.deepEqual(data.weapons,['Glock-18','USP-S']);
-     return route.fulfill({json:{identity,items,auto_ready:true}});
+     return route.fulfill({json:{identity:revision,items,auto_ready:true}});
    }
    if(['/api/3d-viewer/effect','/api/3d-viewer/viewmodel'].includes(path)&&data.extract){
      assert.equal(data.identity,identity);assert.equal(data.map_key,map_key);calls.push(data.weapon);
@@ -108,20 +113,29 @@ async function test(browser,js,width,height){
    }
    if(path==='/api/3d-viewer/effects/cache'){
      keys=data.keys;
-     return route.fulfill({json:{glock:pcm(8192),usps:pcm(4096),step:pcm(16384)}});
+     assert.equal(data.map_key,map_key);
+     reads++;
+     if(reads===2){
+       await resume.promise;
+       // Only one new WAV. One old key omitted, one malformed and one over budget.
+       return route.fulfill({json:{glock:{pcm:'AA=='},usps:'limit',hegrenade:pcm(4096)}});
+     }
+     if(reads===3 || reads===5)return route.fulfill({status:reads===3?503:409,json:{}});
+
+     return route.fulfill({json:{glock:pcm(8192),usps:pcm(4096),step:pcm(16384),hegrenade:'missing'}});
    }
    unexpected.push(path);return route.abort();
  });
  await page.goto(host);
  const p=page.frames()[1];
- await p.waitForFunction(()=>document.querySelector('#prepare-progress').textContent.includes('5/5'),null,{timeout:6000})
+ await p.waitForFunction(()=>document.querySelector('#prepare-progress').textContent.includes('6/6'),null,{timeout:6000})
    .catch(async e=>{console.error(calls,await p.locator('body').innerText().then(s=>s.slice(0,650)));throw e});
  assert.deepEqual(calls,['agents',...items.map(i=>i.key)]);
  assert.equal(keys,undefined);
  await p.locator('#tick').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'))});
  await p.getByRole('button',{name:'Звук: выкл'}).click({timeout:3000});
  await p.waitForFunction(()=>window.ready(),null,{timeout:3000});
- assert.deepEqual(keys,['glock','usps','step']);
+ assert.deepEqual(keys,['glock','usps','step','hegrenade']);
  const drive=(t,player)=>p.evaluate(([t,id])=>window.drive(t,id),[t,player]);
  const slide=(title,v)=>p.locator('input[title="'+title+'"]').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input'))},v);
  const effects=v=>slide('Громкость игровых эффектов',v);
@@ -149,12 +163,48 @@ async function test(browser,js,width,height){
  await p.locator('#speed').selectOption('4');await expect(4,1,0,.25*.22/4);
  await p.locator('#tick').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'))});
  await expect(4,0,0);
+ // Re-run the actual full preparation handler. Keep the second WAV response
+ // pending while playing. A missed detonation must never play retroactively.
+ const initialCalls=calls.length;
+ const waiting=page.waitForRequest(host+'/api/3d-viewer/effects/cache',{timeout:12000});
+ await p.evaluate(()=>{window.preparation=document.getElementById('plan-auto').onclick()});
+ await waiting;
+ await effects(100);
+ await drive(2);await expect(5,1,glock);
+ await p.evaluate(()=>window.stopAll());await drive(6);await expect(6,1,glock/2);
+ await p.evaluate(()=>window.stopAll());await drive(7);await expect(7,1,.5*.08/Math.sqrt(2));
+ await p.evaluate(()=>window.stopAll());await drive(10);await expect(7,0,0);
+ resume.resolve();
+ await p.evaluate(()=>window.preparation);
+ assert.deepEqual(await p.evaluate(()=>window.snapshot()),['glock','usps','step','hegrenade']);
+ await drive(10);await expect(7,0,0);
+ await drive(9);await drive(10);await expect(8,1,.125*.08/Math.sqrt(2));
+ await drive(1);await expect(8,0,0);
+ await p.evaluate(()=>window.refresh()); // transient read error
+ await drive(2);await expect(9,1,glock);
+ await p.evaluate(()=>window.stopAll());await drive(6);await expect(10,1,glock/2);
+ await p.evaluate(()=>window.stopAll());await drive(7);await expect(11,1,.5*.08/Math.sqrt(2));
+ revision='v4-'+'3'.repeat(20);
+ await p.evaluate(()=>window.checkPlan());
+ assert.deepEqual(await p.evaluate(()=>window.snapshot()),[]);
+ await expect(11,0,0);
+ await p.evaluate(()=>window.refresh());
+ await drive(1);await drive(2);await expect(12,1,glock);
+ await p.evaluate(()=>window.refresh()); // installation conflict
+ assert.deepEqual(await p.evaluate(()=>window.snapshot()),[]);
+ await expect(12,0,0);
+ await drive(1);await drive(2);await expect(12,0,0);
+ assert.equal(reads,5);
+ assert.deepEqual(calls.slice(initialCalls),['agents',...items.map(i=>i.key)]);
+ revision=identity;
+ const beforeReopen=calls.length;
  // Recreate the desktop frame with a still-cold inventory. No automatic retry.
  await page.evaluate(()=>{document.getElementById('viewerFrame').src='/3d-viewer/?session=1&demo=test&again=1'});
  await p.waitForURL('**/*again=1');
  await p.waitForFunction(()=>!document.getElementById('prepare-inline').disabled &&
-    document.getElementById('prepare-detail').textContent.includes('POV и WAV · 5'),null,{timeout:6000});
- assert.deepEqual(calls,['agents',...items.map(i=>i.key)]);
+    document.getElementById('prepare-detail').textContent.includes('POV и WAV · 6'),null,{timeout:6000});
+ assert.equal(calls.length,beforeReopen);
+ assert.equal(reads,5);
  assert.deepEqual(unexpected,[]);
  await page.close();
 }

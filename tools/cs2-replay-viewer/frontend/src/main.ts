@@ -395,9 +395,23 @@ function muteEffects() {
   soundButton.textContent = 'Звук: выкл';
   soundButton.title = loadSounds.title;
 }
+// The plan may discover a revision change before the next WAV request.
+let effectRevision:string|null=null;
+function effectInventory(identity:string|null) {
+  if (!identity || (effectRevision && effectRevision!==identity)) {
+    if (cachedEffects.samples.size) stopSounds();
+    cachedEffects.clear();
+    if (audioEnabled) {
+      wavRead='ревизия не подтверждена';
+      showAssets();
+    }
+  }
+  effectRevision=identity;
+}
 function restoreEffects(first?:string) {
   assetChoices();
   const keys = Array.from(effectChoice.options, o=>o.value);
+  keys.unshift(...['glock','usps','usp','step'].filter(key=>keys.includes(key)));
   if (first && keys.includes(first)) keys.unshift(first);
   const body = assetBody();
   wavRead='загрузка';
@@ -407,7 +421,13 @@ function restoreEffects(first?:string) {
       headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,keys}),
       signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
     if (!response.ok) {
-      if(!signal.aborted)wavRead='HTTP '+response.status;
+      if(!signal.aborted) {
+        if ([400,404,409,422].includes(response.status)) {
+          effectInventory(null);
+          soundButton.title=status.textContent='Кэш WAV недоступен. Проверьте путь и версию CS2.';
+        }
+        wavRead='HTTP '+response.status;
+      }
       throw Error();
     }
     return response.json();
@@ -416,7 +436,7 @@ function restoreEffects(first?:string) {
     soundButton.title = message+' · Новые эффекты доступны через подготовку CS2.';
     status.textContent = soundButton.title;
     showAssets();
-  });
+  },actions.signal,body.map_key);
 }
 soundButton.addEventListener('click', async () => {
   if (audioEnabled) { muteEffects(); return; }
@@ -579,6 +599,7 @@ async function loadReplay(demoPath: string, matchId = '') {
   planCheck=undefined;
   assetPath = undefined;
   assetMapKey = undefined;
+  effectRevision = null;
   indexedReplay = null;
   $<HTMLButtonElement>('share-copy').disabled=true;
   $('share-note').textContent='Локальный файл .zqr без имён, SteamID, карты и голосов. Движения и счёт могут раскрыть матч. Передавайте только с разрешения.';
@@ -1058,7 +1079,7 @@ localAction('asset-sound','Проверка и распаковка эффект
 });
 
 const graphics = $('graphics-panel') as HTMLDialogElement;
-const plan = assetPanel(document,postJson,w=>scene.viewModel.retry(w));
+const plan = assetPanel(document,postJson,w=>scene.viewModel.retry(w),effectInventory);
 let planCheck:Promise<void>|undefined;
 function refreshPlan(){
   if(!replay||controls.disabled||planCheck)return;
