@@ -3,9 +3,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src blob: data:; connect-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Aqviro · Локальный разбор DEM</title>
 <link rel="stylesheet" href="review.css"><link rel="stylesheet" href="local.css">
-<header><img class="brand" alt="Aqviro" src="Aqviro-logo.png"><strong>LOCAL REPLAY</strong> <input aria-label="Выбрать DEM или ZQ2" type="file" id="file" accept=".dem,.dem.zst,.zq2">
+<header><img class="brand" alt="Aqviro" src="Aqviro-logo.png"><strong>LOCAL REPLAY</strong> <input aria-label="Выбрать DEM, DEM.ZST или ZQ2" type="file" id="file" accept=".dem,.dem.zst,.zq2">
 <button id="start" disabled>Разобрать</button><button id="stop" disabled>Отменить</button>
-<progress id="progress" max="100" value="0" hidden></progress></header>
+<progress aria-label="Прогресс импорта" id="progress" max="100" value="0" hidden></progress></header>
 <main><p id="status" role="status">Выберите локальный файл .dem, .dem.zst или .zq2. Он останется в браузере.</p>
 <details id="matchHistory">
 <summary>История матчей · <span id="historyMode"></span></summary>

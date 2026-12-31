@@ -36,33 +36,45 @@ let job,animation,model,rate,current,samples;
 function pause(){
   cancelAnimationFrame(animation);animation=0;play.textContent='Пуск';
 }
-function finish(task,message){
+const statusLine=el('status'),initialHint=statusLine.textContent;
+function importStatus(message){
+  statusLine.textContent=message+(el('report').hidden?'':' Показан предыдущий отчёт.');
+}
+function finish(task,message,success=false){
   if(task!==job)return;
   task.worker.terminate();clearTimeout(task.timer);job=null;
-  start.disabled=!file.files.length;stop.disabled=true;progress.hidden=true;
-  el('status').textContent=message;
+  start.disabled=!file.files.length;
+  if(document.activeElement===stop)(start.disabled?file:start).focus();
+  stop.disabled=true;progress.hidden=true;
+  if(success)statusLine.textContent=message;
+  else importStatus(message);
 }
 stop.onclick=()=>{if(job)finish(job,errors.cancel)};
 file.onchange=()=>{
-  stop.onclick();pause();start.textContent=isCopy()?"Открыть ZQ2":"Разобрать";start.disabled=!file.files.length;
-  el('status').textContent=el('report').hidden?'Выберите «Разобрать».':'Отображается прежний отчёт до успешного разбора.';
+  stop.onclick();pause();
+  start.textContent=isCopy()?"Открыть ZQ2":"Разобрать";
+  if(!file.files.length&&document.activeElement===start)file.focus();
+  start.disabled=!file.files.length;
+  importStatus(start.disabled?initialHint:'Нажмите «'+start.textContent+'».');
 };
 start.onclick=()=>{
   if(job||!file.files.length)return;
   pause();
   let worker;
-  try{worker=new Worker('./worker.js')}catch{el('status').textContent=errors.runtime;return}
+  try{worker=new Worker('./worker.js')}catch{importStatus(errors.runtime);return}
   const task=job={worker};
   task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
-  start.disabled=true;stop.disabled=false;progress.hidden=false;progress.value=0;
-  el('status').textContent=isCopy()?'Проверка ZQ2…':'Запуск локального парсера…';
+  stop.disabled=false;
+  if(document.activeElement===start)stop.focus();
+  start.disabled=true;progress.hidden=false;progress.value=0;
+  importStatus(isCopy()?'Проверка ZQ2…':'Запуск локального парсера…');
   worker.onerror=()=>finish(task,errors.parse);
   worker.onmessage=({data})=>{
     if(task!==job)return;
-    if(data.packing){el('status').textContent='Локальная упаковка и проверка окон v2…';return}
+    if(data.packing){importStatus('Локальная упаковка и проверка окон v2…');return}
     if(data.percent!=null){
       progress.value=data.percent;
-      el('status').textContent=isCopy()?'Проверка ZQ2 · '+data.percent+' %':'Прочитано '+data.percent+' % · разбор на процессоре устройства';
+      importStatus(isCopy()?'Проверка ZQ2 · '+data.percent+' %':'Прочитано '+data.percent+' % · разбор на процессоре устройства');
       return;
     }
     if(data.code)return finish(task,errors[data.code]||errors.parse);
@@ -76,7 +88,7 @@ start.onclick=()=>{
         ' v2 · '+archive.parts+' пакетов · '+archive.kills+' убийств · событий C4 '+archive.bombs+
         ' · индекс '+archive.index+' Б · SHA-256 файла '+archive.sha+' · SHA-256 индекса '+archive.root:
         'Экспорт v2 недоступен. Не удалось подтвердить схему, состав или лимиты. Доступен локальный отчёт Go.';
-      finish(task,'Готово · '+data.frames.byteLength/20+' записей позиций · '+Math.round((performance.now()-since)/1000)+' с');
+      finish(task,'Готово · '+data.frames.byteLength/20+' записей позиций · '+Math.round((performance.now()-since)/1000)+' с',true);
     }catch{finish(task,errors.incomplete)}
   };
   const since=performance.now();
