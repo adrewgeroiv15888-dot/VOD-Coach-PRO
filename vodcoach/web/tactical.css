@@ -1693,3 +1693,21 @@
 @media(max-width:1050px){
  #ti #page-coach .card:has(#coachBtn)>.row,#ti .aq-library,#ti #trainingFocus>.ti-grid {grid-template-columns:minmax(0,1fr)}
 }
+
+#ti [data-review-facts] {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#ti [data-review-facts] + [data-review-facts] {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+#ti [data-review-facts] .ti-row { gap: 6px; }
+#ti [data-review-facts] button { padding: 6px 9px; }
+#ti [data-review-facts] details { color: var(--muted); font-size: 12px; }
+#ti [data-review-facts] summary { cursor: pointer; }

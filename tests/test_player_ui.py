@@ -140,14 +140,43 @@ def test_score_audit_parser_estimate_uses_participation_without_post_or_extra_fl
 def test_player_symbol_weapon_displacement_and_trend_choices():
     assert 'data-trend="kd"' in HTML and 'data-trend="impact"' not in HTML
     assert 'class="profile-sight"' in JS
-    run(section("function awpMovement", "function utility") + r"""
-const analysis={match_id:"a",observations:[{kind:"awp_shot",distance_xy:210,elapsed:2.12,round:3,tick:55}]};
-const esc=String,roundTimeLabel=()=>"00:10";
-const html=evidenceRows(["awp_shot"]);
-assert.match(html,/Раунд 3 · 00:10/);
-assert.match(html,/другой точке/);
-assert.match(html,/<details>.*210 ед.*<\/details>/);
-assert.match(html,/data-tick="55"/);
+    run(section("function reviewRound", "function reviewParagraphs") +
+        section("function awpMovement", "function utility") +
+        section("function episodeWindow", "function openReplayAtTick", HTML) + r"""
+const rd={round:1,start_tick:10,freeze_end_tick:30,end_tick:240,player_side:"CT",winner_side:"T",won:false,score:[0,1]};
+const shot={event:"weapon_fire",round:1,tick:55,fields:{steamid:"1",weapon:"awp"}};
+const obs={kind:"awp_shot",distance_xy:210,elapsed:2.12,round:1,tick:55,player:"1",samples:[52,188]};
+const analysis={match_id:"a",steamid:"1",players:{1:{}},tick_rate:64,rounds:[rd],observations:[obs],shot_events:[shot]};
+const selected="1",esc=String,note=String,roundTimeLabel=()=>"00:00";
+const p={steamid:"1",tick:52,x:0,y:0,is_alive:true,health:90,side:"CT"};
+const frames=[p,{...p,tick:188,x:210,health:60},{...p,steamid:"9",health:20}];
+const snapshotsByRound=new Map([[1,frames]]);
+const render=()=>evidenceRows(["awp_shot"]),html=render();
+assert.match(html,/Раунд 1 · 00:00 · тик 55/);
+assert.match(html,/90 HP .*52.*60 HP .*188/);
+assert.match(html,/2,125 с .*210 ед/);
+assert.match(html,/счёт после раунда 0:1/);
+assert.match(html,/data-focus="1" data-round="1" data-tick="55"/);
+assert.match(html,/10 → 55 → 240/);
+assert.match(awpMovement(obs),/другой точке/);
+analysis.timeline={status:"partial"};
+frames.push({...p,health:12});
+assert.match(render(),/Запись неполная/);
+assert.doesNotMatch(render(),/210 ед|90 HP|12 HP|20 HP/);
+frames.pop();
+rd.score=[1,0];
+assert.doesNotMatch(render(),/счёт после/);
+analysis.shot_events.push(shot);
+assert.doesNotMatch(render(),/data-proof|210 ед/);
+analysis.shot_events.pop();
+obs.player="9";
+assert.equal(render(),"");
+obs.player="1";
+shot.fields.steamid="9";
+assert.doesNotMatch(render(),/data-proof/);
+shot.fields.steamid="1";
+obs.tick=shot.tick=245;
+assert.doesNotMatch(render(),/data-proof/);
 assert.match(awpMovement({distance_xy:0,elapsed:2}),/округления/);
 assert.match(awpMovement({distance_xy:null,elapsed:2}),/Нет двух позиций/);
 """)

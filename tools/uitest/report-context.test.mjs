@@ -739,3 +739,63 @@ test('desktop scan and report retain substitutes, switch sides and reject stale 
   assert.match(tables[0].textContent,/Игрок без имени/);
   assert.deepEqual([...w.buildMatchTeamContext().sideAByRound.values()],['T','CT','T','CT']);
 });
+
+test('desktop review binds selected kills and separates exact event from clipped context',async t=>{
+  const {w,$,nav,click}=await coach(t);
+  const a=w.state().analysis;
+  a.tick_rate=64;
+  Object.assign(a.rounds[0],{freeze_end_tick:30,winner_side:'CT',won:true,score:[1,0]});
+  Object.assign(a.kills[0],{attacker_side:'CT',victim_side:'T',is_duel:true});
+  a.kills.push({...a.kills[0],victim:'7'});
+  const events=a.kills.map((k,index)=>({index,player:'1',round:1,tick:k.tick,action:'kill',source:'kills'}));
+  a.local_coach={reviews:[{round:1,events}],duel_indices:[0,1]};
+  nav('profile');
+  const sel='.review-copy [data-review-facts]';
+  assert.match($(sel).textContent,/тик 100/);
+  assert.match($(sel).textContent,/На том же тике · фраг \+ фраг/);
+  assert.match($(sel).textContent,/До — → после —/);
+  assert.equal($(sel+' [data-review-start]').dataset.tick,'10');
+  assert.equal($(sel+' [data-review-end]').dataset.tick,'420');
+  click(sel+' [data-proof="2D"]');await flush();
+  assert.equal($('#page-replay').hidden,false);
+  assert.equal(Number($('#tickSlider').value)*64+10,100);
+  nav('profile');click(sel+' [data-review-start]');await flush();
+  assert.equal(Number($('#tickSlider').value),0);
+  events[0].player='2';
+  nav('profile');assert.equal($(sel),null);
+  events[0].player='1';events[0].tick=101;
+  nav('profile');assert.equal($(sel),null);
+});
+
+test('tactical cards use their own interval and never upgrade a mismatched kill to a fact',async t=>{
+  const {w,$,nav}=await coach(t);
+  const a=w.state().analysis;
+  a.tick_rate=64;
+  a.tactical_episodes=[{round:1,player:'1',tick:100,start:55,end:203,kind:'contact',title:'Контакт',
+    evidence:{source:'kills',victim:'9',killer:'1'},context:{},participants:['1','9'],conclusion:'Видимость неизвестна'}];
+  nav('tactical');
+  const sel='#ti-evidence [data-review-facts]';
+  assert.match($(sel).textContent,/55 → 100 → 203/);
+  assert.match($(sel).textContent,/Итог раунда не подтверждён/);
+  assert.doesNotMatch($(sel).textContent,/Вывод|Видимость неизвестна/);
+  assert.equal($(sel+' [data-review-start]').dataset.tick,'55');
+  a.tactical_episodes[0].evidence.victim='7';
+  nav('profile');nav('tactical');
+  assert.equal($(sel),null);
+  assert.match($('#ti-evidence').textContent,/Недостаточно данных/);
+});
+
+test('flash review requires the selected thrower and exact recipient even on a shared tick',async t=>{
+  const {w,$,nav}=await coach(t);
+  const a=w.state().analysis;
+  a.tick_rate=64;
+  a.tactical_episodes=[{round:1,player:'1',tick:100,start:55,end:203,kind:'flash',title:'Флешка',
+    evidence:{thrower:'1',victim:'9',duration_s:1.25},participants:['1','9']}];
+  a.blind_events=[{round:1,tick:100,event:'player_blind',fields:{attacker_steamid:'1',victim_steamid:'2',duration:1.25}}];
+  nav('tactical');
+  assert.equal($('#ti-evidence [data-tactic]'),null);
+  a.blind_events.push({...a.blind_events[0],fields:{attacker_steamid:'1',victim_steamid:'9',duration:1.25}});
+  nav('profile');nav('tactical');
+  assert.ok($('#ti-evidence [data-tactic]'));
+  assert.match($('#ti-evidence').textContent,/Длительность эффекта · 1.25 с/);
+});
