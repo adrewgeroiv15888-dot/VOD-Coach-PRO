@@ -111,7 +111,11 @@ def load(cache_dir: Path, path: str) -> Match | None:
             raise ValueError("cache header mismatch")
         if data.get("damage_checksum") != _damage_checksum(data["match"]):
             raise ValueError("damage ledger mismatch")
-        return _decode(data["match"])
+        match = _decode(data["match"])
+        if (match.perf or {}).get("parser") == "demoinfocs-golang-v5":
+            from .go_parser import finalize_go_roster
+            finalize_go_roster(match, cached=True)
+        return match
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         log.warning("Кэш %s повреждён или устарел (%s) — удаляю", f.name, e)
         f.unlink(missing_ok=True)

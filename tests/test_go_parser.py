@@ -587,3 +587,59 @@ def test_buy_debit_keeps_freeze_and_separates_inventory_from_spending(tmp_path):
             match = _to_match(raw, tmp_path / "invalid.dem", "m")
             assert match.econ[number, "CT"].equipment_value == 200
             assert match.item_events[0]["tick"] == 120
+
+
+def test_inactive_controller_does_not_vote_or_displace_ot_substitute(tmp_path):
+    data = {"Header": {"MapName": "de_test", "TickRate": 64},
+            "Players": [{"SteamID": i, "Team": 2 if i <= 5 else 3, "Name": f"P{i}",
+                         "RoundsPlayed": 3 if i == 5 else 4} for i in range(1, 11)],
+            "PlayerFrames": [], "Rounds": []}
+    for n, switched in [(1, False), (13, True), (25, False), (28, True)]:
+        t = n * 500
+        data["Rounds"].append(dict(RoundNumber=n, StartTick=t, FreezetimeEndTick=t + 10,
+                                   EndTick=t + 200, WinnerTeam=2))
+        for i in range(1, 11):
+            # The fifth participant returns after the substitute's single live round.
+            sid = 11 if n == 25 and i == 5 else i
+            data["PlayerFrames"].append(dict(SteamID=sid, Tick=t + 20, IsAlive=True,
+                                             Team=2 if (i <= 5) != switched else 3))
+        data["PlayerFrames"].append(dict(SteamID=12, Tick=t + 20, IsAlive=False,
+                                         Team=3 if switched else 2))
+    demo = tmp_path / "roster.dem"
+    demo.write_bytes(b"fixture")
+    match = _to_match(data, demo, "mid")
+    assert {k for k, p in match.players.items() if p["match_team"] == "A"} == {"1", "2", "3", "4", "5", "11"}
+    assert {k for k, p in match.players.items() if p["match_team"] == "B"} == {"6", "7", "8", "9", "10"}
+    assert len(match.player_stats) == 10
+    assert any("Вне состава" in w for w in match.warnings)
+    for stream in (match.map_snapshots, match.micro_frames):
+        assert {s["steamid"] for s in stream} == match.players.keys()
+
+    # A pre-fix parsed cache must work without another native parse.
+    match.perf.update(parser="demoinfocs-golang-v5", rows={"players": 12})
+    match.players["12"] = dict(name="12", team="T", match_team="A")
+    match.micro_frames.append(dict(match.micro_frames[0], steamid="12", is_alive=False))
+    match.map_snapshots.append(dict(match.map_snapshots[0], steamid="12", is_alive=False, health=0))
+    folder = tmp_path / "cache"
+    cache.save(folder, str(demo), match)
+    restored = cache.load(folder, str(demo))
+    assert restored.player_stats == match.player_stats
+    assert restored.perf["rows"]["players"] == 11
+    assert restored.players == {k: v for k, v in match.players.items() if k != "12"}
+    assert restored.map_snapshots == match.map_snapshots[:-1]
+    assert restored.micro_frames == match.micro_frames[:-1]
+
+
+def test_dead_frames_alone_do_not_overrule_credit_combat_or_unknown_life():
+    data = _sample()
+    bot = (1 << 62) + 7
+    data["Players"].append(dict(SteamID=bot, Team=2, Name="Bot", RoundsPlayed=1))
+    for sid in [bot, 11, 12, 13, 14, 15]:
+        data["PlayerFrames"].append(dict(Tick=150, SteamID=sid, Team=2, IsAlive=False))
+    data["PlayerFrames"].append(dict(Tick=151, SteamID=14, Team=2))
+    data["Kills"][0].update(VictimSteamID=11, AssisterSteamID=12)
+    data["ShotEvents"][0]["PlayerSteamID"] = 13
+    match = _to_match(data, "roster.dem", "mid")
+    assert {str(bot), "11", "12", "13", "14"} <= match.players.keys()
+    assert "15" not in match.players
+    assert match.kills[0].victim == "11" and match.kills[0].assister == "12"

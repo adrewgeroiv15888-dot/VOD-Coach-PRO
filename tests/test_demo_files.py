@@ -78,3 +78,28 @@ def test_mid_unpack_no_space_only_removes_partial(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="места"):
         demo_files.prepare_demo_file(source, target)
     assert source.read_bytes() == original and not target.exists()
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_streamed_frames_preserve_compact_utf8_and_size_limits(tmp_path, monkeypatch, wrapped):
+    import json
+
+    frames = [{"tick": n, "name": 'я"\\🙂', "p": [0.1, None, False]} for n in range(513)]
+    data = {"map_snapshots": frames, "micro_frames": [], "rounds": {1: []}}
+    if wrapped:
+        data = {"header": {}, "match": dict(data, micro_frames=frames)}
+    expected = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+    path = tmp_path / "job.json"
+    monkeypatch.setattr(demo_files, "CHUNK_SIZE", 256)
+    monkeypatch.setattr(demo_files, "MAX_JOB_JSON", len(expected))
+    demo_files.write_job_json(path, data)
+    with pytest.raises(FileExistsError):
+        demo_files.write_job_json(path, {})
+    assert path.read_bytes() == expected
+    monkeypatch.setattr(demo_files, "MAX_JOB_JSON", len(expected) - 1)
+    with pytest.raises(demo_files.DemoSizeLimitError):
+        demo_files.write_job_json(tmp_path / "too-large", data)
+    monkeypatch.setattr(demo_files, "DISK_RESERVE", 1 << 62)
+    with pytest.raises(OSError, match="Недостаточно места"):
+        demo_files.write_job_json(tmp_path / "no-room", data)
+    assert (tmp_path / "no-room").stat().st_size == 0

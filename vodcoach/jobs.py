@@ -90,6 +90,7 @@ def run_job_payload(kind: str, spec: dict, loader, cache_dir, workdir, progress)
         match = _call_loader(loader, spec["path"], workdir, lambda s: progress(s, 2))
         if cache_dir is not None:
             try:
+                progress("Сохранение кэша разбора", 2)
                 match_cache.save(cache_dir, spec["path"], match, workdir=workdir)
             except DemoSizeLimitError:
                 raise

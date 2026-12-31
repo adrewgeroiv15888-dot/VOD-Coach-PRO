@@ -41,14 +41,38 @@ def check_json(path: Path) -> None:
         raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
 
 
+def _job_chunks(data, encoder):
+    """Use the fast JSON encoder on bounded slices of the two dense frame streams."""
+    if not isinstance(data, dict) or not all(isinstance(k, str) for k in data):
+        yield from encoder.iterencode(data)
+        return
+    yield "{"
+    for index, (key, value) in enumerate(data.items()):
+        if index:
+            yield ","
+        yield encoder.encode(key)
+        yield ":"
+        if key == "match":  # Parsed cache wraps the streams one level deeper.
+            yield from _job_chunks(value, encoder)
+        elif key in ("micro_frames", "map_snapshots") and isinstance(value, list):
+            yield "["
+            for start in range(0, len(value), 128):
+                if start:
+                    yield ","
+                yield encoder.encode(value[start:start + 128])[1:-1]
+            yield "]"
+        else:
+            yield from encoder.iterencode(value)
+    yield "}"
+
+
 def write_job_json(path: Path, data: dict) -> None:
     # Batch small encoder tokens. Check actual UTF-8 bytes before each write.
     total = 0
     buf = bytearray()
     with path.open("xb") as stream:
-        for chunk in json.JSONEncoder(
-            ensure_ascii=False, separators=(",", ":")
-        ).iterencode(data):
+        encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+        for chunk in _job_chunks(data, encoder):
             raw = chunk.encode()
             total += len(raw)
             if total > MAX_JOB_JSON:

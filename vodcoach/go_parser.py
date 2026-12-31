@@ -361,7 +361,8 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "velocity_known": bool(frame.get("HasVelocity")),
             "on_ground": bool(frame.get("OnGround")),
             "is_ducking": bool(frame.get("IsDucking")),
-            "is_alive": bool(frame.get("IsAlive")),
+            # A missing life flag on an unlisted controller cannot prove inactivity.
+            "is_alive": None if sid not in recorded and frame.get("IsAlive") is None else bool(frame.get("IsAlive")),
             "active_weapon": frame.get("Weapon") or None,
         })
         sampled_ticks = sampled_ticks_by_round.setdefault(rd.num, set())
@@ -414,22 +415,6 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     # Player names are loaded after the positional frames; hydrate snapshots now.
     for snapshot in snapshots:
         snapshot["name"] = players.get(snapshot["steamid"], {}).get("name", snapshot["steamid"])
-
-    # Anchor A to the initial T roster. Returning players vote on orientation
-    # before assigning substitutes, including during overtime and reconnects.
-    rosters = {}
-    live_start = {rd.num: rd.freeze_end_tick or rd.start_tick for rd in rounds}
-    for snap in snapshots:
-        if snap["side"] and snap["tick"] >= live_start[snap["round"]]:
-            rosters.setdefault(snap["round"], {}).setdefault(snap["steamid"], snap["side"])
-    for number in sorted(rosters):
-        roster = rosters[number]
-        votes = [1 if (side == "T") == (players[sid]["match_team"] == "A") else -1
-                 for sid, side in roster.items() if players[sid].get("match_team")]
-        if number != min(rosters) and not sum(votes):
-            continue
-        for sid, side in roster.items():
-            players[sid].setdefault("match_team", "A" if (side == "T") == (sum(votes) >= 0) else "B")
 
     frame_ticks = {}
     for sid, candidates in frame_by_player.items():
@@ -651,7 +636,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
     if player_stats and not damage_events:
         warnings.append("Доступна агрегированная статистика урона/ADR, но подробная лента попаданий в этой демке отсутствует.")
 
-    return Match(
+    match = Match(
         match_id=match_id, map_name=str(header.get("MapName") or "unknown"),
         tick_rate=tick_rate, rounds=rounds, kills=kills, econ=econ, players=players,
         awp_rounds_hint=awp_rounds_hint, awp_shots=awp_shots,
@@ -677,6 +662,76 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
         bomb_time_seconds=float(header.get("BombTimeSeconds") or 40),
         player_stats=player_stats, damage_events=damage_events, shot_events=shot_events,
     )
+    finalize_go_roster(match)
+    return match
+
+
+def _inactive_controllers(match: Match) -> set[str]:
+    # Go emits a Players row for every credited participant, including bots
+    # and disconnects. PlayerFrames may also contain inactive controllers.
+    candidates = {sid for sid, p in match.players.items() if sid not in match.player_stats and p.get("name") == sid}
+    if not candidates:
+        return set()
+    inactive = set()
+    for frame in match.micro_frames:
+        sid = frame["steamid"]
+        if sid in candidates:
+            if frame.get("is_alive") is False:
+                inactive.add(sid)
+            else:
+                candidates.discard(sid)
+    inactive.intersection_update(candidates)
+    if not inactive:
+        return set()
+    inactive.difference_update(s["steamid"] for s in match.map_snapshots
+                               if s["steamid"] in inactive and (s.get("is_alive") or (s.get("health") or 0) > 0))
+    # A sparse trace can miss the live pawn entirely. Retain independent
+    # participation evidence, even for a single death or assist.
+    for kill in match.kills + match.post_round_kills:
+        inactive.difference_update((kill.attacker, kill.victim, kill.assister))
+    for stream in (match.shot_events, match.damage_events, match.item_events, match.blind_events):
+        for event in stream:
+            fields = event["fields"]
+            inactive.difference_update(fields.get(k) for k in ("steamid", "attacker_steamid", "victim_steamid"))
+    inactive.difference_update(e.get("player_steamid") for e in match.bomb_events)
+    inactive.difference_update(e.get("thrower_steamid") for e in match.grenade_trajectories)
+    return inactive
+
+
+def finalize_go_roster(match: Match, *, cached=False) -> None:
+    """Reconcile frame-only controllers before they can vote on team switches."""
+    players = match.players
+    inactive = _inactive_controllers(match)
+    if inactive:
+        for sid in inactive:
+            del players[sid]
+        match.map_snapshots = [s for s in match.map_snapshots if s["steamid"] not in inactive]
+        match.micro_frames = [s for s in match.micro_frames if s["steamid"] not in inactive]
+        match.capabilities.update(positions=bool(match.map_snapshots), micro_movement=bool(match.micro_frames))
+        if cached and isinstance(match.perf.get("rows"), dict):
+            match.perf["rows"].update(players=len(players), map_snapshots=len(match.map_snapshots))
+        match.warnings.append(f"Вне состава · только неактивные кадры без подтверждения участия · {len(inactive)}.")
+        for player in players.values():
+            player.pop("match_team", None)
+    elif cached:
+        return
+
+    rounds, snapshots = match.rounds, match.map_snapshots
+    # Anchor A to the initial T roster. Returning players vote on orientation
+    # before assigning substitutes, including during overtime and reconnects.
+    rosters = {}
+    live_start = {rd.num: rd.freeze_end_tick or rd.start_tick for rd in rounds}
+    for snap in snapshots:
+        if snap["side"] and snap["tick"] >= live_start[snap["round"]]:
+            rosters.setdefault(snap["round"], {}).setdefault(snap["steamid"], snap["side"])
+    for number in sorted(rosters):
+        roster = rosters[number]
+        votes = [1 if (side == "T") == (players[sid]["match_team"] == "A") else -1
+                 for sid, side in roster.items() if players[sid].get("match_team")]
+        if number != min(rosters) and not sum(votes):
+            continue
+        for sid, side in roster.items():
+            players[sid].setdefault("match_team", "A" if (side == "T") == (sum(votes) >= 0) else "B")
 
 
 def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -> Match:

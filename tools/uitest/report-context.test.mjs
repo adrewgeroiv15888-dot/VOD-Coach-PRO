@@ -32,6 +32,7 @@ async function viewer(t){
     api=window.mock;
     renderAnalysis=()=>{window.rendered=analysis.match_id; window.tactical.refresh()};
     window.state=()=>({analysis,selected,faceitNames});
+    window.renderMatchCenter=renderMatchCenter;window.buildMatchTeamContext=buildMatchTeamContext;
   `);
   const click=s=>{assert.ok($(s),s);$(s).click()};
   const nav=name=>click('#nav [data-page="'+name+'"]');
@@ -701,4 +702,40 @@ test('local Coach uses checked indices for exact links and ignores uncertain sam
   click('[data-local-step="3"][data-spatial]');
   assert.equal(calls.length,2);
   assert.equal(requests('explain-').length,0);
+});
+
+test('desktop scan and report retain substitutes, switch sides and reject stale A after A B A',async t=>{
+  const {w,$,click,requests,latest}=await viewer(t);
+  $('#demoPath').value='fixture.dem';
+  click('#scanBtn');latest('jobs').resolve({job_id:'s'});await flush();
+  latest('jobs/s').resolve({status:'done'});await flush();
+  const players=Array.from({length:11},(_,i)=>({steamid:String(i+1),name:i===10?'11':'P'+(i+1)}));
+  latest('jobs/s/result').resolve({result:{match_id:'A',players}});await flush();
+  const select=i=>click('#players .player[data-id="'+i+'"]');
+  assert.equal(w.document.querySelectorAll('#players .player').length,11);
+  assert.equal($('#players [data-id="11"]').textContent,'Игрок без имени');
+  const count=requests('jobs').length;
+  select(1);select(6);select(1);
+  assert.equal(requests('jobs').length,count);
+  click('#analyzeSelected');assert.equal(latest('jobs').body.steamid,'1');
+  latest('jobs').resolve({job_id:'old'});await flush();
+  latest('jobs/old').resolve({status:'done'});await flush();
+  select(6);select(1);
+  latest('jobs/old/result').resolve({result:report('A')});await flush();
+  assert.equal(w.state().analysis,null);
+  click('#analyzeSelected');latest('jobs').resolve({job_id:'new'});await flush();
+  latest('jobs/new').resolve({status:'done'});await flush();
+  const a=report('A');
+  a.players=Object.fromEntries(players.map(({steamid:id,name})=>[id,{name,match_team:id<=5||id==='11'?'A':'B'}]));
+  a.rounds=[1,13,25,28].map(round=>({round,winner_side:'T'}));
+  a.map_snapshots=[{steamid:'1',round:1,side:'T'},{steamid:'1',round:13,side:'CT'},
+    {steamid:'11',round:25,side:'T'},{steamid:'6',round:28,side:'T'}];
+  a.kills=[{round:28,attacker:'6',attacker_side:'T',victim:'1',victim_side:'CT'}];
+  latest('jobs/new/result').resolve({result:a});await flush();
+  assert.equal(w.state().selected,'1');
+  w.renderMatchCenter();
+  const tables=w.document.querySelectorAll('#matchSummary tbody');
+  assert.deepEqual([...tables].map(x=>x.rows.length),[6,5]);
+  assert.match(tables[0].textContent,/Игрок без имени/);
+  assert.deepEqual([...w.buildMatchTeamContext().sideAByRound.values()],['T','CT','T','CT']);
 });
