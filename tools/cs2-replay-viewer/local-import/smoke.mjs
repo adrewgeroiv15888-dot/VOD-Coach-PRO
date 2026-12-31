@@ -165,10 +165,28 @@ try {
  await p.selectOption('#who','2');await p.selectOption('#speed','2');
  const state=()=>p.evaluate(()=>['round','who','seek','speed'].map(id=>document.getElementById(id).value));
  const before=await state();
+ const slots=()=>p.locator('.roster button').evaluateAll(nodes=>nodes.map(n=>n.dataset.slot));
+ const order=await slots();
+ assert.equal(new Set(order).size,native.Players.length);
+ const choose=async(slot,key)=>{
+   const button=p.locator('.roster [data-slot="'+slot+'"]');
+   await button.press(key);
+   assert.equal(await button.getAttribute('aria-pressed'),'true');
+   assert.deepEqual(await state(),[before[0],slot,before[2],before[3]]);
+   assert.deepEqual(await slots(),order);
+ };
+ await choose('1','Enter');
+ await choose('2','Space');
+ assert.ok(await p.evaluate(()=>['#replayView','#ctRoster','#tRoster'].every(selector=>{
+   const node=document.querySelector(selector);
+   return node.scrollWidth<=node.clientWidth+1;
+ })));
  for(let i=0;i<2;i++){
    await p.click('#mode');assert.ok(await p.isVisible('#space'));
+   assert.ok(await p.isHidden('#ctRoster'));
    assert.deepEqual(await state(),before);
    await p.click('#mode');assert.deepEqual(await state(),before);
+   assert.ok(await p.isVisible('#ctRoster'));
  }
  assert.equal(await p.evaluate(()=>window.glContexts.size),1);
  await p.selectOption('#round','0');

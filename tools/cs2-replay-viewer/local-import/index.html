@@ -101,9 +101,14 @@
 <select id="camera" hidden aria-label="Камера"><option value="follow">Сзади</option><option value="pov">POV</option></select>
 <button id="mode">3D</button>
 <output id="time" title="Серверный лимит неизвестен. Фрагмент может включать время после исхода раунда."></output></div><input id="seek" type="range" aria-label="Позиция в раунде">
+<div id="replayView">
+<div id="ctRoster" class="roster ct" role="group" aria-label="CT в этом раунде"><b>CT</b><div></div></div>
 <div id="stage"><canvas aria-label="Схема позиций в координатах DEM"></canvas>
 <canvas id="space" hidden aria-label="Координатная схема 3D"></canvas>
 <div id="feed" aria-label="Последние убийства за 6 секунд"></div><div id="selectedHud"></div></div>
+<div id="tRoster" class="roster t" role="group" aria-label="T в этом раунде"><b>T</b><div></div></div>
+<div id="unknownRoster" class="roster" role="group" aria-label="Сторона неизвестна" hidden><b>Сторона неизвестна</b><div></div></div>
+</div>
 <label id="turn" hidden>Поворот <input type="range" id="orbit" min="-180" max="180" value="0"></label>
 <small id="notice"></small></div></div></main>
 <footer>Только на этом устройстве · до 512 МиБ на входе и 768 МиБ после распаковки · без голоса и отправки файлов · радар без разделения этажей</footer>

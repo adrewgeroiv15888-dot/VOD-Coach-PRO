@@ -151,3 +151,28 @@ main{padding:0 2vw}
 #trainingPanel input{min-width:0}
 #trainingList button.priority{display:inline-block;width:auto;margin-left:8px;text-align:center}
 #trainingList button.priority[aria-pressed=true]{background:#ff782e;color:#11151a}
+
+/* Keep names and keyboard focus outside the map and its kill feed. */
+#replayView:has(#space[hidden]){
+  display:grid;grid-template-columns:clamp(116px,10vw,176px) minmax(0,1fr) clamp(116px,10vw,176px);gap:6px;
+}
+#replayView:has(#space:not([hidden])) .roster{display:none}
+#stage{min-width:0}
+.roster{min-width:0;align-self:start;background:#11151a;border-radius:10px;padding:5px;font-size:12px}
+.roster>b{display:block;padding:3px 6px;letter-spacing:.06em}
+.roster>div{display:grid;gap:4px;max-height:calc(clamp(260px,48vh,720px) - 36px);overflow:auto;padding:2px}
+.roster button{min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 5px;text-align:left;
+  font:600 12px/1.4 system-ui;color:inherit;border-left:3px solid currentColor;background:#202630;padding:6px;border-radius:6px}
+.roster bdi{color:#edf2fa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roster small{grid-column:1/-1;font-size:11px;font-weight:500;font-variant-numeric:tabular-nums}
+.roster [data-state="alive"] small{color:#bcdfce}
+.roster [data-state="dead"] bdi{color:#a3afbf;text-decoration:line-through}
+.roster button:hover{background:#343e4c}
+.roster button[aria-pressed="true"]{background:#40291f;box-shadow:inset 0 0 0 1px #ff782e}
+.roster button:focus-visible{outline:2px solid white;outline-offset:0}
+#unknownRoster{grid-column:1/-1}
+#unknownRoster>div{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));max-height:112px}
+@media(max-width:660px){
+  #replayView:has(#space[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  #stage{grid-column:1/-1;grid-row:1}
+}

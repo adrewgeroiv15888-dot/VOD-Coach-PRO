@@ -1,3 +1,4 @@
+import {roundRoster,mountRoster} from './roster.mjs';
 import {mountTraining} from './training.mjs';
 import {mountHistory} from './history.mjs';
 import {mountComparison} from './comparison.mjs';
@@ -128,7 +129,7 @@ el('pack').onchange=async e=>{
   }
 };
 const updateHistory=mountHistory(el,who);
-let updateOverview;
+let updateOverview,prepareRoster,paintRoster;
 function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear);
@@ -136,6 +137,8 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();model=next;rate=meta.Rate;assetState.textContent=plan();
+  const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,victim:e.Victim}))??[];
+  prepareRoster=()=>mountRoster(el,who,roundRoster(current,samples,meta.Players,deaths,rate,model.direct));
   const data=overview(meta,model);
   const summary=mountOverview(data,who,rounds);
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
@@ -161,18 +164,21 @@ function render(meta,buffer,pose,gear,hud,reopened){
 rounds.onchange=()=>openRound();
 function openRound(tick){
   pause();updateOverview();current=model.rounds[+rounds.value];samples=model.samples(current);
+  paintRoster=prepareRoster();
   seek.min=current.Start;seek.max=current.End;seek.value=tick??(current.Live||current.Start);draw();
 }
 function draw(){
   if(!current)return;
   const tick=+seek.value;
-  let hp;
+  const alive=space.hidden?paintRoster(tick):null;
+  let hp=alive?.get(+who.value);
   const points=[];
   for(const [id,list] of samples){
+    if(alive&&!alive.has(id))continue;
     const pair=frameAt(list,tick,rate,current.Start,current.End);
     if(!pair?.[0].isAlive)continue;
     const [a,b,t]=pair;
-    if(model.direct&&id===+who.value&&tick-a.tick<=rate/4)hp=a.health;
+    if(!alive&&model.direct&&id===+who.value&&tick-a.tick<=rate/4)hp=a.health;
     const eye=a.eye&&a.eye.map((v,i)=>b.eye?v+(b.eye[i]-v)*t:v);
     points.push({id,eye,gear:a.gear,yaw:lerpAngleDegrees(a.yaw,b.yaw,t),pitch:lerpAngleDegrees(a.pitch,b.pitch,t),
       duck:a.duck,vx:a.vx,vy:a.vy,team:a.team,selected:id===+who.value,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
@@ -187,7 +193,7 @@ function draw(){
       const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate);
       if(pack)el('notice').textContent=label;
     }
-    catch{unavailable();el('stage').classList.remove('radar')}
+    catch{unavailable();return draw()}
   }
   if(flat.width!==flat.clientWidth)flat.width=flat.clientWidth;
   if(flat.height!==flat.clientHeight)flat.height=flat.clientHeight;
