@@ -802,7 +802,7 @@ test('flash review requires the selected thrower and exact recipient even on a s
   assert.match($('#ti-evidence').textContent,/Длительность эффекта · 1.25 с/);
 });
 
-test('Coach starts locally without a request, validates the role and keeps a manual check separate',async t=>{
+test('Coach starts locally without a request, validates the role and withholds unproved trade advice',async t=>{
   const {w,$,click,requests}=await coach(t);
   const a=w.state().analysis;
   click('#coachLocal');
@@ -819,27 +819,22 @@ test('Coach starts locally without a request, validates the role and keeps a man
   assert.match($('#coachOutput').textContent,/неполная/);
   const cards=$('.coach-picks');
   assert.equal(cards.children.length,1);
-  assert.match(cards.textContent,/Фраг · тик 100.*победа.*1:0.*HP.*пяти/s);
-  const check=$('.coach-picks select');
-  assert.equal(check.value,'Не оценено');
-  check.value='Да';
-  check.dispatchEvent(new w.Event('change',{bubbles:true}));
+  assert.match(cards.textContent,/Фраг · тик 100.*победа.*1:0.*HP/s);
+  assert.match($('#coachOutput').textContent,/подтверждены только отдельные события/);
+  assert.equal(cards.querySelector('select,.trade-drill'),null);
+  assert.doesNotMatch(cards.textContent,/проверь|пауз|метк|\?/i);
   assert.equal(requests('explain-').length,0);
   const calls=[];
   w.jump2D=(e,id,exact)=>calls.push([e.round,e.tick,id,exact]);
   w.coach3D=(round,tick)=>calls.push([round,tick]);
-  const [flat,spatial,first,last]=cards.querySelectorAll('button');
-  flat.click();spatial.click();last.click();first.click();
-  assert.deepEqual(calls,[[1,100,'1',true],[1,100],[1,99,'1',true],[1,90,'1',true]]);
-  assert.match(cards.querySelector('p').textContent,/меньше HP на паузе Б/);
-  w.coachSamples([frames[1]]);
-  first.click();last.click();
-  w.coachSamples(frames);
+  const [flat,spatial]=cards.querySelectorAll('button');
+  flat.click();spatial.click();
+  assert.deepEqual(calls,[[1,100,'1',true],[1,100]]);
   a.kills[0].victim='8';
-  flat.click();spatial.click();first.click();last.click();
+  flat.click();spatial.click();
   a.kills[0].attacker='7';
   flat.click();spatial.click();
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,2);
 });
 
 test('Coach provider fallback, rejection and cache are explicit and never automatically retried',async t=>{
@@ -981,4 +976,82 @@ test('verified overview precedes full installation, survives tab changes and rej
   assert.equal($('#matchSummary').innerHTML,html);
   click('#analysisOverview [data-sub=summary]');
   assert.equal($('#sub-summary').classList.contains('hidden'),false);
+});
+
+test('Offline trade needs the same opponent, verified live events and both rosters, never proximity',async t=>{
+  const {w,$,click,requests}=await coach(t);
+  const a=w.state().analysis;
+  const sides={'1':'CT','2':'T','3':'T','4':'CT'};
+  const kills=[{attacker:'2',victim:'4',tick:100},{attacker:'1',victim:'2',tick:152}].map(k=>({
+    ...k,round:1,attacker_side:sides[k.attacker],victim_side:sides[k.victim],is_duel:true}));
+  const base={...report('A'),players:Object.fromEntries(Object.keys(sides).map(id=>[id,{name:'duplicate'}])),
+    tick_rate:10,kills,bomb_events:[],kill_events:kills.map(k=>({...k,phase:'round'})),
+    rounds:[{round:1,start_tick:10,freeze_end_tick:20,end_tick:220,player_side:'CT',time_known:true,
+      kills:kills.map((k,i)=>({...k,traded:!i,trade_kill:!!i}))}],
+    local_coach:{steps:[],duel_indices:[0,1],uncertain_rounds:[],partial:false,trade_window_ticks:52},
+    map_snapshots:[99,153].flatMap(tick=>Object.entries(sides).map(([steamid,side])=>({
+      round:1,tick,steamid,side,x:0,y:0,is_alive:tick===99||['1','3'].includes(steamid)})))};
+  const load=mutate=>{
+    Object.assign(a,structuredClone(base));
+    mutate?.(a);
+    w.coachSamples(a.map_snapshots);
+    click('#coachLocal');
+  };
+  load();
+  const initial=$('.coach-picks').textContent;
+  assert.match(initial,/Ты разменял напарника.*сравнял составы/s);
+  assert.doesNotMatch(initial,/мог убить|видел|видимость|прострела|проверь|пауз|метк|\?/i);
+  const moves=[];
+  w.jump2D=(e,id,exact)=>moves.push([e.round,e.tick,id,exact]);
+  w.coach3D=(round,tick)=>moves.push([round,tick]);
+  const buttons=[...$('.coach-picks').querySelectorAll('button')];
+  buttons.forEach(b=>b.click());
+  assert.deepEqual(moves,[[1,100,'1',true],[1,100],[1,152,'1',true],[1,152]]);
+  a.kill_events[0].victim='3';
+  buttons.forEach(b=>b.click());
+  assert.equal(moves.length,4);
+  load(r=>{for(const f of r.map_snapshots){delete f.x;delete f.y}});
+  assert.equal($('.coach-picks').textContent,initial);
+  const retake=(r,partner)=>{
+    r.bomb_events=[{round:1,event_type:'planted',site:'B',tick:90}];
+    for(const [steamid,side] of partner?[['5','T'],['6','CT']]:[['5','T']]){
+      r.players[steamid]={name:'duplicate'};
+      for(const tick of [99,153])r.map_snapshots.push({steamid,side,tick,round:1,is_alive:true});
+    }
+  };
+  load(r=>retake(r,false));
+  assert.match($('.trade-action').textContent,/остался один.*Если времени хватит/);
+  assert.match($('.trade-drill').textContent,/на B в ситуации 1 на 2/);
+  assert.doesNotMatch($('.trade-drill').textContent,/прикрывает|вдвоём/);
+  load(r=>retake(r,true));
+  assert.match($('.trade-drill').textContent,/на B в ситуации 2 на 2.*кто прикрывает/);
+  assert.doesNotMatch($('.trade-action').textContent,/остался один/);
+  for(const change of [
+    r=>r.local_coach.partial=true,
+    r=>r.local_coach.uncertain_rounds=[1],
+    r=>r.local_coach.duel_indices=[1],
+    r=>r.kill_events[1].phase='post',
+    r=>r.kill_events[0].attacker='3',
+    r=>r.kill_events[1].victim_side='CT',
+    r=>r.kill_events.pop(),
+    r=>r.rounds[0].time_known=false,
+    r=>r.rounds[0].kills[1].trade_kill=false,
+    r=>r.rounds[0].player_side='T',
+    r=>r.rounds[0].freeze_end_tick=101,
+    r=>r.local_coach.trade_window_ticks=51,
+    r=>r.map_snapshots.splice(0,1),
+    r=>r.map_snapshots.push({...r.map_snapshots[0]}),
+    r=>r.map_snapshots[0].is_alive=false,
+    r=>r.map_snapshots[0].health=0,
+    r=>r.map_snapshots[1].side='CT',
+    r=>r.map_snapshots[5].is_alive=true,
+    r=>r.map_snapshots.forEach(f=>f.tick-=4),
+    r=>{for(const rows of [r.kills,r.kill_events,r.rounds[0].kills])rows[1].victim='3'},
+    r=>{for(const rows of [r.kills,r.kill_events,r.rounds[0].kills])rows[1].tick=100},
+    r=>{for(const rows of [r.kills,r.kill_events,r.rounds[0].kills])rows.push({...rows[0],victim:'1'})},
+  ]){
+    load(change);
+    assert.equal($('.coach-picks .evidence'),null,String(change));
+  }
+  assert.equal(requests('explain-').length,0);
 });

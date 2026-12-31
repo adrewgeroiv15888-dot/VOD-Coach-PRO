@@ -486,7 +486,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <div class="card">
  <div class="row">
   <div><h2>По записи матча</h2>
-   <p class="muted">Эпизоды игрока и разбор по раундам. Работает без ключа и отправки данных.</p>
+   <p class="muted">Размены, решения и тренировка по твоим раундам. Без ключа и отправки данных.</p>
    <button class="btn primary" id="coachLocal">Начать без AI</button>
   </div>
   <div><h2>Подбор эпизодов с AI</h2>
@@ -2023,28 +2023,38 @@ function showCoachReview(r,offline=false){
  }
  const picks=document.createElement("div");picks.className="ti-grid coach-picks";
  const seen=new Set();
+ const trades=offline?window.tactical.tradePicks(window.tactical.coachTrades()):[];
+ for(const trade of trades){
+   const card=document.createElement("section");card.className="evidence";
+   card.innerHTML=window.tactical.tradeCard(trade);
+   const {round,player}=trade.event;
+   for(const [key,tick] of [["first",trade.start],["reply",trade.end]]){
+     const host=card.querySelector(".trade-"+key);
+     for(const mode of ["2D","3D"]){
+       const btn=document.createElement("button");btn.className="secondary";
+       btn.textContent=mode+" · тик "+tick;
+       btn.setAttribute("aria-label",mode+" · R"+round+" · тик "+tick);
+       btn.onclick=()=>{
+         if(!btn.isConnected||current!==analysis||identity!==reviewKey())return;
+         const valid=window.tactical.coachTrades(round).some(t=>JSON.stringify(t)===JSON.stringify(trade));
+         if(!valid)return;
+         if(mode==="2D")jump2D({round,tick},player,true);
+         else coach3D(round,tick);
+       };
+       host.append(btn);
+     }
+   }
+   picks.append(card);
+ }
  let kills=0;
- for(const d of r.episodes||[]){
+ for(const d of trades.length?[]:r.episodes||[]){
    const event=window.tactical.coachEvent(d,!r.local);
    if(!event||seen.has(d.index))continue;
    seen.add(d.index);
    if(event.action==="kill")kills++;
    const card=document.createElement("section");card.className="evidence";
-   const view=window.tactical.coachCard(event);
-   card.innerHTML=view.html;
+   card.innerHTML=window.tactical.coachCard(event);
    addCoachLinks(card.querySelector(".ti-row"),event);
-   for(const [i,tick] of view.ticks.entries()){
-     const b=document.createElement("button");
-     b.className="secondary";b.textContent=(i?"Б":"А")+" · "+tick;
-     b.setAttribute("aria-label","2D · R"+event.round+" · пауза "+(i?"Б":"А")+" · тик "+tick);
-     b.onclick=()=>{
-       if(!b.isConnected||current!==analysis||identity!==reviewKey()||!window.tactical.coachEvent(event))return;
-       const fresh=window.tactical.coachCard(event);
-       if(fresh.opponent!==view.opponent||fresh.html!==view.html||fresh.ticks.length!==2||fresh.ticks.some((t,j)=>t!==view.ticks[j]))return;
-       jump2D({round:event.round,tick},event.player,true);
-     };
-     card.querySelector(".coach-stops").append(b);
-   }
    picks.append(card);
  }
  function addCoachLinks(host,event){
@@ -2063,15 +2073,15 @@ function showCoachReview(r,offline=false){
    }
  }
  const intro=document.createElement("h3");
- intro.textContent=picks.childElementCount?
-   (current.player_name?current.player_name+" · ":"")+(r.local?"Локальная подборка":"Выбор AI")+
+ intro.textContent=trades.length?"Как прошли размены":picks.childElementCount?
+   (current.player_name?current.player_name+" · ":"")+(r.local?"События игрока":"Выбор AI")+
    " · фрагов "+kills+" · гибелей "+(seen.size-kills):
    "Недостаточно данных для подтверждения эпизодов игрока.";
  const note=document.createElement("p");note.className="muted";
  note.textContent=(r.local&&!offline?"AI не дал проверенного ответа. ":"")+
    (current.local_coach?.partial?"Запись неполная. ":"")+
-   (r.local&&seen.size?"В приоритете разные раунды, фраги и гибели, отметки дыма и ослепления, короткие серии. ":"")+
-   "Факты из DEM. Видимость и намерения не установлены. Прочерк означает пропуск данных. Твоя оценка остаётся только в этом разборе.";
+   (trades.length?"В каждом эпизоде есть ответный фраг по тому же сопернику. Число живых игроков указано с твоей стороны.":
+     offline&&seen.size?"Для разбора размена нужны два последовательных фрага и подтверждённый состав до и после. Здесь подтверждены только отдельные события.":"");
  output.prepend(intro,note,picks);
  if(r.round_reviews?.length){
    const details=document.createElement("section"),summary=document.createElement("h3");
@@ -2106,7 +2116,11 @@ function showCoachReview(r,offline=false){
      }
      details.append(row);
    }
-   picks.after(details);
+   if(offline){
+     const more=document.createElement("details");
+     more.innerHTML="<summary>Все раунды и ссылки на повтор</summary>";
+     more.append(details);picks.after(more);
+   }else picks.after(details);
  }
  if(offline)output.focus({preventScroll:true});
 }

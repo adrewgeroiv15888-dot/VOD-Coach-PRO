@@ -3,6 +3,8 @@
 from itertools import pairwise
 from statistics import median
 
+from .analyzers.context import TRADE_WINDOW_S
+
 RIFLES = {"m4a1", "m4a1_silencer", "ak47", "famas", "galilar", "aug", "sg556",
           "ak-47", "m4a4", "m4a1-s", "galil ar", "sg 553"}
 
@@ -440,12 +442,15 @@ def desktop_report(report):
     checked = _duels(report)
     cards = round_reviews(report, checked=checked)
     review = fallback(report, "", cards=cards)
+    rate = report.get("tick_rate")
+    trade_window = int(rate * TRADE_WINDOW_S) if type(rate) in (int, float) and 1 <= rate <= 1024 else None
     steps = []
     for e in review["episodes"]:
         code = ("utility" if e["through_smoke"] is True or e["flash"] is True
                 else "cover" if e["action"] == "death" else "angle")
         steps.append({**e, "exercise": CHECKS[code]})
     return {**report, "local_coach": {"steps": steps, "reviews": cards, "rounds": round_evidence(report),
+                                      "trade_window_ticks": trade_window,
                                       "coverage": review["coverage"], "partial": partial(report),
                                       "duel_indices": list(checked[0]), "uncertain_rounds": sorted(checked[1])}}
 

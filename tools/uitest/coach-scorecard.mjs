@@ -26,12 +26,13 @@ function cards() {
   return [...w.document.querySelectorAll('#coachOutput .coach-picks section')].map(card => ({
     facts: [...card.children].slice(0, 3).map(el => el.textContent.trim()),
     subject: card.querySelector('small').textContent,
-    stops: [...card.querySelectorAll('.coach-stops button')].map(b => b.getAttribute('aria-label')),
-    links: [...card.querySelectorAll('.ti-row:not(.coach-stops) button')].map(b => b.getAttribute('aria-label')),
-    question: card.querySelector('p').textContent,
-    drill: card.querySelector('p:last-child')?.textContent ?? '',
-    disabled: card.querySelector('select').disabled,
-    assessment: card.querySelector('select').value
+    links: [...card.querySelectorAll('.ti-row button')].map(b => b.getAttribute('aria-label')),
+    text: card.textContent,
+    fact: card.querySelector('.trade-fact')?.textContent,
+    balance: card.querySelector('.trade-score')?.textContent,
+    decision: card.querySelector('.trade-action')?.textContent,
+    drill: card.querySelector('.trade-drill')?.textContent,
+    manual: !!card.querySelector('select')
   }));
 }
 async function request(data) {

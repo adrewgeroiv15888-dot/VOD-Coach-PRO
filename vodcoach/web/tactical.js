@@ -1477,67 +1477,160 @@
   function verifiedStep(i) {
     return coachEvent(analysis.local_coach?.steps?.[i]);
   }
-  // Both comparison stops are real, live samples BEFORE the event. The event
-  // buttons and the adjacent HP facts keep their original ticks.
-  function coachStops(e,r,k,rate,kill) {
-    const live=r.freeze_end_tick,side=r.player_side;
-    if(!Number.isFinite(rate)||rate<1||rate>1024||r.time_known===false||
-       !Number.isSafeInteger(live)||live<=r.start_tick||live>e.tick-rate||
-       !["CT","T"].includes(side))return null;
-    const other=String(kill?k.victim:k.attacker),opposite=side==="T"?"CT":"T";
-    const frames=snapshotsByRound.get(e.round)||[];
-    // A previous frag can anchor a short sequence. Never order events at one tick.
-    let prior=null;
-    const review=analysis.local_coach?.reviews?.find(x=>x.round===e.round);
-    for(const row of review?.events||[]){
-      if(row?.action!=="kill"||row.round!==e.round||row.tick<live||row.tick>e.tick-rate||
-         row.tick<e.tick-5*rate||!coachEvent(row))continue;
-      if(prior===null||row.tick>prior)prior=row.tick;
+  // A trade here is an observed reply, never a claim about a possible peek.
+  // Use the native window and flags. Display names in rounds.kills are not IDs.
+  function tradeRoster(frames,n,t,roster) {
+    const group=frames.filter(p=>p.tick===t&&p.round===n);
+    if(group.length!==roster.length)return null;
+    const byId=new Map(group.map(p=>[p.steamid,p]));
+    if(byId.size!==roster.length||!roster.every(id=>byId.has(id)))return null;
+    for(const p of group){
+      if(!["CT","T"].includes(p.side)||typeof p.is_alive!=="boolean")return null;
+      if(p.health!=null&&(!Number.isInteger(p.health)||p.health<0||p.health>100||(p.health>0)!==p.is_alive))return null;
     }
-    const target=prior??e.tick-rate;
-    let a=null,b=null;
-    for(const p of frames){
-      if(p?.round!==e.round||String(p.steamid)!==selected||!Number.isSafeInteger(p.tick)||
-         p.tick<live||p.tick>=e.tick)continue;
-      if(p.tick>=target&&p.tick<=target+rate/4&&(a===null||p.tick<a))a=p.tick;
-      if(p.tick>=e.tick-rate/4&&(b===null||p.tick>b))b=p.tick;
+    return byId;
+  }
+  function coachTrades(onlyRound) {
+    const {local_coach:plan,kills,kill_events:log,players,tick_rate:rate}=analysis;
+    const windowTicks=plan?.trade_window_ticks;
+    if(plan?.partial!==false||!Array.isArray(plan.duel_indices)||!Array.isArray(plan.uncertain_rounds)||
+       !Number.isSafeInteger(windowTicks)||windowTicks<1||!Number.isFinite(rate)||rate<1||rate>1024||
+       !Array.isArray(log)||!Array.isArray(kills)||!players?.[selected]||analysis.steamid!==selected)return [];
+    const roster=Object.keys(players),trades=[];
+    if(!roster.every(id=>/^[1-9]\d*$/.test(id)))return [];
+    const byRound=new Map();
+    kills.forEach((k,index)=>{
+      if(!k)return;
+      if(!byRound.has(k.round))byRound.set(k.round,[]);
+      byRound.get(k.round).push({k,index});
+    });
+    for(const r of analysis.rounds){
+      const n=r.round,side=r.player_side,live=r.freeze_end_tick;
+      if((onlyRound!=null&&n!==onlyRound)||!["CT","T"].includes(side)||plan.uncertain_rounds.includes(n)||
+         !Number.isSafeInteger(live)||live<=r.start_tick||live>=r.end_tick||r.time_known!==true||!Array.isArray(r.kills))continue;
+      const rows=(byRound.get(n)||[]).sort((a,b)=>a.k.tick-b.k.tick);
+      const mirror=log.filter(k=>k?.round===n&&k.phase==="round");
+      if(rows.length!==r.kills.length||rows.length!==mirror.length)continue;
+      for(let i=1;i<rows.length;i++){
+        const {k:a,index:first}=rows[i-1],{k:b,index:reply}=rows[i];
+        if(a.tick<live||b.tick<=a.tick||b.tick-a.tick>windowTicks||a.attacker!==b.victim||
+           a.victim_side!==b.attacker_side||a.attacker_side!==b.victim_side||
+           new Set([a.attacker,a.victim,b.attacker]).size!==3)continue;
+        const role=b.attacker===selected?"reply":a.attacker===selected?"answered":a.victim===selected?"covered":null;
+        if(!role)continue;
+        const personal=role==="reply"?reply:first;
+        const event=coachEvent({source:"kills",player:selected,round:n,index:personal,tick:kills[personal].tick,
+          action:role==="covered"?"death":"kill"});
+        if(!event)continue;
+        const confirmed=(k,index,flag)=>{
+          if(!coachDuel(k,r,index)||k.is_duel!==true||!["T","CT"].includes(k.attacker_side)||
+             !["T","CT"].includes(k.victim_side)||rows.filter(t=>t.k.tick===k.tick).length!==1)return false;
+          const source=mirror.filter(t=>t.tick===k.tick),derived=r.kills.filter(t=>t?.tick===k.tick);
+          return source.length===1&&derived.length===1&&derived[0][flag]===true&&
+            ["attacker","victim","attacker_side","victim_side","is_duel"].every(key=>source[0][key]===k[key])&&
+            derived[0].attacker_side===k.attacker_side&&derived[0].victim_side===k.victim_side;
+        };
+        if(!confirmed(a,first,"traded")||!confirmed(b,reply,"trade_kill"))continue;
+
+        // Require complete, fresh samples on both sides of the exchange.
+        // No assumed 5v5, order within a tick, or missing death filled from HP.
+        const frames=snapshotsByRound.get(n)||[];
+        let before=null,after=null;
+        for(const p of frames){
+          const t=p.tick;
+          if(!Number.isSafeInteger(t)||p.round!==n||t<live||t>r.end_tick)continue;
+          if(t<a.tick&&a.tick-t<=rate/4&&(before===null||t>before))before=t;
+          if(t>b.tick&&t-b.tick<=rate/4&&(after===null||t<after))after=t;
+        }
+        if(before===null||after===null)continue;
+        const pre=tradeRoster(frames,n,before,roster),post=tradeRoster(frames,n,after,roster);
+        if(!pre||!post||pre.get(selected).side!==side)continue;
+        const dead=new Set(rows.slice(0,i-1).map(row=>row.k.victim));
+        if(dead.size!==i-1||rows.some(({k})=>!pre.has(k.victim)||pre.get(k.victim).side!==k.victim_side)||
+           ![a,b].every(k=>pre.get(k.attacker)?.side===k.attacker_side)||
+           [a.attacker,a.victim,b.attacker].some(id=>dead.has(id)))continue;
+        if(!roster.every(id=>{
+          const p=pre.get(id),q=post.get(id);
+          return q.side===p.side&&p.is_alive===!dead.has(id)&&
+            q.is_alive===(!dead.has(id)&&id!==a.victim&&id!==b.victim);
+        }))continue;
+        const livePlayers=roster.filter(id=>post.get(id).is_alive);
+        const us=livePlayers.filter(id=>post.get(id).side===side).length,them=livePlayers.length-us;
+        if(!us||!them)continue;
+        const plants=(analysis.bomb_events||[]).filter(p=>p?.round===n&&p.event_type==="planted");
+        const plant=plants.length===1&&Number.isSafeInteger(plants[0].tick)&&plants[0].tick>=live&&
+          plants[0].tick<a.tick&&["A","B"].includes(plants[0].site)?plants[0].site:null;
+        trades.push({event,role,side,us,them,plant,first,reply,start:a.tick,end:b.tick,
+          participants:[a.attacker,a.victim,b.attacker]});
+      }
     }
-    if(a===null||b===null||a>=b)return null;
-    const sample=(id,t,team)=>{
-      const rows=frames.filter(p=>p?.round===e.round&&String(p.steamid)===id&&p.tick===t);
-      const p=rows[0];
-      return rows.length===1&&p.side===team&&p.is_alive===true&&
-        (p.health==null||(Number.isInteger(p.health)&&p.health>0&&p.health<=100))?p:null;
-    };
-    const first=sample(selected,a,side),last=sample(selected,b,side);
-    if(!first||!last)return null;
-    const pair=[first,last,sample(other,a,opposite),sample(other,b,opposite)].every(
-      p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y));
-    if(!pair&&!(Number.isInteger(first.health)&&Number.isInteger(last.health)))return null;
-    return {a,b,prior,pair,flashChange:first.flash_active===false&&last.flash_active===true};
+    return trades;
   }
-  function coachTask(stops,round,kill,smoke,blind) {
-    const event=kill?"твоим фрагом":"твоей гибелью";
-    const flags=smoke&&blind?"с отметками дыма и ослепления":smoke?"с отметкой «через дым»":blind?"с отметкой ослепления":"";
-    const subject=flags?" "+flags:"";
-    const sample=(kill?"фрагов":"гибелей")+subject;
-    const intro="Перед "+event+subject;
-    if(!stops.pair)return [
-      intro+" стало ли у тебя меньше HP на паузе Б, чем на А?",
-      sample+". Сравни свои HP в составе на обеих паузах"];
-    if(smoke&&[stops.a,stops.b].every(t=>activeSmoke(analysis,round,t).length))return [
-      intro+" изменилось ли между А и Б число ваших меток внутри пунктирных кругов дыма в 2D?",
-      sample+". На каждой паузе посчитай центры ваших меток хотя бы в одном круге (0–2). Контуры приблизительные"];
-    if(blind&&stops.flashChange)return [
-      "Перед фрагом"+(smoke?" через дым":"")+" сократилось ли расстояние между вами в 2D от кадра без отметки ослепления (А) до кадра с ней (Б)?",
-      sample+". Сравни расстояния между метками на кадрах без отметки и с ней"];
-    if(stops.prior!==null)return [
-      intro+" твоя метка сместилась дальше метки соперника между А и Б?",
-      sample+" после другого твоего фрага. Сравни смещения по прямой в 2D между двумя паузами"];
-    return [
-      intro+" вы с соперником стали ближе друг к другу в 2D между А и Б?",
-      sample+". Сравни расстояния между центрами двух меток на обеих паузах"];
+
+  function tradePicks(trades) {
+    // Teach a different part of the exchange each time. Prefer a chance to
+    // discuss parity or a change of lead, then a documented post-plant.
+    const picks=[];
+    for(const role of ["answered","reply","covered"]){
+      const candidates=trades.filter(t=>t.role===role&&!picks.some(p=>p.event.round===t.event.round));
+      const score=t=>Number(t.us===t.them || (role==="answered"?t.us+1===t.them:t.them+1===t.us))*2+Number(!!t.plant);
+      candidates.sort((a,b)=>score(b)-score(a));
+      if(candidates.length)picks.push(candidates[0]);
+    }
+    return picks;
   }
+
+  function tradeCard(t) {
+    const {role,side,us,them,plant}=t;
+    const enemy=side==="CT"?"атакующего":"защитника";
+    const practice=plant?"на "+plant+" после установки":"на этой карте";
+    const stage=plant?"После установки на "+plant+" ":"";
+    const middle=role==="answered"?[us+1,them]:[us,them+1];
+    const balance=us===them?"Вы снова играли на равных.":us>them?
+      "Ваша команда сохранила перевес.":"Вы остались в меньшинстве.";
+    let title,fact,why,decision,drill;
+    if(role==="answered"){
+      title="Твой фраг разменяли";
+      fact="Ты забрал "+enemy+", но следом его напарник забрал тебя.";
+      why=us===them?"Ты создал перевес и тут же его потерял.":
+        us+1===them?"Ты сравнял составы, но после размена вы снова остались в меньшинстве.":balance;
+      decision=plant&&side==="T"?
+        "Если после фрага можно уйти за укрытие, жди начала разминирования. Защите всё равно нужно подойти к бомбе.":
+        "Если после фрага можно уйти за угол, отойди и отдай следующий пик напарнику. Так у тебя будет больше шансов пережить ответный пик.";
+      drill="Сыграй за "+side+" пять раундов 2 на 2 "+practice+". После фрага уходи за укрытие, а напарник пусть встречает второго. Цель — трижды остаться вдвоём.";
+    }else if(role==="reply"){
+      title="Ты разменял напарника";
+      fact="Ты забрал того же "+enemy+", который только что убил твоего напарника.";
+      why=us===them?"Этим фрагом ты сравнял составы.":us===them+1?
+        "Соперник сравнял составы, а ты вернул команде перевес.":us<them?
+        "Ты сократил отставание на одного игрока, но команда всё ещё в меньшинстве.":balance;
+      if(plant&&side==="CT"&&us===1){
+        decision="Ты остался один. Если времени хватит на вторую попытку, дай звук разминирования и отпусти кнопку. Так можно вызвать соперника на пик.";
+        drill="Сыграй пять ретейков на "+plant+" в ситуации 1 на "+them+" с запасом времени. Дай звук разминирования и приготовься к пику. Цель — трижды забрать первого вышедшего соперника.";
+      }else if(plant&&side==="CT"){
+        decision="Если вы с напарником уже на точке, разделите задачи. Один начинает разминировать, второй прикрывает выход к бомбе.";
+        drill="Сыграйте пять ретейков на "+plant+" в ситуации "+us+" на "+them+". Сразу назовите, кто разминирует, а кто прикрывает. Цель — трижды разминировать бомбу.";
+      }else{
+        decision="Когда идёшь вторым, договорись о сигнале на выход. Если напарник вступил в бой, поддержи его сразу, пока соперник не сменил позицию.";
+        drill="Сыграйте за "+side+" пять выходов 2 на 2 "+practice+". Иди вторым. Засчитай выход, если вы забрали первого без потерь или ты сразу разменял напарника. Цель — четыре из пяти.";
+      }
+    }else{
+      title="Напарник разменял тебя";
+      fact="После твоей гибели напарник забрал того же "+enemy+".";
+      why=us===them?"Он вернул равенство, но продолжать раунд пришлось уже без тебя.":balance;
+      decision="Если идёшь первым, дождись готовности второго и сразу назови место контакта. Так у напарника будет шанс помочь, пока ты ещё в игре.";
+      drill="За "+side+" "+practice+" пять раз выйди первым в паре. До пика дождись ответа «готов», при контакте назови позицию. Цель — выполнить оба действия в четырёх выходах.";
+    }
+    const text=stage?stage+fact[0].toLowerCase()+fact.slice(1):fact;
+    return `<b>R${t.event.round} · ${side} · ${title}</b>
+      <p class="trade-fact">${text} ${why}</p>
+      <div class="trade-score">В живых · ${side} против ${side==="CT"?"T":"CT"} · ${us+1} в ${them+1} → ${middle.join(" в ")} → ${us} в ${them}</div>
+      <p class="trade-action"><strong>В следующий раз</strong> · ${decision}</p>
+      <p class="trade-drill"><strong>Тренировка</strong> · ${drill}</p>
+      <div class="ti-row trade-first"><small>${role==="answered"?"Твой фраг":role==="reply"?"Потеря напарника":"Твоя гибель"}</small></div>
+      <div class="ti-row trade-reply"><small>${role==="reply"?"Твой ответ":role==="answered"?"Ответ соперника":"Ответ напарника"}</small></div>`;
+  }
+
   function coachCard(e){
     const r=reviewRound(e,false),k=analysis.kills[e.index],kill=e.action==="kill";
     const rate=analysis.tick_rate,timed=Number.isFinite(rate)&&rate>=1&&rate<=1024;
@@ -1546,24 +1639,11 @@
     const clock=timed&&r.time_known!==false&&Number.isSafeInteger(r.freeze_end_tick)&&r.freeze_end_tick>r.start_tick&&r.freeze_end_tick<=e.tick&&r.freeze_end_tick<r.end_tick?
       roundTimeLabel(analysis,e.round,e.tick):"—";
     const opponent=analysis.players?.[kill?k.victim:k.attacker]?.name;
-    // Read flags from the verified source row, never from a provider response.
-    const smoke=k.thrusmoke===true,blind=kill&&k.attackerblind===true;
-    const flags=(smoke?" · через дым по DEM":"")+(blind?" · в ослеплении по DEM":"");
-    const stops=coachStops(e,r,k,rate,kill);
-    const [question,drill]=stops?coachTask(stops,e.round,kill,smoke,blind):
-      ["Недостаточно данных для сравнения двух кадров до события.",""];
-    const anchor=stops?.prior!=null?"От твоего фрага на тике "+stops.prior:"Последняя секунда";
-    const compare=stops?`<div class="ti-row coach-stops"><small>${anchor} · паузы 2D</small></div>`:"";
-    const html=`<b>R${e.round} · ${kill?"Фраг":"Гибель"} · тик ${e.tick}</b>
+    const flags=(k.thrusmoke===true?" · через дым по DEM":"")+(kill&&k.attackerblind===true?" · в ослеплении по DEM":"");
+    return `<b>R${e.round} · ${kill?"Фраг":"Гибель"} · тик ${e.tick}</b>
       <div>${clock==="—"?"":"+"+esc(clock)+" · "}${esc(reviewResult(r))}</div>
       <div>${esc(health)}</div>
-      <div class="ti-row"><small>${kill?"Твой фраг":"Фраг соперника"} · ${esc(k.weapon||"—")}${opponent?" · соперник "+esc(opponent):""}${flags}</small></div>
-      <p>${question}</p>${compare}
-      <label>Моя проверка <select ${drill?"":"disabled"} aria-label="Моя проверка · R${e.round} · тик ${e.tick}">
-        <option>Не оценено</option><option>Да</option><option>Нет</option><option>Не удалось проверить</option>
-      </select></label>
-      ${drill?`<p>Упражнение в повторе · проверь до пяти ${drill}. Запиши число «да» из проверенных. Пропуски считай отдельно. Если не уверен, выбери «Не удалось проверить».</p>`:""}`;
-    return {html,ticks:stops?[stops.a,stops.b]:[],opponent:String(kill?k.victim:k.attacker)};
+      <div class="ti-row"><small>${kill?"Твой фраг":"Фраг соперника"} · ${esc(k.weapon||"—")}${opponent?" · соперник "+esc(opponent):""}${flags}</small></div>`;
   }
   function localSteps(){
     const plan=analysis.local_coach;
@@ -2648,7 +2728,7 @@
       }
     }
   });
-  window.tactical = { coachEvent, coachCard, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { coachEvent, coachCard, coachTrades, tradePicks, tradeCard, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
   else route("review");
 })();
