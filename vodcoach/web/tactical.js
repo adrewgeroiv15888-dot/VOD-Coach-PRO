@@ -777,7 +777,7 @@
               )}% фрагов</em></div>` +
                 metrics({
                   Фраги: x.k,
-                  Выстрелы: analysis.shot_events?.length ? x.shots : null,
+                  "Записано выстрелов": analysis.shot_events?.length ? x.shots : null,
                   Урон: analysis.damage_events?.length ? x.hp : null,
                 }),
             ),
@@ -794,9 +794,9 @@
       box(
         "Сравнение оружия",
         note(
-          "Смерти указаны по оружию противника. Точность недоступна без подтверждённых попаданий по каждому выстрелу.",
+          "Смерти указаны по оружию противника. Счётчик включает записанные выстрелы. Часть очереди или выстрел в момент гибели могут отсутствовать. Число попавших выстрелов и точность недоступны.",
         ) +
-          `<div class="table-wrap"><table><thead><tr><th>Оружие</th><th>Выстрелы</th><th>Убийства</th><th>Смерти</th><th>Урон HP</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${gun(x.name)} ${esc(x.name)}</td><td>${analysis.shot_events?.length ? x.shots : "—"}</td><td>${x.k}</td><td>${x.d}</td><td>${analysis.damage_events?.length ? x.hp : "—"}</td></tr>`).join("")}</tbody></table></div>`,
+          `<div class="table-wrap"><table><thead><tr><th>Оружие</th><th>Записано выстрелов</th><th>Убийства</th><th>Смерти</th><th>Урон HP</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${gun(x.name)} ${esc(x.name)}</td><td>${analysis.shot_events?.length ? x.shots : "—"}</td><td>${x.k}</td><td>${x.d}</td><td>${analysis.damage_events?.length ? x.hp : "—"}</td></tr>`).join("")}</tbody></table></div>`,
       )
     );
   }

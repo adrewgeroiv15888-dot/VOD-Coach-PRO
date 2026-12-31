@@ -9,7 +9,12 @@ import (
 )
 
 func main() {
-	r, e := parser.ParseFile(os.Args[1])
+	src, e := os.Open(os.Args[1])
+	if e != nil {
+		panic(e)
+	}
+	defer src.Close()
+	r, e := parser.ParseReviewReference(src)
 	if e != nil {
 		panic(e)
 	}

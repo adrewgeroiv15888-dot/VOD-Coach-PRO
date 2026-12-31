@@ -24,6 +24,7 @@ type ThrowEvidence struct {
 	Position *[3]float32
 }
 type ReplayData struct {
+	reviewFires      reviewFires
 	Throws           []ThrowEvidence `json:"-"`
 	VoicePackets     int
 	DamageMeasured   bool
@@ -319,16 +320,23 @@ func ParseBrowserReview(src io.Reader) (*ReplayData, error) {
 	return parseReader(src, browserReview)
 }
 
+// ParseReviewReference keeps desktop frame detail for the local HTML parity
+// check, including its private shot counters. ParseFile stays unchanged.
+func ParseReviewReference(src io.Reader) (*ReplayData, error) {
+	return parseReader(src, reviewReference)
+}
+
 type parseMode uint8
 
 const (
 	desktopParse parseMode = iota
 	browserParse
 	browserReview
+	reviewReference
 )
 
 func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
-	bounded := mode != desktopParse
+	bounded := mode == browserParse || mode == browserReview
 	config := demoinfocs.DefaultParserConfig
 	if bounded {
 		config.MsgQueueBufferSize = 0
@@ -349,6 +357,20 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 		activeDroppedEquipment:    make(map[int]activeDroppedEquipment),
 		lastDefuseKitDropTick:     make(map[uint64]int),
 		priorRoundDroppedEntities: make(map[int]struct{}),
+	}
+
+	var fires reviewFires
+	if mode == browserReview || mode == reviewReference {
+		fires = make(reviewFires)
+		p.RegisterNetMessageHandler(func(m *msg.CMsgTEFireBullets) {
+			if fires != nil {
+				fires.observe(p.CurrentFrame(), p.GameState().Participants(), m)
+				// Bound optional evidence in untrusted input. Never keep a truncated prefix.
+				if len(fires) > 1<<16 {
+					fires = nil
+				}
+			}
+		})
 	}
 
 	p.RegisterEventHandler(func(e events.Kill) {
@@ -471,7 +493,9 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 		return nil, fmt.Errorf("parse error: %w", err)
 	}
 
-	return recorder.buildReplayData(p), nil
+	replay := recorder.buildReplayData(p)
+	replay.reviewFires = fires
+	return replay, nil
 }
 
 type roundStats struct {

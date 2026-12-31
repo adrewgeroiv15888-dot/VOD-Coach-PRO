@@ -229,9 +229,9 @@ func weapons(r *parser.ReplayData, ids map[uint64]byte) *weaponReport {
 		out.Events = append(out.Events, weaponEvent{k.Tick, ids[k.KillerSteamID], ids[k.VictimSteamID], a, k.Weapon, k.IsHeadshot, a != 0 && k.AssistedByFlash})
 	}
 	groups := 0
-	for _, s := range r.ShotEvents {
+	for s := range r.RecordedShots(func(tick int) bool { return recorded(r, tick) }) {
 		id := ids[s.PlayerSteamID]
-		if id == 0 || !recorded(r, s.Tick) {
+		if id == 0 {
 			continue
 		}
 		if len(s.Weapon) > 80 {
