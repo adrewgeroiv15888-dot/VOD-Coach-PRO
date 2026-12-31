@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { MeshPhysicalMaterial, ShaderChunk, ShaderLib, Texture } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { prepareMapDefaults } from '../src/lib/renderer/map-materials.ts';
+import { MapBindings, prepareMapDefaults } from '../src/lib/renderer/map-materials.ts';
 
 async function load(primitives, materials) {
   const doc = {
@@ -34,9 +35,39 @@ test('geometry-only maps retain their nonmetallic fallback', async () => {
   assert.equal(scene.children[0].material.metalness,0);
 });
 
+test('only authored standard metals without an environment use the map reflection fallback', async () => {
+  const {scene,parser} = await load([{material:0},{material:1},{material:2},{material:3},{material:4},{}],
+    [{pbrMetallicRoughness:{metallicFactor:.5,roughnessFactor:.7}},
+      {pbrMetallicRoughness:{metallicFactor:0}}, {}, {}, {}]);
+  const nodes=scene.children[0].children;
+  const physical=nodes[3].material=new MeshPhysicalMaterial({metalness:1,clearcoat:1});
+  parser.associations.set(physical,{materials:3});
+  const [metal,matte,withEnv,,custom,implicit]=nodes.map(n=>n.material);
+  const original=metal.onBeforeCompile;
+  const customHook=custom.onBeforeCompile=()=>{};
+  withEnv.envMap=new Texture();
+  const audit=new MapBindings();
+  prepareMapDefaults(scene,parser,audit);
+  assert.deepEqual([metal.metalness,metal.roughness,implicit.metalness],[.5,.7,0]);
+  assert.match(audit.summary(),/без маски 1 · с маской 0/);
+  assert.equal(custom.onBeforeCompile,customHook);
+  for(const m of [matte,withEnv,physical,implicit]) assert.equal(m.onBeforeCompile,original);
+  const patched=metal.onBeforeCompile;
+  assert.notEqual(patched,original);
+  assert.notEqual(metal.customProgramCacheKey(),matte.customProgramCacheKey());
+  prepareMapDefaults(scene,parser);
+  assert.equal(metal.onBeforeCompile,patched);
+  const shader={...ShaderLib.standard};
+  metal.onBeforeCompile(shader);
+  assert.match(ShaderChunk.lights_physical_pars_fragment,/void computeMultiscattering\(/);
+  assert.match(ShaderChunk.aomap_fragment,/float ambientOcclusion/);
+  assert.match(shader.fragmentShader,/#include <aomap_fragment>\s*#ifndef USE_ENVMAP/);
+  assert.match(shader.fragmentShader,/indirectSpecular \+= metalnessFactor \* reflected/);
+  assert.doesNotMatch(ShaderLib.standard.fragmentShader,/metalnessFactor \* reflected/);
+});
+
 test('one PNG used as colour and data keeps sRGB only on colour slots, including a UV2 clone', async t => {
   const {DataTexture, LoadingManager, NoColorSpace, SRGBColorSpace} = await import('three');
-  const {MapBindings} = await import('../src/lib/renderer/map-materials.ts');
   // Intercept only image decoding. Use the installed loader's real texture cache and UV logic.
   const manager = new LoadingManager();
   const texture = new DataTexture(new Uint8Array([128,128,128,255]),1,1);
@@ -75,6 +106,7 @@ test('one PNG used as colour and data keeps sRGB only on colour slots, including
   assert.equal(data.normalScale.x,.75);
   assert.match(audit.summary(),/1\/1\/1\/1\/1\/1\/0/);
   assert.equal(audit.corrected,4);
+  assert.match(audit.summary(),/без маски 1 · с маской 1/);
   assert.doesNotMatch(audit.summary(),/private|png/);
   const previous=data.normalMap;
   scene.children[0].children[1].geometry.deleteAttribute('uv1');

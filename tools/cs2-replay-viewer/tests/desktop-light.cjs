@@ -12,13 +12,23 @@ async function probe(){
     -8,-4,0, -8,4,0, 8,-4,0, 8,-4,0, -8,4,0, 8,4,0,
     0,4,0, 0,4,-12, 8,4,0, 8,4,0, 0,4,-12, 8,4,-12,
     ...Array(6).fill([0,0,-1]).flat(), ...Array(6).fill([0,-1,0]).flat(),
-    0,0, 0,1, 1,0, 1,0, 0,1, 1,1
+    0,0, 0,1, 1,0, 1,0, 0,1, 1,1,
+    .5,0, .5,0, .5,1, .5,1, .5,0, .5,1
   ]);
   function image(top,bottom){
     const el=document.createElement('canvas');el.width=el.height=2;
     const ctx=el.getContext('2d');
     ctx.fillStyle=top;ctx.fillRect(0,0,2,1);ctx.fillStyle=bottom;ctx.fillRect(0,1,2,1);
     return {uri:el.toDataURL()};
+  }
+  // Second UV runs across the wall, independent of the two base-colour rows.
+  // Mirror the same ORM strips on either side of the roof boundary.
+  const orm=document.createElement('canvas');orm.width=1;orm.height=16;
+  const ctx=orm.getContext('2d');
+  for(let i=0;i<16;i++){
+    const strip=Math.floor(Math.abs(i-7.5));
+    ctx.fillStyle=strip===5?'#ffffff':strip===6?'#00ffff':strip===7?'#ffff80':'#ffff00';
+    ctx.fillRect(0,i,1,1);
   }
   const uri=URL.createObjectURL(new Blob([vertices]));
   // Light at (0,.6,-.8) relative to the target. The +X half has a roof.
@@ -32,17 +42,18 @@ async function probe(){
       {mesh:2,translation:[-6,0,0],scale:[.35,1,1]},
       {mesh:1,translation:[-1.06,0,0],scale:[.015,1,1]}],
     buffers:[{uri,byteLength:vertices.byteLength}],
-    bufferViews:[0,1,2,3,4].map(i=>({buffer:0,byteOffset:i*72,byteLength:i===4?48:72})),
-    accessors:[{min:[-8,-4,0],max:[8,4,0]},{min:[0,4,-12],max:[8,4,0]},{},{},{}]
-      .map((a,i)=>({...a,bufferView:i,componentType:5126,count:6,type:i===4?'VEC2':'VEC3'})),
-    meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:2,TEXCOORD_0:4},material:0}]},
+    bufferViews:[0,72,144,216,288,336].map((byteOffset,i)=>({buffer:0,byteOffset,byteLength:i>=4?48:72})),
+    accessors:[{min:[-8,-4,0],max:[8,4,0]},{min:[0,4,-12],max:[8,4,0]},{},{},{},{}]
+      .map((a,i)=>({...a,bufferView:i,componentType:5126,count:6,type:i>=4?'VEC2':'VEC3'})),
+    meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:2,TEXCOORD_0:4,TEXCOORD_1:5},material:0}]},
       {primitives:[{attributes:{POSITION:1,NORMAL:3},material:1}]},
       {primitives:[{attributes:{POSITION:1,NORMAL:3},material:2}]}],
-    materials:[{name:'wall',pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor:0,roughnessFactor:.85},
+    materials:[{name:'wall',pbrMetallicRoughness:{baseColorTexture:{index:0},roughnessFactor:.85,
+      metallicRoughnessTexture:{index:2,texCoord:1}},occlusionTexture:{index:2,texCoord:1},
       normalTexture:{index:1}},{doubleSided:true,pbrMetallicRoughness:{metallicFactor:0}},
       {doubleSided:true,alphaMode:'BLEND',pbrMetallicRoughness:{baseColorFactor:[1,1,1,0]}}],
-    images:[image('#bcac98','#978775'),image('#8080ff','#8080ff')],
-    textures:[{source:0,sampler:0},{source:1,sampler:0}],samplers:[{magFilter:9728,minFilter:9728}]
+    images:[image('#bcac98','#978775'),image('#8080ff','#8080ff'),{uri:orm.toDataURL()}],
+    textures:[{source:0,sampler:0},{source:1,sampler:0},{source:2,sampler:0}],samplers:[{magFilter:9728,minFilter:9728}]
   };
   const url=URL.createObjectURL(new Blob([JSON.stringify(scene)],{type:'model/gltf+json'}));
   try{
@@ -73,6 +84,11 @@ async function probe(){
       const r=row[4*x];
       if(r>samples.roof+4 && r<samples.open-4)transition++;
     }
+    const rgb=x=>Array.from(row.subarray(px(x)*4,px(x)*4+3));
+    const strips=()=>({open:rgb(-5.5),covered:rgb(5.5),occluded:rgb(6.5),half:rgb(7.5)});
+    const top=strips();
+    gl.readPixels(0,Math.floor(.4*h),w,1,gl.RGBA,gl.UNSIGNED_BYTE,row);
+    const bottom=strips();
     const depth=camera.far-camera.near;
     viewer.setAnalysisMode(true);
     const analysis=read();
@@ -92,7 +108,8 @@ async function probe(){
       shadow.updateMatrices(viewer.sunLight);
       steps.push([viewer.tick,viewer.camera.position.x,viewer.playerVisuals.get(1n).body.visible,grid.equals(shadow.matrix)]);
     }
-    return {w,h,game,samples,metres,depth,transition,analysis,back,steps,tick:viewer.tick,
+    return {w,h,game,samples,top,bottom,orm:[original.metalness,original.roughness,
+      original.metalnessMap.channel,original.roughnessMap.channel,original.aoMap.channel],metres,depth,transition,analysis,back,steps,tick:viewer.tick,
       direction:viewer.sunLight.position.clone().sub(viewer.sunLight.target.position).normalize().toArray(),
       same:wall.material===original,base:original.map.colorSpace,normal:original.normalMap.colorSpace,
       exposure:viewer.renderer.toneMappingExposure,light:viewer.sunLight.intensity};
@@ -114,6 +131,15 @@ async function probe(){
       assert.deepEqual([result.exposure,result.light,result.base,result.normal,result.same],[.95,1.65,'srgb','',true]);
       assert.ok(result.direction.every((v,i)=>Math.abs(v-[0,.6,-.8][i])<1e-6));
       assert.deepEqual(result.game,result.back);
+      assert.deepEqual(result.orm,[1,.85,1,1,1]);
+      for(const [strip,matte] of [[result.top,result.game[2]],[result.bottom,result.game[0]]]){
+        const {open,covered,occluded,half}=strip;
+        assert.ok(covered.every((v,c)=>v>0 && v<open[c] && open[c]<255));
+        assert.ok(half.every((v,c)=>v>covered[c] && v<matte[c]));
+        assert.ok(covered[0]>covered[2]);
+        assert.deepEqual(occluded,[0,0,0]);
+      }
+      assert.ok(result.bottom.covered[0]>result.top.covered[0]);
       const {roof,open,clear,strip}=result.samples;
       assert.ok(clear>roof+20 && open>strip+20 && Math.abs(roof-strip)<5);
       assert.ok(result.metres<.015 && result.depth<30 && result.transition<6);

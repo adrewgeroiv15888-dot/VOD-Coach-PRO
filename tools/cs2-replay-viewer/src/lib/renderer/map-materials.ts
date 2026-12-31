@@ -64,10 +64,16 @@ export class MapBindings {
   private bound = new Map<string, number>();
   private incomplete = 0;
   private secondUV = 0;
+  private metalConstant = 0;
+  private metalMasked = 0;
   corrected = 0;
 
   add(mesh: Mesh, material: MeshStandardMaterial) {
     this.slots++;
+    if (material.onBeforeCompile === reflectMapLight) {
+      if (material.metalnessMap) this.metalMasked++;
+      else this.metalConstant++;
+    }
     if (mesh.geometry.getAttribute('uv1')) this.secondUV++;
     for (const slot of channels) {
       const tex = material[slot];
@@ -85,9 +91,45 @@ export class MapBindings {
     return 'Карта · исходные PBR-слоты ' + this.slots + ' · с UV2 ' + this.secondUV +
       '\nТекстуры с UV · цвет/нормали/шероховатость/металл/AO/эмиссия/свет ' +
       channels.map(k => this.bound.get(k) ?? 0).join('/') +
-      '\nБез изображения или UV ' + this.incomplete + ' · исправлено sRGB → данные ' + this.corrected;
+      '\nБез изображения или UV ' + this.incomplete + ' · исправлено sRGB → данные ' + this.corrected +
+      '\nПриближение отражений металла · слоты без маски ' + this.metalConstant +
+      ' · с маской ' + this.metalMasked + ' (значения неизвестны)';
   }
 }
+
+// Standard glTF metals have no diffuse lobe. Without an environment map
+// Three applies the viewer's ambient and hemisphere lights only to diffuse.
+// Approximate the missing low-frequency reflection using those same lights.
+// No sun, baked light or emissive contribution belongs in this term.
+const reflectMapLight: MeshStandardMaterial['onBeforeCompile'] = shader => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
+    #include <aomap_fragment>
+    #ifndef USE_ENVMAP
+      if ( metalnessFactor > 0.0 ) {
+        vec3 incident = getAmbientLightIrradiance( ambientLightColor );
+        vec3 broad = incident;
+        #if NUM_HEMI_LIGHTS > 0
+          // Same roughness-dependent reflection direction as Three's getIBLRadiance.
+          vec3 ray = reflect( -geometryViewDir, geometryNormal );
+          ray = normalize( mix( ray, geometryNormal, material.roughness * material.roughness ) );
+          for ( int i = 0; i < NUM_HEMI_LIGHTS; i ++ ) {
+            incident += getHemisphereLightIrradiance( hemisphereLights[i], ray );
+            broad += getHemisphereLightIrradiance( hemisphereLights[i], geometryNormal );
+          }
+        #endif
+        // Evaluate the conductor alone, then weight it once by the sampled mask.
+        vec3 singleScatter = vec3( 0.0 ), multiScatter = vec3( 0.0 );
+        computeMultiscattering( geometryNormal, geometryViewDir, diffuseColor.rgb, 1.0,
+          material.roughness, singleScatter, multiScatter );
+        vec3 reflected = ( incident * singleScatter + broad * multiScatter ) * RECIPROCAL_PI;
+        #ifdef USE_AOMAP
+          reflected *= ambientOcclusion;
+        #endif
+        reflectedLight.indirectSpecular += metalnessFactor * reflected;
+      }
+    #endif
+  `);
+};
 
 // GLTFLoader's implicit material is a perfect metal. With no environment
 // reflection it goes black in shadow, even in an otherwise textured scene.
@@ -112,13 +154,18 @@ export function prepareMapDefaults(root: Object3D, parser: GLTFParser, audit?: M
         mat[slot] = data;
         if (audit) audit.corrected++;
       }
-      audit?.add(node, mat);
       // GLTFLoader preserves the source index on clones for vertex colours.
       // An authored material can be untextured, metallic, or at index zero.
-      if (mat.map ||
-          parser.associations.get(mat)?.materials !== undefined) continue;
-      mat.metalness = 0;
-      if (!node.geometry.getAttribute('color')) unassigned = true;
+      if (!mat.map && parser.associations.get(mat)?.materials === undefined) {
+        mat.metalness = 0;
+        if (!node.geometry.getAttribute('color')) unassigned = true;
+      } else if (mat.type === 'MeshStandardMaterial' && mat.metalness > 0 && !mat.envMap &&
+                 mat.onBeforeCompile === MeshStandardMaterial.prototype.onBeforeCompile &&
+                 mat.customProgramCacheKey === MeshStandardMaterial.prototype.customProgramCacheKey) {
+        mat.onBeforeCompile = reflectMapLight;
+        mat.customProgramCacheKey = () => 'map-metal-reflection-v1';
+      }
+      audit?.add(node, mat);
     }
   });
   return unassigned;
