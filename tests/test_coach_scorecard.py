@@ -24,9 +24,17 @@ def synthetic_report():
                     "player_side": "CT", "winner_side": "T", "won": False, "score": [0, 1]}],
         "kills": [{"round": 1, "tick": tick, "attacker": a, "victim": v, "is_duel": True}
                   for tick, a, v in [(140, "1", "2"), (140, "1", "3"), (180, "4", "1")]],
-        "map_snapshots": [{"round": 1, "tick": tick, "steamid": sid, "health": hp}
-                          for tick, sid, hp in [(139, "1", 90), (141, "1", 65), (139, "2", 100),
-                                                (179, "1", 38), (181, "1", 0)]],
+        "map_snapshots": [
+            {"round": 1, "tick": tick, "steamid": sid, "health": hp, "is_alive": hp > 0,
+             "side": "CT" if sid == "1" else "T", "x": x, "y": 0}
+            for tick, sid, hp, x in [
+                (130, "1", 95, 0), (139, "1", 90, 40), (141, "1", 65, 40),
+                (179, "1", 38, 120), (181, "1", 0, 120),
+                (130, "2", 100, 80), (139, "2", 100, 85),
+                (130, "3", 100, 60), (139, "3", 100, 130),
+                (141, "4", 100, 190), (179, "4", 100, 210),
+            ]
+        ],
     }
 
 
@@ -66,19 +74,19 @@ def test_source_and_fixed_selection(fixed_selection):
 
 
 def rubric(question, drill, action):
-    """Explicit indicators for the two Russian HP templates only, not a semantic grader."""
+    """Explicit controls for the synthetic distance and displacement comparisons."""
     kill = action == "kill"
     event = "фраг" if kill else "гибел"
     q, d = question.lower(), drill.lower()
     question_checks = (
-        "hp" in q and ("уменьш" in q if kill else "меньше 100" in q),
-        q.endswith("?") and "кадр" in q and ("до и после" in q if kill else "перед" in q),
+        "ближе друг к другу" in q if kill else "сместилась дальше" in q,
+        q.endswith("?") and "между а и б" in q and "соперник" in q,
         event in q,
     )
     drill_checks = (
-        "hp" in d and ("обеими отметками" in d if kill else "до события" in d),
+        "расстояния между центрами" in d if kill else "смещения по прямой" in d,
         bool(re.search(r"до (?:пяти|5)\b", d)) and "число «да» из проверенных" in d and "пропуски" in d,
-        event in d,
+        ("фрагов" if kill else "гибелей") in d,
     )
     return question_checks, drill_checks
 
@@ -120,6 +128,10 @@ def test_card_scorecard(fixed_selection):
             tick = 180 if action == "death" else 140
             assert card["links"] == [f"{mode} · R1 · тик {tick}" for mode in ("2D", "3D")]
             assert card["assessment"] == "Не оценено"
+            a, b = (141, 179) if action == "death" else (130, 139)
+            assert card["stops"] == [f"2D · R1 · пауза А · тик {a}", f"2D · R1 · пауза Б · тик {b}"]
+            assert not any(token in card["question"] for token in ("выиграла", "30 секунд", "100 HP"))
+            assert not card["disabled"]
             pair = card["question"], card["drill"]
             assert all(all(axis) for axis in rubric(*pair, action))
             if action in pairs:
@@ -136,7 +148,7 @@ def test_card_scorecard(fixed_selection):
     for question, drill, wanted in controls:
         assert tuple(map(all, rubric(question, drill, "kill"))) == wanted
     print("Desktop facts 6/6 (3 events x 2 paths) | rejected 8/8 | missing HP 3/3")
-    print("HP templates: question 2/2 | drill 2/2 | contrast controls 4/4")
+    print("Replay comparisons: question 2/2 | drill 2/2 | contrast controls 4/4")
     print("Regression only | Holdout Unset | Expert/blind review Unset")
 
 
@@ -155,8 +167,8 @@ def test_prescored_signal_and_diversity(monkeypatch):
     raw["kills"].reverse()
     evidence, coverage = coach.selection(raw)
     local = coach.fallback(raw, "")
-    assert local["references"] == [2, 1, 0]
-    assert [e["index"] for e in local["episodes"]] == [2, 3, 4]
+    assert local["references"] == [0, 1, 2]
+    assert [e["index"] for e in local["episodes"]] == [4, 3, 2]
     assert len({e["round"] for e in local["episodes"]}) == 3
     assert {e["action"] for e in local["episodes"]} == {"kill", "death"}
 
@@ -177,15 +189,18 @@ def test_prescored_signal_and_diversity(monkeypatch):
     print("Smoke target + relevant code: local 1/1 | fixed controls 3/3")
 
 
-def test_timing_result_and_missing_evidence(fixed_selection):
+def test_context_and_missing_evidence(fixed_selection):
     if not shutil.which("node") or not (UI / "node_modules/jsdom").exists():
         pytest.skip("Desktop scorecard needs Node 24 and the project's jsdom")
     raw = synthetic_report()
     raw["kills"][0]["thrusmoke"] = True
     raw["kills"][1]["attackerblind"] = True
-    # Same tick, distinct sources. A flag supplied by a response cannot change the source.
+    raw["kills"][2]["attackerblind"] = True  # opponent, not the reviewed player
+    raw["smoke_effects"] = [{"round": 1, "tick": 120, "estimated_end": 160, "radius": 20, "center": [0, 0, 0]}]
+    first, last = raw["map_snapshots"][:2]
+    first["flash_active"], last["flash_active"] = False, True
     reply = {**fixed_selection[1], "match_id": "synthetic", "steamid": "1"}
-    reply["episodes"][0]["through_smoke"] = True
+    reply["episodes"][0].update(through_smoke=True, flash=True)
 
     def render():
         data = {"report": coach.desktop_report(raw), "reply": reply, "invalid": []}
@@ -193,44 +208,80 @@ def test_timing_result_and_missing_evidence(fixed_selection):
                                 capture_output=True, input=json.dumps(data), encoding="utf-8")
         return json.loads(result.stdout)
 
+    def unavailable(cards):
+        assert cards
+        for c in cards:
+            assert "Недостаточно данных" in c["question"] and c["disabled"] and not c["drill"]
+            assert len(c["links"]) == 2 and not c["stops"]
+
     out = render()
-    for cards in (out["local"], out["fixed"]["cards"], out["missing"]["cards"]):
+    unavailable(out["missing"]["cards"])
+    for cards in (out["local"], out["fixed"]["cards"]):
         assert len(cards) == 3
         for c in cards:
             q, d = c["question"], c["drill"]
             assert "до пяти" in d and "число «да» из проверенных" in d and "Пропуски" in d
-            assert q.endswith("?") and not c["disabled"]
+            assert q.endswith("?") and not c["disabled"] and len(c["stops"]) == 2
+            assert not any(word in q+d for word in ("видел", "помешал", "из-за", "выиграла", "хотел"))
             if "P2" in c["subject"]:
-                assert "через дым" in c["subject"] and "выиграла раунд" in q and "фрагом" in q
-                assert "фрагов с известным исходом" in d
+                assert "через дым" in c["subject"] and "пунктирных кругов дыма" in q
+                assert "0–2" in d and "приблизительные" in d and "ослепления" not in q
             elif "P3" in c["subject"]:
-                assert "в ослеплении" in c["subject"] and "до твоего фрага" in q
-                assert "меньше 30 секунд" in q and "заморозки" in d and "00:30" in d
+                assert "в ослеплении" in c["subject"] and "без отметки ослепления" in q
+                assert "с ней" in q and "расстояния" in d and "дым" not in q
             else:
-                assert "P4" in c["subject"] and "дым" not in c["subject"]
-                if cards is out["missing"]["cards"]:
-                    assert "до твоей гибели" in q and "гибелей" in d and "00:30" in d
-                else:
-                    assert all(map(all, rubric(q, d, "death")))
-    raw["map_snapshots"] = []
-    raw["rounds"][0].update(time_known=False, won=None)
+                assert "P4" in c["subject"] and "дым" not in q+c["subject"] and "ослеп" not in q+c["subject"]
+                assert all(map(all, rubric(q, d, "death")))
+
+    # Only the hidden first position changes. A inside and B outside becomes
+    # both outside. All visible facts, tasks and links must remain identical.
+    assert abs(first["x"]) < 20 < abs(last["x"])
+    first["x"] = -50
+    assert abs(first["x"]) > 20
+    changed = render()
+    assert changed["local"] == out["local"] and changed["fixed"]["cards"] == out["fixed"]["cards"]
+
+    # Flags alone do not establish two smoke circles or flash sample states.
+    raw["smoke_effects"][0]["round"] = 2
+    last.pop("flash_active")
+    raw["kills"][2]["thrusmoke"] = "true"
+    raw["map_snapshots"] = [p for p in raw["map_snapshots"] if p["steamid"] != "4"]
+    for c in render()["local"]:
+        assert "пунктирных" not in c["question"] and "без отметки" not in c["question"]
+        if "P4" in c["subject"]:
+            assert "дым" not in c["question"] and "меньше HP" in c["question"]
+        else:
+            assert "ближе друг к другу" in c["question"]
+
+    # A duplicate, missing, stale, wrong-side or dead first frame may not
+    # silently select a different tick. The event and its two links survive.
+    raw["map_snapshots"].append(dict(first))
+    raw["map_snapshots"][2]["side"] = "T"
+    unavailable(render()["local"])
+    raw["map_snapshots"].pop()
+    first["tick"] = 125
+    raw["map_snapshots"][2].update(side="CT", is_alive=False)
+    unavailable(render()["local"])
+    raw["map_snapshots"] = synthetic_report()["map_snapshots"]
+    raw["rounds"][0]["time_known"] = False
     for k in raw["kills"]:
         k["phase"] = "round"
-    out = render()
-    for cards in (out["local"], out["fixed"]["cards"]):
-        assert len(cards) == 3
-        assert all("Недостаточно данных" in c["question"] and c["disabled"] and not c["drill"] for c in cards)
-    # Three otherwise identical frags in three rounds get different measurable checks.
+    unavailable(render()["local"])
+    print("Smoke, flash, opposite answer with identical card, unsupported comparisons | local + fixed")
+
+
+def test_selection_uses_context_and_typical_timing_without_round_position():
     raw = synthetic_report()
-    raw["rounds"] = [{**raw["rounds"][0], "round": n, "start_tick": n * 200,
-                      "freeze_end_tick": n * 200 + 20, "end_tick": n * 200 + 190}
-                     for n in range(1, 4)]
-    raw["kills"] = [{**raw["kills"][0], "round": n, "tick": n * 200 + 60} for n in range(1, 4)]
-    raw["map_snapshots"] = [{"round": n, "tick": n * 200 + t, "steamid": "1", "health": 80}
-                            for n in range(1, 4) for t in (59, 61)]
-    reply = {**reply, "episodes": coach.events(raw)}
-    out = render()
-    for cards in (out["local"], out["fixed"]["cards"]):
-        assert len(cards) == 3
-        assert all(word in c["question"] for word, c in zip(("HP", "30 секунд", "выиграла"), cards))
-    print("Clock, outcome and insufficient evidence | local + fixed")
+    raw["rounds"] = [{**raw["rounds"][0], "round": n, "start_tick": n*200,
+                      "freeze_end_tick": n*200+20, "end_tick": n*200+190} for n in range(1, 6)]
+    raw["kills"] = [{**raw["kills"][0], "round": n, "tick": n*200+20+delta}
+                    for n, delta in enumerate([30, 50, 90, 70, 80], 1)]
+    assert coach.fallback(raw, "")["episodes"][0]["round"] == 4
+    # A distinct previous personal frag supplies the earlier frame anchor.
+    # A different victim on the same tick does not.
+    raw["kills"].append({**raw["kills"][0], "victim": "3"})
+    assert coach.fallback(raw, "")["episodes"][0]["round"] == 4
+    raw["kills"][-1]["tick"] -= 15
+    assert coach.fallback(raw, "")["episodes"][0]["tick"] == 250
+    raw["kills"][-1]["tick"] = 219  # before end of freeze
+    assert coach.fallback(raw, "")["episodes"][0]["round"] == 4

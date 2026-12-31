@@ -32,6 +32,7 @@ async function viewer(t){
     const realApi=api;
     api=(url,opts)=>opts?.overview?realApi(url,opts):window.mock(url,opts);
     renderAnalysis=()=>{window.rendered=analysis.match_id; window.tactical.refresh()};
+    window.coachSamples=rows=>{snapshotsByRound=Map.groupBy(rows,p=>p.round)};
     window.state=()=>({analysis,selected,faceitNames});
     window.renderMatchCenter=renderMatchCenter;window.buildMatchTeamContext=buildMatchTeamContext;
   `);
@@ -808,7 +809,10 @@ test('Coach starts locally without a request, validates the role and keeps a man
   assert.match($('#coachOutput').textContent,/Недостаточно данных/);
   assert.equal($('#coachOutput button'),null);
   const e={source:'kills',index:0,round:1,tick:100,action:'kill',player:'1'};
-  Object.assign(a.rounds[0],{winner_side:'CT',won:true,score:[1,0]});
+  a.tick_rate=10;
+  Object.assign(a.rounds[0],{freeze_end_tick:20,winner_side:'CT',won:true,score:[1,0]});
+  const frames=[90,99].map(tick=>({round:1,steamid:'1',side:'CT',tick,is_alive:true,health:90}));
+  w.coachSamples(frames);
   a.local_coach={duel_indices:[0],partial:true,steps:[e,e,{...e,action:'death'},{...e,tick:101},{...e,player:'9'}]};
   click('#coachLocal');
   assert.match($('#coachState').textContent,/Локально · без AI/);
@@ -824,12 +828,18 @@ test('Coach starts locally without a request, validates the role and keeps a man
   const calls=[];
   w.jump2D=(e,id,exact)=>calls.push([e.round,e.tick,id,exact]);
   w.coach3D=(round,tick)=>calls.push([round,tick]);
-  const [flat,spatial]=cards.querySelectorAll('button');
-  flat.click();spatial.click();
-  assert.deepEqual(calls,[[1,100,'1',true],[1,100]]);
+  const [flat,spatial,first,last]=cards.querySelectorAll('button');
+  flat.click();spatial.click();last.click();first.click();
+  assert.deepEqual(calls,[[1,100,'1',true],[1,100],[1,99,'1',true],[1,90,'1',true]]);
+  assert.match(cards.querySelector('p').textContent,/меньше HP на паузе Б/);
+  w.coachSamples([frames[1]]);
+  first.click();last.click();
+  w.coachSamples(frames);
+  a.kills[0].victim='8';
+  flat.click();spatial.click();first.click();last.click();
   a.kills[0].attacker='7';
   flat.click();spatial.click();
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,4);
 });
 
 test('Coach provider fallback, rejection and cache are explicit and never automatically retried',async t=>{

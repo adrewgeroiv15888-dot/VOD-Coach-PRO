@@ -1477,7 +1477,68 @@
   function verifiedStep(i) {
     return coachEvent(analysis.local_coach?.steps?.[i]);
   }
-  function coachCard(e,used=new Map()){
+  // Both comparison stops are real, live samples BEFORE the event. The event
+  // buttons and the adjacent HP facts keep their original ticks.
+  function coachStops(e,r,k,rate,kill) {
+    const live=r.freeze_end_tick,side=r.player_side;
+    if(!Number.isFinite(rate)||rate<1||rate>1024||r.time_known===false||
+       !Number.isSafeInteger(live)||live<=r.start_tick||live>e.tick-rate||
+       !["CT","T"].includes(side))return null;
+    const other=String(kill?k.victim:k.attacker),opposite=side==="T"?"CT":"T";
+    const frames=snapshotsByRound.get(e.round)||[];
+    // A previous frag can anchor a short sequence. Never order events at one tick.
+    let prior=null;
+    const review=analysis.local_coach?.reviews?.find(x=>x.round===e.round);
+    for(const row of review?.events||[]){
+      if(row?.action!=="kill"||row.round!==e.round||row.tick<live||row.tick>e.tick-rate||
+         row.tick<e.tick-5*rate||!coachEvent(row))continue;
+      if(prior===null||row.tick>prior)prior=row.tick;
+    }
+    const target=prior??e.tick-rate;
+    let a=null,b=null;
+    for(const p of frames){
+      if(p?.round!==e.round||String(p.steamid)!==selected||!Number.isSafeInteger(p.tick)||
+         p.tick<live||p.tick>=e.tick)continue;
+      if(p.tick>=target&&p.tick<=target+rate/4&&(a===null||p.tick<a))a=p.tick;
+      if(p.tick>=e.tick-rate/4&&(b===null||p.tick>b))b=p.tick;
+    }
+    if(a===null||b===null||a>=b)return null;
+    const sample=(id,t,team)=>{
+      const rows=frames.filter(p=>p?.round===e.round&&String(p.steamid)===id&&p.tick===t);
+      const p=rows[0];
+      return rows.length===1&&p.side===team&&p.is_alive===true&&
+        (p.health==null||(Number.isInteger(p.health)&&p.health>0&&p.health<=100))?p:null;
+    };
+    const first=sample(selected,a,side),last=sample(selected,b,side);
+    if(!first||!last)return null;
+    const pair=[first,last,sample(other,a,opposite),sample(other,b,opposite)].every(
+      p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y));
+    if(!pair&&!(Number.isInteger(first.health)&&Number.isInteger(last.health)))return null;
+    return {a,b,prior,pair,flashChange:first.flash_active===false&&last.flash_active===true};
+  }
+  function coachTask(stops,round,kill,smoke,blind) {
+    const event=kill?"твоим фрагом":"твоей гибелью";
+    const flags=smoke&&blind?"с отметками дыма и ослепления":smoke?"с отметкой «через дым»":blind?"с отметкой ослепления":"";
+    const subject=flags?" "+flags:"";
+    const sample=(kill?"фрагов":"гибелей")+subject;
+    const intro="Перед "+event+subject;
+    if(!stops.pair)return [
+      intro+" стало ли у тебя меньше HP на паузе Б, чем на А?",
+      sample+". Сравни свои HP в составе на обеих паузах"];
+    if(smoke&&[stops.a,stops.b].every(t=>activeSmoke(analysis,round,t).length))return [
+      intro+" изменилось ли между А и Б число ваших меток внутри пунктирных кругов дыма в 2D?",
+      sample+". На каждой паузе посчитай центры ваших меток хотя бы в одном круге (0–2). Контуры приблизительные"];
+    if(blind&&stops.flashChange)return [
+      "Перед фрагом"+(smoke?" через дым":"")+" сократилось ли расстояние между вами в 2D от кадра без отметки ослепления (А) до кадра с ней (Б)?",
+      sample+". Сравни расстояния между метками на кадрах без отметки и с ней"];
+    if(stops.prior!==null)return [
+      intro+" твоя метка сместилась дальше метки соперника между А и Б?",
+      sample+" после другого твоего фрага. Сравни смещения по прямой в 2D между двумя паузами"];
+    return [
+      intro+" вы с соперником стали ближе друг к другу в 2D между А и Б?",
+      sample+". Сравни расстояния между центрами двух меток на обеих паузах"];
+  }
+  function coachCard(e){
     const r=reviewRound(e,false),k=analysis.kills[e.index],kill=e.action==="kill";
     const rate=analysis.tick_rate,timed=Number.isFinite(rate)&&rate>=1&&rate<=1024;
     const frames=timed?reviewFrames(e,r,rate):null;
@@ -1488,33 +1549,21 @@
     // Read flags from the verified source row, never from a provider response.
     const smoke=k.thrusmoke===true,blind=kill&&k.attackerblind===true;
     const flags=(smoke?" · через дым по DEM":"")+(blind?" · в ослеплении по DEM":"");
-    const sample=kill?"фрагов":"гибелей";
-    const tasks={
-      hp:frames?.hasBefore&&(!kill||frames.hasAfter)&&[
-        kill?"Уменьшились ли твои HP между кадрами до и после фрага?":"Было ли у тебя меньше 100 HP на кадре перед гибелью?",
-        kill?"фрагов с обеими отметками HP":"гибелей с отметкой HP до события"],
-      time:clock!=="—"&&[
-        `От конца заморозки до ${kill?"твоего фрага":"твоей гибели"} прошло меньше 30 секунд?`,
-        `${sample} с известным временем от конца заморозки. Сравни каждую отметку с 00:30`],
-      result:knownResult(r)&&[
-        `Твоя сторона выиграла раунд с ${kill?"этим фрагом":"этой гибелью"}?`,
-        `${sample} с известным исходом раунда. Отметь победы по итогу раунда у каждого события`]
-    };
-    const order=blind?["time","result","hp"]:smoke?["result","time","hp"]:["hp","time","result"];
-    const available=order.filter(t=>tasks[t]);
-    // Vary checks across rounds. Simultaneous targets can share the same observation.
-    const task=available.find(t=>!used.has(e.action+t)||used.get(e.action+t)===e.round)??available[0];
-    if(task)used.set(e.action+task,e.round);
-    const [question,drill]=tasks[task]||["Недостаточно данных для проверки по HP, времени или исходу.",""];
-    return `<b>R${e.round} · ${kill?"Фраг":"Гибель"} · тик ${e.tick}</b>
+    const stops=coachStops(e,r,k,rate,kill);
+    const [question,drill]=stops?coachTask(stops,e.round,kill,smoke,blind):
+      ["Недостаточно данных для сравнения двух кадров до события.",""];
+    const anchor=stops?.prior!=null?"От твоего фрага на тике "+stops.prior:"Последняя секунда";
+    const compare=stops?`<div class="ti-row coach-stops"><small>${anchor} · паузы 2D</small></div>`:"";
+    const html=`<b>R${e.round} · ${kill?"Фраг":"Гибель"} · тик ${e.tick}</b>
       <div>${clock==="—"?"":"+"+esc(clock)+" · "}${esc(reviewResult(r))}</div>
       <div>${esc(health)}</div>
       <div class="ti-row"><small>${kill?"Твой фраг":"Фраг соперника"} · ${esc(k.weapon||"—")}${opponent?" · соперник "+esc(opponent):""}${flags}</small></div>
-      <p>${question}</p>
+      <p>${question}</p>${compare}
       <label>Моя проверка <select ${drill?"":"disabled"} aria-label="Моя проверка · R${e.round} · тик ${e.tick}">
         <option>Не оценено</option><option>Да</option><option>Нет</option><option>Не удалось проверить</option>
       </select></label>
-      ${drill?`<p>Упражнение в повторе · проверь до пяти ${drill}. Запиши число «да» из проверенных. Пропуски считай отдельно.</p>`:""}`;
+      ${drill?`<p>Упражнение в повторе · проверь до пяти ${drill}. Запиши число «да» из проверенных. Пропуски считай отдельно. Если не уверен, выбери «Не удалось проверить».</p>`:""}`;
+    return {html,ticks:stops?[stops.a,stops.b]:[],opponent:String(kill?k.victim:k.attacker)};
   }
   function localSteps(){
     const plan=analysis.local_coach;

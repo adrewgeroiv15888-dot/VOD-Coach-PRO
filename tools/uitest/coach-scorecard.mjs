@@ -26,7 +26,8 @@ function cards() {
   return [...w.document.querySelectorAll('#coachOutput .coach-picks section')].map(card => ({
     facts: [...card.children].slice(0, 3).map(el => el.textContent.trim()),
     subject: card.querySelector('small').textContent,
-    links: [...card.querySelectorAll('button')].map(b => b.getAttribute('aria-label')),
+    stops: [...card.querySelectorAll('.coach-stops button')].map(b => b.getAttribute('aria-label')),
+    links: [...card.querySelectorAll('.ti-row:not(.coach-stops) button')].map(b => b.getAttribute('aria-label')),
     question: card.querySelector('p').textContent,
     drill: card.querySelector('p:last-child')?.textContent ?? '',
     disabled: card.querySelector('select').disabled,

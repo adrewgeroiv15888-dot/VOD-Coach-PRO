@@ -2022,7 +2022,7 @@ function showCoachReview(r,offline=false){
    }
  }
  const picks=document.createElement("div");picks.className="ti-grid coach-picks";
- const seen=new Set(),usedChecks=new Map();
+ const seen=new Set();
  let kills=0;
  for(const d of r.episodes||[]){
    const event=window.tactical.coachEvent(d,!r.local);
@@ -2030,16 +2030,32 @@ function showCoachReview(r,offline=false){
    seen.add(d.index);
    if(event.action==="kill")kills++;
    const card=document.createElement("section");card.className="evidence";
-   card.innerHTML=window.tactical.coachCard(event,usedChecks);
+   const view=window.tactical.coachCard(event);
+   card.innerHTML=view.html;
    addCoachLinks(card.querySelector(".ti-row"),event);
+   for(const [i,tick] of view.ticks.entries()){
+     const b=document.createElement("button");
+     b.className="secondary";b.textContent=(i?"Б":"А")+" · "+tick;
+     b.setAttribute("aria-label","2D · R"+event.round+" · пауза "+(i?"Б":"А")+" · тик "+tick);
+     b.onclick=()=>{
+       if(!b.isConnected||current!==analysis||identity!==reviewKey()||!window.tactical.coachEvent(event))return;
+       const fresh=window.tactical.coachCard(event);
+       if(fresh.opponent!==view.opponent||fresh.html!==view.html||fresh.ticks.length!==2||fresh.ticks.some((t,j)=>t!==view.ticks[j]))return;
+       jump2D({round:event.round,tick},event.player,true);
+     };
+     card.querySelector(".coach-stops").append(b);
+   }
    picks.append(card);
  }
  function addCoachLinks(host,event){
+   const {attacker,victim}=current.kills[event.index];
    for(const mode of ["2D","3D"]){
      const b=document.createElement("button");b.textContent=mode;b.className="secondary";
      b.setAttribute("aria-label",mode+" · R"+event.round+" · тик "+event.tick);
      b.onclick=()=>{
        if(!b.isConnected||current!==analysis||identity!==reviewKey()||!window.tactical.coachEvent(event))return;
+       const row=current.kills[event.index];
+       if(row.attacker!==attacker||row.victim!==victim)return;
        if(mode==="2D")jump2D(event,event.player,true);
        else coach3D(event.round,event.tick);
      };
@@ -2054,6 +2070,7 @@ function showCoachReview(r,offline=false){
  const note=document.createElement("p");note.className="muted";
  note.textContent=(r.local&&!offline?"AI не дал проверенного ответа. ":"")+
    (current.local_coach?.partial?"Запись неполная. ":"")+
+   (r.local&&seen.size?"В приоритете разные раунды, фраги и гибели, отметки дыма и ослепления, короткие серии. ":"")+
    "Факты из DEM. Видимость и намерения не установлены. Прочерк означает пропуск данных. Твоя оценка остаётся только в этом разборе.";
  output.prepend(intro,note,picks);
  if(r.round_reviews?.length){

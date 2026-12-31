@@ -1,6 +1,7 @@
 """Coach links and factual captions come from the selected report, never model prose."""
 
 from itertools import pairwise
+from statistics import median
 
 RIFLES = {"m4a1", "m4a1_silencer", "ak47", "famas", "galilar", "aug", "sg556",
           "ak-47", "m4a4", "m4a1-s", "galil ar", "sg 553"}
@@ -263,19 +264,51 @@ def fallback(report, reason, *, cards=None):
     remaining = list(range(len(evidence)))
     signals = ("through_smoke", "flash")
 
+    # A preceding personal frag provides another exact observation in a short
+    # replay. Do not use an OT boundary, the final score or distance to an end.
+    rate = report.get("tick_rate")
+    timed = type(rate) in (int, float) and 1 <= rate <= 1024
+    rounds = _rounds(report)
+    earlier, sides, elapsed, groups = set(), {}, {}, {}
+    for i, event in enumerate(evidence):
+        n, t = event["round"], event["tick"]
+        rd = rounds[n]
+        sides[i] = rd.get("player_side")
+        live = rd.get("freeze_end_tick")
+        if not (timed and type(live) is int and rd["start_tick"] < live <= t and rd.get("time_known") is not False):
+            continue
+        if cards and any(
+            other["round"] == n and other["action"] == "kill"
+            and rate <= t - other["tick"] <= 5 * rate
+            for other in evidence
+        ):
+            earlier.add(i)
+        if sides[i] in ("CT", "T"):
+            elapsed[i] = t - live
+            groups.setdefault((sides[i], event["action"]), []).append(i)
+
+    # For otherwise equivalent episodes, prefer a typical live timing for
+    # this player/side/action over a systematic first- or last-round choice.
+    typical = {}
+    for indices in groups.values():
+        # Several targets on one tick are separate links but one timing sample.
+        times = {(evidence[i]["round"], evidence[i]["tick"]): elapsed[i] for i in indices}
+        center = median(times.values())
+        for i in indices:
+            typical[i] = -abs(elapsed[i] - center)
+
     def priority(i):
         event = evidence[i]
         chosen = [evidence[j] for j in refs]
-        n = event["round"]
-        spread = (min(abs(n - e["round"]) for e in chosen) if chosen
-                  else -abs(2 * n - evidence[0]["round"] - evidence[-1]["round"]))
         return (
-            all(e["round"] != n for e in chosen),
+            all(e["round"] != event["round"] for e in chosen),
             all(e["action"] != event["action"] for e in chosen),
             sum(event[k] is True and not any(e[k] is True for e in chosen) for k in signals),
             all(e["tick"] != event["tick"] for e in chosen),
-            spread,
-            -i,  # Stable tie-break only. Same-tick rows have no inferred order.
+            i in earlier and earlier.isdisjoint(refs),
+            sides[i] in ("CT", "T") and all(sides[j] != sides[i] for j in refs),
+            typical.get(i, -float("inf")),
+            -i,  # Stable source sample order only. No ordering within a tick.
         )
 
     while remaining and len(refs) < 3:
