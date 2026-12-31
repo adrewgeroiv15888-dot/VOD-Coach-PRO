@@ -16,6 +16,8 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
+from .demo_files import from_json
+
 
 def default_db_path() -> Path:
     from .paths import ensure_dirs
@@ -130,6 +132,18 @@ def _matches_index(index, rebuilt):
             if type(event.get(key)) is not int or event[key] != expected[key]:
                 return False
     return True
+
+
+def _decode_telemetry(data: bytes):
+    """Avoid a second, decoded copy of the full sidecar before field validation."""
+    if from_json is not None:
+        try:
+            return from_json(data, cache_strings="keys", allow_partial=False)
+        except (TypeError, ValueError):
+            # Older decoder options or input outside its supported JSON subset.
+            # Preserve the original reader's compatibility and corruption errors.
+            pass
+    return json.loads(data)
 
 
 def _merge_telemetry(result, data, manifest):
@@ -351,7 +365,10 @@ class Store:
             try:
                 with gzip.open(path, "rb") as stream:
                     if telemetry_limit is None:
-                        telemetry = json.load(stream)
+                        if not telemetry_only and isinstance(manifest, dict) and manifest:
+                            telemetry = _decode_telemetry(stream.read())
+                        else:
+                            telemetry = json.load(stream)
                     else:
                         # The gzip trailer is only a preflight hint. Bound actual inflation too.
                         with path.open("rb") as raw:

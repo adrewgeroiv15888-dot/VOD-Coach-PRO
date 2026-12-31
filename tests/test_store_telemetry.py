@@ -242,3 +242,72 @@ def test_failed_reimport_preserves_previous_analysis_and_sidecar(tmp_path, failu
     assert {f.name: f.read_bytes() for f in store.telemetry_dir.iterdir()} == files
     assert store.integrity_check() == ["ok"]
     store.close()
+
+
+def test_full_sidecar_matches_original_decoder_across_profiles(tmp_path, monkeypatch):
+    from vodcoach import store as storage
+
+    store_a, store_b = (Store(tmp_path / name / "history.sqlite") for name in ("a", "b"))
+    report = _result()
+    report.update(analysis_version=5, grenade_trajectories=[], map_snapshots=[])
+    args = report["match_id"], report["steamid"]
+    points = [-0.0, 5e-324, 0.10000000000000002, 1.2345678901234567, 2**53+1, 2**64-1, 2**130]
+    for profile, label in ((store_a, 'игрок "А" 🎮'), (store_b, "別の記録")):
+        report["map_snapshots"] = [{"tick": 2**53+1, "name": label, "samples": points}]
+        profile.save(report)
+    seen = []
+    original = storage._decode_telemetry
+
+    def record(data):
+        seen.append(len(data))
+        return original(data)
+
+    monkeypatch.setattr(storage, "_decode_telemetry", record)
+    a, b, again = [profile.get(*args) for profile in (store_a, store_b, store_a)]
+    assert len(seen) == 3
+    assert a == again and a["map_snapshots"] != b["map_snapshots"]
+    assert a["analysis_version"] == b["analysis_version"] == 5
+    for decoder in (None, lambda data: {}):
+        monkeypatch.setattr(storage, "from_json", decoder)
+        for profile, fast in ((store_a, a), (store_b, b)):
+            assert json.dumps(profile.get(*args)) == json.dumps(fast)
+    store_a.close()
+    store_b.close()
+
+
+@pytest.mark.parametrize("fault", ["truncated", "trailing", "utf8", "gzip_crc"])
+def test_full_sidecar_requires_complete_document_and_valid_gzip(tmp_path, fault):
+    store = Store(tmp_path / "history.sqlite")
+    args, path, _ = _indexed(store)
+    saved = path.read_bytes()
+    raw = gzip.decompress(saved)
+    broken = {"truncated": gzip.compress(raw[:-1]), "trailing": gzip.compress(raw + b"{}"),
+              "utf8": gzip.compress(raw + b"\xff"), "gzip_crc": saved[:-8] + bytes([saved[-8] ^ 1]) + saved[-7:]}
+    path.write_bytes(broken[fault])
+    loaded = store.get(*args)
+    assert loaded["timeline"]["unavailable"] == "telemetry_sidecar"
+    assert loaded["warnings"] and not loaded["shot_events"] and not loaded["damage_events"]
+    assert path.read_bytes() == broken[fault]
+    path.write_bytes(saved)
+    assert len(store.get(*args)["timeline"]["events"]) == 2
+    store.close()
+
+
+def test_legacy_and_limited_export_keep_original_read_path(tmp_path, monkeypatch):
+    from vodcoach import store as storage
+
+    store = Store(tmp_path / "history.sqlite")
+    args, path, data = _indexed(store)
+    payload = store.db.execute("SELECT payload FROM analyses").fetchone()[0]
+    monkeypatch.setattr(storage, "_decode_telemetry", lambda _: pytest.fail("unexpected full read"))
+    assert store.tactical_snapshot(*args)[1]["shot_events"] == data["shot_events"]
+    raw = gzip.decompress(path.read_bytes())
+    assert store._hydrate(payload, telemetry_limit=len(raw))["shot_events"] == data["shot_events"]
+    # The last gzip member has a tiny trailer length. The total inflated bytes still exceed the cap.
+    path.write_bytes(gzip.compress(raw) + gzip.compress(b" "))
+    with pytest.raises(OverflowError):
+        store._hydrate(payload, telemetry_only=True, telemetry_limit=len(raw))
+    legacy = json.loads(payload)
+    del legacy["_telemetry_manifest"]
+    assert store._hydrate(json.dumps(legacy))["shot_events"] == data["shot_events"]
+    store.close()
