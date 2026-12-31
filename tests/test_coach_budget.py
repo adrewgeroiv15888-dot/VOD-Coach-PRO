@@ -32,7 +32,7 @@ def save(root, name, match="one", **extra):
                 findings=[],
                 role_used="auto",
                 rounds=[{"round": 1, "start_tick": 0, "end_tick": 100}],
-                kills=[dict(round=1, tick=50, attacker="1", victim="2")],
+                kills=[dict(round=1, tick=50, attacker="1", victim="2", phase="round", is_duel=True)],
                 players={},
                 **extra,
             )

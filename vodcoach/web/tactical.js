@@ -656,7 +656,7 @@
     if(ranked.length){
       const picks=[ranked[0],ranked.find(c=>c!==ranked[0]&&c.quick),
         ranked.find(c=>c!==ranked[0]&&!c.quick&&c.replies.length)].filter(Boolean);
-      return picks.map(c=>`<section class="review-copy"><b>Раунд ${c.round} · от конца заморозки</b>
+      return picks.map(c=>`<section class="review-copy"><b>Раунд ${c.round}</b>
         <p>${esc(c.reason)}</p>${c.replies.map(r=>note(r)).join("")}
         <p>${esc(c.alternative)}</p>${c.drill?note("Упражнение по DEM · "+c.drill):""}</section>`).join("");
     }
@@ -1201,10 +1201,10 @@
   function duelEvents(rounds) {
     const byRound = new Map(), first = new Map();
     for (const r of rounds) byRound.set(r.round, byRound.has(r.round) ? null : r);
-    const kills = (analysis.kills || []).filter(k => k && coachDuel(k, byRound.get(k.round)) &&
+    const kills = (analysis.kills || []).filter((k,i) => k && coachDuel(k, byRound.get(k.round),i) &&
       ["T","CT"].includes(k.attacker_side) && ["T","CT"].includes(k.victim_side))
       .sort((a,b)=>a.tick-b.tick);
-    for (const k of kills) if (!first.has(k.round)) first.set(k.round,k.tick);
+    for (const k of kills) if (!first.has(k.round)&&!analysis.local_coach?.uncertain_rounds?.includes(k.round)) first.set(k.round,k.tick);
     return {kills, openings:kills.filter(k=>first.get(k.round)===k.tick)};
   }
   function duelLink(k, id) {
@@ -1324,10 +1324,10 @@
   }
   function verifiedStep(i) {
     const step=analysis.local_coach?.steps?.[i],k=analysis.kills?.[step?.index];
-    if(!k||step.source!=="kills"||step.player!==String(selected)||step.player!==String(analysis.steamid)||
+    if(!k||!Number.isInteger(step.index)||!["kill","death"].includes(step.action)||step.source!=="kills"||step.player!==String(selected)||step.player!==String(analysis.steamid)||
        k.round!==step.round||k.tick!==step.tick||!Number.isInteger(step.tick)||
        String(step.action==="kill"?k.attacker:k.victim)!==step.player)return null;
-    return analysis.rounds.some(r=>r.round===step.round&&r.start_tick<=step.tick&&step.tick<=r.end_tick)?step:null;
+    return analysis.rounds.some(r=>coachDuel(k,r,step.index))?step:null;
   }
   function localSteps(){
     const plan=analysis.local_coach;
@@ -1336,12 +1336,16 @@
       if(!step)return "";
       const action=step.action==="kill"?"Фраг":"Гибель";
       const effect=step.through_smoke===true?" · через дым по DEM":step.flash===true?" · стрелявший ослеплён по DEM":"";
-      return `<article class="evidence"><b>R${step.round} · ${roundTimeLabel(analysis,step.round,step.tick)} · ${action}${effect}</b>
+      const rd=analysis.rounds.find(r=>r.round===step.round);
+      const time=rd.time_known===false?"—":roundTimeLabel(analysis,step.round,step.tick);
+      return `<article class="evidence"><b>R${step.round} · ${time==="—"?"тик "+step.tick:time} · ${action}${effect}</b>
         <p>${esc(plan.reviews?.find(c=>c.round===step.round)?.reason||step.exercise)}</p><button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
     }).join("");
     return box("Моменты матча · локально",timelineWarning(analysis)+
+      (steps&&(plan?.uncertain_rounds?.length||plan?.partial||!Array.isArray(analysis.timeline?.events))?
+        note("Недостаточно данных для полного разбора. Показаны только подтверждённые события."):"")+
       (steps?grid(steps)+note("Выборка событий DEM без вызова AI. Видимость и намерения не установлены."):
-      note("Нет подтверждённых эпизодов выбранного игрока. Проверь отчёт и телеметрию.")));
+      note("Недостаточно данных для подтверждения эпизодов выбранного игрока. Проверь отчёт и телеметрию.")));
   }
   document.addEventListener("change", (e) => {
     const scope = e.target.dataset.assignment;
@@ -1413,7 +1417,7 @@
     }
     const line = frame.size && mapData ? radar([samples, ...[...frame.values()].map((p) => [p])], true) : "";
     const label=id=>esc(analysis.players?.[id]?.name || "Игрок");
-    const sameTick=(analysis.kills||[]).filter(k=>k.tick===item.tick && coachDuel(k,r) &&
+    const sameTick=(analysis.kills||[]).filter((k,i)=>k.tick===item.tick && coachDuel(k,r,i) &&
       [k.attacker,k.victim].map(String).includes(selected));
     const feed=sameTick.map(k=>`<div>${label(k.attacker)} <em>${esc(k.weapon||"→")}</em> ${label(k.victim)}</div>`).join("");
     return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.players?.[selected]?.name || analysis.player_name)}</strong><div class="aq-feed">${feed}</div><span>R${w.round} · ${range} · тик ${w.tick}</span></div>`;

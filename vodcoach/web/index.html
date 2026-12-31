@@ -1221,7 +1221,9 @@ async function jump2D(item,focus=selected,exact=false){
  if(signal.aborted||current!==analysis||roundNum!==Number(item.round)||$("#page-replay").classList.contains("hidden"))return;
  setReplayElapsed(((exact?Number(item.tick):episodeWindow(item).start)-replayRoundStart)/replayTickRate);
 }
-function coachDuel(k,rd){
+function coachDuel(k,rd,index){
+ const verified=analysis.local_coach?.duel_indices;
+ if(verified&&!verified.includes(index))return false;
  if(!k||!rd||k.round!==rd.round||!Number.isInteger(k.tick)||k.is_duel===false||
     (k.phase!=null&&k.phase!=="round")||k.teamkill||
     (["CT","T"].includes(k.attacker_side)&&k.attacker_side===k.victim_side))return false;
@@ -1251,7 +1253,7 @@ async function reviewMoment(item,button){
   const focus=before.filter(s=>String(s.steamid)===sid).at(-1),start=rd?.freeze_end_tick;
   const timed=Number.isFinite(rate)&&rate>=1&&rate<=1024&&rd?.time_known!==false&&
     Number.isInteger(start)&&rd.start_tick<start&&start<rd.end_tick&&item.tick>=start;
-  const round_kills=analysis.kills.filter(k=>coachDuel(k,rd)&&k.tick<=windowTicks.end);
+  const round_kills=analysis.kills.filter((k,i)=>coachDuel(k,rd,i)&&k.tick<=windowTicks.end);
   const buy=analysis.item_events?.find(e=>e.event==="round_buy"&&e.round==item.round&&String(e.fields?.steamid)===sid);
   const finding={scope:roundOnly?"round":"episode",match_id:analysis.match_id,steamid:sid,analysis_version:analysis.analysis_version,title:item.title,level:"review",summary:item.summary,round:item.round,map_name:analysis.map_name,side:focus?.side,
    time_in_round:timed?(item.tick-start)/rate:null,position_samples,round_kills,
@@ -1282,7 +1284,7 @@ function renderDeathReviews(){
   if(Number.isInteger(rd.round)&&rd.round>0&&Number.isInteger(rd.start_tick)&&Number.isInteger(rd.end_tick)&&rd.start_tick>=0&&rd.start_tick<rd.end_tick)
     rounds.set(rd.round,rounds.has(rd.round)?null:rd);
  }
- const duels=(analysis?.kills||[]).filter(k=>coachDuel(k,rounds.get(k?.round)));
+ const duels=(analysis?.kills||[]).filter((k,i)=>coachDuel(k,rounds.get(k?.round),i));
  const kills=duels.filter(k=>String(k.attacker)===String(selected)||String(k.victim)===String(selected));
  const moments=[],byRound=new Map();
  for(const k of kills){const n=Number(k.round??0);if(!byRound.has(n))byRound.set(n,[]);byRound.get(n).push(k)}
@@ -1290,7 +1292,7 @@ function renderDeathReviews(){
   events.sort((a,b)=>Number(a.tick||0)-Number(b.tick||0));
   const ownKills=events.filter(k=>String(k.attacker)===String(selected));
   const first=duels.filter(k=>Number(k.round)===round).sort((a,b)=>Number(a.tick||0)-Number(b.tick||0))[0];
-  if(first&&events[0].tick===first.tick)moments.push({category:4,round,tick:first.tick,title:"Первый фраг раунда",summary:String(events[0].attacker)===String(selected)?"Твой фраг записан в первом кадре с фрагами раунда.":"Твоя гибель записана в первом кадре с фрагами раунда. Это не доказывает ошибку."});
+  if(first&&!analysis.local_coach?.uncertain_rounds?.includes(round)&&events[0].tick===first.tick)moments.push({category:4,round,tick:first.tick,title:"Первый фраг раунда",summary:String(events[0].attacker)===String(selected)?"Твой фраг записан в первом кадре с фрагами раунда.":"Твоя гибель записана в первом кадре с фрагами раунда. Это не доказывает ошибку."});
   if(ownKills.length>=2){
    const last=ownKills.at(-1);
    const ace=ownKills.length===5&&new Set(ownKills.map(k=>String(k.victim))).size===5;
@@ -1765,7 +1767,7 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
  }
  for(const d of r.episodes||[]){
   const k=current.kills?.[d.index];
-  if(d.source!=="kills"||d.player!==String(selected)||!k||k.round!==d.round||k.tick!==d.tick||![k.attacker,k.victim].map(String).includes(d.player))continue;
+  if(d.source!=="kills"||d.player!==String(selected)||!k||!coachDuel(k,current.rounds.find(r=>r.round===d.round),d.index)||k.round!==d.round||k.tick!==d.tick||![k.attacker,k.victim].map(String).includes(d.player))continue;
   const card=r.round_reviews?.find(c=>c.round===d.round);
   const eventIndex=card?.events.findIndex(e=>e.index===d.index&&e.tick===d.tick);
   const line=document.createElement("p");line.textContent="Раунд "+d.round+" · "+(card?.timeline[eventIndex]|| (d.action==="death"?"Гибель":"Фраг"))+" ";line.title="Кадр "+d.tick;
@@ -1803,7 +1805,7 @@ $("#coachState").textContent="Анализирует…";$("#coachOutput").textC
      }
      c.events.forEach((e,i)=>{
        const k=current.kills?.[e.index];
-       if(!k||!["kill","death"].includes(e.action)||e.source!=="kills"||e.player!==String(selected)||e.round!==rd.round||k.round!==rd.round||e.tick!==k.tick||
+       if(!coachDuel(k,rd,e.index)||!["kill","death"].includes(e.action)||e.source!=="kills"||e.player!==String(selected)||e.round!==rd.round||k.round!==rd.round||e.tick!==k.tick||
           k.tick<rd.start_tick||k.tick>rd.end_tick||String(e.action==="kill"?k.attacker:k.victim)!==e.player)return;
        const line=document.createElement("div");line.className="ti-row";line.textContent=(c.timeline[i]||"Событие")+" · тик "+e.tick+" ";
        for(const mode of ["2D","3D"]){

@@ -17,7 +17,7 @@ def test_captain_facts_are_scoped_and_rechecked(tmp_path, monkeypatch):
     s = Store(path)
     s.save(
         match(
-            "m", "1", kills=[{"round": 1, "tick": 50, "attacker": "1", "victim": "2"}]
+            "m", "1", kills=[{"round": 1, "tick": 50, "attacker": "1", "victim": "2", "phase": "round", "is_duel": True}]
         )
     )
     anchor = {"match_id": "m", "round": 1, "tick": 50, "index": 0}
@@ -135,7 +135,7 @@ def test_private_card_transfer_rebinds_only_selected_reports(tmp_path, monkeypat
     store = Store(tmp_path / "one.db")
     store.save(
         match(
-            "m", "1", kills=[{"round": 1, "tick": 50, "attacker": "1", "victim": "2"}]
+            "m", "1", kills=[{"round": 1, "tick": 50, "attacker": "1", "victim": "2", "phase": "round", "is_duel": True}]
         )
     )
     store.save(match("m", "2"))

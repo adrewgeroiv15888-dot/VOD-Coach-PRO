@@ -672,3 +672,33 @@ test('owner catalogue combines map, type and evidence search and survives unavai
   assert.match($('#ti-knowledge').textContent,/Каталог недоступен/);
   assert.ok($('#cap-create'));
 });
+
+test('local Coach uses checked indices for exact links and ignores uncertain same-tick copies',async t=>{
+  const {w,$,nav,click,requests}=await coach(t);
+  const a=w.state().analysis;
+  const k=a.kills[0];
+  a.kills=[k,{...k,attacker:'7'},{...k,victim:'8'}];
+  Object.assign(a.rounds[0],{freeze_end_tick:20,time_known:false});
+  a.tick_rate=10;
+  const step={round:1,tick:100,index:2,player:'1',action:'kill',source:'kills',exercise:'verified'};
+  a.local_coach={duel_indices:[2],uncertain_rounds:[1],steps:[
+    {...step,index:0},{...step,action:'other'},{...step,player:'7'},step
+  ]};
+  nav('episodes');
+  assert.equal($('[data-kind="Мультикилл"]'),null);
+  assert.equal($('[data-kind="Первый фраг раунда"]'),null);
+  nav('coach');
+  assert.match($('#page-coach').textContent,/Недостаточно данных/);
+  assert.equal($('#page-coach').querySelectorAll('[data-local-step]').length,2);
+  assert.match($('[data-local-step="3"]').closest('article').textContent,/тик 100/);
+  const calls=[];
+  w.jump2D=(e,id,exact)=>calls.push([e.round,e.tick,id,exact]);
+  w.coach3D=(round,tick)=>calls.push([round,tick]);
+  click('[data-local-step="3"]:not([data-spatial])');
+  click('[data-local-step="3"][data-spatial]');
+  assert.deepEqual(calls,[[1,100,'1',true],[1,100]]);
+  a.kills[2].attacker='7';
+  click('[data-local-step="3"][data-spatial]');
+  assert.equal(calls.length,2);
+  assert.equal(requests('explain-').length,0);
+});

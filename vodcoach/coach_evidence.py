@@ -14,10 +14,13 @@ CHECKS = {
 
 
 def partial(report):
-    timeline = report.get("timeline") or {}
+    # A normal timeline v2 has no status. Compact reports can omit the
+    # entire sidecar. Neither is affirmative evidence for an individual kill.
+    timeline = report.get("timeline", {})
     return (
         not isinstance(timeline, dict)
-        or timeline.get("status") in ("partial", "unavailable")
+        or timeline.get("unavailable") == "telemetry_sidecar"
+        or ("status" in timeline and timeline["status"] not in ("complete", "ready", "ok"))
         or any(
             str(w).startswith("Не удалось загрузить телеметрию")
             for w in report.get("warnings") or []
@@ -25,32 +28,112 @@ def partial(report):
     )
 
 
-def _verified(report):
-    sid = str(report.get("steamid") or "")
-    if not sid or sid == "0":
-        return []
+def _rounds(report):
     rounds = {}
     for rd in report.get("rounds") or []:
         if not isinstance(rd, dict):
             continue
         n, start, end = (rd.get(k) for k in ("round", "start_tick", "end_tick"))
-        if all(type(x) is int for x in (n, start, end)) and n > 0 and 0 <= start < end:
-            live = rd.get("freeze_end_tick")
-            if type(live) is int and start < live < end:
-                start = live
-            rounds[n] = (start, end) if n not in rounds else None
-    result = []
+        if type(n) is int and n > 0:
+            valid = type(start) is int and type(end) is int and 0 <= start < end
+            rounds[n] = rd if valid and n not in rounds else None
+    return rounds
+
+
+def _live(k, rd):
+    # Engine.kills normally omits phase. A known live interval suffices.
+    # Older reports may instead have an explicit round event but no clock.
+    live = rd.get("freeze_end_tick")
+    if live is not None and (type(live) is not int or not rd["start_tick"] <= live <= k["tick"] or live >= rd["end_tick"]):
+        return False
+    if (live is None or rd.get("time_known") is False) and k.get("phase") != "round":
+        return False
+    if k.get("phase", "round") != "round" or k.get("teamkill") or k.get("is_duel", True) is not True:
+        return False
+    if "attacker_side" not in k and "victim_side" not in k:
+        # A serialized Kill.is_duel proves opposition, never a specific side.
+        return k.get("is_duel") is True
+    return (k.get("attacker_side"), k.get("victim_side")) in (("CT", "T"), ("T", "CT"))
+
+
+def _deaths(rows):
+    # Same key as go_parser. Never resolve conflicting accounts by list order.
+    deaths = {}
+    for i, k in enumerate(rows or []):
+        if not isinstance(k, dict) or type(k.get("tick")) is not int:
+            continue
+        key = k["tick"], str(k.get("victim"))
+        if key not in deaths:
+            deaths[key] = (i, k)
+        elif deaths[key] and deaths[key][1] != k:
+            deaths[key] = None
+    return deaths
+
+
+def _duels(report):
+    rounds = _rounds(report)
+    sid = str(report.get("steamid") or "")
+    mirrors = _deaths(report.get("kill_events"))
+    result, uncertain = {}, set()
+    deaths = _deaths(report.get("kills"))
+    # An omitted earlier death can turn a later event into a false opening.
+    for key in mirrors.keys() - deaths.keys():
+        row = mirrors[key]
+        if row and row[1].get("phase") == "round" and type(row[1].get("round")) is int:
+            uncertain.add(row[1]["round"])
     for i, k in enumerate(report.get("kills") or []):
-        if not isinstance(k, dict) or not _live(k):
+        if not isinstance(k, dict):
             continue
         n, t = k.get("round"), k.get("tick")
-        if type(n) is not int or type(t) is not int or not rounds.get(n):
+        rd = rounds.get(n) if type(n) is int else None
+        if not rd or type(t) is not int or not rd["start_tick"] <= t <= rd["end_tick"]:
             continue
-        start, end = rounds[n]
         attacker, victim = (str(k.get(key) or "") for key in ("attacker", "victim"))
-        if not start <= t <= end or sid not in (attacker, victim) or attacker == victim:
+        key = t, victim
+        death = deaths.get(key)
+        if not death:
+            uncertain.add(n)
+            continue
+        if k.get("phase") in ("post", "post_round", "unassigned", "freeze"):
+            continue
+        live = rd.get("freeze_end_tick")
+        if type(live) is int and t < live < rd["end_tick"]:
+            continue
+        if death[0] != i or attacker == victim or k.get("is_duel") is False or k.get("teamkill"):
             continue
         if not all(x.isdecimal() and x != "0" for x in (attacker, victim)):
+            continue
+        event = k
+        if mirrors:
+            mirror = mirrors.get(key)
+            other = mirror[1] if mirror else {}
+            if (other.get("phase") != "round" or other.get("round") != n
+                    or str(other.get("attacker")) != attacker
+                    or any(k[f] != other[f] for f in k.keys() & other.keys())):
+                uncertain.add(n)
+                continue
+            event = {**other, **k}
+        side = rd.get("player_side")
+        if (not _live(event, rd) or
+                (side in ("CT", "T") and sid in (attacker, victim)
+                 and event.get("attacker_side" if sid == attacker else "victim_side", side) != side)):
+            uncertain.add(n)
+            continue
+        result[i] = k
+    return result, uncertain
+
+
+def _verified(report, duels=None):
+    sid = str(report.get("steamid") or "")
+    if not sid or sid == "0":
+        return []
+    if duels is None:
+        duels, _ = _duels(report)
+    result = []
+    for i, k in duels.items():
+        n, t = k["round"], k["tick"]
+        attacker, victim = str(k["attacker"]), str(k["victim"])
+        if sid not in (attacker, victim):
             continue
         smoke = k.get("thrusmoke")
         flash = k.get("attackerblind") if attacker == sid else None
@@ -154,7 +237,7 @@ def summary(evidence, refs, checks=(), *, coverage, local=False, reason=""):
         )
         links.append(e)
     if not links:
-        lines.append("Нет выбранных эпизодов с проверенной привязкой к игроку.")
+        lines.append("Недостаточно данных для подтверждения эпизодов выбранного игрока.")
     lines.append(
         "Видимость, точная геометрия и намерения неизвестны. Без отметки DEM дым и ослепление не подтверждены."
     )
@@ -227,13 +310,8 @@ def matches_moment(report, finding):
         return False
     if report.get("analysis_version") != finding.get("analysis_version"):
         return False
-    rounds = [
-        rd for rd in report.get("rounds") or []
-        if isinstance(rd, dict) and type(rd.get("round")) is int and rd["round"] == n
-        and type(rd.get("start_tick")) is int and type(rd.get("end_tick")) is int
-        and 0 <= rd["start_tick"] < rd["end_tick"]
-    ]
-    if n <= 0 or len(rounds) != 1 or not rounds[0]["start_tick"] <= t <= rounds[0]["end_tick"]:
+    rd = _rounds(report).get(n)
+    if not rd or not rd["start_tick"] <= t <= rd["end_tick"] or finding.get("steamid", sid) != sid:
         return False
     kills = [
         report["kills"][event["index"]] for event in _verified(report)
@@ -260,20 +338,17 @@ def round_evidence(report):
     if not sid or sid == "0":
         return {}
     result = {}
-    rounds = {}
-    for rd in report.get("rounds") or []:
-        if not isinstance(rd, dict):
-            continue
-        n, start, live, end = (rd.get(k) for k in ("round", "start_tick", "freeze_end_tick", "end_tick"))
-        if all(type(x) is int for x in (n, start, live, end)) and n > 0 and 0 <= start <= live < end:
-            rounds[n] = rd if n not in rounds else None
+    rounds = _rounds(report)
 
     def valid(event):
         if not isinstance(event, dict):
             return False
         n, t = event.get("round"), event.get("tick")
         rd = rounds.get(n) if type(n) is int else None
-        return rd and type(t) is int and rd["freeze_end_tick"] <= t <= rd["end_tick"]
+        return (rd and type(t) is int and type(rd.get("freeze_end_tick")) is int
+                and rd.get("time_known") is not False
+                and rd["start_tick"] <= rd["freeze_end_tick"] < rd["end_tick"]
+                and rd["freeze_end_tick"] <= t <= rd["end_tick"])
 
     for i, shot in enumerate(report.get("shot_events") or []):
         if not valid(shot) or shot.get("event") != "weapon_fire":
@@ -330,7 +405,8 @@ def desktop_report(report):
     """View-only local plan. Never save derived links or request a provider."""
     if not isinstance(report, dict):
         return report
-    cards = round_reviews(report)
+    checked = _duels(report)
+    cards = round_reviews(report, checked=checked)
     review = fallback(report, "", cards=cards)
     steps = []
     for e in review["episodes"]:
@@ -338,13 +414,8 @@ def desktop_report(report):
                 else "cover" if e["action"] == "death" else "angle")
         steps.append({**e, "exercise": CHECKS[code]})
     return {**report, "local_coach": {"steps": steps, "reviews": cards, "rounds": round_evidence(report),
-                                      "coverage": review["coverage"], "partial": partial(report)}}
-
-
-def _live(k):
-    return (k.get("phase") in (None, "round") and k.get("is_duel") is not False
-            and not k.get("teamkill") and not (k.get("attacker_side") in ("CT", "T")
-            and k["attacker_side"] == k.get("victim_side")))
+                                      "coverage": review["coverage"], "partial": partial(report),
+                                      "duel_indices": list(checked[0]), "uncertain_rounds": sorted(checked[1])}}
 
 
 def _weapon_drill(kills, clock):
@@ -369,22 +440,17 @@ def _weapon_drill(kills, clock):
     return f"Тик {event['tick']} · {clock(event['tick'])} · {weapon.upper()}. {exercise}"
 
 
-def round_reviews(report):
+def round_reviews(report, *, checked=None):
     """All valid rounds, independently of the bounded model reference sample."""
     if partial(report):
         return []
-    rounds = {}
-    for rd in report.get("rounds") or []:
-        if not isinstance(rd, dict):
-            continue
-        n, start, end = (rd.get(k) for k in ("round", "start_tick", "end_tick"))
-        if all(type(x) is int for x in (n, start, end)) and n > 0 and 0 <= start < end:
-            rounds[n] = rd if n not in rounds else None
+    rounds = _rounds(report)
+    duels, uncertain = checked if checked is not None else _duels(report)
     rate = report.get("tick_rate")
     if type(rate) not in (int, float) or not 1 <= rate <= 1024:
         rate = None
     groups = {}
-    for e in _verified(report):
+    for e in _verified(report, duels):
         groups.setdefault(e["round"], []).append((e, report["kills"][e["index"]]))
     # Bind fatal damage to a single victim, even for simultaneous kills.
     fatal = {}
@@ -406,23 +472,13 @@ def round_reviews(report):
         fatal[key] = hp if key not in fatal and type(hp) is int and 0 < hp <= 100 else None
 
     previous, assists, opening_ticks = {}, {}, {}
-    for k in report.get("kills") or []:
-        if not isinstance(k, dict) or not _live(k):
-            continue
-        n, t = k.get("round"), k.get("tick")
-        if type(n) is not int or type(t) is not int or not (rd := rounds.get(n)):
-            continue
-        live = rd.get("freeze_end_tick")
-        if type(live) is int and rd["start_tick"] < live < rd["end_tick"] and t < live:
-            continue
-        if rd["start_tick"] <= t <= rd["end_tick"] and k.get("is_duel") is True:
-            attacker, victim = str(k.get("attacker")), str(k.get("victim"))
-            if attacker == victim or not all(v.isdecimal() and v != "0" for v in (attacker, victim)):
-                continue
-            previous.setdefault((n, attacker), []).append(k)
-            opening_ticks[n] = min(opening_ticks.get(n, t), t)
-            if sid.isdecimal() and sid != "0" and sid not in (attacker, victim) and str(k.get("assister")) == sid:
-                assists.setdefault(n, []).append(t)
+    for k in duels.values():
+        n, t = k["round"], k["tick"]
+        attacker, victim = str(k["attacker"]), str(k["victim"])
+        previous.setdefault((n, attacker), []).append(k)
+        opening_ticks[n] = min(opening_ticks.get(n, t), t)
+        if sid.isdecimal() and sid != "0" and sid not in (attacker, victim) and str(k.get("assister")) == sid:
+            assists.setdefault(n, []).append(t)
 
     result = []
     for n, rd in sorted(rounds.items()):
@@ -472,6 +528,14 @@ def round_reviews(report):
                                    "Ты выбил именно того, кто забрал напарника. В этом обмене обе стороны потеряли по одному игроку.")
         assists_in_round = sorted(assists.get(n, []))
         quick = awp = False
+        if n in uncertain:
+            result.append({
+                "round": n, "quick": False, "awp": False,
+                "reason": "Недостаточно данных для вывода о серии и первом фраге. Показаны только подтверждённые события.",
+                "alternative": "", "drill": "", "replies": replies, "timeline": timeline, "uncertain": True,
+                "events": [e for e, _ in rows],
+            })
+            continue
         if not rows:
             reason = "Нет подтверждённых фрагов или смертей. Вклад гранатами и информацией по этому признаку неизвестен."
             alternative = ""
@@ -540,7 +604,7 @@ def duel_review(report, n=None, tick=None, *, cards=None):
                 if c["round"] == n:
                     return f"Раунд {n} · " + c["reason"]
         if cards and n is None:
-            return f"Учтено раундов {len(cards)}. Нет подтверждённых фрагов или смертей игрока."
+            return f"Учтено раундов {len(cards)}. Недостаточно данных для подтверждения фрагов или смертей игрока."
         return "Недостаточно данных для вывода о серии дуэлей."
 
     def frag_count(c):
@@ -561,7 +625,7 @@ def duel_review(report, n=None, tick=None, *, cards=None):
             lines.append("Гибель в течение 3 с после фрага · раунды " + ", ".join(fast) +
                          ". Если есть возможность, заранее оставь путь отхода. Сама гибель не доказывает ошибку.")
     count = frag_count(card)
-    lines += [f"Раунд {card['round']} · убийств {count}, смертей {len(rows)-count}.", card["reason"]]
+    lines += [f"Раунд {card['round']} · подтверждено убийств {count}, смертей {len(rows)-count}.", card["reason"]]
     shared = sum(e["tick"] == tick for e in rows) > 1
     for i, (e, label) in enumerate(zip(rows, card["timeline"])):
         mark = f"Выбранное событие № {i+1} из {len(rows)} · " if tick == e["tick"] else ""
@@ -571,15 +635,16 @@ def duel_review(report, n=None, tick=None, *, cards=None):
     lines.extend(card["replies"])
     rate = report.get("tick_rate")
     kills = [e for e in rows if e["action"] == "kill"]
-    if count > 1 and type(rate) in (float, int) and 1 <= rate <= 1024:
+    if count > 1 and not card.get("uncertain") and type(rate) in (float, int) and 1 <= rate <= 1024:
         gaps = [(b["tick"] - a["tick"]) / rate for a, b in pairwise(kills)]
         i = gaps.index(min(gaps))
         if gaps[i] > 0:
             lines.append(f"Самая короткая пауза между убийствами № {i+1} и № {i+2} — {gaps[i]:.2f} с.")
     if card["replies"] and card["awp"]:
         lines.append("Сильная сторона — быстрый ответ после потери напарника. Поддержка с AWP сработала в обмене, но заранее согласованный выход из этого не следует.")
-    lines.append("Вариант решения · " + card["alternative"])
-    lines.append("Время от конца заморозки. Видимость, связь и намерения игроков неизвестны.")
+    if card["alternative"]:
+        lines.append("Вариант решения · " + card["alternative"])
+    lines.append("Время указано от конца заморозки, если он известен. Видимость, связь и намерения игроков неизвестны.")
     if card["drill"]:
         lines.append("Упражнение по DEM · " + card["drill"])
     return "\n".join(lines)

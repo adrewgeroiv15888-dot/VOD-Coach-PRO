@@ -20,12 +20,14 @@ def report():
         "rounds": [{"round": 1, "start_tick": 10, "end_tick": 90}],
         "personal_stats": {"adr": 50},
         "kills": [
-            {"round": 1, "tick": 39, "attacker": "3", "victim": "2"},
+            {"round": 1, "tick": 39, "attacker": "3", "victim": "4", "phase": "round", "is_duel": True},
             {
                 "round": 1,
                 "tick": 40,
                 "attacker": "2",
                 "victim": "1",
+                "is_duel": True,
+                "phase": "round",
                 "thrusmoke": True,
                 "attackerblind": True,
             },
@@ -158,7 +160,7 @@ def test_late_ot_selection_and_partial_links():
         for n in range(1, 42)
     ]
     data["kills"] = [
-        {"round": n, "tick": n * 100 + j, "attacker": "1", "victim": "2"}
+        {"round": n, "tick": n * 100 + j, "attacker": "1", "victim": "2", "phase": "round", "is_duel": True}
         for n in range(1, 42)
         for j in range(4)
     ]
@@ -258,7 +260,7 @@ def test_saved_round_review_and_episode_no_provider(tmp_path, monkeypatch):
     data = report()
     data["tick_rate"] = 10
     data["kills"].pop(1)
-    data["kills"].extend(dict(round=1, tick=t, attacker="1", victim=str(i + 2))
+    data["kills"].extend(dict(round=1, tick=t, attacker="1", victim=str(i + 2), is_duel=True, phase="round")
                          for i, t in enumerate((20, 30, 50, 55, 80)))
     data["kills"].append(dict(round=1, tick=81, attacker="1", victim="9", phase="post"))
     store.save(data)
@@ -279,7 +281,7 @@ def test_saved_round_review_and_episode_no_provider(tmp_path, monkeypatch):
 def test_same_frame_awp_series_does_not_infer_shot_count():
     data = report()
     data["tick_rate"] = 64
-    data["kills"] = [dict(round=1, tick=t, attacker="1", victim=str(i+2), weapon="AWP")
+    data["kills"] = [dict(round=1, tick=t, attacker="1", victim=str(i+2), weapon="AWP", phase="round", is_duel=True)
                      for i, t in enumerate([20, 35, 35, 55, 80])]
     text = coach_evidence.duel_review(data, 1, 35)
     assert "убийств 5" in text and "№ 2 и № 3 записаны в одном кадре" in text
@@ -297,7 +299,7 @@ def test_full_review_offline_same_frame_victims_trade_and_sparse_rounds(tmp_path
         for n in range(1, 42)
     ]
     data["kills"] = [
-        {"round": 8, "tick": t, "attacker": "1", "victim": str(i+2), "weapon": "awp",
+        {"round": 8, "tick": t, "attacker": "1", "victim": str(i+2), "weapon": "awp", "phase": "round",
          "is_duel": True, "attacker_side": "CT", "victim_side": "T", "penetrated": int(i == 2)}
         for i, t in enumerate([830, 840, 840, 860, 890])
     ]
@@ -398,7 +400,7 @@ def test_no_weapon_drill_from_opponent_unknown_or_late_event():
 
 def test_same_tick_conflicting_weapons_keep_both_events_without_guessing_drill():
     data = report()
-    data["kills"] = [dict(round=1, tick=40, attacker="1", victim=v, weapon=w)
+    data["kills"] = [dict(round=1, tick=40, attacker="1", victim=v, weapon=w, phase="round", is_duel=True)
                      for v, w in (("2", "awp"), ("3", "ak47"))]
     card, = coach_evidence.round_reviews(data)
     assert len(card["events"]) == 2 and not card["drill"]
@@ -417,3 +419,88 @@ def test_rejected_duel_cannot_anchor_saved_review(bad):
              evidence=[{**kill, "source": "kills", "player": "1"}])
     assert not coach_evidence.matches_moment(data, f)
     assert not coach_evidence.round_reviews(data)[0]["events"]
+
+
+def test_legacy_duel_needs_positive_evidence_not_a_timeline_status():
+    from vodcoach.timeline import timeline
+
+    data = report()
+    rd = data["rounds"][0]
+    rd.update(freeze_end_tick=20, player_side="CT")
+    kill = dict(round=1, tick=40, attacker="1", victim="2", attacker_side="CT", victim_side="T")
+    data["kills"] = [kill]
+    # Before is_duel was serialized the two sides and round bounds were sufficient.
+    assert "timeline" not in data and len(coach_evidence.events(data)) == 1
+    data["timeline"] = timeline(data)
+    assert "status" not in data["timeline"] and not coach_evidence.partial(data)
+    assert len(coach_evidence.round_reviews(data)[0]["events"]) == 1
+    for bad in (None, [], {"status": "unknown"}, {"unavailable": "telemetry_sidecar"}):
+        damaged = {**data, "timeline": bad}
+        assert coach_evidence.partial(damaged)
+        plan = coach_evidence.desktop_report(damaged)["local_coach"]
+        assert plan["partial"] and not plan["reviews"] and plan["steps"][0]["tick"] == 40
+    rd.pop("freeze_end_tick")
+    assert not coach_evidence.events(data)
+    data["kill_events"] = [dict(kill, phase="round")]
+    card, = coach_evidence.round_reviews(data)
+    assert "время неизвестно" in card["timeline"][0]
+    rd.pop("end_tick")
+    assert not coach_evidence.events(data)
+
+
+@pytest.mark.parametrize("bad", [
+    {"phase": None}, {"phase": "unknown"}, {"victim_side": None}, {"attacker_side": "?"},
+    {"victim_side": "CT"}, {"attacker_side": "T", "victim_side": "CT"}, {"is_duel": 1},
+])
+def test_unconfirmed_duel_cannot_anchor_a_card_or_drill(bad):
+    data = report()
+    data["rounds"][0].update(freeze_end_tick=20, player_side="CT")
+    k = dict(round=1, tick=40, attacker="1", victim="2", attacker_side="CT", victim_side="T",
+             is_duel=True, weapon="awp")
+    for suspect in ({**k, **bad}, dict(round=1, tick=40, attacker="1", victim="2")):
+        data["kills"] = [suspect]
+        plan = coach_evidence.desktop_report(data)["local_coach"]
+        assert not plan["steps"] and not plan["duel_indices"]
+        card, = plan["reviews"]
+        assert not card["events"] and not card["drill"]
+        assert "Недостаточно данных" in card["reason"]
+
+
+def test_duplicate_death_is_not_a_multikill_and_conflict_does_not_erase_other_victim():
+    data = report()
+    data["rounds"] = [dict(round=8, start_tick=10, freeze_end_tick=20, end_tick=90)]
+    k = dict(round=8, tick=40, attacker="1", victim="2", is_duel=True, weapon="awp")
+    data["kills"] = [k, k.copy()]
+    plan = coach_evidence.desktop_report(data)["local_coach"]
+    assert [e["index"] for e in plan["steps"]] == [0]
+    assert "фрагов 2" not in plan["reviews"][0]["reason"]
+    other = dict(k, victim="3")
+    data["kills"].append(other)
+    assert [e["index"] for e in coach_evidence.events(data)] == [0, 2]
+    assert coach_evidence.duel_review(data, 8, 40).count("Выбранный кадр") == 2
+    for conflict in (dict(k, attacker="7"), dict(k, weapon="ak47"), dict(k, phase="post_round")):
+        data["kills"][1] = conflict
+        plan = coach_evidence.desktop_report(data)["local_coach"]
+        assert plan["duel_indices"] == [2] and plan["uncertain_rounds"] == [8]
+        assert [(e["index"], e["tick"]) for e in plan["steps"]] == [(2, 40)]
+        assert "Недостаточно данных" in plan["reviews"][0]["reason"]
+        assert not plan["reviews"][0]["drill"]
+    data["kills"][1] = k.copy()
+    data["kill_events"] = [dict(k, phase="post_round"), dict(other, phase="round")]
+    assert [e["index"] for e in coach_evidence.events(data)] == [2]
+    data["kill_events"][0].update(phase="round", attacker="7")
+    assert [e["index"] for e in coach_evidence.events(data)] == [2]
+    data["steamid"] = "7"
+    assert not coach_evidence.events(data)
+
+
+def test_missing_foreign_death_prevents_opening_claim_but_keeps_personal_link():
+    data = report()
+    own = data["kills"][1]
+    data.update(kills=[own], kill_events=[data["kills"][0], own])
+    plan = coach_evidence.desktop_report(data)["local_coach"]
+    assert [e["tick"] for e in plan["steps"]] == [40]
+    assert plan["uncertain_rounds"] == [1] and not plan["reviews"][0]["drill"]
+    ep = dict(round=1, tick=40, player="1")
+    finding = dict(steamid="7", round=1, metrics=dict(episode=ep, tick=40, steamid="1"))
+    assert not coach_evidence.matches_moment(data, finding)
