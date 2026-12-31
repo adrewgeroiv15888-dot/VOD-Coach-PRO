@@ -64,7 +64,7 @@ def _resolve(store, sid, anchor, revision=None, *, full=False):
     event = next(
         (
             e
-            for e in _verified(report)
+            for e in _verified(report, contact_only=True)
             if (e["index"], e["tick"], e["round"])
             == (anchor.index, anchor.tick, anchor.round)
         ),

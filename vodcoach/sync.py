@@ -708,7 +708,7 @@ def _restore_card(row, stage, warnings):
             event = next(
                 (
                     e
-                    for e in _verified(report)
+                    for e in _verified(report, contact_only=True)
                     if (e["index"], e["tick"], e["round"]) == (a.index, a.tick, a.round)
                 ),
                 None,

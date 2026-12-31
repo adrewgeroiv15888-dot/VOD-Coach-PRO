@@ -40,13 +40,15 @@ def _rounds(report):
     return rounds
 
 
-def _live(k, rd):
+def _live(k, rd, *, contact_only=False):
     # Engine.kills normally omits phase. A known live interval suffices.
     # Older reports may instead have an explicit round event but no clock.
     live = rd.get("freeze_end_tick")
     if live is not None and (type(live) is not int or not rd["start_tick"] <= live <= k["tick"] or live >= rd["end_tick"]):
         return False
-    if (live is None or rd.get("time_known") is False) and k.get("phase") != "round":
+    # A saved Captain link asserts only a contact at this tick. Older
+    # reports can prove opposing sides without proving the live clock.
+    if not contact_only and (live is None or rd.get("time_known") is False) and k.get("phase") != "round":
         return False
     if k.get("phase", "round") != "round" or k.get("teamkill") or k.get("is_duel", True) is not True:
         return False
@@ -70,7 +72,7 @@ def _deaths(rows):
     return deaths
 
 
-def _duels(report):
+def _duels(report, *, contact_only=False):
     rounds = _rounds(report)
     sid = str(report.get("steamid") or "")
     mirrors = _deaths(report.get("kill_events"))
@@ -114,7 +116,7 @@ def _duels(report):
                 continue
             event = {**other, **k}
         side = rd.get("player_side")
-        if (not _live(event, rd) or
+        if (not _live(event, rd, contact_only=contact_only) or
                 (side in ("CT", "T") and sid in (attacker, victim)
                  and event.get("attacker_side" if sid == attacker else "victim_side", side) != side)):
             uncertain.add(n)
@@ -123,12 +125,12 @@ def _duels(report):
     return result, uncertain
 
 
-def _verified(report, duels=None):
+def _verified(report, duels=None, *, contact_only=False):
     sid = str(report.get("steamid") or "")
     if not sid or sid == "0":
         return []
     if duels is None:
-        duels, _ = _duels(report)
+        duels, _ = _duels(report, contact_only=contact_only)
     result = []
     for i, k in duels.items():
         n, t = k["round"], k["tick"]

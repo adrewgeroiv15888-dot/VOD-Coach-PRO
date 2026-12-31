@@ -504,3 +504,16 @@ def test_missing_foreign_death_prevents_opening_claim_but_keeps_personal_link():
     ep = dict(round=1, tick=40, player="1")
     finding = dict(steamid="7", round=1, metrics=dict(episode=ep, tick=40, steamid="1"))
     assert not coach_evidence.matches_moment(data, finding)
+
+
+def test_legacy_contact_does_not_prove_live_phase_for_coach():
+    data = report()
+    kill = dict(round=1, tick=40, attacker="1", victim="2", attacker_side="CT", victim_side="T")
+    data["kills"] = [kill]
+    contact, = coach_evidence._verified(data, contact_only=True)
+    assert (contact["index"], contact["tick"], contact["player"]) == (0, 40, "1")
+    assert not coach_evidence._verified(data)
+    assert not coach_evidence.desktop_report(data)["local_coach"]["steps"]
+    for bad in ({"phase": None}, {"phase": "post_round"}, {"victim_side": None}, {"victim_side": "CT"}):
+        data["kills"] = [{**kill, **bad}]
+        assert not coach_evidence._verified(data, contact_only=True)
