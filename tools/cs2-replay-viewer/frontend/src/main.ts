@@ -408,14 +408,14 @@ function effectInventory(identity:string|null) {
   }
   effectRevision=identity;
 }
-function restoreEffects(first?:string) {
+function restoreEffects(first?:string, published?:string) {
   assetChoices();
   const keys = Array.from(effectChoice.options, o=>o.value);
   keys.unshift(...['glock','usps','usp','step'].filter(key=>keys.includes(key)));
   if (first && keys.includes(first)) keys.unshift(first);
   const body = assetBody();
-  wavRead='загрузка';
   return cachedEffects.load(keys.filter(k=>!samples.has(k)), async (keys,signal)=>{
+    wavRead='загрузка';
     const response = await fetch('/api/3d-viewer/effects/cache',{
       method:'POST', cache:'no-store', redirect:'error', mode:'same-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,keys}),
@@ -436,7 +436,7 @@ function restoreEffects(first?:string) {
     soundButton.title = message+' · Новые эффекты доступны через подготовку CS2.';
     status.textContent = soundButton.title;
     showAssets();
-  },actions.signal,body.map_key);
+  },actions.signal,body.map_key,published);
 }
 soundButton.addEventListener('click', async () => {
   if (audioEnabled) { muteEffects(); return; }
@@ -1131,10 +1131,14 @@ function prepareReplay(scope:true|'quick', fromInventory=false) {
         if(!signal.aborted&&agentSource==='подготовка')agentSource=failureCode(error);
         agents='Агенты · '+String(error);throw error;
       }
-    });
+    },fromInventory ? {effectReady(key,identity){
+      // Read only the newly verified sample. Never delay the serial exports
+      // on playback I/O, or move the cursor back to a missed event.
+      if(audioEnabled && effectRevision===identity)void restoreEffects(undefined,key);
+    }} : undefined);
     signal.throwIfAborted();
     scene.viewModel.retryMissing();
-    if(audioEnabled)await restoreEffects();
+    if(!fromInventory && audioEnabled)await restoreEffects();
     signal.throwIfAborted();
     return agents;
   };

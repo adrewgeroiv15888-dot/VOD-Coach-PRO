@@ -118,25 +118,34 @@ export class EffectCache {
 
   load(keys:string[], read:(keys:string[], signal:AbortSignal)=>Promise<Batch>,
        decode:(data:ArrayBuffer)=>Promise<AudioBuffer>, report:(message:string)=>void,
-       opening?:AbortSignal, mapKey?:string) {
+       opening?:AbortSignal, mapKey?:string, published?:string) {
     // A local server has one profile. The server validates map_key against
     // the installation, shared VPKs and exporter on every cache read.
     if (opening?.aborted) return Promise.resolve();
     const pinned = opening && mapKey && /^v4-[a-f0-9]{20}(-r[1-4])?$/.test(mapKey);
-    if (pinned && this.opening===opening && this.mapKey===mapKey) this.session?.abort();
-    else {
-      this.clear();
-      this.opening = opening;
-      this.mapKey = pinned ? mapKey : undefined;
-      opening?.addEventListener('abort',this.reset,{once:true});
+    const same = pinned && this.opening===opening && this.mapKey===mapKey;
+    // A publication can join an existing user-enabled read, never start or
+    // replace a session. Serialize it behind the initial snapshot/decode.
+    if (published !== undefined) {
+      if (!same || !this.session) return Promise.resolve();
+    } else {
+      if (same) this.session?.abort();
+      else {
+        this.clear();
+        this.opening = opening;
+        this.mapKey = pinned ? mapKey : undefined;
+        opening?.addEventListener('abort',this.reset,{once:true});
+      }
+      this.session = new AbortController();
     }
-    const session = this.session = new AbortController();
-    const {signal} = session;
+    const {signal} = this.session;
     const unique = [...new Set(keys.filter(k=>/^[a-z0-9]{1,48}$/.test(k)))];
     const wanted = unique.slice(0,32);
     this.pending = this.pending.then(async()=>{
       if (signal.aborted) return;
-      const batch = wanted.length ? await read(wanted,signal) : {};
+      if (published !== undefined && (!wanted.includes(published) || this.samples.has(published))) return;
+      const requested = published === undefined ? wanted : [published];
+      const batch = requested.length ? await read(requested,signal) : {};
       if (signal.aborted) return;
       const counts = {missing:0,unsupported:0,corrupt:0,limit:unique.length-wanted.length};
       // Limit both the response and the union of old and new samples. Only
@@ -153,7 +162,7 @@ export class EffectCache {
           kept++;
         }
       }
-      for (const key of wanted) {
+      for (const key of requested) {
         if (signal.aborted) return;
         const item = batch[key];
         if (item==='missing'||item==='unsupported'||item==='limit') { counts[item]++; continue; }

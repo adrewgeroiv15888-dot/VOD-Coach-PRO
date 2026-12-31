@@ -46,6 +46,14 @@ const quickGuns=new Map([
 const povLabels=new Map([...quickGuns, ['glock-18','Glock-18'], ['usp-s','USP-S']]);
 const sounds=new Set('step hegrenade flashbang m4a1 m4a1s m4a4 usps usp ak47 awp glock galilar deagle mp9 mac10 aug famas ssg08 p250 tec9 mp7 scar20 mag7 xm1014 negev fiveseven elite'.split(' '));
 
+// The server lists all POV kits before all effects. During desktop autostart
+// keep the small, observed pistol/step WAVs and pistol kits ahead of bulk work.
+function startupPriority({item}:Entry) {
+  if(item.kind==='effect' && ['step','glock','usps','usp'].includes(item.key))return 0;
+  if(item.kind==='pov' && ['glock-18','usp-s'].includes(item.key))return 1;
+  return 2;
+}
+
 export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void,
     revision?:(identity:string|null)=>void) {
   const list=doc.getElementById('plan-list')!;
@@ -164,7 +172,8 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void,
     summary.textContent='Остановка после текущей позиции…';
   }
   stop.onclick=requestStop;
-  async function run(body:object, signal:AbortSignal, automatic:boolean|'quick'=false, agents?:(key:string)=>Promise<void>){
+  async function run(body:object, signal:AbortSignal, automatic:boolean|'quick'=false,
+                     agents?:(key:string)=>Promise<void>, startup?:{effectReady:(key:string,identity:string)=>void}){
     // Scope only server-canonical entries already observed in this replay.
     const inScope=(e:Entry)=>automatic!=='quick'||quickItem(e);
     const id=generation, key=identity, tasks=automatic
@@ -176,6 +185,10 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void,
     }
     if(automatic ? entries.length>96 : !tasks.length||tasks.length>limit)
       throw Error(automatic?'План превышает 96 позиций':'Выберите от 1 до 6 позиций');
+    if(startup){
+      if(automatic!==true || !verified)throw Error('Автоподготовка требует проверенной установки CS2');
+      tasks.sort((a,b)=>startupPriority(a)-startupPriority(b));
+    }
     const fatal=(error:unknown)=>{
       const code=(error as {status?:number})?.status;
       if(code===409){identity=null;revision?.(null)}
@@ -219,7 +232,10 @@ export function assetPanel(doc:Document, post:Post, retry:(weapon:string)=>void,
           e.check.checked=false;
           describe(e);
           if(item.kind==='pov')item.names.forEach(retry);
-          else sound=true;
+          else {
+            sound=true;
+            if(result.status==='ready')startup?.effectReady(item.key,key);
+          }
           done++;
         }catch(error){
           if(stale())break;

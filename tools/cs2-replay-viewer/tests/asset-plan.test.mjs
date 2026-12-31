@@ -352,3 +352,29 @@ test('unverified installation stays manual, switching to 2D stops automatic work
   await panel.run({},signal,true);
   assert.deepEqual(calls,['glock','usps','step']);
 });
+
+test('verified desktop startup publishes only ready observed WAVs before unrelated POV work',async()=>{
+  const nodes={},doc={createElement:element,getElementById:id=>nodes[id]??=element()};
+  const items=[['pov','awp'],['pov','glock-18'],['pov','usp-s'],['pov','knife'],
+    ['effect','step'],['effect','usps'],['effect','glock'],['effect','smoke'],['effect','mp9']]
+    .map(([kind,key])=>({kind,key,names:[key],selectable:!['glock','smoke','usp-s'].includes(key),
+      status:key==='smoke'?'unsupported':key==='glock'?'ready':key==='usp-s'?'partial':'missing'}));
+  const calls=[], signal=new AbortController().signal;
+  let verified=false;
+  const panel=assetPanel(doc,async(url,{weapon})=>{
+    if(url.endsWith('/asset-plan'))return {identity:'rev',items,auto_ready:verified};
+    calls.push(weapon);
+    const item=items.find(e=>e.key===weapon);
+    if(weapon==='mp9')throw Object.assign(Error('conflict'),{status:409});
+    return {...item,status:weapon==='usps'?'partial':'ready',selectable:false};
+  },gun=>calls.push('rig '+gun),revision=>calls.push(revision));
+  const start=()=>panel.run({},signal,true,undefined,{effectReady:(key,rev)=>calls.push(rev+' '+key)});
+  await panel.refresh({},[],new Map(),signal);
+  await assert.rejects(start(),/проверенной установки/);
+  verified=true;
+  await panel.refresh({},[],new Map(),signal);
+  await start();
+  assert.deepEqual(calls,['rev','rev','step','rev step','usps','glock-18','rig glock-18',
+    'awp','rig awp','knife','rig knife','mp9',null]);
+  assert.equal(panel.brief().identified,false);
+});

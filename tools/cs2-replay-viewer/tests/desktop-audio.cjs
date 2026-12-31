@@ -80,14 +80,15 @@ function fixture(){
      {noiseType:'footstep',tick:29,steamId:1n}]
  })));
 }
-async function test(browser,js,width,height){
+async function test(browser,js,width,height,partial=false){
  const page=await browser.newPage({viewport:{width,height},offline:true});
  const host='http://127.0.0.1:9175',id='0123456789abcdef',calls=[],unexpected=[];
  const identity='v4-'+'1'.repeat(20),map_key='v4-'+'2'.repeat(20);
  const items=['glock-18','usp-s','glock','usps','step','hegrenade'].map((key,i)=>({
    kind:i<2?'pov':'effect',names:[key],key,status:'missing',selectable:true}));
  let keys,reads=0,revision=identity;
- const resume=Promise.withResolvers();
+ const resume=Promise.withResolvers(), next=Promise.withResolvers(), batches=[];
+ if(partial)Object.assign(items[2],{status:'ready',selectable:false});
  page.on('pageerror',e=>{console.error(e);unexpected.push(e.message)});
  await page.route('**/*',async route=>{
    const req=route.request(),path=req.url().slice(host.length);
@@ -111,12 +112,22 @@ async function test(browser,js,width,height){
    }
    if(['/api/3d-viewer/effect','/api/3d-viewer/viewmodel'].includes(path)&&data.extract){
      assert.equal(data.identity,identity);assert.equal(data.map_key,map_key);calls.push(data.weapon);
+     if(partial&&data.weapon==='usps')await resume.promise;
+     if(partial&&data.weapon==='hegrenade'){
+       await next.promise;
+       return route.fulfill({status:422,json:{detail:'missing VSND'}});
+     }
      return route.fulfill({json:{...items.find(x=>x.key===data.weapon),status:'ready',selectable:false}});
    }
    if(path==='/api/3d-viewer/effects/cache'){
      keys=data.keys;
      assert.equal(data.map_key,map_key);
      reads++;
+     if(partial){
+       batches.push(keys);
+       const available=reads===1?{glock:pcm(8192)}:{usps:pcm(4096),step:pcm(16384)};
+       return route.fulfill({json:Object.fromEntries(keys.map(k=>[k,available[k]||'missing']))});
+     }
      if(reads===2){
        await resume.promise;
        // Only one new WAV. One old key omitted, one malformed and one over budget.
@@ -128,16 +139,10 @@ async function test(browser,js,width,height){
    }
    unexpected.push(path);return route.abort();
  });
- await page.goto(host);
+ const exporting=key=>page.waitForRequest(r=>r.url().endsWith('/effect')&&r.postDataJSON().weapon===key,{timeout:8000});
+ const waitForUsp=partial&&exporting('usps');
+ await page.goto(host,{waitUntil:'domcontentloaded'});
  const p=page.frames()[1];
- await p.waitForFunction(()=>document.querySelector('#prepare-progress').textContent.includes('6/6'),null,{timeout:6000})
-   .catch(async e=>{console.error(calls,await p.locator('body').innerText().then(s=>s.slice(0,650)));throw e});
- assert.deepEqual(calls,['agents',...items.map(i=>i.key)]);
- assert.equal(keys,undefined);
- await p.locator('#tick').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'))});
- await p.getByRole('button',{name:'Звук: выкл'}).click({timeout:3000});
- await p.waitForFunction(()=>window.ready(),null,{timeout:3000});
- assert.deepEqual(keys,['glock','usps','step','hegrenade']);
  const drive=(t,player)=>p.evaluate(([t,id])=>window.drive(t,id),[t,player]);
  const slide=(title,v)=>p.locator('input[title="'+title+'"]').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input'))},v);
  const effects=v=>slide('Громкость игровых эффектов',v);
@@ -148,6 +153,48 @@ async function test(browser,js,width,height){
    },[started,active,left,right],{timeout:1800});
    console.log(width,await p.evaluate(()=>window.read()));
  }
+ if(partial){
+   await waitForUsp;
+   assert.equal(reads,0);
+   const seek=t=>p.locator('#tick').evaluate((e,t)=>{e.value=t;e.dispatchEvent(new Event('input'))},t);
+   await seek(1);
+   await p.getByRole('button',{name:'Звук: выкл'}).click({timeout:3000});
+   await p.waitForFunction(()=>window.snapshot().includes('glock'));
+   await drive(2);await expect(1,1,.25*.22/Math.sqrt(2));
+   await p.evaluate(()=>window.stopAll());
+   await drive(6);await expect(1,0,0);
+   const delayed=exporting('hegrenade');
+   resume.resolve();await delayed;
+   // Both samples were published, but the final unrelated export is still blocked.
+   await p.waitForFunction(()=>window.ready(),null,{timeout:3500}).catch(e=>{
+     console.error('still blocked',calls,batches);throw e;
+   });
+   assert.deepEqual(calls,['agents','usps','step','glock-18','usp-s','hegrenade']);
+   await drive(6);await expect(1,0,0); // no backfill
+   await effects(50);await slide('Громкость голосов',0);
+   await drive(7);await drive(7);await expect(2,1,.5*.08/2/Math.sqrt(2));
+   await seek(5);await expect(2,0,0);
+   await drive(6,2n);await expect(3,1,0,.125*.22/4);
+   await seek(6);await drive(6);await expect(3,0,0);
+   await drive(70);await expect(3,0,0);
+   next.resolve();
+   await p.waitForFunction(()=>!document.getElementById('asset-controls').disabled);
+   assert.equal(await p.locator('#tick').inputValue(),'6');
+   assert.deepEqual(await p.evaluate(()=>window.snapshot()),['glock','usps','step']);
+   assert.deepEqual(batches,[['glock','usps','step','hegrenade'],['usps'],['step']]);
+   assert.deepEqual(unexpected,[]);
+   console.log('partial',width,calls,batches);
+   await page.close();
+   return;
+ }
+ await p.waitForFunction(()=>document.querySelector('#prepare-progress').textContent.includes('6/6'),null,{timeout:6000})
+   .catch(async e=>{console.error(calls,await p.locator('body').innerText().then(s=>s.slice(0,650)));throw e});
+ assert.deepEqual(calls,['agents','glock','usps','step','glock-18','usp-s','hegrenade']);
+ assert.equal(keys,undefined);
+ await p.locator('#tick').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'))});
+ await p.getByRole('button',{name:'Звук: выкл'}).click({timeout:3000});
+ await p.waitForFunction(()=>window.ready(),null,{timeout:3000});
+ assert.deepEqual(keys,['glock','usps','step','hegrenade']);
  assert.ok(await p.evaluate(()=>[...document.querySelectorAll('.volume')].length===2&&
    [...document.querySelectorAll('.volume')].every(e=>e.getBoundingClientRect().right<=innerWidth&&e.getBoundingClientRect().bottom<=innerHeight)));
  const glock=.25*.22/Math.sqrt(2);
@@ -216,4 +263,4 @@ async function test(browser,js,width,height){
  await page.close();
 }
 (async()=>{const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',args:['--disable-gpu','--disable-webgl','--disable-background-networking','--mute-audio']});
-try{const js=await bundle();for(const size of [[1366,768],[1920,1080]])await test(b,js,...size)}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+try{const js=await bundle();for(const size of [[1366,768],[1920,1080]]){await test(b,js,...size,true);await test(b,js,...size)}}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});

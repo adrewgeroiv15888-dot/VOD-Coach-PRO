@@ -239,3 +239,60 @@ test('retained and replacement WAVs share the same decoded and encoded budgets',
   await load({glock:pcm,awp:pcm},async()=>sample('fits'));
   assert.equal(c.samples.get('awp').id,'fits');
 });
+
+test('published WAV joins the pinned initial read, skips duplicates and never starts an audio session',async()=>{
+  const c=new EffectCache(), {signal}=new AbortController();
+  const reads=[],keys=['glock','usps','step'], initial=Promise.withResolvers();
+  const load=(key,opening=signal,mapKey=pin)=>c.load(keys,async wanted=>{
+    reads.push(wanted);
+    if(wanted.length>1)return initial.promise;
+    return Object.fromEntries(wanted.map(k=>[k,pcm]));
+  },async()=>sample('ok'),()=>{},opening,mapKey,key);
+  await load('glock');
+  assert.deepEqual(reads,[]);
+  const start=load(), first=load('glock'), step=load('step'), duplicate=load('step');
+  initial.resolve({glock:pcm,usps:'missing',step:'missing'});
+  await Promise.all([start,first,step,duplicate]);
+  await load('usps',new AbortController().signal);
+  await load('usps',signal,pin+'-r1');
+  await load('other');
+  assert.deepEqual(reads,[keys,['step']]);
+  assert.deepEqual([...c.samples.keys()],['glock','step']);
+  await load('usps');
+  assert.deepEqual(reads.at(-1),['usps']);
+  assert.equal(c.samples.size,3);
+});
+
+test('mute or replay reset cancels decoding and queued publications without leaking a stale sample',async()=>{
+  for(const reset of ['mute','replay']){
+    const c=new EffectCache(), opening=new AbortController(), begun=Promise.withResolvers(), late=Promise.withResolvers();
+    const reads=[],reports=[];
+    const load=key=>c.load(['step','usps'],async wanted=>{
+      reads.push(wanted);
+      return key?{[key]:pcm}:{};
+    },()=>{begun.resolve();return late.promise},m=>reports.push(m),opening.signal,pin,key);
+    await load();
+    const active=load('step'), queued=load('usps');
+    await begun.promise;
+    if(reset==='mute')c.clear();else opening.abort();
+    late.resolve(sample('old'));
+    await Promise.all([active,queued,load('step')]);
+    assert.deepEqual(reads,[['step','usps'],['step']]);
+    assert.equal(reports.length,1);
+    assert.equal(c.samples.size,0);
+  }
+});
+
+test('an incremental cache read cannot extend the original key or PCM budgets',async()=>{
+  const c=new EffectCache(), {signal}=new AbortController();
+  const keys=Array.from({length:33},(_,i)=>'k'+i), reads=[];
+  const load=key=>c.load(keys,async wanted=>{
+    reads.push(wanted);
+    return key?{[key]:pcm}:{k0:pcm,k1:pcm,k2:pcm};
+  },async()=>({length:2**21,numberOfChannels:2}),()=>{},signal,pin,key);
+  await load();
+  await load('k3');
+  await load('k32');
+  assert.deepEqual(reads,[keys.slice(0,32),['k3']]);
+  assert.deepEqual([...c.samples.keys()],keys.slice(0,3));
+});
