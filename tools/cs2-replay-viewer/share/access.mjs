@@ -289,10 +289,15 @@ async function serve(req,env,path){
     return ok({id});
   }
   if(op==='discard'){
-    if(!await first(`UPDATE uploads SET state='discarding' WHERE id=? AND uid=? AND
-      state IN ('pending','discarding') AND busy IS NULL AND until<=unixepoch() RETURNING id`,id,uid))fail(409);
-    await reserve(db,'remove',count);
-    await env.PRIVATE.delete(Array.from({length:count},(_,i)=>key(id,i)));
+    const locked=await first(`UPDATE uploads SET state='discarding' WHERE id=? AND uid=? AND
+      state IN ('pending','discarding') AND busy IS NULL AND until<=unixepoch() RETURNING done`,id,uid);
+    if(!locked)fail(409);
+    // Use the prefix at the state transition, not the earlier SELECT. A completed
+    // PUT may have lost its D1 confirmation, but no later part can then exist.
+    if(pin&&(!Number.isSafeInteger(locked.done)||locked.done<0||locked.done>count))fail(409);
+    const keys=pin?Math.min(count,locked.done+1):count;
+    await reserve(db,'remove',keys);
+    await env.PRIVATE.delete(Array.from({length:keys},(_,i)=>key(id,i)));
     await first("DELETE FROM uploads WHERE id=? AND uid=? AND state='discarding' RETURNING id",id,uid);
     return ok({});
   }

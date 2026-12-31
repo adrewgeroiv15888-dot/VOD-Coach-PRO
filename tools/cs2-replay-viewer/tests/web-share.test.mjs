@@ -442,3 +442,59 @@ test('pinned synthetic v2 rejects v1, alternate replay, altered windows and mism
   assert.equal((await send(link,'private/window/0')).status,404);
   assert.deepEqual(calls,['put','put','get']);
 });
+
+test('pinned discard budgets the confirmed prefix plus one possible unacknowledged part',async t=>{
+  const {env,db,a,b,send,calls,objects}=await accountFixture(t);
+  const {manifest,chunks}=await pack(body);
+  const index=JSON.stringify(manifest);
+  assert.ok(chunks.length>1);
+  env.PAID_PIN={root:sha(index),map:'de_fixture',scene:sha('glb'),sceneBytes:3,
+    bytes:inspect(manifest).bytes,index:index.length};
+  const start=()=>send(a,'windows',index);
+  const {id}=await (await start()).json();
+  // PUT succeeded, but D1 could not advance done. The first key must still be removed.
+  db.exec("CREATE TRIGGER interrupt BEFORE UPDATE OF done ON uploads BEGIN SELECT RAISE(ABORT,'offline'); END");
+  assert.equal((await send(a,id+'/part/0',chunks[0])).status,503);
+  assert.equal(objects.size,1);
+  assert.equal((await (await start()).json()).done,0);
+  assert.equal((await send(b,id+'/discard')).status,404);
+  db.exec("INSERT INTO meters VALUES('remove'||strftime('%Y-%m','now'),10000)");
+  const discard=()=>send(a,id+'/discard');
+  assert.equal((await discard()).status,429);
+  assert.equal((await start()).status,409);
+  assert.deepEqual(calls,['put']);
+  db.exec("UPDATE meters SET used=9999 WHERE kind LIKE 'remove%'");
+  const remove=env.PRIVATE.delete,keys=[];
+  env.PRIVATE.delete=async batch=>{keys.push(...batch);await remove(batch)};
+  assert.equal((await discard()).status,200);
+  assert.deepEqual(keys,['review-v2/'+id+'/0']);
+  assert.equal(objects.size,0);
+  assert.equal(db.prepare("SELECT used FROM meters WHERE kind LIKE 'remove%'").get().used,10000);
+  assert.equal((await discard()).status,404);
+  assert.deepEqual(calls,['put','delete']);
+});
+
+test('pinned discard includes a part committed between lookup and discard lock',async t=>{
+  const {env,db,a,send,objects}=await accountFixture(t);
+  const {manifest,chunks}=await pack(body);
+  const index=JSON.stringify(manifest);
+  env.PAID_PIN={root:sha(index),map:'de_fixture',scene:sha('glb'),sceneBytes:3,
+    bytes:inspect(manifest).bytes,index:index.length};
+  const {id}=await (await send(a,'windows',index)).json();
+  const prepare=env.DB.prepare;
+  let interleaved=false;
+  env.DB.prepare=sql=>{
+    const stmt=prepare(sql);
+    if(!sql.includes("SET state='discarding'"))return stmt;
+    return {bind:(...args)=>({first:async()=>{
+      assert.equal((await send(a,id+'/part/0',chunks[0])).status,200);
+      assert.equal((await send(a,id+'/part/1',chunks[1])).status,200);
+      interleaved=true;
+      return stmt.bind(...args).first();
+    }})};
+  };
+  assert.equal((await send(a,id+'/discard')).status,200);
+  assert.ok(interleaved);
+  assert.equal(objects.size,0);
+  assert.equal(db.prepare("SELECT used FROM meters WHERE kind LIKE 'remove%'").get().used,2);
+});
