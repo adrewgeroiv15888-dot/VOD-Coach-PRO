@@ -1903,7 +1903,7 @@ function showCoachReview(r,offline=false){
    output.prepend(summaryBox);
    if(r.facts&&r.text){
      const appendix=document.createElement("details"),title=document.createElement("summary"),body=document.createElement("p");
-     title.textContent=r.local?"Почему показан локальный разбор":"Подбор AI и вопросы для проверки";
+     title.textContent=r.local?"Почему показан локальный разбор":"Что проверить в демке · подбор AI";
      body.style.whiteSpace="pre-wrap";body.textContent=r.text;appendix.append(title,body);output.append(appendix);
    }
  }
