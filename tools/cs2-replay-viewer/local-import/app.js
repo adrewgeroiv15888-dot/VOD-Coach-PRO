@@ -8,7 +8,7 @@ import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
 import {validateOverview,overview,mountOverview} from './overview.mjs';
 import {roundHud,paintHud} from './hud.mjs';
-import {advance} from './frame-work.mjs';
+import {mountPlayback} from './playback.mjs';
 import {prepare} from './world.js';
 import {diagram} from './scene.js';
 import {indexReport} from './model.mjs';
@@ -32,10 +32,8 @@ el('save').onclick=()=>{
 };
 const originLabel=el('origin').textContent;
 const isCopy=()=>/\.zq2$/i.test(file.files[0]?.name);
-let job,animation,model,rate,current,samples;
-function pause(){
-  cancelAnimationFrame(animation);animation=0;play.textContent='Пуск';
-}
+let job,model,rate,current,samples;
+const pause=mountPlayback({play,seek,speed,draw,round:()=>current,rate:()=>rate});
 const statusLine=el('status'),initialHint=statusLine.textContent;
 function importStatus(message){
   statusLine.textContent=message+(el('report').hidden?'':' Показан предыдущий отчёт.');
@@ -219,18 +217,5 @@ mode.onclick=()=>{
 };
 camera.onchange=orbit.oninput=draw;
 who.onchange=()=>{updateOverview?.();draw()};
-speed.onchange=()=>{if(animation){pause();play.onclick()}};
-seek.oninput=()=>{pause();draw()};
-play.onclick=()=>{
-  if(animation)return pause();
-  const start=performance.now(),anchor=+seek.value>=current.End?current.Start:+seek.value;
-  play.textContent='Пауза';
-  function step(now){
-    const tick=anchor+Math.floor(Math.max(0,now-start)*rate*Number(speed.value)/1000);
-    if(advance(seek,tick,current.End,draw))return pause();
-    animation=requestAnimationFrame(step);
-  }
-  animation=requestAnimationFrame(step);
-};
 window.onresize=draw;
 window.onpagehide=()=>{pause();stop.onclick()};
