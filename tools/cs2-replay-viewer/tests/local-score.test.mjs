@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {indexReport} from '../local-import/model.mjs';
 import {overview} from '../local-import/overview.mjs';
 
-function match(rounds){
+function fixture(rounds,bombs=[]){
   const frames=[];
   const Rounds=rounds.map(({teams,winner,number},i)=>{
     const Start=i*100,Live=Start+10;
@@ -15,7 +15,12 @@ function match(rounds){
     return {Start,Live,End:Start+99,Number:number??i+1,Winner:winner};
   });
   const meta={Players:Array.from({length:4},()=>({})),Rounds,Rate:64};
-  return overview(meta,indexReport(meta,Uint8Array.from(Buffer.concat(frames)).buffer));
+  const model=indexReport(meta,Uint8Array.from(Buffer.concat(frames)).buffer,undefined,undefined,bombs);
+  return {meta,model};
+}
+function match(rounds){
+  const {meta,model}=fixture(rounds);
+  return overview(meta,model);
 }
 const first={teams:[[1,3],[2,2]],winner:3};
 const sides=m=>m.players.map(p=>p.side);
@@ -72,4 +77,54 @@ test('an unknown winner blocks totals without erasing roster evidence',()=>{
       assert.deepEqual(sides(m).slice(0,2),[3,2]);
     }
   }
+});
+
+test('pre-round points follow the current CT and T across switches, independent of the match format',()=>{
+  // A 12:12 tie, then two halves of overtime. Starting CT wins 16:14.
+  const rounds=Array.from({length:30},(_,i)=>{
+    const side=i<12||i>=27?3:2;
+    const won=i%2===0||i===29;
+    return {teams:[[1,side],[2,5-side]],winner:won?side:5-side};
+  });
+  const {model}=fixture(rounds);
+  for(const [i,r] of model.rounds.entries()){
+    const a=Math.ceil(i/2),b=Math.floor(i/2);
+    assert.deepEqual(r.scoreBefore,i<12||i>=27?{ct:a,t:b}:{ct:b,t:a});
+  }
+  assert.equal(model.score,'16 : 14');
+  // A switch after a different number of rounds still follows the players.
+  const early=fixture([first,{teams:[[1,2],[2,3]],winner:3},first]);
+  assert.deepEqual(early.model.rounds[1].scoreBefore,{ct:0,t:1});
+  assert.deepEqual(early.model.rounds[2].scoreBefore,{ct:1,t:1});
+});
+
+test('missing or conflicting team evidence blocks this prefix and later ones, never earlier ones',()=>{
+  for(const bad of [
+    {...first,number:3},
+    {...first,teams:[[1,3]]},
+    {...first,teams:[[3,3],[4,2]]},
+    {...first,teams:[[1,2],[2,2],[3,3]]},
+    {...first,teams:[...first.teams,[1,2,1]]}
+  ]){
+    const {model}=fixture([first,bad,first]);
+    assert.deepEqual(model.rounds[0].scoreBefore,{ct:0,t:0});
+    assert.equal(model.rounds[1].scoreBefore,null);
+    assert.equal(model.rounds[2].scoreBefore,null);
+    assert.ok(model.scoreReason);
+  }
+  assert.equal(fixture([{...first,number:2}]).model.rounds[0].scoreBefore,null);
+});
+
+test('only previous outcomes count, even with missing winners or conflicting C4 evidence',()=>{
+  for(const [winner,eventType] of [[0,'defused'],[undefined,'exploded'],[4,'planted'],[3,'exploded'],[2,'defused']]){
+    const {model}=fixture([first,{...first,winner},first,first],[{tick:175,eventType}]);
+    assert.deepEqual(model.rounds[1].scoreBefore,{ct:1,t:0});
+    for(const r of model.rounds.slice(2)){
+      assert.match(r.scoreBefore.reason,/раунд[ае] 2/);
+      assert.equal(r.scoreBefore.ct,undefined);
+      assert.equal(r.scoreBefore.t,undefined);
+    }
+  }
+  const {model}=fixture([first,first],[{tick:5,eventType:'exploded'},{tick:91,eventType:'defused'}]);
+  assert.deepEqual(model.rounds[1].scoreBefore,{ct:1,t:0});
 });

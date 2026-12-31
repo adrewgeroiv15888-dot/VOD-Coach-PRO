@@ -12,9 +12,9 @@ test('freeze, recorded tail, C4 and reverse seek never infer a rules countdown',
   assert.match(hud(a,30,1).time,/фрагмента · 1:20/);
   assert.equal(hud(a,220,1).time,'Обезврежена');
   assert.match(hud(a,190,1).time,/C4 \+00:06/);
-  assert.match(hud(a,160,1).time,/разминирование \+00:03/);
+  assert.match(hud(a,160,1).time,/Разминирование · от установки C4 \+00:03/);
   assert.equal(hud(a,129,1).time,'Установка');
-  assert.equal(hud(a,830,1).time,'Конец раунда');
+  assert.equal(hud(a,830,1).time,'Конец фрагмента');
   assert.equal(hud(b,831,1).time,'Фаза неизвестна');
 });
 test('killfeed retains same-tick pairs, expires, resets and does not invent identity or health',()=>{
@@ -29,4 +29,19 @@ test('killfeed retains same-tick pairs, expires, resets and does not invent iden
   const other=roundHud([a],players,{kills:[{tick:70,by:0,victim:1}]},10);
   assert.deepEqual(other(a,70,2).feed,[['—','Игрок 1']]);
   assert.deepEqual(other(a,130,2).feed,[]);
+});
+
+test('aborts, missing plants, terminal events and rewind use only the recorded clock',()=>{
+  const bombs=[
+    [40,'plant_begin'],[60,'plant_aborted'],[90,'defuse_start'],[100,'defuse_aborted'],
+    [210,'planted'],[230,'exploded']
+  ].map(([tick,eventType])=>({tick,eventType}));
+  const hud=roundHud([a,b],players,{bombs},10);
+  for(const [tick,label] of [
+    [230,'Взрыв'],[210,'От установки C4 +00:00'],[229,'От установки C4 +00:01'],
+    [100,'Фаза неизвестна'],[90,'C4 · разминирование'],[60,'До конца фрагмента · 1:17'],
+    [59,'Установка'],[29,'Заморозка · 0:01'],[830,'Конец фрагмента']
+  ])assert.equal(hud(a,tick,1).time,label);
+  const atEnd=roundHud([a],players,{bombs:[{tick:830,eventType:'defused'}]},10);
+  assert.equal(atEnd(a,830,1).time,'Обезврежена');
 });

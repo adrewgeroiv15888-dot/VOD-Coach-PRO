@@ -99,13 +99,19 @@
 <select id="who" aria-label="Игрок"></select>
 <select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
 <select id="camera" hidden aria-label="Камера"><option value="follow">Сзади</option><option value="pov">POV</option></select>
-<button id="mode">3D</button>
-<output id="time" title="Серверный лимит неизвестен. Фрагмент может включать время после исхода раунда."></output></div><input id="seek" type="range" aria-label="Позиция в раунде">
+<button id="mode">3D</button></div><input id="seek" type="range" aria-label="Позиция в раунде">
 <div id="replayView">
 <div id="ctRoster" class="roster ct" role="group" aria-label="CT в этом раунде"><b>CT</b><div></div></div>
+<div id="centerView">
+<div id="roundHud" role="group" aria-label="Счёт и время">
+<div class="ct">CT <b id="ctScore"></b></div>
+<div><small id="beforeRound"></small>
+<output id="time" title="Серверный лимит неизвестен. Фрагмент может включать время после исхода раунда."></output></div>
+<div class="t"><b id="tScore"></b> T</div>
+<small id="scoreWarning"></small></div>
 <div id="stage"><canvas aria-label="Схема позиций в координатах DEM"></canvas>
 <canvas id="space" hidden aria-label="Координатная схема 3D"></canvas>
-<div id="feed" aria-label="Последние убийства за 6 секунд"></div><div id="selectedHud"></div></div>
+<div id="feed" aria-label="Последние убийства за 6 секунд"></div><div id="selectedHud"></div></div></div>
 <div id="tRoster" class="roster t" role="group" aria-label="T в этом раунде"><b>T</b><div></div></div>
 <div id="unknownRoster" class="roster" role="group" aria-label="Сторона неизвестна" hidden><b>Сторона неизвестна</b><div></div></div>
 </div>

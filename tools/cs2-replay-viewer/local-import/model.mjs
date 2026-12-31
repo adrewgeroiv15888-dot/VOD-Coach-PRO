@@ -1,9 +1,9 @@
 // Stable local IDs across side switches. Refuse ambiguous rounds instead of
 // counting CT and T wins as if the players never swapped.
-export function indexReport(meta,buffer,pose,gear){
+export function indexReport(meta,buffer,pose,gear,bombs=[]){
   const view=new DataView(buffer);
   if(!view.byteLength || view.byteLength%20 || view.byteLength>16e6)throw Error();
-  const rounds=meta.Rounds.map(r=>({...r,roster:new Map(),conflicts:new Set(),offsets:[]}));
+  const rounds=meta.Rounds.map(r=>({...r,scoreBefore:null,roster:new Map(),conflicts:new Set(),offsets:[]}));
   let low=Infinity,high=-Infinity,left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
   for(let i=0;i<view.byteLength;i+=20){
     const tick=view.getUint32(i,true),id=view.getUint8(i+16),team=view.getUint8(i+17);
@@ -21,7 +21,7 @@ export function indexReport(meta,buffer,pose,gear){
     left=Math.min(x,left);right=Math.max(x,right);bottom=Math.min(y,bottom);top=Math.max(y,top);
   }
   if(!Number.isFinite(left))throw Error();
-  let ct=0,t=0,scoreReason='';
+  let ct=0,t=0,scoreReason='',hudReason='';
   const teams=new Map();
   for(const [index,r] of rounds.entries()){
     const votes=new Set();
@@ -45,6 +45,16 @@ export function indexReport(meta,buffer,pose,gear){
     }
     const same=!index||votes.has(true);
     for(const [id,side] of r.roster)teams.set(id,same?side:5-side);
+    // Snapshot the prefix in the selected round's CT/T order. End can include
+    // a post-round tail, so never apply this round's result inside its HUD.
+    const reason=hudReason||scoreReason;
+    r.scoreBefore=reason?{reason}:{ct:same?ct:t,t:same?t:ct};
+    // Terminal C4 events can contradict a winner but cannot supply a missing one.
+    if(!hudReason&&[2,3].includes(r.Winner)&&bombs.some(e=>
+      Number.isSafeInteger(e.tick)&&e.tick>0&&e.tick>=(r.Live||r.Start)&&e.tick<=r.End&&
+      e.eventType===(r.Winner===3?'exploded':'defused'))){
+      hudReason='В раунде '+r.Number+' исход не совпадает с событием C4.';
+    }
     // An unknown outcome does not invalidate observed team membership.
     if(![2,3].includes(r.Winner)){
       scoreReason||='Победитель раунда '+r.Number+' неизвестен.';

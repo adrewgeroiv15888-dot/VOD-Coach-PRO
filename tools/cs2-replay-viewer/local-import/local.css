@@ -21,7 +21,17 @@ canvas{height:clamp(280px,56vh,720px);background:#11151a;border-radius:12px}
 #feed bdi:last-child{order:2}
 #feed bdi,#selectedHud{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #selectedHud{bottom:8px;max-width:55%}
-#time{flex-basis:100%;text-align:center;font-weight:600;color:#ffaa55;font-variant-numeric:tabular-nums}
+#centerView{min-width:0}
+#roundHud{text-align:center;font-variant-numeric:tabular-nums;margin-bottom:6px}
+#centerView:has(#space[hidden]) #roundHud{
+  display:grid;grid-template-columns:max(58px,12%) minmax(0,1fr) max(58px,12%);align-items:center;
+  padding:6px 8px;border-radius:10px;background:#11151a;line-height:1.35;
+}
+#roundHud .ct,#roundHud .t{display:flex;gap:8px;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+#roundHud b{font-size:24px}
+#time{display:block;font-weight:650;color:#edf2fa;overflow-wrap:anywhere}
+#scoreWarning{grid-column:1/-1;color:#ffbf81}
+#centerView:has(#space:not([hidden])) #roundHud :is(.ct,.t,small){display:none}
 header{padding:8px 2vw;border-bottom:1px solid #283241}
 .brand{width:126px;height:auto}
 header strong,.overview>div:first-child>small:first-child{font-size:11px;letter-spacing:.14em;color:#ffaa55;font-weight:750}
@@ -174,5 +184,5 @@ main{padding:0 2vw}
 #unknownRoster>div{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));max-height:112px}
 @media(max-width:660px){
   #replayView:has(#space[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
-  #stage{grid-column:1/-1;grid-row:1}
+  #centerView{grid-column:1/-1;grid-row:1}
 }

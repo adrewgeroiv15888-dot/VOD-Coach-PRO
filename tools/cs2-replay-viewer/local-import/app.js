@@ -132,7 +132,7 @@ const updateHistory=mountHistory(el,who);
 let updateOverview,prepareRoster,paintRoster;
 function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
-  const next=indexReport(meta,buffer,pose,gear);
+  const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   next.hud=roundHud(next.rounds,meta.Players,hud,meta.Rate);next.direct=!reopened;
   next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
@@ -165,6 +165,11 @@ rounds.onchange=()=>openRound();
 function openRound(tick){
   pause();updateOverview();current=model.rounds[+rounds.value];samples=model.samples(current);
   paintRoster=prepareRoster();
+  const score=current.scoreBefore;
+  el('ctScore').textContent=score?.ct??'—';
+  el('tScore').textContent=score?.t??'—';
+  el('beforeRound').textContent='Счёт перед раундом '+current.Number;
+  el('scoreWarning').textContent=score?score.reason||'':model.scoreReason;
   seek.min=current.Start;seek.max=current.End;seek.value=tick??(current.Live||current.Start);draw();
 }
 function draw(){

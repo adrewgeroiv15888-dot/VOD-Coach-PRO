@@ -17,6 +17,8 @@ export function roundHud(rounds,players,events,rate){
     if(entry?.startTick===round.Start){
       if(clock.phase==='buy')time='Заморозка · '+remaining(round.Live-tick,rate);
       else if(clock.phase==='play')time='До конца фрагмента · '+remaining(round.End-tick,rate);
+      else if(clock.phase==='defusing'&&clock.time.startsWith('+'))time='Разминирование · от установки C4 '+clock.time;
+      else if(clock.phase==='end')time='Конец фрагмента';
       else if(clock.phase!=='unknown')time=clock.label+(clock.time.startsWith('+')?' '+clock.time:'');
     }
     let lo=0,hi=kills.length;
