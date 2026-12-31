@@ -1511,6 +1511,15 @@
     };
   }
 
+  function gunHit(d) {
+    const f=d.fields;
+    return d.event==="player_hurt"&&(d.phase==null||d.phase==="round")&&Number.isSafeInteger(d.tick)&&
+      typeof f?.weapon==="string"&&weaponClass(f.weapon)!=="other"&&
+      [f.health_before,f.health_after,f.dmg_health_taken].every(Number.isInteger)&&
+      f.health_before<=100&&f.health_after>=0&&f.dmg_health_taken>0&&
+      f.health_before-f.health_after===f.dmg_health_taken&&f.dmg_health===f.dmg_health_taken;
+  }
+
   // EndTick is calculated from the duration. Require the sampled effect too.
   // We can establish timing and damage, not what a player saw or intended.
   function flashPlays(r,rows,damage,confirmed,sample,rate) {
@@ -1520,14 +1529,6 @@
     const valid=b=>b.event==="player_blind"&&(b.phase==null||b.phase==="round")&&Number.isSafeInteger(b.tick)&&Number.isSafeInteger(b.end_tick)&&
       b.tick>=r.freeze_end_tick&&b.end_tick>b.tick&&Number.isFinite(b.fields?.duration)&&
       b.end_tick-b.tick===Math.round(b.fields.duration*rate);
-    const gunHit=d=>{
-      const f=d.fields;
-      return d.event==="player_hurt"&&(d.phase==null||d.phase==="round")&&Number.isSafeInteger(d.tick)&&
-        typeof f?.weapon==="string"&&weaponClass(f.weapon)!=="other"&&
-        [f.health_before,f.health_after,f.dmg_health_taken].every(Number.isInteger)&&
-        f.health_before<=100&&f.health_after>=0&&f.dmg_health_taken>0&&
-        f.health_before-f.health_after===f.dmg_health_taken&&f.dmg_health===f.dmg_health_taken;
-    };
     for(const b of effects){
       if(!valid(b))continue;
       const {attacker_steamid:thrower,victim_steamid:enemy}=b.fields,start=b.tick;
@@ -1625,6 +1626,69 @@
     return {event,role,side,us,them:alive.length-us,first:index,hitIndex,start,end,hp,left,weapon:f.weapon,
       participants:[enemy,death.victim,shooter]};
   }
+  // Follow a favourable exchange only to the next loss. A roster advantage
+  // alone says nothing about whether a second player was already involved.
+  function afterTrade(t,rows,i,post,confirmed,sample,damage,rate,windowTicks) {
+    const {side,us,them,plant,role,end}=t;
+    if(role!=="reply"||us<=them||!Array.isArray(analysis.bomb_events))return;
+    const last=them===1&&!plant;
+    if(!last&&!(plant&&side==="T"&&them>1))return;
+    const next=rows[i+1],answer=rows[i+2];
+    if(!next||!confirmed(next.k,next.index,last?"traded":null))return;
+    const {tick:loss,attacker:killer,victim}=next.k;
+    const other=side==="CT"?"T":"CT";
+    if(loss<=end||next.k.victim_side!==side||next.k.attacker_side!==other||
+       post.get(killer)?.side!==other||!post.get(killer).is_alive||!post.get(victim)?.is_alive)return;
+    const until=last?answer?.k.tick:loss;
+    if(!until||analysis.kill_events.some(k=>k?.tick>=end&&k.tick<=until&&
+       (k.round!==t.event.round||k.phase!=="round")))return;
+    if(analysis.bomb_events.some(b=>b?.round===t.event.round&&
+       (!Number.isSafeInteger(b.tick)||(b.tick>=end&&b.tick<=until)||(!plant&&b.event_type==="planted"&&b.tick<end))))return;
+    const stable=group=>group&&[...post].every(([id,p])=>group.get(id).side===p.side);
+    const before=sample(loss,true),after=sample(loss,false);
+    if(!stable(before)||!stable(after)||!before.get(victim).is_alive||after.get(victim).is_alive||
+       !after.get(killer).is_alive||(answer&&after.get(killer).tick>=answer.k.tick))return;
+    const result={loss,killer,victim};
+    if(last){
+      if(rows[i+3]||until<=loss||until-loss>windowTicks||!confirmed(answer.k,answer.index,"trade_kill")||
+         answer.k.victim!==killer||answer.k.victim_side!==other||answer.k.attacker_side!==side)return;
+      const mate=answer.k.attacker,finish=sample(until,false);
+      if(!stable(finish)||!after.get(mate)?.is_alive||after.get(mate).side!==side||
+         !finish.get(mate).is_alive||finish.get(killer).is_alive)return;
+      result.mate=mate;
+      result.finish=until;
+      if(mate===selected)return {...result,kind:"twice"};
+    }
+    if(victim!==selected)return;
+
+    // Use the same one-second contact interval as the flash review. For a
+    // shared duel require the finisher to hit first and the player to follow.
+    const contact=damage.filter(({d})=>d.tick>end&&d.tick>=loss-rate&&d.tick<loss);
+    const hit=contact.filter(({d})=>d.fields?.attacker_steamid===selected).at(-1)?.d;
+    const target=hit?.fields.victim_steamid;
+    if(!hit||(target===killer)!==last||!after.get(target)?.is_alive||after.get(target).side!==other)return;
+    const hits=contact.filter(({d})=>d.fields?.victim_steamid===target);
+    const first=hits[0].d;
+    if(hits.at(-1).d!==hit||damage.some(({d})=>d.tick===loss&&d.fields?.victim_steamid===target)||
+       contact.some(({d})=>d!==hit&&d.tick===hit.tick&&d.fields?.attacker_steamid===selected))return;
+    if(hits.some(({d},j)=>{
+      const f=d.fields,prev=hits[j-1]?.d;
+      return !gunHit(d)||f.attacker_side!==side||f.victim_side!==other||
+        f.attacker_steamid!==(last&&!j?result.mate:selected)||
+        prev&&(prev.tick===d.tick||prev.fields.health_after!==f.health_before);
+    }))return;
+    const initial=sample(first.tick,true),left=hit.fields.health_after;
+    if(!stable(initial)||initial.get(target).tick<end||!initial.get(selected).is_alive||
+       initial.get(target).health!==first.fields.health_before||after.get(target).health!==left)return;
+    if(last)return {...result,kind:"together",support:first.tick,hit:hit.tick,target,left};
+    const hp=post.get(selected).health;
+    if(!Number.isInteger(hp)||hp!==before.get(selected).health)return;
+    const partner=[...post.values()].filter(p=>p.side===side&&p.is_alive&&Number.isInteger(p.health)&&
+      p.health>hp&&before.get(p.steamid).health===p.health).sort((a,b)=>b.health-a.health)[0];
+    if(!partner)return;
+    return {...result,kind:"split",hit:hit.tick,target,left,hp,partner:partner.steamid,partnerHP:partner.health};
+  }
+
   function coachMoments(onlyRound) {
     const {local_coach:plan,kills,kill_events:log,players,tick_rate:rate}=analysis;
     const windowTicks=plan?.trade_window_ticks;
@@ -1656,8 +1720,8 @@
       };
       const frames=snapshotsByRound.get(n)||[];
       const sample=rosterSampler(r,rows,frames,roster,rate);
+      const damage=[];
       if(Array.isArray(analysis.damage_events)){
-        const damage=[];
         analysis.damage_events.forEach((d,index)=>{
           if(d?.round===n)damage.push({d,index});
         });
@@ -1730,8 +1794,10 @@
           plants[0].tick<a.tick&&["A","B"].includes(plants[0].site)&&
           !analysis.bomb_events.some(p=>p?.round===n&&["defused","exploded"].includes(p.event_type)&&
             (!Number.isSafeInteger(p.tick)||p.tick<=b.tick))?plants[0].site:null;
-        trades.push({event,role,side,us,them,plant,plantTick:plant?plants[0].tick:null,first,reply,start:a.tick,end:b.tick,
-          participants:[a.attacker,a.victim,b.attacker]});
+        const trade={event,role,side,us,them,plant,plantTick:plant?plants[0].tick:null,first,reply,start:a.tick,end:b.tick,
+          participants:[a.attacker,a.victim,b.attacker]};
+        trade.follow=afterTrade(trade,rows,i,post,confirmed,sample,damage,rate,windowTicks);
+        trades.push(trade);
       }
     }
     return trades;
@@ -1827,19 +1893,34 @@
       links:[[first?"Твой фраг":own?"Гибель напарника":"Твоя гибель",t.start],
         [first?"Ответ соперника":own?"Твой размен":"Размен напарника",t.end]]};
     if(plant)base.links.unshift(["Установка на "+plant,t.plantTick]);
-    const balance=us+" в "+them,exchange=first?"Тебя тут же разменяли":own?"Ты разменял напарника":"Напарник разменял тебя";
-    if(plant&&side==="T"&&us>them)return {...base,title:"После размена время работает на вас",
-      fact:"Бомба уже стояла на "+plant+". "+exchange+", но у вас осталось "+balance+". Это выгодный обмен для атаки — время на разминирование уходит у CT.",
-      action:own?"Если можешь контролировать бомбу из укрытия, играй от звука разминирования. Искать ещё одну дуэль сейчас незачем.":
-        "До следующего пика договоритесь, кто остаётся играть от бомбы. Если он может сорвать дефьюз из укрытия, искать ещё один фраг ему незачем."};
+    const balance=us+" в "+them,follow=t.follow;
+    if(follow){
+      base.score+=" → "+(us-1)+" в "+them;
+      if(follow.finish)base.score+=" → "+(us-1)+" в 0";
+    }
+    if(follow?.kind==="together")return {...base,priority:9,title:"Последнего разыграли вдвоём",
+      fact:"Остались "+balance+". Напарник попал по последнему раньше тебя. Ты оставил ему "+follow.left+" HP и погиб. Тот же напарник тебя разменял.",
+      action:"Такой тайминг стоит повторять. Подключайся, пока напарник ещё в бою. Если ждать его смерти, соперник сможет драться с вами по одному.",
+      links:[...base.links,["Попадание напарника",follow.support],["Твоё попадание",follow.hit],["Твоя гибель",follow.loss],["Размен напарника",follow.finish]]};
+    if(follow?.kind==="twice")return {...base,priority:8,title:"Два размена подряд",
+      fact:"После твоего размена стало "+balance+". Последний убил ещё одного тиммейта, и ты снова ответил фрагом.",
+      action:"Здесь сработала игра вторым номером. Если тиммейт уже в бою, выгоднее подключиться сразу, чем идти в обход. За это время соперник может сменить позицию.",
+      links:[...base.links,["Вторая потеря",follow.loss],["Второй размен",follow.finish]]};
+    if(follow?.kind==="split")return {...base,priority:9,title:us===them+1?"После размена потеряли большинство":"Сохрани роль второго на постпленте",
+      fact:"После размена на "+plant+" осталось "+balance+". Ты оставил одному CT "+follow.left+" HP, но тебя убил другой. Стало "+(us-1)+" в "+them+".",
+      action:"У тебя было "+follow.hp+" HP, у тиммейта "+follow.partnerHP+" HP. Если успеваете поменяться, пусть он встречает CT первым, а ты играй на размен. У него больше шансов пережить ответный урон.",
+      links:[...base.links,["Попадание по первому CT",follow.hit],["Фраг другого CT",follow.loss]]};
+    if(plant&&side==="T"&&us>them&&first)return {...base,title:"Фраг на постпленте и быстрый ответ CT",
+      fact:"После установки на "+plant+" ты сделал фраг, но тебя тут же разменяли. У команды осталось "+balance+".",
+      action:"Если после фрага есть куда отойти, спрячься от второго CT. Пусть тратит время на тебя, пока бомба тикает. Снова открыться можно под контакт напарника."};
+    if(plant&&side==="T"&&us>them&&own)return {...base,title:"После размена время работает на вас",
+      fact:"Бомба уже стояла на "+plant+". Ты разменял напарника и сохранил большинство. Осталось "+balance+".",
+      action:"Если можешь контролировать бомбу из укрытия, играй от звука разминирования. Искать ещё одну дуэль сейчас незачем."};
     if(plant&&side==="CT"&&own&&us<=2)return {...base,title:us===1?"Ретейк остался на тебе":"На ретейке сохранилась пара",
       fact:"После установки на "+plant+" ты разменял напарника. Осталось "+balance+". "+(us===1?
         "Теперь, пока ты разминируешь, тебя некому прикрыть.":"Вдвоём ещё можно разделить роли, но после следующей потери прикрывать дефьюз будет некому."),
       action:us===1?"Если успеваешь начать дефьюз дважды, дай звук и встреть возможный пик. Если времени только на одну попытку, на фейк его уже нет.":
         "Если добрались до бомбы вдвоём, сразу назови, кто садится на дефьюз. Второй прикрывает его на случай пика."};
-    if(own&&us>them&&them===1&&!plant)return {...base,priority:6,title:"После размена остался один соперник",
-      fact:"Ты разменял напарника. Осталось "+balance+". Сопернику нужны отдельные дуэли, а вам хватит ещё одного размена.",
-      action:"Если время позволяет, дождись второго перед поиском последнего. Договоритесь, кто открывает угол, а кто сразу выходит на контакт."};
     if(own&&us===1&&them>1&&!plant)return {...base,title:"Размен оставил тебя одного",
       fact:"Ты разменял напарника, но остался 1 в "+them+". Теперь тебя некому разменять.",
       action:"Если рядом есть укрытие, закройся от одного соперника, пока играешь против другого. В клатче тебе выгодна серия дуэлей один на один."};

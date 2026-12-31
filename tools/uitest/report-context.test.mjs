@@ -1276,3 +1276,106 @@ test('Coach separates the timing of a flash from the result of the duel',async t
   ])assert.equal(load({change}),'',String(change));
   assert.equal(requests('explain-').length,0);
 });
+
+function advantageReport(kind) {
+  const split=kind==='split',twice=kind==='twice';
+  const us=split?'T':'CT',them=split?'CT':'T';
+  const sides={'1':us,'2':them,'3':them,'4':us,'5':us,'6':us};
+  if(split)sides['7']=them;
+  const events=[[100,'2','4'],[110,'1','2'],[150,'3',twice?'5':'1']];
+  if(!split)events.push([160,twice?'1':'5','3']);
+  const kills=events.map(([tick,attacker,victim])=>({round:1,tick,attacker,victim,is_duel:true,
+    attacker_side:sides[attacker],victim_side:sides[victim]}));
+  const hurt=(tick,attacker,victim,hp,left)=>({round:1,tick,event:'player_hurt',fields:{
+    attacker_steamid:attacker,victim_steamid:victim,attacker_side:us,victim_side:them,weapon:'AK-47',
+    health_before:hp,health_after:left,dmg_health:hp-left,dmg_health_taken:hp-left}});
+  const damage_events=split?[hurt(147,'1','7',100,31)]:twice?[]:[hurt(143,'5','3',100,70),hurt(147,'1','3',70,31)];
+  return {...report('A'),tick_rate:10,players:Object.fromEntries(Object.keys(sides).map(id=>[id,{name:'Same'}])),
+    kills,kill_events:kills.map(k=>({...k,phase:'round'})),damage_events,
+    bomb_events:split?[{round:1,event_type:'planted',site:'A',tick:90}]:[],
+    rounds:[{round:1,start_tick:10,freeze_end_tick:20,end_tick:220,player_side:us,time_known:true,
+      kills:kills.map((k,i)=>({...k,traded:i===0||(!split&&i===2),trade_kill:i===1||i===3}))}],
+    local_coach:{steps:[],duel_indices:kills.map((_,i)=>i),uncertain_rounds:[],partial:false,trade_window_ticks:52},
+    map_snapshots:[99,111,142,146,149,151,161].flatMap(tick=>Object.entries(sides).map(([steamid,side])=>{
+      const alive=!kills.some(k=>k.tick<=tick&&k.victim===steamid);
+      const hp=damage_events.filter(d=>d.tick<=tick&&d.fields.victim_steamid===steamid).at(-1)?.fields.health_after;
+      return {round:1,tick,steamid,side,is_alive:alive,health:alive?(hp??(split&&steamid==='1'?35:100)):0};
+    }))};
+}
+
+test('Coach distinguishes shared damage from two actual replies and retains the original links',async t=>{
+  const {w,$,click}=await coach(t),a=w.state().analysis,moves=[];
+  w.jump2D=(e,id,exact)=>moves.push(['2D',e.round,e.tick,id,exact]);
+  w.coach3D=(rd,tick)=>moves.push(['3D',rd,tick]);
+  function load(kind,change){
+    Object.assign(a,advantageReport(kind));change?.(a);
+    w.coachSamples(a.map_snapshots);click('#coachLocal');
+    return $('.coach-picks').textContent;
+  }
+  const pair=load('together');
+  assert.match(pair,/Напарник попал.*раньше тебя.*31 HP.*разменял.*тайминг/s);
+  assert.doesNotMatch(pair,/дождись|проверь|мог разменять|видел|секунд|ошибк/i);
+  const buttons=[...$('.coach-picks').querySelectorAll('button')];
+  buttons.forEach(b=>b.click());
+  assert.deepEqual(moves,[100,110,143,147,150,160].flatMap(tick=>[['2D',1,tick,'1',true],['3D',1,tick]]));
+  a.damage_events[0].fields.attacker_steamid='6';
+  buttons.forEach(b=>b.click());
+  assert.equal(moves.length,12);
+  const twice=load('twice');
+  assert.match(twice,/Два размена подряд.*вторым номером/s);
+  assert.doesNotMatch(twice,/раньше тебя|31 HP|дождись/);
+  for(const change of [
+    r=>r.damage_events.shift(),
+    r=>r.damage_events.push(structuredClone(r.damage_events[1])),
+    r=>r.damage_events[0].tick=147,
+    r=>r.damage_events[1].fields.weapon='HE Grenade',
+    r=>r.damage_events[0].fields.attacker_steamid='6',
+    r=>r.damage_events[0].fields.attacker_side='T',
+    r=>r.damage_events[1].fields.health_before=69,
+    r=>r.damage_events[1].phase='post',
+    r=>r.map_snapshots.find(p=>p.tick===151&&p.steamid==='3').health=30,
+    r=>r.map_snapshots.find(p=>p.tick===142&&p.steamid==='5').side='T',
+    r=>r.map_snapshots=r.map_snapshots.filter(p=>p.tick!==151),
+    r=>r.kill_events[3].attacker='6',
+    r=>r.kill_events.push({...r.kill_events[2],tick:153,phase:'post'}),
+    r=>r.rounds[0].kills[2].traded=false,
+    r=>r.rounds[0].kills[3].trade_kill=false,
+    r=>r.bomb_events.push({round:1,event_type:'planted',site:'B',tick:148}),
+    r=>r.local_coach.duel_indices=[0,1,2],
+  ]){
+    load('together',change);
+    assert.ok(!w.tactical.coachMoments().find(x=>x.start===100)?.follow,String(change));
+    assert.doesNotMatch($('.coach-picks').textContent,/дождись второго|Последнего разыграли вдвоём/);
+    assert.match($('.coach-links').textContent,/Твой размен/);
+  }
+});
+
+test('postplant advice requires a different CT, a living healthier teammate and the active role',async t=>{
+  const {w,$,click}=await coach(t),a=w.state().analysis;
+  function load(change){
+    Object.assign(a,advantageReport('split'));change?.(a);
+    w.coachSamples(a.map_snapshots);click('#coachLocal');
+    return $('.coach-picks').textContent;
+  }
+  assert.match(load(),/одному CT 31 HP.*убил другой.*2 в 2.*35 HP.*100 HP.*Если успеваете/s);
+  const labels=[...$('.coach-picks').querySelectorAll('button')].map(b=>b.getAttribute('aria-label'));
+  assert.deepEqual(labels,[90,100,110,147,150].flatMap(tick=>['2D','3D'].map(m=>m+' · R1 · тик '+tick)));
+  for(const change of [
+    r=>r.damage_events[0].fields.victim_steamid='3',
+    r=>r.map_snapshots=r.map_snapshots.filter(p=>p.tick!==146),
+    r=>r.damage_events.push({...r.damage_events[0],fields:{...r.damage_events[0].fields,victim_steamid:'3'}}),
+    r=>r.map_snapshots.filter(p=>['5','6'].includes(p.steamid)).forEach(p=>p.health=35),
+    r=>r.map_snapshots.find(p=>p.steamid==='1'&&p.tick===111).health=null,
+    r=>r.bomb_events.push({round:1,event_type:'defuse_start',tick:148}),
+    r=>r.kill_events[2].phase='post',
+  ])assert.doesNotMatch(load(change),/убил другой|поменяться/);
+  const dead=load(r=>{
+    for(const list of [r.kills,r.kill_events,r.rounds[0].kills]){
+      list[0].victim='1';list[1].attacker='4';list[2].victim='4';
+    }
+    for(const p of r.map_snapshots)if(['1','4'].includes(p.steamid))p.steamid=p.steamid==='1'?'4':'1';
+    r.damage_events[0].fields.attacker_steamid='4';
+  });
+  assert.equal(dead,'');
+  assert.match($('.coach-links').textContent,/Твоя гибель.*Размен напарника/s);
+});
