@@ -17,6 +17,7 @@ try {
   const doc = globalThis.document;
   try {
     globalThis.document = {getElementById:()=>null};
+    vm.setVisible(true); // Object.create skips the visible viewer's field initializers.
     for (const weapon of ['B','A','','B']) vm.update(weapon, 1, Infinity);
     assert.deepEqual(loads, []);
     assert.equal(vm.message.textContent, 'notice B');
