@@ -1,6 +1,7 @@
 """Stage B1: job manager (separate process), cancellation, single active job, crash/timeout handling, retry,
 memory measurement, cache, temp cleanup, SQLite integrity. Process-mode tests spawn REAL worker processes."""
 import gzip
+import json
 import multiprocessing
 import os
 import tempfile
@@ -198,6 +199,50 @@ def test_cache_roundtrip_corruption_and_pruning(tmp_path):
         f = tmp_path / f"d{i}.dem"; f.write_bytes(b"x" * (i + 1)); cache.save(cdir, str(f), _match())
     assert len(list(cdir.glob("*.json"))) == cache.KEEP
     assert not list(cdir.glob("*.pkl"))
+
+
+def test_parsed_cache_decoders_preserve_exact_values_and_order(tmp_path, monkeypatch):
+    from fake_loaders import _match
+
+    demo = tmp_path / "demo.dem"
+    demo.write_bytes(b"fixture")
+    folder = tmp_path / "cache"
+    match = _match()
+    match.micro_frames = [
+        {"tick": 12345, "steamid": "1", "x": -0.0, "y": 0.10000000000000002, "is_alive": True},
+        {"tick": 12345, "steamid": "2", "x": 1.2345678901234567, "y": None, "is_alive": False},
+    ]
+    match.raw_events = [{"tick": 12345, "source": "тест 🎮", "fields": {"id": 2**64-1}}]
+    cache.save(folder, str(demo), match)
+    entry = next(folder.glob("*.json"))
+    raw = entry.read_bytes()
+    expected = json.loads(raw)
+    # Installed decoder, standalone parser, and an older one-argument decoder.
+    for decoder in (cache.from_json, None, lambda data: {}):
+        monkeypatch.setattr(cache, "from_json", decoder)
+        assert json.dumps(cache._read_entry(entry)) == json.dumps(expected)
+    assert entry.read_bytes() == raw
+
+
+def test_parsed_cache_checks_size_and_rejects_trailing_or_partial_json(tmp_path, monkeypatch):
+    from fake_loaders import _match
+    from vodcoach import demo_files
+
+    demo = tmp_path / "demo.dem"
+    demo.write_bytes(b"fixture")
+    folder = tmp_path / "cache"
+    cache.save(folder, str(demo), _match())
+    entry = next(folder.glob("*.json"))
+    raw = entry.read_bytes()
+    with monkeypatch.context() as mp:
+        mp.setattr(demo_files, "MAX_JOB_JSON", len(raw)-1)
+        mp.setattr(cache, "_read_entry", lambda path: pytest.fail("oversized entry was decoded"))
+        with pytest.raises(demo_files.DemoSizeLimitError):
+            cache.load(folder, str(demo))
+    for invalid in (raw[:-1], raw + b"{}", raw + b"\xff"):
+        entry.write_bytes(invalid)
+        assert cache.load(folder, str(demo)) is None
+        assert not entry.exists()
 
 
 # ---------------------------------------------------------------- parser temp cleanup
