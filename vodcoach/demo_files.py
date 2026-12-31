@@ -10,6 +10,11 @@ import shutil
 from pathlib import Path
 from typing import BinaryIO
 
+try:
+    from pydantic_core import from_json
+except ImportError:  # The standalone parser can run without the desktop dependencies.
+    from_json = None
+
 MAX_DEMO_UNPACKED_BYTES = 4 * 1024 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
 
@@ -39,6 +44,20 @@ def check_input(source: Path, limit: int | None = None) -> int:
 def check_json(path: Path) -> None:
     if path.stat().st_size > MAX_JOB_JSON:
         raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
+
+
+def read_job_json(path: Path) -> dict:
+    """Read one complete document produced by write_job_json, after the size gate."""
+    check_json(path)
+    # Decode the existing UTF-8 bytes directly. Reuse repeated field names, not
+    # player names or other string values. Never accept a partial document.
+    if from_json is not None:
+        try:
+            return from_json(path.read_bytes(), cache_strings="keys", allow_partial=False)
+        except TypeError:  # Older pydantic-core lacks the decoder options.
+            pass
+    with path.open("r", encoding="utf-8") as stream:
+        return json.load(stream)
 
 
 def _job_chunks(data, encoder):

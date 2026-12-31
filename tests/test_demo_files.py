@@ -103,3 +103,34 @@ def test_streamed_frames_preserve_compact_utf8_and_size_limits(tmp_path, monkeyp
     with pytest.raises(OSError, match="Недостаточно места"):
         demo_files.write_job_json(tmp_path / "no-room", data)
     assert (tmp_path / "no-room").stat().st_size == 0
+
+
+def test_worker_result_is_fresh_complete_and_size_checked(tmp_path, monkeypatch):
+    import json
+
+    path = tmp_path / "analysis-result.json"
+    for player, label in [("1", "первый 🎮"), ("2", "другой"), ("1", "повторный выбор")]:
+        payload = {"steamid": player, "player_name": label, "analysis_version": 5,
+                   "map_snapshots": [{"tick": 2**53 + 1, "value": -0.0, "visible": None}],
+                   "raw_events": [{"fields": {"code": 2**64 - 1, "text": 'ё"\\\n'}}]}
+        demo_files.write_job_json(path, payload)
+        raw = path.read_bytes()
+        with monkeypatch.context() as mp:
+            mp.setattr(demo_files, "MAX_JOB_JSON", len(raw))
+            result = demo_files.read_job_json(path)
+            assert json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode() == raw
+            mp.setattr(demo_files, "MAX_JOB_JSON", len(raw) - 1)
+            mp.setattr(type(path), "open", lambda *a, **kw: pytest.fail("opened oversized result"))
+            with pytest.raises(demo_files.DemoSizeLimitError):
+                demo_files.read_job_json(path)
+        path.unlink()
+
+
+@pytest.mark.parametrize("raw", [b'{"a":1', b'{}{}', b'{"a":"\xff"}'])
+def test_worker_result_rejects_incomplete_trailing_or_invalid_utf8(tmp_path, monkeypatch, raw):
+    path = tmp_path / "analysis-result.json"
+    path.write_bytes(raw)
+    for decoder in (demo_files.from_json, None):
+        monkeypatch.setattr(demo_files, "from_json", decoder)
+        with pytest.raises(ValueError):
+            demo_files.read_job_json(path)

@@ -9,7 +9,6 @@ import atexit
 import errno
 import importlib
 import inspect
-import json
 import logging
 import multiprocessing
 import os
@@ -30,6 +29,7 @@ from .demo_files import (
     DemoSizeLimitError,
     check_input,
     check_json,
+    read_job_json,
     require_disk,
     write_job_json,
 )
@@ -308,10 +308,7 @@ class JobManager:
                 terminal = self._supervise(job, proc, q, workdir)
                 if terminal[0] == "done_file":
                     proc.join(timeout=5)  # release the worker's result object before parent deserialization
-                    result_path = workdir / "analysis-result.json"
-                    check_json(result_path)
-                    with result_path.open("r", encoding="utf-8") as stream:
-                        result = json.load(stream)
+                    result = read_job_json(workdir / "analysis-result.json")
                     terminal = ("done", result, terminal[2])
         except BaseException as e:  # noqa: BLE001
             terminal = ("error", describe_error(e), traceback.format_exc())

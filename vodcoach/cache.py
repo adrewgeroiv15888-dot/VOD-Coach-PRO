@@ -9,13 +9,8 @@ import uuid
 from dataclasses import asdict
 from pathlib import Path
 
-try:
-    from pydantic_core import from_json
-except ImportError:  # The standalone parser can run without the desktop dependencies.
-    from_json = None
-
 from . import __version__
-from .demo_files import check_json, write_job_json
+from .demo_files import DemoSizeLimitError, read_job_json, write_job_json
 from .models import Econ, Kill, Match, Round
 
 CACHE_VERSION = 21
@@ -101,18 +96,6 @@ def _damage_checksum(payload: dict) -> str:
     return digest.hexdigest()
 
 
-def _read_entry(path: Path) -> dict:
-    # Decode the existing UTF-8 bytes directly. Reuse repeated field names, not
-    # player names or other string values. Never accept a partial document.
-    if from_json is not None:
-        try:
-            return from_json(path.read_bytes(), cache_strings="keys", allow_partial=False)
-        except TypeError:  # Older pydantic-core lacks the decoder options.
-            pass
-    with path.open("r", encoding="utf-8") as stream:
-        return json.load(stream)
-
-
 def load(cache_dir: Path, path: str) -> Match | None:
     try:
         f = Path(cache_dir) / f"{_key(path)}.json"
@@ -120,9 +103,8 @@ def load(cache_dir: Path, path: str) -> Match | None:
         return None
     if not f.exists():
         return None
-    check_json(f)
     try:
-        data = _read_entry(f)
+        data = read_job_json(f)
         if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
         if data.get("damage_checksum") != _damage_checksum(data["match"]):
@@ -132,6 +114,8 @@ def load(cache_dir: Path, path: str) -> Match | None:
             from .go_parser import finalize_go_roster
             finalize_go_roster(match, cached=True)
         return match
+    except DemoSizeLimitError:
+        raise  # Keep oversized entries distinct from corrupt cache misses.
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         log.warning("Кэш %s повреждён или устарел (%s) — удаляю", f.name, e)
         f.unlink(missing_ok=True)
