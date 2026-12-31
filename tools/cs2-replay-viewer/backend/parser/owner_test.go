@@ -49,15 +49,15 @@ type ownerParser struct {
 func (p ownerParser) GameState() d.GameState { return p.state }
 func (ownerParser) TickRate() float64        { return 64 }
 
-func TestReviewOwnerFrame(t *testing.T) {
-	run := func(review bool) (*frameRecorder, int) {
+func TestOwnerFrame(t *testing.T) {
+	run := func(mode parseMode) (*frameRecorder, int) {
 		roster := &ownerRoster{found: map[uint64]*common.Player{}}
 		items := map[int]*common.Equipment{}
 		for i := 1; i <= 2; i++ {
 			items[i] = &common.Equipment{Type: common.EqAK47, Entity: &ownerEntity{value: uint64(9)}}
 		}
 		p := ownerParser{state: &ownerState{roster: roster, items: items}}
-		r := &frameRecorder{reviewOnly: review, currentRound: &RoundData{StartTick: 1},
+		r := &frameRecorder{mode: mode, currentRound: &RoundData{StartTick: 1},
 			priorRoundDroppedEntities: map[int]struct{}{2: {}},
 			activeDroppedEquipment:    map[int]activeDroppedEquipment{},
 			pendingEquipmentDrops:     []pendingEquipmentDrop{{tick: 10, steamID: 1, category: "weapon"}}}
@@ -74,13 +74,54 @@ func TestReviewOwnerFrame(t *testing.T) {
 		}
 		return r, roster.calls
 	}
-	original, before := run(false)
-	review, after := run(true)
-	if !reflect.DeepEqual(original.droppedEquipment, review.droppedEquipment) || !reflect.DeepEqual(original.noises, review.noises) {
-		t.Fatal("changed drop or noise")
+	original, before := run(reviewReference)
+	if before != 8 {
+		t.Fatalf("reference lookups %d", before)
 	}
-	if before != 8 || after != 4 {
-		t.Fatalf("pawn lookups %d -> %d", before, after)
+	for _, mode := range []parseMode{desktopParse, browserReview, browserParse} {
+		got, calls := run(mode)
+		if !reflect.DeepEqual(original.droppedEquipment, got.droppedEquipment) || !reflect.DeepEqual(original.noises, got.noises) {
+			t.Fatalf("mode %d changed drop or noise", mode)
+		}
+		want := 4
+		if mode == browserParse {
+			want = before
+		}
+		if calls != want {
+			t.Fatalf("mode %d: pawn lookups %d, want %d", mode, calls, want)
+		}
+	}
+}
+
+func TestDesktopFrameOwnerSerialAndRoundBoundary(t *testing.T) {
+	const first, next uint64 = 7, 7 + (1 << 32)
+	roster := &ownerRoster{found: map[uint64]*common.Player{first: {}}}
+	items := map[int]*common.Equipment{}
+	for id, h := range []uint64{first, first, next, next} {
+		items[id+1] = &common.Equipment{Type: common.EqAK47, Entity: &ownerEntity{value: h}}
+	}
+	p := ownerParser{state: &ownerState{roster: roster, items: items}}
+	r := &frameRecorder{mode: desktopParse, currentRound: &RoundData{StartTick: 10},
+		activeDroppedEquipment: map[int]activeDroppedEquipment{}}
+	r.recordDroppedEquipment(p, 10)
+	if roster.calls != 2 || len(r.activeDroppedEquipment) != 2 {
+		t.Fatalf("serials: lookups %d, drops %d", roster.calls, len(r.activeDroppedEquipment))
+	}
+	for _, id := range []int{3, 4} {
+		if _, ok := r.activeDroppedEquipment[id]; !ok {
+			t.Fatal("aliased full handles")
+		}
+	}
+	delete(roster.found, first)
+	roster.found[next] = &common.Player{}
+	r.rememberCurrentlyDroppedEquipment(p)
+	want := map[int]struct{}{1: {}, 2: {}}
+	if roster.calls != 6 || !reflect.DeepEqual(r.priorRoundDroppedEntities, want) {
+		t.Fatal("round boundary did not independently resolve all owners")
+	}
+	r.recordDroppedEquipment(p, 10)
+	if roster.calls != 8 || len(r.activeDroppedEquipment) != 0 || !reflect.DeepEqual(r.priorRoundDroppedEntities, want) {
+		t.Fatal("stale ownership after boundary at same tick")
 	}
 }
 

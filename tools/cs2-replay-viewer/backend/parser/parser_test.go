@@ -107,7 +107,7 @@ func TestReviewInventoryKeepsBombWithoutDesktopLoadout(t *testing.T) {
 		}
 		var full, review PlayerFrame
 		(&frameRecorder{}).recordLoadout(p, &full)
-		(&frameRecorder{reviewOnly: true}).recordLoadout(p, &review)
+		(&frameRecorder{mode: browserReview}).recordLoadout(p, &review)
 		if full.HasBomb != carried || review.HasBomb != carried || len(full.Utilities) == 0 || review.Utilities != nil {
 			t.Fatal("review must keep bomb possession and leave desktop equipment intact")
 		}

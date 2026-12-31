@@ -345,7 +345,7 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 	defer p.Close()
 
 	recorder := &frameRecorder{
-		reviewOnly:                mode == browserReview,
+		mode:                      mode,
 		playerStats:               make(map[uint64]*playerStatTracker),
 		damageMap:                 make(map[uint64]map[uint64]int),
 		lastFrames:                make(map[uint64]PlayerFrame),
@@ -520,7 +520,7 @@ func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWi
 }
 
 type frameRecorder struct {
-	reviewOnly   bool
+	mode         parseMode
 	health       map[*common.Player]int
 	postEnd      int
 	board        map[uint64]*scoreboardRow
@@ -1920,7 +1920,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		}
 		// Network spotting is not a ray trace. Preserve nil when the mask is
 		// unavailable so a missing sample cannot end a contact.
-		if !r.reviewOnly && frame.IsAlive {
+		if r.mode != browserReview && frame.IsAlive {
 			frame.FlashActive = player.IsBlinded()
 			if pawn := player.PlayerPawnEntity(); pawn != nil {
 				var masks [2]uint64
@@ -2023,7 +2023,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 func (r *frameRecorder) recordLoadout(player *common.Player, frame *PlayerFrame) {
 	// C4 is part of Clean. Read the same inventory as Weapons() without
 	// constructing and sorting a per-frame loadout that Clean discards.
-	if r.reviewOnly {
+	if r.mode == browserReview {
 		for _, item := range player.Inventory {
 			if item != nil && item.Type == common.EqBomb {
 				frame.HasBomb = true
@@ -2255,7 +2255,7 @@ func (r *frameRecorder) pickUpDroppedDefuseKit(tick int, frame PlayerFrame) {
 
 // Only the existence of an owner matters. Key on the full handle (including
 // serial) and delegate misses, including overflow, to the original resolver.
-// A nil cache keeps the desktop and round-boundary paths uncached.
+// Round boundaries and reference imports still use the uncached resolver.
 type frameOwners struct {
 	handles [16]uint64
 	dropped [16]bool
@@ -2307,10 +2307,10 @@ func (r *frameRecorder) recordDroppedEquipment(p demoinfocs.Parser, tick int) {
 	}
 
 	seen := make(map[int]struct{})
-	// Browser review processes messages sequentially. Never reuse the snapshot
-	// across calls, even when the tick number is unchanged.
+	// FrameDone runs synchronously on the game-state dispatch queue. The
+	// roster is stable for this walk only, even if another call has the same tick.
 	var owners *frameOwners
-	if r.reviewOnly {
+	if r.mode == desktopParse || r.mode == browserReview {
 		owners = &frameOwners{}
 	}
 	remainingPriorRoundEntities := make(map[int]struct{})
