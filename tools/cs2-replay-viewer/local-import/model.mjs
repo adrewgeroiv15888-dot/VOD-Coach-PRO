@@ -50,10 +50,11 @@ export function indexReport(meta,buffer,pose,gear,bombs=[]){
     const reason=hudReason||scoreReason;
     r.scoreBefore=reason?{reason}:{ct:same?ct:t,t:same?t:ct};
     // Terminal C4 events can contradict a winner but cannot supply a missing one.
-    if(!hudReason&&[2,3].includes(r.Winner)&&bombs.some(e=>
+    if([2,3].includes(r.Winner)&&bombs.some(e=>
       Number.isSafeInteger(e.tick)&&e.tick>0&&e.tick>=(r.Live||r.Start)&&e.tick<=r.End&&
       e.eventType===(r.Winner===3?'exploded':'defused'))){
-      hudReason='В раунде '+r.Number+' исход не совпадает с событием C4.';
+      r.outcomeConflict=true;
+      hudReason||='В раунде '+r.Number+' исход не совпадает с событием C4.';
     }
     // An unknown outcome does not invalidate observed team membership.
     if(![2,3].includes(r.Winner)){

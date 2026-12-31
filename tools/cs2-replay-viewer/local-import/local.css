@@ -223,3 +223,13 @@ main{padding:0 2vw}
 #markPanel{margin-top:5px;border-top:1px solid #343e4c;padding-top:5px}
 #markList{display:grid;gap:3px;max-height:155px;overflow:auto;padding:3px}
 #markList button{text-align:left;overflow-wrap:anywhere;line-height:1.45}
+#tacticPanel h3{font-size:15px;margin:10px 0 5px}
+#conversion{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:12px;font-variant-numeric:tabular-nums}
+#conversion>div{padding:7px 9px;border-radius:8px;background:#171c23}
+#conversion>div>div{display:flex;align-items:center;justify-content:space-between;gap:3px;flex-wrap:wrap}
+#conversion .openingRounds{justify-content:start;margin:3px 0 6px}
+#conversion .openingRounds:empty{display:none}
+.openingRounds button,.openingRounds span{min-width:30px;padding:4px 5px;text-align:center;font-size:12px}
+.openingRounds button{background:#263344;color:#edf2fa;border-radius:5px}
+.openingRounds button:hover,.openingRounds button:focus-visible{background:#3b516a}
+#conversionNote{display:block;margin:5px 0 9px}

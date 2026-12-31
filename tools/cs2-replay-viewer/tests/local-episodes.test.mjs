@@ -22,10 +22,13 @@ function fixture(events,skip=()=>false){
   const model=indexReport(meta,Uint8Array.from(Buffer.concat(frames)).buffer);
   model.direct=true;
   const player={id:1,played:1,stats:[events.filter(e=>e.By===1).length,0,0]};
-  return {model,meta,player};
+  const players=meta.Players.map((_,i)=>({id:i+1,played:1,
+    stats:[events.filter(e=>e.By===i+1).length,events.filter(e=>e.Victim===i+1).length,0]}));
+  players[0]=player;
+  return {model,meta,player,players};
 }
-function groups({model,meta,player}){
-  return episodeView(player,model,meta.Rate,tacticsView(player,model,meta));
+function groups({model,meta,player,players}){
+  return episodeView(player,model,meta.Rate,tacticsView(player,model,meta,players));
 }
 
 test('5K preserves both same-tick targets, merges opening and never duplicates the evidence',()=>{

@@ -1,5 +1,5 @@
 import {sideLimits} from './player-stats.mjs';
-import {tacticsView,completeDeaths} from './tactics.mjs';
+import {tacticsView} from './tactics.mjs';
 
 const labels=['Раунды','K / D / A','ADR','KAST','Открытия K / D','Размены'];
 const dash='—';
@@ -8,11 +8,10 @@ const dash='—';
 // or contribution counts across sides, even when a player never switched.
 export function comparison(players,model,meta){
   const cache=new Map();
-  const complete=completeDeaths(players,model,meta);
   function column(p,side){
     if(!p.played||p.played!==model.rounds.length)return null;
     if(!cache.has(p.id)){
-      const v=complete&&tacticsView(p,model,meta);
+      const v=tacticsView(p,model,meta,players);
       cache.set(p.id,v?{personal:v.personal,sides:v.sides}:null);
     }
     const view=cache.get(p.id);
