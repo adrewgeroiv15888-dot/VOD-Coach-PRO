@@ -11,6 +11,8 @@ export class ViewModel {
   private camera = new PerspectiveCamera(56, 1, .01, 4);
   private wanted = '';
   private generation = 0;
+  private visible = true;
+  private deferred = false;
   private rig?: Rig;
   private previous?: Rig;
   private nextPosition = new Vector3();
@@ -50,18 +52,31 @@ export class ViewModel {
     this.disposeObject(root);
   }
 
+  // The profiler counts all outstanding I/O, including superseded GLBs.
+  // Only the current generation can satisfy (or block) a preparation retry.
   pending = 0;
+  private loadingGeneration?: number;
+  private get loadingWanted() { return this.loadingGeneration === this.generation; }
   onLoadStart?: () => void;
   drawnClip = '';
   portableStatus() {
     if(!this.wanted)return 'не активен';
     const kind=quickWeaponLabel(this.wanted)||'другой предмет';
-    return kind+' · '+(this.rig?this.coverage():this.pending?'загрузка':'нет модели');
+    return kind+' · '+(this.rig?this.coverage():this.loadingWanted?'загрузка':'нет модели');
   }
   coverage() {
     if (!this.rig || !this.wanted) return 'нет активной модели';
     const available = ['idle','draw','shoot1','reload'].filter(k=>Object.hasOwn(this.rig!.data.clips,k));
     return (this.rig.warning ? 'частично' : 'загружена')+' · '+available.join('/');
+  }
+
+  setVisible(visible: boolean) {
+    this.visible = visible;
+    // Preparation can finish after the desktop has switched back to 2D.
+    if (visible && this.deferred) {
+      this.deferred = false;
+      this.retryMissing();
+    }
   }
 
   update(weapon: string, time: number, shot: number, drawAge = Infinity, reloadAge = Infinity) {
@@ -72,6 +87,7 @@ export class ViewModel {
     this.time = time;
     this.shot = shot;
     if (weapon === this.wanted) return;
+    this.deferred = false;
     this.wanted = weapon;
     const generation = ++this.generation;
     this.message.textContent = '';
@@ -94,16 +110,25 @@ export class ViewModel {
       this.invalidate();
       return;
     }
+    if (!this.visible) {
+      this.deferred = true;
+      return;
+    }
     this.message.textContent = 'POV · загрузка ' + weapon;
     this.onLoadStart?.();
+    this.loadingGeneration = generation;
     this.pending++;
     this.load(weapon, generation).catch(error => {
       if (generation === this.generation) this.message.textContent = 'POV без модели рук · ' + weapon + ' · ' + String(error);
-    }).finally(()=>{ this.pending--; });
+    }).finally(() => {
+      this.pending--;
+      if (this.loadingGeneration === generation) this.loadingGeneration = undefined;
+    });
   }
 
   resetReplay() {
     this.generation++;
+    this.deferred = false;
     this.fetchRig = undefined;
     this.wanted = this.message.textContent = '';
     if (this.rig) {
@@ -115,11 +140,11 @@ export class ViewModel {
   }
 
   missingQuickRig() {
-    return !this.rig && !this.pending && !!quickWeaponLabel(this.wanted);
+    return !this.rig && !this.loadingWanted && !!quickWeaponLabel(this.wanted);
   }
 
   retryMissing() {
-    if (this.wanted && !this.rig && !this.pending) this.retry(this.wanted);
+    if (this.wanted && !this.rig && !this.loadingWanted) this.retry(this.wanted);
   }
 
   retry(weapon: string) {
@@ -221,9 +246,8 @@ export class ViewModel {
   }
 
   dispose() {
-    this.generation++;
+    this.resetReplay();
     this.message.remove();
-    if (this.previous) this.release(this.previous.root);
     this.release(this.scene);
   }
 }

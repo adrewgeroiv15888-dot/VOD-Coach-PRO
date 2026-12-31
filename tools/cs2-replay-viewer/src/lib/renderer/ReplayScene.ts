@@ -484,6 +484,7 @@ export class ReplayScene {
   }
 
   setRendering(active: boolean): void {
+    this.viewModel.setVisible(active);
     if (!active) {
       cancelAnimationFrame(this.animationFrame);
       this.animationFrame = 0;
