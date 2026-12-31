@@ -213,7 +213,7 @@ def test_selection_uses_context_and_typical_timing_without_round_position():
 
 
 def test_offline_trade_lessons():
-    """Each perspective requires its own action, exercise and two exact links."""
+    """Surface the retake decision and keep ordinary exchanges accessible without invented lessons."""
     if not shutil.which("node") or not (UI / "node_modules/jsdom").exists():
         pytest.skip("Desktop scorecard needs Node 24 and the project's jsdom")
     raw = synthetic_report()
@@ -222,7 +222,7 @@ def test_offline_trade_lessons():
     for player in raw["players"].values():
         player["name"] = "Same"
     for n, (first, lost, answer) in enumerate([("1", "2", "3"), ("2", "4", "1"), ("2", "1", "4")], 1):
-        side, enemy = ("T", "CT") if n == 2 else ("CT", "T")
+        side, enemy = ("CT", "T") if n == 2 else ("T", "CT")
         sides = {"1": side, "4": side, "2": enemy, "3": enemy}
         t = n * 200
         rd = {"round": n, "start_tick": t-80, "freeze_end_tick": t-60, "end_tick": t+80,
@@ -245,18 +245,17 @@ def test_offline_trade_lessons():
     data = {"report": report, "reply": {"local": True, "text": "fixture", "episodes": []}, "invalid": []}
     ui = json.loads(subprocess.run(["node", str(UI / "coach-scorecard.mjs")], check=True, timeout=45,
                                    capture_output=True, input=json.dumps(data), encoding="utf-8").stdout)
-    cards = ui["local"]
-    assert len(cards) == 3
-    for n, (card, title) in enumerate(zip(cards, ["Твой фраг разменяли", "Ты разменял напарника",
-                                                  "Напарник разменял тебя"]), 1):
-        assert title in card["facts"][0] and not card["manual"]
-        assert ("После установки на B" in card["fact"]) == (n == 2)
-        assert ("2 в 2 → 2 в 1 → 1 в 1" if n == 1 else "2 в 2 → 1 в 2 → 1 в 1") in card["balance"]
-        assert card["links"] == [f"{mode} · R{n} · тик {tick}" for tick in (200*n, 200*n+52) for mode in ("2D", "3D")]
-        assert not any(word in card["text"].lower() for word in
-                       ("проверь", "пауз", "метк", "?", "видел", "мог убить", "из-за", "прострел", "позиционирован"))
-    assert "перевес" in cards[0]["fact"] and "укрыти" in cards[0]["drill"]
-    assert "вторым" in cards[1]["drill"] and "четыре из пяти" in cards[1]["drill"]
-    assert "первым" in cards[2]["drill"] and "готов" in cards[2]["drill"]
-    assert all("пять" in c["drill"] for c in cards) and len({c["decision"] for c in cards}) == 3
-    print("Confirmed answers 3/3 | links 12/12 | no geometry claims | regression only")
+    card, = ui["local"]
+    assert "Ретейк" in card["facts"][0] and "После установки на B" in card["fact"]
+    assert "тебя некому прикрыть" in card["fact"] and "Если" in card["decision"]
+    assert "2 в 2 → 1 в 2 → 1 в 1" in card["balance"]
+    assert not card["manual"] and not card.get("drill")
+    assert not any(word in card["text"].lower() for word in
+                   ("проверь", "пауз", "метк", "?", "видел", "мог убить", "прострел", "позиционирован", "тик "))
+    first, third = ui["other"]
+    assert "2 в 2 → 2 в 1 → 1 в 1" in first["label"]
+    assert "2 в 2 → 1 в 2 → 1 в 1" in third["label"]
+    for n, row in enumerate([first, card, third], 1):
+        ticks = (390, 400, 452) if n == 2 else (200*n, 200*n+52)
+        assert row["links"] == [f"{mode} · R{n} · тик {tick}" for tick in ticks for mode in ("2D", "3D")]
+    print("Retake decision 1/1 | neutral exchanges 2/2 | links 14/14 | regression only")

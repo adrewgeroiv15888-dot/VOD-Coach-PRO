@@ -998,20 +998,21 @@ test('Offline trade needs the same opponent, verified live events and both roste
     click('#coachLocal');
   };
   load();
-  const initial=$('.coach-picks').textContent;
-  assert.match(initial,/Ты разменял напарника.*сравнял составы/s);
+  const initial=$('.coach-links').textContent;
+  assert.equal($('.trade-action'),null);
+  assert.match(initial,/2 в 2 → 1 в 2 → 1 в 1.*Твой размен/s);
   assert.doesNotMatch(initial,/мог убить|видел|видимость|прострела|проверь|пауз|метк|\?/i);
   const moves=[];
   w.jump2D=(e,id,exact)=>moves.push([e.round,e.tick,id,exact]);
   w.coach3D=(round,tick)=>moves.push([round,tick]);
-  const buttons=[...$('.coach-picks').querySelectorAll('button')];
+  const buttons=[...$('.coach-links').querySelectorAll('button')];
   buttons.forEach(b=>b.click());
   assert.deepEqual(moves,[[1,100,'1',true],[1,100],[1,152,'1',true],[1,152]]);
   a.kill_events[0].victim='3';
   buttons.forEach(b=>b.click());
   assert.equal(moves.length,4);
   load(r=>{for(const f of r.map_snapshots){delete f.x;delete f.y}});
-  assert.equal($('.coach-picks').textContent,initial);
+  assert.equal($('.coach-links').textContent,initial);
   const retake=(r,partner)=>{
     r.bomb_events=[{round:1,event_type:'planted',site:'B',tick:90}];
     for(const [steamid,side] of partner?[['5','T'],['6','CT']]:[['5','T']]){
@@ -1020,12 +1021,14 @@ test('Offline trade needs the same opponent, verified live events and both roste
     }
   };
   load(r=>retake(r,false));
-  assert.match($('.trade-action').textContent,/остался один.*Если времени хватит/);
-  assert.match($('.trade-drill').textContent,/на B в ситуации 1 на 2/);
-  assert.doesNotMatch($('.trade-drill').textContent,/прикрывает|вдвоём/);
+  assert.match($('.trade-action').textContent,/Если успеваешь.*фейк/);
+  assert.match($('.trade-fact').textContent,/на B.*1 в 2.*некому прикрыть/);
+  assert.doesNotMatch($('.trade-action').textContent,/второй|вдвоём/);
   load(r=>retake(r,true));
-  assert.match($('.trade-drill').textContent,/на B в ситуации 2 на 2.*кто прикрывает/);
-  assert.doesNotMatch($('.trade-action').textContent,/остался один/);
+  assert.match($('.trade-action').textContent,/кто садится на дефьюз.*Второй прикрывает/);
+  assert.doesNotMatch($('.trade-action').textContent,/на фейк/);
+  load(r=>{retake(r,true);r.bomb_events.push({round:1,event_type:'defused',tick:148})});
+  assert.equal($('.trade-action'),null);
   for(const change of [
     r=>r.local_coach.partial=true,
     r=>r.local_coach.uncertain_rounds=[1],
@@ -1051,7 +1054,8 @@ test('Offline trade needs the same opponent, verified live events and both roste
     r=>{for(const rows of [r.kills,r.kill_events,r.rounds[0].kills])rows.push({...rows[0],victim:'1'})},
   ]){
     load(change);
-    assert.equal($('.coach-picks .evidence'),null,String(change));
+    assert.equal(w.tactical.coachMoments().length,0,String(change));
+    assert.equal($('.coach-picks .evidence,.coach-links'),null,String(change));
   }
   assert.equal(requests('explain-').length,0);
 });
@@ -1077,15 +1081,15 @@ test('A confirmed reply hit is distinct from a kill or a shot with no known targ
     mutate?.(a,a.damage_events[0],a.damage_events[0].fields);
     w.coachSamples(a.map_snapshots);
     click('#coachLocal');
-    return $('.coach-picks').textContent;
+    return $('.coach-picks').textContent+($('.coach-links')?.textContent||'');
   };
   const initial=load();
-  assert.match(initial,/Попадание без размена.*ты попал по тому же атакующему.*85 → 58.*остался один.*пять дуэлей/s);
+  assert.match(initial,/85 → 58.*Гибель напарника.*Твоё попадание/s);
   assert.doesNotMatch(initial,/мог убить|видел|невозможно|прострела|проверь|пауз|метк|\?/i);
   const calls=[];
   w.jump2D=(e,id,exact)=>calls.push([e.tick,id,exact]);
   w.coach3D=(n,tick)=>calls.push([n,tick]);
-  const buttons=[...$('.coach-picks').querySelectorAll('button')];
+  const buttons=[...$('.coach-links').querySelectorAll('button')];
   buttons.forEach(b=>b.click());
   assert.deepEqual(calls,[[100,'1',true],[1,100],[115,'1',true],[1,115]]);
   a.damage_events[0].fields.victim_steamid='3';
@@ -1098,14 +1102,15 @@ test('A confirmed reply hit is distinct from a kill or a shot with no known targ
     f.attacker_steamid='4';
     for(const row of r.map_snapshots)row.steamid=({'1':'4','4':'1'})[row.steamid]||row.steamid;
   });
-  assert.match(helped,/После твоей гибели напарник попал.*выходи первым/s);
+  assert.match(helped,/Твоя гибель.*Попадание напарника/s);
   assert.doesNotMatch(helped,/Ты остался один/);
   const addMate=r=>{
     r.players['5']={};
     for(const tick of [99,114,116,152])r.map_snapshots.push({tick,round:1,steamid:'5',side:'CT',health:100,is_alive:true});
   };
   const supported=load(addMate);
-  assert.match(supported,/Если рядом есть ещё один напарник.*пять раундов 2 на 1/s);
+  assert.equal(supported,initial);
+  assert.equal($('.trade-action'),null);
   const secondLoss=(r,attacker)=>{
     addMate(r);
     const k={...death,tick:130,attacker,victim:'1'};
@@ -1113,7 +1118,7 @@ test('A confirmed reply hit is distinct from a kill or a shot with no known targ
     r.local_coach.duel_indices.push(1);
     Object.assign(r.map_snapshots.find(x=>x.tick===152&&x.steamid==='1'),{is_alive:false,health:0});
   };
-  assert.match(load(r=>secondLoss(r,'2')),/тот же соперник забрал и тебя.*идёшь вторым/s);
+  assert.match(load(r=>secondLoss(r,'2')),/успел убить и тебя.*было 2 в 2, стало 1 в 2/s);
   const links=[...$('.coach-picks').querySelectorAll('button')];
   assert.equal(links.length,6);
   links.slice(-2).forEach(b=>b.click());
@@ -1121,16 +1126,19 @@ test('A confirmed reply hit is distinct from a kill or a shot with no known targ
   a.kill_events[1].attacker='3';
   links.forEach(b=>b.click());
   assert.equal(calls.length,6);
-  assert.doesNotMatch(load(r=>secondLoss(r,'3')),/забрал и тебя|потеряли двоих/);
-  assert.equal($('.coach-picks').querySelectorAll('button').length,4);
+  assert.doesNotMatch(load(r=>secondLoss(r,'3')),/убил и тебя|потеряли двоих/);
+  assert.equal($('.coach-links').querySelectorAll('button').length,4);
   const separateWindow=load(r=>{
     secondLoss(r,'2');
     r.rounds[0].kills[1].traded=true;
     const k={...death,attacker:'5',victim:'2',tick:160,attacker_side:'CT',victim_side:'T'};
     r.kills.push(k);r.kill_events.push({...k,phase:'round'});r.rounds[0].kills.push({...k,trade_kill:true});
     r.local_coach.duel_indices.push(2);
+    for(const row of r.map_snapshots.filter(x=>x.tick===152)){
+      r.map_snapshots.push({...row,tick:159},{...row,tick:161,...(row.steamid==='2'?{health:0,is_alive:false}:{})});
+    }
   });
-  assert.match(separateWindow,/Быстро разменять напарника не получилось/);
+  assert.match(separateWindow,/Ответили только за второго/);
   assert.doesNotMatch(separateWindow,/двоих без размена/);
   const onBoundary=r=>{
     const k={...death,tick:152,attacker:'1',victim:'2',attacker_side:'CT',victim_side:'T'};
@@ -1145,7 +1153,7 @@ test('A confirmed reply hit is distinct from a kill or a shot with no known targ
       if(row.steamid==='2')Object.assign(row,{is_alive:false,health:0});
     }
   });
-  assert.match(traded,/Ты разменял напарника/);
+  assert.match(traded,/Твой размен/);
   assert.doesNotMatch(traded,/Попадание без размена/);
   // Reject even a kill on the last tick of the window if the stored
   // non-trade flag and roster contradict it.
@@ -1181,7 +1189,90 @@ test('A confirmed reply hit is distinct from a kill or a shot with no known targ
     onBoundary,
   ]){
     load(change);
-    assert.equal($('.coach-picks .evidence'),null,String(change));
+    assert.equal(w.tactical.coachMoments().length,0,String(change));
+    assert.equal($('.coach-picks .evidence,.coach-links'),null,String(change));
   }
+  assert.equal(requests('explain-').length,0);
+});
+
+test('Coach separates the timing of a flash from the result of the duel',async t=>{
+  const {w,$,click,requests}=await coach(t);
+  const a=w.state().analysis;
+  const sides={'1':'CT','2':'T','3':'T','4':'CT'};
+  const hurt=(tick,attacker,victim,hp,left)=>({round:1,tick,event:'player_hurt',fields:{
+    weapon:'M4A1',attacker_steamid:attacker,victim_steamid:victim,
+    attacker_side:sides[attacker],victim_side:sides[victim],health_before:hp,health_after:left,
+    dmg_health:hp-left,dmg_health_taken:hp-left}});
+  const flash=(victim,end)=>({round:1,tick:100,end_tick:end,event:'player_blind',fields:{
+    attacker_steamid:'1',victim_steamid:victim,duration:(end-100)/10}});
+  function load({won=true,allyEnd,early=false,partner=false,change}={}){
+    const mate=partner?'1':'4',thrower=partner?'4':'1';
+    const [attacker,victim]=won?[mate,'2']:['2',mate];
+    const k={round:1,tick:116,attacker,victim,attacker_side:sides[attacker],victim_side:sides[victim],
+      is_duel:true,attackerblind:!won||allyEnd>116};
+    const data={...report('A'),players:Object.fromEntries(Object.keys(sides).map(id=>[id,{name:'same'}])),
+      tick_rate:10,kills:[k],kill_events:[{...k,phase:'round'}],
+      rounds:[{round:1,start_tick:10,freeze_end_tick:20,end_tick:220,time_known:true,player_side:'CT',kills:[{...k}]}],
+      local_coach:{partial:false,steps:[],trade_window_ticks:52,duel_indices:[0],uncertain_rounds:[]},
+      blind_events:[flash('2',130),...(allyEnd?[flash(mate,allyEnd)]:[])],
+      damage_events:[hurt(116,attacker,victim,63,0),hurt(110,attacker,victim,90,63)],
+      map_snapshots:[99,109,115].flatMap(tick=>Object.entries(sides).map(([steamid,side])=>({
+        tick,round:1,steamid,side,is_alive:true,
+        health:steamid===victim?(tick===115?63:90):early&&steamid===mate?65:100,
+        flash_active:tick>=100&&(steamid==='2'||(steamid===mate&&tick<allyEnd))})))};
+    for(const b of data.blind_events)b.fields.attacker_steamid=thrower;
+    if(early)data.damage_events.push(hurt(97,'2',mate,100,65));
+    change?.(data);
+    Object.assign(a,data);
+    w.coachSamples(a.map_snapshots);
+    click('#coachLocal');
+    return $('.coach-picks .evidence')?.textContent||'';
+  }
+  const positive=load(),loss=load({won:false});
+  assert.match(positive,/Хороший тайминг.*Твоя флешка.*напарник/s);
+  assert.match(loss,/Флешка попала, но дуэль проиграна.*может ответить/s);
+  assert.doesNotMatch(loss,/плохая|виноват|промах|видел|из-за флешки/i);
+  const both=load({won:false,allyEnd:126});
+  assert.match(both,/задела и своего.*оба игрока.*три пика подряд/s);
+  const recovered=load({won:true,allyEnd:105,partner:true});
+  assert.match(recovered,/К моменту попадания у тебя эффект уже закончился.*Ты выиграл дуэль/s);
+  assert.doesNotMatch(recovered,/три пика подряд/);
+  const earlier=load({early:true,partner:true});
+  assert.match(earlier,/Дуэль началась раньше флешки.*35 HP.*выиграл.*три раза подряд начать перестрелку/s);
+  assert.doesNotMatch(earlier,/проверь|забрал атакующего|отдай следующий пик|создал перевес|пауза|прострела|секунд|тик |\?/i);
+  const moves=[];
+  w.jump2D=(e,id,exact)=>moves.push([e.round,e.tick,id,exact]);
+  w.coach3D=(round,tick)=>moves.push([round,tick]);
+  const buttons=[...$('.coach-picks details').querySelectorAll('button')];
+  buttons.forEach(b=>b.click());
+  assert.deepEqual(moves,[97,100,110,116].flatMap(tick=>[[1,tick,'1',true],[1,tick]]));
+  a.blind_events[0].fields.attacker_steamid='3';
+  buttons.forEach(b=>b.click());
+  assert.equal(moves.length,8);
+  for(const change of [
+    r=>r.local_coach.partial=true,
+    r=>r.local_coach.uncertain_rounds=[1],
+    r=>r.kill_events[0].phase='post',
+    r=>r.kill_events[0].victim='3',
+    r=>r.rounds[0].time_known=false,
+    r=>r.blind_events[0].fields.attacker_steamid='4',
+    r=>r.blind_events[0].fields.victim_steamid='3',
+    r=>r.blind_events[0].end_tick=0,
+    r=>r.blind_events[0].fields.duration=4,
+    r=>r.blind_events=[flash('2',116)],
+    r=>r.blind_events.push(flash('2',124)),
+    r=>r.blind_events.push(flash('4',126)),
+    r=>r.damage_events[1].fields.weapon='HE Grenade',
+    r=>r.damage_events[1].tick=100,
+    r=>r.damage_events[1].fields.attacker_steamid='1',
+    r=>r.damage_events.push(structuredClone(r.damage_events[1])),
+    r=>r.damage_events[0].fields.victim_steamid='3',
+    r=>r.map_snapshots.find(f=>f.tick===109&&f.steamid==='2').health=15,
+    r=>r.map_snapshots.find(f=>f.tick===109&&f.steamid==='2').flash_active=false,
+    r=>r.map_snapshots.find(f=>f.tick===109&&f.steamid==='4').side='T',
+    r=>r.map_snapshots.splice(0,1),
+    r=>r.map_snapshots=r.map_snapshots.filter(f=>f.tick!==115),
+    r=>r.kills[0].attackerblind=true,
+  ])assert.equal(load({change}),'',String(change));
   assert.equal(requests('explain-').length,0);
 });

@@ -1663,6 +1663,12 @@
 #ti .coach-picks small {margin-right:auto}
 #ti .coach-picks label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #ti .coach-picks p {margin:10px 0 0}
+#ti .coach-picks .trade-score {margin:8px 0;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+#ti .coach-picks .trade-action {border-left:2px solid var(--orange);padding-left:10px}
+#ti .coach-picks .trade-drill {font-size:14px}
+#ti #coachOutput .coach-picks details {margin-top:14px;padding-bottom:0}
+#ti .coach-links article {margin-top:12px;padding:10px;background:var(--sub)}
+#ti .coach-links small {margin-right:auto}
 #ti .coach-picks p:last-child {color:var(--dim);font-size:13px}
 #ti #page-coach:has(.coach-picks) #ti-coach .ti-box:has([data-local-step]) {display:none}
 #ti #coachOutput details,#ti #cap-editor,#ti :is(#ti-training,#ti-goals) details {border-top:1px solid var(--edge);padding:10px 0}

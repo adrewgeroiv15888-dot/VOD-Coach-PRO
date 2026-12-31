@@ -1490,10 +1490,106 @@
     }
     return byId;
   }
+  function rosterSampler(r,rows,frames,roster,rate) {
+    const n=r.round;
+    return (tick,before)=>{
+      let time=null;
+      for(const p of frames){
+        const t=p.tick;
+        if(!Number.isSafeInteger(t)||p.round!==n||t<r.freeze_end_tick||t>r.end_tick||
+           (t<tick)!==before||Math.abs(t-tick)>rate/4)continue;
+        if(time===null||Math.abs(t-tick)<Math.abs(time-tick))time=t;
+      }
+      if(time===null)return;
+      const group=tradeRoster(frames,n,time,roster);
+      if(!group)return;
+      const deaths=rows.filter(({k})=>k.tick<=time);
+      const dead=new Set(deaths.map(({k})=>k.victim));
+      if(dead.size!==deaths.length||deaths.some(({k})=>group.get(k.victim)?.side!==k.victim_side)||
+         !roster.every(id=>group.get(id).is_alive===!dead.has(id)))return;
+      return group;
+    };
+  }
+
+  // EndTick is calculated from the duration. Require the sampled effect too.
+  // We can establish timing and damage, not what a player saw or intended.
+  function flashPlays(r,rows,damage,confirmed,sample,rate) {
+    if(!Array.isArray(analysis.blind_events))return [];
+    const round=r.round,side=r.player_side,plays=[];
+    const effects=analysis.blind_events.filter(b=>b?.round===round);
+    const valid=b=>b.event==="player_blind"&&(b.phase==null||b.phase==="round")&&Number.isSafeInteger(b.tick)&&Number.isSafeInteger(b.end_tick)&&
+      b.tick>=r.freeze_end_tick&&b.end_tick>b.tick&&Number.isFinite(b.fields?.duration)&&
+      b.end_tick-b.tick===Math.round(b.fields.duration*rate);
+    const gunHit=d=>{
+      const f=d.fields;
+      return d.event==="player_hurt"&&(d.phase==null||d.phase==="round")&&Number.isSafeInteger(d.tick)&&
+        typeof f?.weapon==="string"&&weaponClass(f.weapon)!=="other"&&
+        [f.health_before,f.health_after,f.dmg_health_taken].every(Number.isInteger)&&
+        f.health_before<=100&&f.health_after>=0&&f.dmg_health_taken>0&&
+        f.health_before-f.health_after===f.dmg_health_taken&&f.dmg_health===f.dmg_health_taken;
+    };
+    for(const b of effects){
+      if(!valid(b))continue;
+      const {attacker_steamid:thrower,victim_steamid:enemy}=b.fields,start=b.tick;
+      const involving=({d})=>d.fields?.victim_steamid===enemy||d.fields?.attacker_steamid===enemy;
+      const exchange=damage.filter(x=>involving(x)&&x.d.tick>=start&&x.d.tick<b.end_tick);
+      const hit=exchange[0]?.d;
+      if(!hit||hit.tick===start||!gunHit(hit))continue;
+      const mate=hit.fields.attacker_steamid===enemy?hit.fields.victim_steamid:hit.fields.attacker_steamid;
+      if(![thrower,mate].includes(selected)||new Set([thrower,mate,enemy]).size!==3)continue;
+      // The next death must settle this pair's duel. Never pick a convenient
+      // later kill after an intervening fight or order two deaths on a tick.
+      const next=rows.find(({k})=>k.tick>=start);
+      if(!next||!confirmed(next.k,next.index))continue;
+      const {k,index}=next,won=k.victim===enemy,end=k.tick;
+      if(end<hit.tick||end>=b.end_tick||k.attacker!==(won?mate:enemy)||k.victim!==(won?enemy:mate))continue;
+      const event={source:"blind_events",round,player:selected,tick:start,side};
+      if(!reviewRound(event)||analysis.kill_events.some(e=>e?.tick>=start&&e.tick<=end&&
+         (e.round!==round||e.phase!=="round")))continue;
+      const pre=sample(start,true),contact=sample(hit.tick,true),finish=sample(end,true);
+      if(!pre||!contact||!finish||contact.get(enemy)?.tick<start||
+         ![thrower,mate,enemy].every(id=>pre.get(id)?.is_alive&&contact.get(id)?.is_alive&&finish.get(id)?.is_alive&&
+           pre.get(id).side===contact.get(id).side&&pre.get(id).side===finish.get(id).side)||
+         pre.get(thrower).side!==side||pre.get(mate).side!==side||pre.get(enemy).side===side||
+         pre.get(k.attacker).side!==k.attacker_side||pre.get(k.victim).side!==k.victim_side)continue;
+      const pair=d=>[d.fields?.attacker_steamid,d.fields?.victim_steamid].includes(mate)&&
+        gunHit(d)&&pre.get(d.fields.attacker_steamid)?.side===d.fields.attacker_side&&
+        pre.get(d.fields.victim_steamid)?.side===d.fields.victim_side;
+      const duel=exchange.filter(x=>x.d.tick<=end);
+      const last=duel.at(-1).d;
+      if(duel.some(({d},i)=>!pair(d)||(i&&duel[i-1].d.tick===d.tick))||
+         last.tick!==end||last.fields.victim_steamid!==k.victim||last.fields.health_after!==0||
+         contact.get(hit.fields.victim_steamid).health!==hit.fields.health_before)continue;
+      // A second flash on either participant makes attribution ambiguous.
+      const overlaps=id=>effects.filter(x=>x.fields?.victim_steamid===id&&
+        (!valid(x)||x.tick<=end&&x.end_tick>=start));
+      const own=overlaps(mate),ally=own[0];
+      if(overlaps(enemy).length!==1||own.length>1||ally&&(!valid(ally)||ally.tick!==start||
+         ally.fields.attacker_steamid!==thrower||[hit.tick,end].includes(ally.end_tick)))continue;
+      const both=!!ally&&ally.end_tick>hit.tick;
+      if(![contact,finish].every(group=>group.get(enemy).flash_active===true&&
+         group.get(mate).flash_active===(!!ally&&group.get(mate).tick<ally.end_tick))||
+         contact.get(mate).flash_active!==both||k.attackerblind!==(won?!!ally&&end<ally.end_tick:true))continue;
+
+      // Only a recorded preceding hit can show that damage came before support.
+      const prior=damage.filter(x=>involving(x)&&x.d.tick<start&&x.d.tick>=start-rate&&
+        [x.d.fields.attacker_steamid,x.d.fields.victim_steamid].includes(mate));
+      const earlier=prior.at(-1)?.d;
+      if(earlier&&(!pair(earlier)||earlier.fields.health_after===0||prior.at(-2)?.d.tick===earlier.tick||
+         earlier.tick<r.freeze_end_tick||rows.some(({k})=>k.tick>=earlier.tick&&k.tick<start)))continue;
+      const timing=both?"both":earlier?earlier.fields.victim_steamid===mate?"hurt":"ahead":ally?"recovered":"during";
+      plays.push({event,role:thrower===selected?"thrower":"partner",side,start,end,kill:index,
+        flash:timing,won,hit:hit.tick,hitEnemy:hit.fields.victim_steamid===enemy,hp:hit.fields.health_before,
+        prior:earlier?.tick,priorHP:earlier?.fields.health_after,priorBefore:earlier?.fields.health_before,
+        participants:[thrower,mate,enemy]});
+    }
+    return plays;
+  }
+
   // A player_hurt row identifies both participants. weapon_fire has no target.
   // Require an intact window and a living attacker at its end, not just a
   // missing kill row. The HP change describes this hit, not the whole fight.
-  function tradeContact(r,rows,first,damage,frames,roster,rate,windowTicks) {
+  function tradeContact(r,rows,first,damage,sample,roster,windowTicks) {
     const {k:death,index}=first,n=r.round,side=r.player_side;
     const start=death.tick,until=start+windowTicks,enemy=death.attacker;
     if(death.victim_side!==side||until>=r.end_tick||
@@ -1516,25 +1612,6 @@
       coachEvent({source:"kills",player:selected,round:n,index,tick:start,action:"death"});
     if(!reviewRound(event))return;
 
-    // The death, the HP transition and the end of the window must each
-    // agree with the closest roster sample, including the other players.
-    const sample=(tick,before)=>{
-      let time=null;
-      for(const p of frames){
-        const t=p.tick;
-        if(!Number.isSafeInteger(t)||p.round!==n||t<r.freeze_end_tick||t>r.end_tick||
-           (t<tick)!==before||Math.abs(t-tick)>rate/4)continue;
-        if(time===null||Math.abs(t-tick)<Math.abs(time-tick))time=t;
-      }
-      if(time===null)return;
-      const group=tradeRoster(frames,n,time,roster);
-      if(!group)return;
-      const deaths=rows.filter(({k})=>k.tick<=time);
-      const dead=new Set(deaths.map(({k})=>k.victim));
-      if(dead.size!==deaths.length||deaths.some(({k})=>group.get(k.victim)?.side!==k.victim_side)||
-         !roster.every(id=>group.get(id).is_alive===!dead.has(id)))return;
-      return group;
-    };
     const pre=sample(start,true),before=sample(end,true),after=sample(end,false),last=sample(until,false);
     if(!pre||!before||!after||!last||pre.get(enemy).side!==death.attacker_side||
        pre.get(death.victim).side!==side||pre.get(shooter).side!==side||
@@ -1548,7 +1625,7 @@
     return {event,role,side,us,them:alive.length-us,first:index,hitIndex,start,end,hp,left,weapon:f.weapon,
       participants:[enemy,death.victim,shooter]};
   }
-  function coachTrades(onlyRound) {
+  function coachMoments(onlyRound) {
     const {local_coach:plan,kills,kill_events:log,players,tick_rate:rate}=analysis;
     const windowTicks=plan?.trade_window_ticks;
     if(plan?.partial!==false||!Array.isArray(plan.duel_indices)||!Array.isArray(plan.uncertain_rounds)||
@@ -1578,20 +1655,36 @@
           derived[0].attacker_side===k.attacker_side&&derived[0].victim_side===k.victim_side;
       };
       const frames=snapshotsByRound.get(n)||[];
+      const sample=rosterSampler(r,rows,frames,roster,rate);
       if(Array.isArray(analysis.damage_events)){
         const damage=[];
         analysis.damage_events.forEach((d,index)=>{
           if(d?.round===n)damage.push({d,index});
         });
         damage.sort((a,b)=>a.d.tick-b.d.tick);
+        trades.push(...flashPlays(r,rows,damage,confirmed,sample,rate));
         for(const row of rows){
           if(!confirmed(row.k,row.index,"traded",false))continue;
-          const contact=tradeContact(r,rows,row,damage,frames,roster,rate,windowTicks);
+          const contact=tradeContact(r,rows,row,damage,sample,roster,windowTicks);
           if(!contact)continue;
           const [enemy,,shooter]=contact.participants;
           const loss=rows.find(({k})=>k.tick>contact.end&&k.tick<=contact.start+windowTicks&&
             k.attacker===enemy&&k.victim===shooter&&k.attacker_side===row.k.attacker_side&&k.victim_side===side);
-          if(loss&&confirmed(loss.k,loss.index))contact.secondLoss=loss.k.tick;
+          if(loss&&confirmed(loss.k,loss.index)){
+            contact.secondLoss=loss.k.tick;
+            contact.consecutive=!rows.some(({k})=>k.tick>contact.end&&k.tick<loss.k.tick);
+            // A separate response can be in time for the second death only.
+            const later=rows.find(({k})=>k.tick>contact.start+windowTicks&&k.tick<=loss.k.tick+windowTicks&&
+              k.victim===enemy&&k.attacker_side===side&&k.victim_side===row.k.attacker_side);
+            if(later&&!contact.participants.includes(later.k.attacker)&&confirmed(loss.k,loss.index,"traded")&&confirmed(later.k,later.index,"trade_kill")){
+              const before=sample(later.k.tick,true),after=sample(later.k.tick,false);
+              if(before?.get(later.k.attacker)?.is_alive&&before.get(later.k.attacker).side===side&&
+                 before.get(enemy)?.is_alive&&after?.get(enemy)?.is_alive===false){
+                contact.later=later.k.tick;
+                contact.participants.push(later.k.attacker);
+              }
+            }
+          }
           trades.push(contact);
         }
       }
@@ -1634,113 +1727,129 @@
         if(!us||!them)continue;
         const plants=(analysis.bomb_events||[]).filter(p=>p?.round===n&&p.event_type==="planted");
         const plant=plants.length===1&&Number.isSafeInteger(plants[0].tick)&&plants[0].tick>=live&&
-          plants[0].tick<a.tick&&["A","B"].includes(plants[0].site)?plants[0].site:null;
-        trades.push({event,role,side,us,them,plant,first,reply,start:a.tick,end:b.tick,
+          plants[0].tick<a.tick&&["A","B"].includes(plants[0].site)&&
+          !analysis.bomb_events.some(p=>p?.round===n&&["defused","exploded"].includes(p.event_type)&&
+            (!Number.isSafeInteger(p.tick)||p.tick<=b.tick))?plants[0].site:null;
+        trades.push({event,role,side,us,them,plant,plantTick:plant?plants[0].tick:null,first,reply,start:a.tick,end:b.tick,
           participants:[a.attacker,a.victim,b.attacker]});
       }
     }
     return trades;
   }
 
-  function tradePicks(trades) {
-    // Teach a different part of the exchange each time. Prefer a chance to
-    // discuss parity or a change of lead, then a documented post-plant.
-    const picks=[];
-    for(const role of ["answered","reply","covered"]){
-      const candidates=trades.filter(t=>t.role===role&&!picks.some(p=>p.event.round===t.event.round));
-      const score=t=>Number(t.us===t.them || (role==="answered"?t.us+1===t.them:t.them+1===t.us))*2+Number(!!t.plant);
-      candidates.sort((a,b)=>score(b)-score(a));
-      if(candidates.length)picks.push(candidates[0]);
+  // Show a change of decision, not a quota of kills by role. Keep ordinary
+  // exchanges in the replay links, without manufacturing a correction.
+  function coachPicks(moments) {
+    const picks=[],themes=new Set(),rounds=new Set();
+    const lessons=moments.map(t=>({t,lesson:coachLesson(t)})).filter(x=>x.lesson.action);
+    lessons.sort((a,b)=>b.lesson.priority-a.lesson.priority||a.t.start-b.t.start);
+    for(const {t,lesson} of lessons){
+      if(themes.has(lesson.theme)||rounds.has(t.event.round))continue;
+      picks.push(t);
+      themes.add(lesson.theme);
+      rounds.add(t.event.round);
+      if(picks.length===3)break;
     }
-    // Supplement the existing lessons without replacing a successful trade.
-    const contacts=trades.filter(t=>t.hitIndex!=null&&!picks.some(p=>p.event.round===t.event.round));
-    if(contacts.length)picks.push(contacts.find(t=>t.role==="hit")||contacts[0]);
     return picks;
   }
 
-  function contactCard(t) {
-    const reply=t.role==="hit",enemy=t.side==="CT"?"атакующему":"защитнику";
-    const fact=reply?"После гибели напарника ты попал по тому же "+enemy+".":
-      "После твоей гибели напарник попал по тому же "+enemy+".";
-    // The second death has its own trade window and may have been avenged.
-    const result=t.secondLoss?(reply?"Следом тот же соперник забрал и тебя. Быстро разменять напарника не получилось.":
-      "Следом тот же соперник забрал и напарника. Быстро разменять тебя не получилось."):
-      "Соперник пережил ответ. Быстрого размена не было.";
-    let decision,drill;
-    if(!reply){
-      decision="Если выходишь первым, назови угол до пика и дождись ответа второго. Так он сможет подключиться, пока вы оба в игре.";
-      drill="За "+t.side+" на этой карте сыграйте пять выходов в паре против одного. Назови угол, получи ответ «готов» и выходи первым. Цель — трижды забрать соперника без потерь.";
-    }else if(t.secondLoss){
-      decision="Когда идёшь вторым, договорись с первым о сигнале на пик. Если можно выйти вместе, подключайся по сигналу, пока напарник ещё в игре.";
-      drill="За "+t.side+" на этой карте сыграйте пять выходов 2 на 1. Иди вторым. Цель — четыре раза из пяти забрать соперника без потерь или сразу разменять первого.";
-    }else if(t.us===1){
-      decision="Ты остался один. Если можно уйти за укрытие, смени угол перед следующим пиком. Урон сам по себе не гарантирует, что хватит ещё одного попадания.";
-      drill="Сыграй за "+t.side+" пять дуэлей 1 на 1 на этой карте. После первого попадания уйди за укрытие и выйди с другого угла. Цель — выиграть три дуэли со сменой угла.";
-    }else{
-      decision="Если рядом есть ещё один напарник, сразу назови, где задел соперника. Договоритесь о совместном пике, чтобы не выходить по одному.";
-      drill="За "+t.side+" на этой карте сыграйте пять раундов 2 на 1. После попадания назови позицию соперника и выйдите вместе по сигналу. Цель — трижды закончить раунд вдвоём.";
-    }
-    return `<b>R${t.event.round} · ${t.side} · Попадание без размена</b>
-      <p class="trade-fact">${fact} ${result}</p>
-      <div class="trade-score">HP соперника при этом попадании · ${t.hp} → ${t.left} · В живых на тот момент · ${t.us} в ${t.them}</div>
-      <p class="trade-action"><strong>В следующий раз</strong> · ${decision}</p>
-      <p class="trade-drill"><strong>Тренировка</strong> · ${drill}</p>
-      <div class="ti-row trade-first"><small>${reply?"Гибель напарника":"Твоя гибель"}</small></div>
-      <div class="ti-row trade-reply"><small>${reply?"Твоё попадание":"Попадание напарника"}</small></div>
-      ${t.secondLoss?`<div class="ti-row trade-loss"><small>${reply?"Твоя гибель":"Гибель напарника"}</small></div>`:""}`;
+  function flashLesson(t) {
+    const own=t.role==="thrower",links=[];
+    if(t.prior!=null)links.push(["Попадание до флешки",t.prior]);
+    links.push(["Флешка",t.start]);
+    if(t.hit!==t.end)links.push(["Попадание",t.hit]);
+    links.push([t.won?"Фраг вашей команды":"Фраг соперника",t.end]);
+    const who=own?"напарник":"ты",grenade=own?"Твоя флешка":"Флешка напарника";
+    const result=t.won?(own?"Напарник выиграл дуэль.":"Ты выиграл дуэль."):"Дуэль выиграл соперник.";
+    const score=["hurt","ahead"].includes(t.flash)?(t.flash==="hurt"?(own?"У напарника":"У тебя"):"У соперника")+" до флешки · "+t.priorBefore+" → "+t.priorHP+" HP":
+      (t.hitEnemy?"У соперника":own?"У напарника":"У тебя")+" перед попаданием · "+t.hp+" HP";
+    const base={links,theme:"flash",priority:8,score};
+    if(t.flash==="both")return {...base,priority:11,title:"Флешка задела и своего",
+      fact:(own?"В момент попадания оба игрока были под твоей флешкой.":"В момент попадания вы с соперником оба были под флешкой напарника.")+" "+result,
+      action:own?"Дай напарнику сигнал до броска, чтобы он успел отвернуться. Вам нужен пик, когда под флешкой останется только соперник.":
+        "Попроси напарника дать сигнал до броска. Если можешь отвернуться, верни прицел на угол сразу после взрыва.",
+      drill:"Оставьте тот же бросок и меняйте момент выхода. Цель — три пика подряд, когда соперник ещё под флешкой, а "+(own?"напарник":"ты")+" уже нет."};
+    if(t.flash==="hurt")return {...base,priority:10,title:"Дуэль началась раньше флешки",
+      fact:"Соперник снял "+(own?"напарнику":"тебе")+" "+(t.priorBefore-t.priorHP)+" HP ещё до того, как его накрыла флешка. "+
+        (t.won?(own?"Напарник всё же выиграл дуэль под твою флешку.":"Ты всё же выиграл дуэль под флешку напарника."):result),
+      action:own?"Если хотите прикрыть первый пик, договоритесь о выходе под взрыв. Дай сигнал перед броском, пока напарник ещё может задержаться за укрытием.":
+        "Если можешь задержаться за укрытием, открывай угол под взрыв. Так у флешки будет шанс прикрыть уже первый пик.",
+      drill:"Повторите выход с тех же мест. Цель — три раза подряд начать перестрелку, когда соперник уже под флешкой."};
+    if(t.flash==="ahead")return {...base,title:"Соперник был ранен ещё до флешки",
+      fact:(own?"Напарник оставил":"Ты оставил")+" сопернику "+t.priorHP+" HP ещё до флешки. "+result,
+      action:"Если хотите разыграть именно выход под флешку, привяжите пик к взрыву. По исходу этой дуэли трудно оценить бросок, ведь соперник уже был ранен."};
+    if(t.flash==="recovered")return {...base,priority:9,title:"У соперника флешка держалась дольше",
+      fact:grenade+" задела обоих. К моменту попадания "+(own?"у напарника":"у тебя")+" эффект уже закончился, а у соперника ещё действовал. "+result,
+      action:own?"Предупреди напарника, что бросок может зацепить и его. Если это повторится, не торопи его с пиком под самый взрыв.":
+        "Если своя флешка снова зацепит тебя, по возможности задержи пик. Цель — повторить этот момент, когда под флешкой остался только соперник."};
+    return {...base,title:t.won?"Хороший тайминг под флешку":"Флешка попала, но дуэль проиграна",
+      fact:t.won?grenade+" задела соперника, и "+who+" успел сделать фраг до конца эффекта.":
+        grenade+" задела соперника. Он всё равно успел убить "+(own?"напарника":"тебя")+" под её действием.",
+      action:t.won?"Этот тайминг стоит повторять. В момент фрага из двоих под флешкой был только соперник.":
+        "Менять бросок по одной такой смерти рано. Если есть свободный напарник, выводите его вторым на размен. Даже под флешкой соперник может ответить."};
   }
 
-  function tradeCard(t) {
-    if(t.hitIndex!=null)return contactCard(t);
-    const {role,side,us,them,plant}=t;
-    const enemy=side==="CT"?"атакующего":"защитника";
-    const practice=plant?"на "+plant+" после установки":"на этой карте";
-    const stage=plant?"После установки на "+plant+" ":"";
-    const middle=role==="answered"?[us+1,them]:[us,them+1];
-    const balance=us===them?"Вы снова играли на равных.":us>them?
-      "Ваша команда сохранила перевес.":"Вы остались в меньшинстве.";
-    let title,fact,why,decision,drill;
-    if(role==="answered"){
-      title="Твой фраг разменяли";
-      fact="Ты забрал "+enemy+", но следом его напарник забрал тебя.";
-      why=us===them?"Ты создал перевес и тут же его потерял.":
-        us+1===them?"Ты сравнял составы, но после размена вы снова остались в меньшинстве.":balance;
-      decision=plant&&side==="T"?
-        "Если после фрага можно уйти за укрытие, жди начала разминирования. Защите всё равно нужно подойти к бомбе.":
-        "Если после фрага можно уйти за угол, отойди и отдай следующий пик напарнику. Так у тебя будет больше шансов пережить ответный пик.";
-      drill="Сыграй за "+side+" пять раундов 2 на 2 "+practice+". После фрага уходи за укрытие, а напарник пусть встречает второго. Цель — трижды остаться вдвоём.";
-    }else if(role==="reply"){
-      title="Ты разменял напарника";
-      fact="Ты забрал того же "+enemy+", который только что убил твоего напарника.";
-      why=us===them?"Этим фрагом ты сравнял составы.":us===them+1?
-        "Соперник сравнял составы, а ты вернул команде перевес.":us<them?
-        "Ты сократил отставание на одного игрока, но команда всё ещё в меньшинстве.":balance;
-      if(plant&&side==="CT"&&us===1){
-        decision="Ты остался один. Если времени хватит на вторую попытку, дай звук разминирования и отпусти кнопку. Так можно вызвать соперника на пик.";
-        drill="Сыграй пять ретейков на "+plant+" в ситуации 1 на "+them+" с запасом времени. Дай звук разминирования и приготовься к пику. Цель — трижды забрать первого вышедшего соперника.";
-      }else if(plant&&side==="CT"){
-        decision="Если вы с напарником уже на точке, разделите задачи. Один начинает разминировать, второй прикрывает выход к бомбе.";
-        drill="Сыграйте пять ретейков на "+plant+" в ситуации "+us+" на "+them+". Сразу назовите, кто разминирует, а кто прикрывает. Цель — трижды разминировать бомбу.";
-      }else{
-        decision="Когда идёшь вторым, договорись о сигнале на выход. Если напарник вступил в бой, поддержи его сразу, пока соперник не сменил позицию.";
-        drill="Сыграйте за "+side+" пять выходов 2 на 2 "+practice+". Иди вторым. Засчитай выход, если вы забрали первого без потерь или ты сразу разменял напарника. Цель — четыре из пяти.";
-      }
-    }else{
-      title="Напарник разменял тебя";
-      fact="После твоей гибели напарник забрал того же "+enemy+".";
-      why=us===them?"Он вернул равенство, но продолжать раунд пришлось уже без тебя.":balance;
-      decision="Если идёшь первым, дождись готовности второго и сразу назови место контакта. Так у напарника будет шанс помочь, пока ты ещё в игре.";
-      drill="За "+side+" "+practice+" пять раз выйди первым в паре. До пика дождись ответа «готов», при контакте назови позицию. Цель — выполнить оба действия в четырёх выходах.";
+  function contactLesson(t) {
+    const reply=t.role==="hit";
+    const links=[[reply?"Гибель напарника":"Твоя гибель",t.start],[reply?"Твоё попадание":"Попадание напарника",t.end]];
+    if(t.secondLoss)links.push([reply?"Твоя гибель":"Гибель напарника",t.secondLoss]);
+    if(t.later)links.push(["Размен за второго",t.later]);
+    const hit=reply?"Ты попал по сопернику, который убил напарника, но он успел убить и тебя.":
+      "Напарник попал по сопернику, который тебя убил, но тот выиграл и вторую дуэль.";
+    const base={theme:"contact",priority:5,links,score:"HP соперника при попадании · "+t.hp+" → "+t.left};
+    if(t.secondLoss&&t.consecutive){
+      const count=t.us===1?"После первой потери это уже был клатч 1 в "+t.them+".":
+        "После первой потери было "+t.us+" в "+t.them+", стало "+(t.us-1)+" в "+t.them+".";
+      const fact=hit+" "+count;
+      if(t.them===1&&t.us>=2)return {...base,priority:10,title:"Против последнего потеряли двоих",
+        fact:"После первой потери у вас оставалось "+t.us+" в 1. "+(reply?"Ты снял":"Напарник снял")+
+          " последнему "+(t.hp-t.left)+" HP одним попаданием, но он убил и "+(reply?"тебя.":"напарника.")+(t.later?" Разменяли только второго.":""),
+        action:reply?"Если есть время, дождись ещё одного напарника. В большинстве выгодно выйти вдвоём по одному сигналу, чтобы последний не получил две отдельные дуэли.":
+          "Если знаешь, где последний, сразу назови место. У ребят есть шанс выйти вдвоём, пока соперник не получил ещё одну дуэль один на один."};
+      if(t.later)return {...base,priority:9,title:"Ответили только за второго",
+        fact:fact+" Его всё-таки разменяли, но уже за второго.",
+        action:reply?"Если третий успевает помочь, дай ему короткий сигнал перед повторным выходом. Он смог убить того же соперника, но уже после твоей смерти.":
+          "Назови позицию соперника сразу после контакта. Важно, чтобы второй и третий могли подхватить один бой, пока оба ещё живы."};
+      return {...base,priority:7,title:t.us===1?"Второго уже некому было разменять":t.us===t.them+1?"Большинство ушло за две дуэли":"Один соперник выиграл обе дуэли",
+        fact,action:reply?"Если собираетесь пикать вдвоём, дай первому знать, когда готов выйти. Подключайся по его сигналу, пока вы оба можете стрелять.":
+          "Если время позволяет, дождись от второго «готов» перед пиком. Тогда у вас будет шанс дать урон вдвоём ещё до первой потери."};
     }
-    const text=stage?stage+fact[0].toLowerCase()+fact.slice(1):fact;
-    return `<b>R${t.event.round} · ${side} · ${title}</b>
-      <p class="trade-fact">${text} ${why}</p>
-      <div class="trade-score">В живых · ${side} против ${side==="CT"?"T":"CT"} · ${us+1} в ${them+1} → ${middle.join(" в ")} → ${us} в ${them}</div>
-      <p class="trade-action"><strong>В следующий раз</strong> · ${decision}</p>
-      <p class="trade-drill"><strong>Тренировка</strong> · ${drill}</p>
-      <div class="ti-row trade-first"><small>${role==="answered"?"Твой фраг":role==="reply"?"Потеря напарника":"Твоя гибель"}</small></div>
-      <div class="ti-row trade-reply"><small>${role==="reply"?"Твой ответ":role==="answered"?"Ответ соперника":"Ответ напарника"}</small></div>`;
+    // An isolated non-lethal hit proves neither a missed opportunity nor a
+    // safe route to disengage. Keep it in the evidence, not the advice.
+    return base;
   }
+
+  function tradeLesson(t) {
+    const {role,side,us,them,plant}=t,own=role==="reply",first=role==="answered";
+    const middle=first?[us+1,them]:[us,them+1];
+    const base={theme:plant?"plant":"numbers",priority:plant?7:4,
+      score:`${us+1} в ${them+1} → ${middle.join(" в ")} → ${us} в ${them}`,
+      links:[[first?"Твой фраг":own?"Гибель напарника":"Твоя гибель",t.start],
+        [first?"Ответ соперника":own?"Твой размен":"Размен напарника",t.end]]};
+    if(plant)base.links.unshift(["Установка на "+plant,t.plantTick]);
+    const balance=us+" в "+them,exchange=first?"Тебя тут же разменяли":own?"Ты разменял напарника":"Напарник разменял тебя";
+    if(plant&&side==="T"&&us>them)return {...base,title:"После размена время работает на вас",
+      fact:"Бомба уже стояла на "+plant+". "+exchange+", но у вас осталось "+balance+". Это выгодный обмен для атаки — время на разминирование уходит у CT.",
+      action:own?"Если можешь контролировать бомбу из укрытия, играй от звука разминирования. Искать ещё одну дуэль сейчас незачем.":
+        "До следующего пика договоритесь, кто остаётся играть от бомбы. Если он может сорвать дефьюз из укрытия, искать ещё один фраг ему незачем."};
+    if(plant&&side==="CT"&&own&&us<=2)return {...base,title:us===1?"Ретейк остался на тебе":"На ретейке сохранилась пара",
+      fact:"После установки на "+plant+" ты разменял напарника. Осталось "+balance+". "+(us===1?
+        "Теперь, пока ты разминируешь, тебя некому прикрыть.":"Вдвоём ещё можно разделить роли, но после следующей потери прикрывать дефьюз будет некому."),
+      action:us===1?"Если успеваешь начать дефьюз дважды, дай звук и встреть возможный пик. Если времени только на одну попытку, на фейк его уже нет.":
+        "Если добрались до бомбы вдвоём, сразу назови, кто садится на дефьюз. Второй прикрывает его на случай пика."};
+    if(own&&us>them&&them===1&&!plant)return {...base,priority:6,title:"После размена остался один соперник",
+      fact:"Ты разменял напарника. Осталось "+balance+". Сопернику нужны отдельные дуэли, а вам хватит ещё одного размена.",
+      action:"Если время позволяет, дождись второго перед поиском последнего. Договоритесь, кто открывает угол, а кто сразу выходит на контакт."};
+    if(own&&us===1&&them>1&&!plant)return {...base,title:"Размен оставил тебя одного",
+      fact:"Ты разменял напарника, но остался 1 в "+them+". Теперь тебя некому разменять.",
+      action:"Если рядом есть укрытие, закройся от одного соперника, пока играешь против другого. В клатче тебе выгодна серия дуэлей один на один."};
+    return base;
+  }
+
+  function coachLesson(t) {
+    return t.flash?flashLesson(t):t.hitIndex!=null?contactLesson(t):tradeLesson(t);
+  }
+
 
   function coachCard(e){
     const r=reviewRound(e,false),k=analysis.kills[e.index],kill=e.action==="kill";
@@ -1766,13 +1875,13 @@
       const rd=analysis.rounds.find(r=>r.round===step.round);
       const time=rd.time_known===false?"—":roundTimeLabel(analysis,step.round,step.tick);
       return `<article class="evidence"><b>R${step.round} · ${time==="—"?"тик "+step.tick:time} · ${action}${effect}</b>
-        <p>${esc(plan.reviews?.find(c=>c.round===step.round)?.reason||plan.steps[i].exercise)}</p><button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
+        <button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
     }).join("");
-    return box("Моменты матча · локально",timelineWarning(analysis)+
+    return box("События игрока",timelineWarning(analysis)+
       (steps&&(plan?.uncertain_rounds?.length||plan?.partial||!Array.isArray(analysis.timeline?.events))?
         note("Недостаточно данных для полного разбора. Показаны только подтверждённые события."):"")+
-      (steps?grid(steps)+note("Выборка событий DEM без вызова AI. Видимость и намерения не установлены."):
-      note("Недостаточно данных для подтверждения эпизодов выбранного игрока. Проверь отчёт и телеметрию.")));
+      (steps?grid(steps)+note("Для разбора командной игры выбери «Начать без AI»."):
+      note("Недостаточно данных для подтверждения эпизодов выбранного игрока.")));
   }
   document.addEventListener("change", (e) => {
     const scope = e.target.dataset.assignment;
@@ -2839,7 +2948,7 @@
       }
     }
   });
-  window.tactical = { coachEvent, coachCard, coachTrades, tradePicks, tradeCard, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { coachEvent, coachCard, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
   else route("review");
 })();

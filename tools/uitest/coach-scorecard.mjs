@@ -47,6 +47,9 @@ try {
   w.loadFixture(report);
   q('#coachLocal').click();
   const local = cards();
+  const other = [...w.document.querySelectorAll('.coach-links article')].map(row=>({
+    label:row.querySelector('b').textContent, links:[...row.querySelectorAll('button')].map(b=>b.getAttribute('aria-label'))
+  }));
   if (calls) throw Error('Offline view requested AI');
   const fixed = await request(reply);
   const rejected = [];
@@ -58,7 +61,7 @@ try {
   }
   w.loadFixture({ ...report, map_snapshots: [] });
   const missing = await request(reply);
-  process.stdout.write(JSON.stringify({ local, fixed, rejected, missing }));
+  process.stdout.write(JSON.stringify({ local, other, fixed, rejected, missing }));
 } finally {
   w.close();
 }
