@@ -492,6 +492,9 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 		}
 	})
 	p.RegisterNetMessageHandler(func(msg *msg.CSVCMsg_ServerInfo) {
+		if recorder.mapName != "" && msg.MapName != nil && recorder.mapName != msg.GetMapName() {
+			objects.changedLevel = true
+		}
 		recorder.recordServerInfo(msg)
 	})
 

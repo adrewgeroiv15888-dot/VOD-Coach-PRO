@@ -28,7 +28,7 @@ type ObjectModelSample struct {
 	Handle uint64 `json:"Handle,string"`
 }
 
-func modelAtDeath(e st.Entity) *ObjectModelSample {
+func objectModel(e st.Entity) *ObjectModelSample {
 	value, found := e.PropertyValue(objectModelProperty)
 	handle, ok := value.Any.(uint64)
 	if !found || !ok || handle == 0 || handle == ^uint64(0) {
@@ -45,6 +45,7 @@ type MapObjectDeath struct {
 	Tick         int
 	RemovedTick  int
 	EndTick      int
+	Transforms   *ObjectTransforms  `json:"Transforms,omitempty"`
 	ModelAtDeath *ObjectModelSample `json:"ModelAtDeath,omitempty"`
 }
 
@@ -62,18 +63,21 @@ type objectRound struct{ start, next int }
 
 type objectLife struct {
 	MapObjectDeath
-	round    *objectRound
-	entity   st.Entity
-	conflict bool
+	round        *objectRound
+	entity       st.Entity
+	conflict     bool
+	initial      *ObjectTransform
+	initialModel uint64
 }
 
 const maxObjectDeaths = 1 << 14
 
 type objectRecorder struct {
-	round    *objectRound
-	slots    map[int]*objectLife
-	deaths   []*objectLife
-	overflow bool
+	round        *objectRound
+	slots        map[int]*objectLife
+	deaths       []*objectLife
+	overflow     bool
+	changedLevel bool
 }
 
 func (o *objectRecorder) startRound(tick int) {
@@ -129,7 +133,12 @@ func (o *objectRecorder) created(tick int, e st.Entity) {
 		return
 	}
 	key := ObjectGeneration{class, id, e.SerialNum(), tick}
-	o.slots[id] = &objectLife{MapObjectDeath: MapObjectDeath{ObjectGeneration: key}, entity: e}
+	life := &objectLife{MapObjectDeath: MapObjectDeath{ObjectGeneration: key}, entity: e}
+	if model := objectModel(e); model != nil {
+		life.initialModel = model.Handle
+		life.initial = readObjectTransform(e)
+	}
+	o.slots[id] = life
 }
 
 func (o *objectRecorder) observe(tick int, e events.OtherDeath, live st.Entity, now func() int) {
@@ -146,11 +155,17 @@ func (o *objectRecorder) observe(tick int, e events.OtherDeath, live st.Entity, 
 		return
 	}
 	if life.Tick != 0 {
+		if life.Transforms != nil {
+			if current := readObjectTransform(live); current == nil || *current != life.Transforms.AtDeath {
+				life.Transforms = nil
+			}
+		}
 		life.conflict = life.Tick != tick || life.round != o.round
 		// Duplicate messages cannot upgrade absent or conflicting evidence.
 		if life.ModelAtDeath != nil {
-			if sample := modelAtDeath(live); sample == nil || *sample != *life.ModelAtDeath {
+			if sample := objectModel(live); sample == nil || *sample != *life.ModelAtDeath {
 				life.ModelAtDeath = nil
+				life.Transforms = nil
 			}
 		}
 		return
@@ -163,7 +178,12 @@ func (o *objectRecorder) observe(tick int, e events.OtherDeath, live st.Entity, 
 	}
 	life.round = o.round
 	life.Tick = tick
-	life.ModelAtDeath = modelAtDeath(live)
+	life.ModelAtDeath = objectModel(live)
+	if life.initial != nil && life.ModelAtDeath != nil && life.initialModel == life.ModelAtDeath.Handle && life.CreatedTick >= o.round.start {
+		if current := readObjectTransform(live); current != nil {
+			life.Transforms = &ObjectTransforms{Source: "CBodyComponent: Entity.Position, m_angRotation, m_flScale", AtCreation: *life.initial, AtDeath: *current}
+		}
+	}
 	o.deaths = append(o.deaths, life)
 	live.OnDestroy(func() {
 		if life.entity == nil {
@@ -188,6 +208,9 @@ func (o *objectRecorder) timeline(rounds []RoundData) []MapObjectDeath {
 	var result []MapObjectDeath
 	for _, life := range o.deaths {
 		d := life.MapObjectDeath
+		if o.changedLevel {
+			d.Transforms = nil
+		}
 		if life.conflict || d.RemovedTick < d.Tick {
 			continue
 		}
