@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,9 @@ type ParseRequest struct {
 }
 
 type ParseResponse struct {
+	Source  string `json:"dem_sha256,omitempty"`
+	Output  string `json:"pb_sha256,omitempty"`
+	Format  string `json:"format,omitempty"`
 	Success bool   `json:"success"`
 	Data    string `json:"data,omitempty"`
 	Path    string `json:"path,omitempty"`
@@ -82,7 +86,14 @@ func main() {
 		return
 	}
 
-	replay, err := parser.ParseFile(path)
+	var replay *parser.ReplayData
+	var err error
+	var source string
+	if outputPath != "" {
+		replay, source, err = parser.ParseReplayFile(path)
+	} else {
+		replay, err = parser.ParseFile(path)
+	}
 	if err != nil {
 		outputError(fmt.Sprintf("Failed to parse demo: %v", err))
 		return
@@ -122,7 +133,10 @@ func main() {
 			outputError(fmt.Sprintf("Failed to write protobuf output: %v", err))
 			return
 		}
-		json.NewEncoder(os.Stdout).Encode(ParseResponse{Success: true, Path: outputPath})
+		json.NewEncoder(os.Stdout).Encode(ParseResponse{
+			Success: true, Path: outputPath, Format: "v14",
+			Source: source, Output: fmt.Sprintf("%x", sha256.Sum256(pbBytes)),
+		})
 		return
 	}
 

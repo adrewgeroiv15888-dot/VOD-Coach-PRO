@@ -36,6 +36,63 @@ def replay_size(path: Path) -> int | None:
     return info.st_size
 
 
+def origin_record(match_id, revision, source, size, digest):
+    # Trusted local Store, not a signature or a credential. Include the key
+    # inside the bounded record so moving a row cannot rebind the cache.
+    fields = ["pb-origin-1", "v14", match_id, revision, source, size, digest]
+    encoded = json.dumps(fields, separators=(",", ":"))
+    return encoded + ":" + hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def verify_origin(record, match_id, size, digest, expected_source=None):
+    try:
+        _, _, _, revision, source, _, _ = json.loads(record.rsplit(":", 1)[0])
+        if (re.fullmatch("[a-f0-9]{64}", source)
+                and (expected_source is None or source == expected_source)
+                and (revision == "" or re.fullmatch("[a-f0-9]{64}", revision))
+                and record == origin_record(match_id, revision, source, size, digest)):
+            return revision
+    except (AttributeError, TypeError, ValueError, RecursionError):
+        pass
+    raise ValueError("Не подтверждена целостность 3D Replay.")
+
+
+def _blocks(path, size):
+    if not 0 < size <= REPLAY_BYTES or replay_size(path) != size:
+        raise ValueError("Изменился размер 3D Replay.")
+    with path.open("rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not os.path.samestat(info, path.lstat()) or info.st_nlink != 1 or not stat.S_ISREG(info.st_mode):
+            raise ValueError("Изменился файл 3D Replay.")
+        remaining = size
+        while remaining:
+            block = stream.read(min(1 << 20, remaining))
+            if not block:
+                raise ValueError("Неполный файл 3D Replay.")
+            remaining -= len(block)
+            yield block
+        if stream.read(1):
+            raise ValueError("Изменился размер 3D Replay.")
+
+
+def inspect_pb(path, size):
+    # Verify before sending headers. Retain at most 256 chunk digests so the
+    # subsequent streaming pass cannot serve substituted bytes on reopen.
+    digest = hashlib.sha256()
+    blocks = []
+    for block in _blocks(path, size):
+        digest.update(block)
+        blocks.append(hashlib.sha256(block).digest())
+    return digest.hexdigest(), blocks
+
+
+def checked_stream(path, size, blocks):
+    for block, expected in zip(_blocks(path, size), blocks, strict=True):
+        if hashlib.sha256(block).digest() != expected:
+            raise ValueError("Файл 3D Replay изменён во время чтения.")
+        yield block
+
+
 def _map_has_color_texture(doc: dict) -> bool:
     """Reject geometry-only exports, including scenes with unused images."""
     def resolve(table, index):

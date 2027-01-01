@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -308,6 +309,26 @@ func ParseFile(path string) (*ReplayData, error) {
 	defer f.Close()
 
 	return parseReader(f, desktopParse)
+}
+
+// ParseReplayFile hashes the same stream consumed by the desktop PB parser.
+// ParseToEnd can stop before trailing demo data. Include that suffix too.
+func ParseReplayFile(path string) (*ReplayData, string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	digest := sha256.New()
+	src := io.TeeReader(f, digest)
+	replay, err := parseReader(src, desktopParse)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err = io.Copy(io.Discard, src); err != nil {
+		return nil, "", err
+	}
+	return replay, fmt.Sprintf("%x", digest.Sum(nil)), nil
 }
 
 // ParseBrowser keeps untrusted header ticks out of the parser queue allocation.

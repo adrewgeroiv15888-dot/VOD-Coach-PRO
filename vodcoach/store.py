@@ -25,6 +25,8 @@ def default_db_path() -> Path:
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS replay_origins(
+  match_id TEXT PRIMARY KEY, record TEXT NOT NULL CHECK(length(record) <= 512));
 CREATE TABLE IF NOT EXISTS analyses(
   match_id TEXT, steamid TEXT, analyzed_at REAL, map_name TEXT, player_name TEXT,
   role_used TEXT, team_analysis INTEGER, source_path TEXT, payload TEXT,
@@ -440,6 +442,38 @@ class Store:
             result["tactical_episodes"] = tactical_episodes(result)
             result["tactical_episodes_version"] = 2
         return result
+
+    def replay_revision(self, match_id: str) -> str:
+        """The PB is match-wide. Bind the exact local report set, never guess a player."""
+        with self._lock:
+            rows = self.db.execute("""
+                SELECT steamid, analyzed_at, payload FROM analyses
+                WHERE match_id=? ORDER BY steamid LIMIT 33
+            """, (match_id,))
+            tokens = []
+            for row in rows:
+                if len(tokens) == 32:
+                    return ""  # No claim about a partial selection.
+                tokens.append((row["steamid"], self._report_revision(row)))
+            if not tokens:
+                return ""
+            return hashlib.sha256(json.dumps([match_id, tokens]).encode()).hexdigest()
+
+    def replay_origin(self, match_id: str):
+        with self._lock:
+            row = self.db.execute("""
+                SELECT record FROM replay_origins WHERE match_id=? AND length(record)<=512
+            """, (match_id,)).fetchone()
+            return row[0] if row else None
+
+    def publish_replay(self, match_id, revision, record, publish):
+        # Serialize writers across processes before the no-clobber filesystem
+        # commit. A crash before SQL commit leaves an untrusted, blocked PB.
+        with self._lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO replay_origins VALUES (?,?)", (match_id, record))
+            if self.replay_revision(match_id) != revision:
+                raise ValueError("Во время подготовки 3D Replay изменился отчёт.")
+            publish()
 
     def demo_sources(self, match_id: str) -> list[str]:
         with self._lock:
