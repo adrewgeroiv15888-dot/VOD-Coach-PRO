@@ -1954,3 +1954,8 @@
 #ti #ti-weapons .ti-bar span {overflow-wrap:anywhere}
 #ti #ti-weapons .weapon-stage em {white-space:normal;text-align:center}
 @media(max-width:1100px){#ti #ti-weapons .ti-grid:has(table){grid-template-columns:minmax(0,1fr)}}
+
+#ti #episodeOwner {overflow-wrap:anywhere;color:#ff914d}
+#ti #aq-playlist button span {white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#ti #aq-playlist button em {display:block;font:500 12px system-ui;color:#b8c4d4;margin-top:3px}
+#ti #aq-playlist button[aria-pressed=true] em {color:#ffac78}

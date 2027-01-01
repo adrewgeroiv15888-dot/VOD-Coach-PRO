@@ -1316,6 +1316,7 @@
     ["hegrenade","Осколочная"], ["smoke","Дымовая"], ["flashbang","Флешка"],
     ["flash","Флешка"], ["incendiary","Зажигательная"], ["molotov","Молотов"], ["decoy","Ложная"]
   ]);
+  const grenadeLabel=k=>grenadeTypes.get(k)||"Тип неизвестен";
   function utility() {
     const player = analysis.players?.[selected];
     if (!selected || analysis.steamid !== selected || !player)
@@ -1338,7 +1339,7 @@
       const live = replayLiveTick(r);
       rows.push({i,t,kind,points,playable:live==null || t.start_tick>=live});
     }
-    const label = k => grenadeTypes.get(k) || "Тип неизвестен";
+    const label = grenadeLabel;
     const visible = rows.filter(x=>!utilityScope || x.kind===utilityScope);
     const paths = visible.filter(x=>x.points.length).map(x=>x.points);
     const partial = omitted || analysis.timeline?.diagnostics?.sources?.grenade_trajectories?.skipped ||
@@ -2622,7 +2623,7 @@
       "Мультикилл",
       "Клатч",
       "Первая дуэль",
-      "Ошибка",
+      "Сигнал",
       "Смерть",
       "Тактика",
       "Гранаты",
@@ -2669,8 +2670,8 @@
       list.replaceChildren(...visible.map(card=>{
         const button=document.createElement("button");
         button.dataset.index=positions.get(card);
-        const {round,tick,kind}=card.dataset;
-        button.innerHTML=`<strong>R${round}</strong><span>${esc(kind)}</span><small>${roundTimeLabel(analysis,Number(round),Number(tick))}</small>`;
+        const {round,tick,kind,outcome}=card.dataset;
+        button.innerHTML=`<strong>R${round}</strong><span>${esc(kind)}<em>${esc(outcome)}</em></span><small>${roundTimeLabel(analysis,Number(round),Number(tick))}</small>`;
         button.onclick=()=>select(card);
         return button;
       }));
@@ -3721,7 +3722,7 @@
       }
     }
   });
-  window.tactical = { sessionTasks, roundTimeLabel, coachEvent, coachCard, coachReview, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { grenadeLabel, recordedShot, episodeOutcome:r=>knownResult(r)?(r.won?"Победа":"Поражение"):"Итог неизвестен", sessionTasks, roundTimeLabel, coachEvent, coachCard, coachReview, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
   else route("review");
 })();

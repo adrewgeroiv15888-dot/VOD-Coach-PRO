@@ -470,7 +470,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <section class="hidden" id="page-economy"><div id="ti-economy"></div></section>
 <section id="page-performance" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Прогресс</h1><p>Только показатели, которые можно подтвердить данными демки. Неизмеримые игровые навыки не оцениваются.</p></div></div><div class="card"><div id="performanceMetrics" class="empty">Загрузи демку и выполни анализ игрока.</div></div><div class="card"><h2>Стрельба и движение</h2><div id="microMetrics" class="empty">Механический анализ появится после обработки DEM.</div></div><div class="card" style="display:none"><div id="performanceRounds"></div></div></section>
 <section id="page-tactical" class="hidden"><div class="intro"><div><div class="eyebrow">TACTICAL REVIEW</div><h1>Тактический анализ</h1><p>Причины изменения преимущества: первые контакты, размены, численность, закупки, гранаты и решения по ходу раунда.</p></div></div><div class="card"><h2>Что повлияло на матч</h2><div id="tacticalInsights" class="empty">После анализа появятся выводы с привязкой к раундам и событиям.</div></div><div class="card"><h2>Раунды и разбор решений</h2><div id="roundStrip" class="rounds"><div class="empty">Загрузи демку и запусти анализ.</div></div><div id="roundDetails" class="round-details"><div class="empty">Выбери раунд после анализа демки.</div></div></div></section>
-<section id="page-episodes" class="hidden"><div class="intro"><div><div class="eyebrow">KEY MOMENTS</div><h1>Ключевые моменты</h1><p>Разбор раунда работает локально. При разборе эпизода настроенный AI может получить события и позиции вокруг контакта.</p></div></div><div class="card"><h2>Кандидаты на разбор</h2><div id="deathReviews"></div></div></section>
+<section id="page-episodes" class="hidden"><div class="intro"><div><div class="eyebrow">KEY MOMENTS</div><h1>Ключевые моменты</h1><p>Разбор раунда работает локально. При разборе эпизода настроенный AI может получить события и позиции вокруг контакта.</p></div></div><div class="card"><h2 id="episodeOwner">Эпизоды игрока</h2><div id="deathReviews"></div></div></section>
 <section id="page-compare" class="hidden"><div class="intro"><div><div class="eyebrow">AQVIRO / СРАВНЕНИЕ</div><h1>Сравнение игроков</h1><p>Один матч · обе стороны. Цвет обозначает игрока, а не сторону T или CT.</p></div></div><div class="card"><div class="row"><div class="field"><label for="compareA">Игрок A</label><select id="compareA"></select></div><div class="field"><label for="compareB">Игрок B</label><select id="compareB"></select></div></div><div id="compareResult" class="empty">Загрузи демку и запусти анализ, чтобы сравнить игроков.</div></div></section>
 <section id="page-replay" class="hidden"><div class="intro"><div><div class="eyebrow">SPATIAL REVIEW</div><h1>2D Replay</h1><p>Радар сохраняет исходные пропорции; игроки и события накладываются в той же системе координат.</p></div><span class="pill" id="replayMap">Карта не загружена</span></div>
 <div class="card map-card"><div class="map-head"><div><h2 id="replayTitle">Ожидание демки</h2><div class="muted small" id="replayMeta">Сначала просканируй демку и выбери игрока.</div></div></div>
@@ -1593,7 +1593,7 @@ async function reviewMoment(item,button){
  try{
   const rate=analysis.tick_rate,rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
   const windowTicks=episodeWindow(item);
-  const plant=(analysis.postplants||[]).find(d=>d.round===item.round&&d.tick<=item.tick);
+  const plant=(analysis.postplants||[]).find(d=>d.player===sid&&d.round===item.round&&d.tick<=item.tick);
   const postplant=plant?{tick:plant.tick,site:plant.site,side:plant.side,alive:plant.alive,kit:plant.kit,ct:plant.ct,t:plant.t,sample_tick:plant.sample_tick}:undefined;
   const inside=e=>Number(e.round)===Number(item.round)&&e.tick>=windowTicks.start&&e.tick<=windowTicks.end;
   const shots=(analysis.shot_events||[]).filter(e=>inside(e)&&String(e.fields?.steamid)===sid);
@@ -1630,6 +1630,10 @@ async function reviewMoment(item,button){
 }
 function renderDeathReviews(){
  const host=$("#deathReviews");if(!host)return;
+ const own=selected&&analysis.steamid===selected&&analysis.players?.[selected];
+ const partial=analysis.local_coach?.partial||analysis.timeline?.unavailable||["partial","unavailable"].includes(analysis.timeline?.status);
+ $("#episodeOwner").textContent="Эпизоды · "+(own?.name||"игрок не указан")+(partial?" · Неполная запись":"");
+ if(!own){host.textContent="Не удалось подтвердить игрока.";window.tactical.catalog(host);return;}
  const rounds=new Map();
  for(const rd of analysis.rounds){
   if(Number.isInteger(rd.round)&&rd.round>0&&Number.isInteger(rd.start_tick)&&Number.isInteger(rd.end_tick)&&rd.start_tick>=0&&rd.start_tick<rd.end_tick)
@@ -1643,11 +1647,16 @@ function renderDeathReviews(){
   events.sort((a,b)=>Number(a.tick||0)-Number(b.tick||0));
   const ownKills=events.filter(k=>String(k.attacker)===String(selected));
   const first=duels.filter(k=>Number(k.round)===round).sort((a,b)=>Number(a.tick||0)-Number(b.tick||0))[0];
-  if(first&&!analysis.local_coach?.uncertain_rounds?.includes(round)&&events[0].tick===first.tick)moments.push({category:4,round,tick:first.tick,title:"Первый фраг раунда",summary:String(events[0].attacker)===String(selected)?"Твой фраг записан в первом кадре с фрагами раунда.":"Твоя гибель записана в первом кадре с фрагами раунда. Это не доказывает ошибку."});
+  if(first&&!partial&&!analysis.timeline?.diagnostics?.sources?.kills?.skipped&&!analysis.local_coach?.uncertain_rounds?.includes(round)&&events[0].tick===first.tick){
+   const won=events[0].attacker===selected;
+   moments.push({category:4,round,tick:first.tick,title:won?"Первый фраг":"Первая гибель",summary:won?"Ты открыл счёт фрагам в раунде.":"Ты погиб в первой дуэли раунда."});
+  }
   if(ownKills.length>=2){
    const last=ownKills.at(-1);
    const ace=ownKills.length===5&&new Set(ownKills.map(k=>String(k.victim))).size===5;
-   moments.push({category:ace?1:2,round,tick:last.tick,title:ace?"Эйс":"Мультикилл",summary:analysis.local_coach?.reviews?.find(c=>c.round===round)?.reason||"Фрагов за раунд — "+ownKills.length+"."});
+   const linked=analysis.local_coach?.reviews?.find(c=>c.round===round&&c.events?.length===ownKills.length&&
+     c.events.every((step,i)=>step.tick===last.tick&&step.round===round&&window.tactical.coachEvent(step)?.action==="kill"&&analysis.kills[step.index]===ownKills[i]));
+   moments.push({category:ace?1:2,round,tick:last.tick,title:ace?"Эйс":"Мультикилл",summary:"Твоих фрагов за раунд — "+ownKills.length+"."+(linked?.reason?" "+linked.reason:"")});
   }
   const counts=new Map();
   for(const k of ownKills)counts.set(k.tick,(counts.get(k.tick)||0)+1);
@@ -1657,47 +1666,63 @@ function renderDeathReviews(){
       summary:"Фрагов в этом кадре — "+count+". По времени нельзя определить число выстрелов."});
   }
   if(analysis.personal_stats?.situations?.clutch_round_numbers?.includes(round)){
-   moments.push({category:3,round,tick:events.at(-1).tick,title:"Клатч",summary:"Последняя дуэль игрока в раунде с ситуацией 1vX."});
+   moments.push({category:3,round,tick:events.at(-1).tick,title:"Клатч",summary:"Последняя твоя дуэль в раунде, где ты оставался один против соперников."});
   }
-  for(const d of analysis.decisions||[])if(d.kind==="trade"&&d.round===round&&String(d.player)===String(selected)){
-   moments.push({category:7,round,tick:d.tick,title:"Разменный фраг",summary:"Ответный фраг через "+d.response_seconds+" с после гибели союзника. "+d.review});
+  for(const d of analysis.decisions||[])if(d?.kind==="trade"&&d.round===round&&d.player===selected&&
+    d.attacker===selected&&ownKills.some(k=>k.tick===d.tick&&k.victim===d.victim)&&
+    duels.some(k=>k.round===round&&k.attacker===d.victim&&k.victim!==selected&&k.tick<d.tick&&k.victim_side===d.side)){
+   moments.push({category:7,round,tick:d.tick,title:"Размен",summary:"Ты убил соперника, который перед этим убил твоего напарника."});
   }
  }
- const signals=(analysis?.error_timeline||[]).filter(item=>item&&item.is_error===true&&item.tick!=null);
- for(const item of signals.slice(0,12))moments.push({category:5,round:item.round,tick:item.tick,title:item.title||"Тактический сигнал",summary:item.summary||"Подтверждённый сигнал из временной шкалы."});
- for(const r of analysis?.personal_stats?.death_reviews||[])if(r.tick!=null)moments.push({category:6,round:r.round,tick:r.tick,title:r.review_category||"Смерть",summary:r.outcome_note||"Проверь позицию перед контактом и возможность размена."});
+ const at=(a,b)=>a.round===b.round&&a.tick===b.tick;
+ const died=d=>kills.some(k=>at(k,d)&&k.victim===selected);
+ for(const r of analysis.personal_stats?.death_reviews||[]){
+  if(!r||!died(r))continue;
+  moments.push({category:6,round:r.round,tick:r.tick,title:"Гибель",summary:"Тебя убил соперник."});
+ }
  const labels={planted:"Установка бомбы",defuse_start:"Начало обезвреживания",defused:"Бомба обезврежена",defuse_aborted:"Обезвреживание прервано"};
  for(const d of analysis.observations||[]){
-  if(d.player!==selected)continue;
+  if(d?.player!==selected)continue;
   const event={round:d.round,tick:d.tick};
-  if(d.kind==="inventory")moments.push({...event,category:8,title:"Гранаты перед смертью",summary:"Последний живой снимок · "+d.grenades.join(", ")+". Проверь, было ли время для броска."});
-  if(d.kind==="throw")moments.push({...event,category:8,title:"Бросок · "+d.grenade,summary:"Траектория из DEM. Проверь тайминг относительно выхода команды."});
-  if(d.kind==="awp_shot")moments.push({...event,category:9,title:"Выстрел AWP",summary:window.tactical.awpMovement(d)});
-  if(labels[d.kind])moments.push({...event,category:10,title:labels[d.kind],summary:"Событие бомбы из DEM. Проверь оставшееся время и позиции партнёров."});
+  if(d.kind==="inventory"&&died(d)&&Array.isArray(d.grenades)&&d.grenades.length)
+   moments.push({...event,category:8,title:"Гранаты перед смертью",summary:"На последнем кадре до гибели у тебя оставались гранаты."});
+  if(d.kind==="throw"&&analysis.grenade_trajectories?.some(g=>g?.thrower_steamid===selected&&g.round===d.round&&g.start_tick===d.tick&&g.type===d.grenade&&g.points?.length))
+   moments.push({...event,category:8,title:"Бросок · "+window.tactical.grenadeLabel(d.grenade),summary:"В повторе можно проследить полёт гранаты."});
+  if(d.kind==="awp_shot"&&window.tactical.recordedShot(d))
+   moments.push({...event,category:9,title:"Выстрел AWP",summary:"Записан твой выстрел из AWP. Попадание по этой записи определить нельзя."});
+  if(Object.hasOwn(labels,d.kind)&&analysis.bomb_events?.some(e=>e?.player_steamid===selected&&e.event_type===d.kind&&at(e,d)))
+   moments.push({...event,category:10,title:labels[d.kind],summary:"Твоё действие с бомбой."});
  }
  for(const d of analysis.postplants||[]){
-  if(d.player!==selected||!d.alive||!["CT","T"].includes(d.side))continue;
-  moments.push({round:d.round,tick:d.tick,category:10,title:d.side==="CT"?"Ситуация для ретейка":"Защита после установки",summary:"Плент "+(d.site||"—")+" · CT "+(d.ct??"—")+" / T "+(d.t??"—")+". Проверь доступную информацию и позиции союзников."});
+  if(d?.player!==selected||d.alive!==true||!["CT","T"].includes(d.side)||d.side!==rounds.get(d.round)?.player_side||
+     !analysis.bomb_events?.some(e=>e?.event_type==="planted"&&at(e,d)))continue;
+  moments.push({round:d.round,tick:d.tick,category:10,title:d.side==="CT"?"Ретейк":"После установки",summary:"На момент установки ты был в живых."});
  }
- const unique=new Map();for(const item of moments){
- const rd=rounds.get(item.round);
- if(!rd||!Number.isInteger(item.tick)||item.tick<rd.start_tick||item.tick>rd.end_tick)continue;
- const key=String(item.round)+":"+String(item.tick);if(!unique.has(key))unique.set(key,{...item,categories:[]});
- if(item.category){
- const existing=unique.get(key);
- if((item.category===1||item.category===2)&&existing.title!==item.title){
-   existing.title+=" · "+item.title;
-   existing.summary+=" "+item.summary;
+ // One replay anchor can have several independent facts. Never imply one caused another.
+ const unique=new Map();
+ for(const item of moments){
+  const rd=rounds.get(item.round);
+  if(!rd||!Number.isSafeInteger(item.tick)||item.tick<rd.start_tick||item.tick>rd.end_tick)continue;
+  const key=item.round+":"+item.tick;
+  if(!unique.has(key))unique.set(key,{round:item.round,tick:item.tick,categories:[],titles:new Set(),facts:new Set()});
+  const existing=unique.get(key);
+  existing.titles.add(item.title);
+  existing.facts.add(item.summary);
+  if(!existing.categories.includes(item.category))existing.categories.push(item.category);
  }
- if(item.category>=8&&existing.title!==item.title)existing.summary+=" "+item.summary;
- existing.categories.push(item.category);
- }}
+ for(const item of unique.values()){
+  const signal=analysis.error_timeline?.some(e=>e?.is_error===true&&at(e,item)&&e.replay?.match_id===analysis.match_id&&
+    e.replay.steamid===selected&&at(e.replay,item));
+  if(signal)item.categories.push(5);
+  item.title=[...item.titles].join(" · ");
+  item.summary=[...item.facts].join(" ");
+ }
  const rows=[...unique.values()].sort((a,b)=>Number(a.round||0)-Number(b.round||0)||Number(a.tick||0)-Number(b.tick||0));
  host.innerHTML=rows.map((item,i)=>{
- const rd=analysis.rounds.find(x=>Number(x.round)===Number(item.round));
- const t=rd?.time_known!==false&&Number.isInteger(rd?.freeze_end_tick)&&rd.freeze_end_tick>rd.start_tick&&rd.freeze_end_tick<rd.end_tick&&rd.freeze_end_tick<=item.tick&&Number.isFinite(analysis.tick_rate)&&analysis.tick_rate>=1&&analysis.tick_rate<=1024?Math.floor((item.tick-rd.freeze_end_tick)/analysis.tick_rate):null;
- const label="Раунд "+item.round+" · "+(t==null?"время неизвестно":"+"+Math.floor(t/60)+":"+String(t%60).padStart(2,"0"))+" · "+(analysis.players?.[selected]?.name||selected)+" · "+item.title;
- return `<div class="evidence ti-moment" data-kind="${esc(item.title)}" data-round="${item.round}" data-tick="${item.tick}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><div class="moment-actions"><button class="btn" aria-label="Разобрать эпизод" data-review="${i}" data-label="${esc(label)}">Разобрать эпизод</button> <button class="secondary" data-review="${i}" data-round-review data-label="Раунд ${Number(item.round)} · локально">Разобрать раунд</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}" data-round="${esc(item.round)}">Смотреть в 3D</button></div><output aria-live="polite"></output><output class="round-answer" aria-live="polite"></output></div>`
+ const rd=rounds.get(item.round),time=window.tactical.roundTimeLabel(analysis,item.round,item.tick);
+ const outcome=window.tactical.episodeOutcome(rd);
+ const label="Раунд "+item.round+" · "+(time==="—"?"время неизвестно":time)+" · "+outcome+" · "+item.title;
+ return `<div class="evidence ti-moment" data-outcome="${outcome}" data-kind="${esc(item.title)}" data-round="${item.round}" data-tick="${item.tick}" data-tags="${item.categories.join(",")}">${window.tactical?.preview(item)||""}<b>${esc(label)}</b><p>${esc(item.summary)}</p><div class="moment-actions"><button class="btn" aria-label="Разобрать эпизод" data-review="${i}" data-label="${esc(label)}">Разобрать эпизод</button> <button class="secondary" data-review="${i}" data-round-review data-label="Раунд ${Number(item.round)} · локально">Разобрать раунд</button> <button class="secondary" data-flat="${i}">Смотреть в 2D</button> <button class="secondary" data-key-moment-tick="${esc(item.tick)}" data-round="${esc(item.round)}">Смотреть в 3D</button></div><output aria-live="polite"></output><output class="round-answer" aria-live="polite"></output></div>`
  }).join("")||"Нет подтверждённых эпизодов.";
  window.tactical?.catalog(host);
  const owner=reviewKey();

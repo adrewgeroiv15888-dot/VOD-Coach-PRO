@@ -636,6 +636,35 @@ test('utility separates unavailable effects, confirmed zeroes, summary and exact
   assert.equal($('#ti-utility [data-proof]'),null);
 });
 
+test('episode filters share one verified anchor, reject foreign evidence and expose unknown results',async t=>{
+  const {w,$,nav,click}=await coach(t),a=w.state().analysis;
+  a.tick_rate=10;Object.assign(a.rounds[0],{freeze_end_tick:20,winner_side:'CT',won:true});
+  a.observations=[{kind:'awp_shot',round:1,tick:100,player:'1'},
+    {kind:'awp_shot',round:1,tick:200,player:'1'},{kind:'throw',round:1,tick:300,player:'9'}];
+  a.shot_events=[100,200].map(tick=>({round:1,tick,event:'weapon_fire',
+    fields:{steamid:tick===100?'1':'9',weapon:'awp'}}));
+  a.personal_stats.death_reviews=[{round:1,tick:200,review_category:'Ошибка'}];
+  a.error_timeline=[{round:1,tick:100,is_error:true,replay:{match_id:'B',steamid:'1',tick:100,round:1}}];
+  const show=()=>{nav('review');nav('episodes')};
+  show();
+  for(const id of [4,9]){
+    click('[data-cat="'+id+'"]');
+    assert.equal($('#aq-playlist').children.length,1);
+    assert.match($('#aq-playlist').textContent,/Первый фраг.*AWP.*Победа.*00:08/);
+    assert.equal($('.ti-moment:not([hidden])').dataset.tick,'100');
+  }
+  assert.match($('[data-cat="5"]').textContent,/· 0/);
+  assert.match($('[data-cat="6"]').textContent,/· 0/);
+  a.timeline={status:'partial'};a.rounds[0].won=false;
+  show();
+  assert.match($('#episodeOwner').textContent,/Неполная/);
+  assert.match($('#aq-playlist').textContent,/Итог неизвестен/);
+  assert.doesNotMatch($('#aq-playlist').textContent,/Первый фраг/);
+  a.shot_events=[];a.kills=[];show();
+  assert.equal($('#deathReviews [data-flat]'),null);
+  assert.match($('#deathReviews').textContent,/Нет подтверждённых/);
+});
+
 test('playlist preserves one selected tick on return but resets on another report',async t=>{
   const {w,$,nav,click,open,latest}=await coach(t);
   const a=w.state().analysis;
