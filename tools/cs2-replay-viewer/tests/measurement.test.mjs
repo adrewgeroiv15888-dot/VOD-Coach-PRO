@@ -67,7 +67,11 @@ test('viewer click closes modal, never copies live HUD or arbitrary header, A→
   const nodes={}, $=id=>nodes[id]??={};
   const calls=[], secret='https://private/76561198000000000';
   const ctx={viewerVersion:"0.1.0",canvas:{focus(){}},$,heading,copyReport,controls:{},loading:{hidden:true},foreground:true,document:{},loadFailed:false,
-    scene:{profile:p,viewModel:{},sampleContext:()=> 'software',sampleEnd:()=> 'calls 1',
+    effectChoice:{options:[{value:secret},{value:'step',text:secret}]},
+    audioEnabled:true,audio:{state:'running'},samples:new Map([[secret,{}]]),
+    cachedEffects:{samples:new Map(),describe:key=>key+' test'},wavRead:'—',startedEffects:0,
+    plan:{snapshot:()=>''},mapStatus:'',agentSource:'—',playbackSample:{text:()=>''},
+    scene:{portableModels:()=>'',profile:p,viewModel:{},sampleContext:()=> 'software',sampleEnd:()=> 'calls 1',
       hudAt:()=>({round:{roundNumber:20,endTick:999},clock:{label:'play',time:'00:05'}})},
     replay:{header:{mapName:secret},players:[{steamId:5n,name:secret}]},currentTick:100,
     quality:{value:'compact'},speed:1,clip:null,maxTick:999,selectedPlayer:5n,
@@ -75,6 +79,10 @@ test('viewer click closes modal, never copies live HUD or arbitrary header, A→
   $('graphics-info').textContent=secret;
   $('play').click=()=>calls.push('play');
   const reset=runInNewContext(stripTypeScriptTypes(main.slice(main.indexOf('let pbVersion:'),main.indexOf('function showCounters()')))+'\nresetMeasurement',ctx);
+  Object.assign($('support-data'),{focus(){},select(){}});
+  $('copy-support').onclick();
+  assert.match($('support-data').value,/step · step test/);
+  assert.doesNotMatch($('support-data').value,/private|765611/);
   assert.deepEqual(calls,[]);
   $('measure').onclick();
   assert.deepEqual(calls,['close','play']);
