@@ -79,14 +79,14 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
     if steamid not in match.players:
         raise ValueError(f"Игрок {steamid} не найден в демке")
     role_used = detect_role(match, steamid) if role == Role.AUTO else role.value
-    findings: list[Finding] = analyze_duels(match, steamid)
+    info = player_side_info(match, steamid)
+    findings: list[Finding] = analyze_duels(match, steamid, sides=info.sides)
     if role_used == Role.AWPER.value:
-        findings += analyze_awp(match, steamid)
+        findings += analyze_awp(match, steamid, sides=info.sides)
     if team:
-        findings += analyze_team(match, steamid)
+        findings += analyze_team(match, steamid, sides=info.sides)
     findings.sort(key=lambda f: (not f.is_issue, -f.severity))
     warnings = list(match.warnings)
-    info = player_side_info(match, steamid)
     if info.unknown_rounds:
         warnings.append(f"Сторона игрока неизвестна в раундах {info.unknown_rounds} (в них нет убийств/смертей, по которым её можно вывести): "
                         "они не вошли в статистику по сторонам и командный анализ")
@@ -94,11 +94,11 @@ def analyze(match: Match, steamid: str, role: Role = Role.AUTO, team: bool = Fal
     if role == Role.AUTO and not match.capabilities.get("weapon", True) and not match.awp_rounds_hint.get(steamid):
         warnings.append("Роль определена как rifler по умолчанию: недостаточно данных об оружии (нет kills.weapon, shots, item_events)")
     micro_analysis = build_micro_analysis(match, steamid)
-    personal_stats = build_personal_stats(match, steamid)
+    personal_stats = build_personal_stats(match, steamid, sides=info.sides)
     error_timeline = build_evidence_timeline(match, steamid, findings, personal_stats, micro_analysis)
     return AnalysisResult(match_id=match.match_id, map_name=match.map_name, tick_rate=match.tick_rate, steamid=steamid,
                           player_name=match.players[steamid]["name"], role_requested=role.value, role_used=role_used,
-                          team_analysis=team, findings=findings, rounds=review_rounds(match, steamid),
+                          team_analysis=team, findings=findings, rounds=review_rounds(match, steamid, sides=info.sides),
                           warnings=warnings, unknown_side_rounds=info.unknown_rounds,
                           personal_stats=personal_stats,
                           micro_analysis=micro_analysis, error_timeline=error_timeline,

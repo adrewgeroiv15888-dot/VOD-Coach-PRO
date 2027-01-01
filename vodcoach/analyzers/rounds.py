@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from ..models import Match
-from .context import fmt_time, player_side_info, round_timeline
+from .context import fmt_time, player_side_by_round, round_timeline
 
 
-def review_rounds(match: Match, sid: str) -> list[dict]:
-    info = player_side_info(match, sid)
-    sides = info.sides
+def review_rounds(match: Match, sid: str, *, sides: dict[int, str] | None = None) -> list[dict]:
+    if sides is None:
+        sides = player_side_by_round(match, sid)
     names = {k: v["name"] for k, v in match.players.items()}
     post_by_round: dict[int, list] = {}
     for k in match.post_round_kills:

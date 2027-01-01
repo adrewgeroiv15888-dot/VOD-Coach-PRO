@@ -96,6 +96,33 @@ def test_last_player_death_is_not_tradeable():
     assert round_timeline(m, 1)[-1].tradeable is False
 
 
+@pytest.mark.parametrize("named_team", [False, True])
+def test_side_evidence_is_computed_once_per_analysis(monkeypatch, named_team):
+    from unittest.mock import Mock
+
+    from vodcoach.analyzers import context
+
+    match = make(1, [], {1: "T"})
+    for sid, player in match.players.items():
+        player["team"] = ("A" if sid in T_TEAM else "B") if named_team else ""
+        player.pop("match_team", None)
+    match.map_snapshots = [{"steamid": "6", "round": 1, "side": "CT", "tick": tick(1, 1)}]
+    observed = Mock(wraps=context._observations)
+    monkeypatch.setattr(context, "_observations", observed)
+
+    first = analyze(match, "1", Role.AWPER, team=True)
+    other = analyze(match, "6", Role.AWPER, team=True)
+    match.map_snapshots.append({"steamid": "1", "round": 1, "side": "T", "tick": tick(1, 1)})
+    fresh = analyze(match, "1", Role.AWPER, team=True)
+
+    # Without team names, each other player needs their own evidence for the roster.
+    assert observed.call_count == 3 * (1 if named_team else len(match.players))
+    assert first.unknown_side_rounds == [1] and first.rounds[0]["won"] is None
+    assert other.steamid == "6" and other.rounds[0]["won"] is False
+    assert fresh.steamid == "1" and fresh.rounds[0]["won"] is True
+    assert not fresh.unknown_side_rounds
+
+
 def test_side_inference_uses_observations_not_halftime_assumption():
     kills = [kill(1, 5, "1", "6"), kill(13, 5, "7", "1", side_att="T")]
     m = make(24, kills, {r: "T" for r in range(1, 25)})

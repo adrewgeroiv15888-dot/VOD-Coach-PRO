@@ -32,7 +32,7 @@ def _fact(key, title, summary, **kw):
     return Finding(key=key, title=title, level=Level.FACT, confidence=1.0, category="awp", summary=summary, **kw)
 
 
-def analyze_awp(match: Match, sid: str) -> list[Finding]:
+def analyze_awp(match: Match, sid: str, *, sides: dict[int, str] | None = None) -> list[Finding]:
     caps = match.capabilities
     w_known = weapon_known(match)
     sources = bool(caps.get("shots") or caps.get("item_events"))
@@ -55,7 +55,8 @@ def analyze_awp(match: Match, sid: str) -> list[Finding]:
     elif not sources:
         out.append(_fact("awp_detection_limit", "Ограничение точности AWP-анализа",
                          "AWP-раунды определены только по убийствам AWP; раунды, где AWP был, но убийств не было, могут быть пропущены."))
-    sides = player_side_by_round(match, sid)
+    if sides is None:
+        sides = player_side_by_round(match, sid)
     awp_kills = deaths = opening_k = opening_d = untraded = tradeable = 0
     ev_death, ev_open, rounds_info = [], [], []
     for rn in sorted(rounds):

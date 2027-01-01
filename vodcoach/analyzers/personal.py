@@ -125,9 +125,8 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
     }
 
 
-def _round_death_reviews(match, sid: str) -> list[dict]:
+def _round_death_reviews(match, sid: str, sides: dict[int, str]) -> list[dict]:
     """Explain each recorded death separately, using only kill-feed context."""
-    sides = player_side_by_round(match, sid)
     awp_rounds = set(match.awp_rounds_hint.get(sid, set()))
     if match.capabilities.get("weapon", True):
         awp_rounds |= {k.round for k in match.kills if k.attacker == sid and "awp" in (k.weapon or "").lower()}
@@ -301,16 +300,15 @@ def _belongs_to(match, sid, steamid, name):
                             if str(row.get("name") or "").strip().casefold() == label] == [str(sid)]
 
 
-def _team_contribution(match, sid: str) -> dict:
+def _team_contribution(match, sid: str, sid_sides: dict[int, str]) -> dict:
     """Split one 100-point team pool across the selected player's demo team.
     Weights use only facts currently present in the demo; ADR/assists/utility value are not fabricated."""
     team_name = match.players.get(sid, {}).get("match_team") or match.players.get(sid, {}).get("team")
     roster = [pid for pid, info in match.players.items()
               if team_name and (info.get("match_team") or info.get("team")) == team_name]
     if not roster:
-        sid_sides = player_side_by_round(match, sid)
         for pid in match.players:
-            other_sides = player_side_by_round(match, pid)
+            other_sides = sid_sides if pid == sid else player_side_by_round(match, pid)
             common_round = next((rd.num for rd in match.rounds
                                  if sid_sides.get(rd.num) and other_sides.get(rd.num)), None)
             if common_round is not None and sid_sides[common_round] == other_sides[common_round]:
@@ -396,10 +394,11 @@ def _team_contribution(match, sid: str) -> dict:
             "basis": "100 командных баллов распределены пропорционально фрагам, ассистам, первым дуэлям, полезности гранат, флешам и выигранным клатчам; смерти учитываются с небольшим весом. ADR как средний урон не даёт отдельный бонус, чтобы не считать один и тот же урон дважды."}
 
 
-def build_personal_stats(match, sid: str) -> dict:
+def build_personal_stats(match, sid: str, *, sides: dict[int, str] | None = None) -> dict:
     """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
     official_stats = match.display_stats(sid)
-    sides = player_side_by_round(match, sid)
+    if sides is None:
+        sides = player_side_by_round(match, sid)
     kills = [k for k in match.kills if k.is_duel and k.attacker == sid]
     deaths = [k for k in match.kills if k.is_duel and k.victim == sid]
     board = official_stats.get("scoreboard") or {}
@@ -479,7 +478,7 @@ def build_personal_stats(match, sid: str) -> dict:
         if cls in advice_text:
             advice.append({"weapon_class": cls, "kills": v["kills"], "advice": advice_text[cls],
                            "evidence_rounds": sorted({k.round for k in kills if weapon_class(k.weapon) == cls and k.round is not None})})
-    death_reviews = _round_death_reviews(match, sid)
+    death_reviews = _round_death_reviews(match, sid, sides)
     for review in death_reviews:
         review["improvement"] = death_improvement(review)
 
@@ -624,7 +623,7 @@ def build_personal_stats(match, sid: str) -> dict:
         adr = None
         adr_from_parser = False
     # A team shares one 100-point pool; the selected player's points are their share.
-    team_contribution = _team_contribution(match, sid)
+    team_contribution = _team_contribution(match, sid, sides)
     impact_score = team_contribution.get("player_points")
     return {
         "role_profile": _infer_role_profile(match, sid, sides, kills),

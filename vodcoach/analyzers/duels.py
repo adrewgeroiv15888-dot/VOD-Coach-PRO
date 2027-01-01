@@ -10,8 +10,9 @@ MIN_TRADEABLE = 8
 EARLY_S = 20.0
 
 
-def analyze_duels(match: Match, sid: str) -> list[Finding]:
-    sides = player_side_by_round(match, sid)
+def analyze_duels(match: Match, sid: str, *, sides: dict[int, str] | None = None) -> list[Finding]:
+    if sides is None:
+        sides = player_side_by_round(match, sid)
     findings: list[Finding] = []
     opening = {"T": [], "CT": []}   # (round, won, ctx)
     deaths = {"T": [], "CT": []}    # KillCtx of player's deaths
