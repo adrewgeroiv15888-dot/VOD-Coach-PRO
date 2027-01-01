@@ -3072,7 +3072,7 @@
           const date=Number.isFinite(r.analyzed_at)&&r.analyzed_at>0?new Date(r.analyzed_at*1000):null;
           const day=date&&Number.isFinite(date.getTime())?date.toLocaleDateString("ru-RU"):"—";
           const value=v=>Number.isFinite(v)?esc(fmt(v)):"—";
-          const status=r.incomplete?"Неполный отчёт":r.version!==REPORT_VERSION?"Старая версия":"";
+          const status=r.incomplete?"Неполный отчёт":r.version!==REPORT_VERSION?"Устаревшая статистика":"";
           return `<tr data-report="${i}" data-verdict="${verdict}">
             <td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name||"Карта неизвестна")}</span></td>
             <td><b>${esc(r.player_name||"Игрок")}</b><small>${esc(r.role_used||"")}</small></td>
