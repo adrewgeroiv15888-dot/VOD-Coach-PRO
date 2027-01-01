@@ -4,7 +4,7 @@ import { heading, copyReport } from './measurement';
 import {PlaybackSample} from './portable-check';
 import {assetPanel,claimPreparation,failureCode} from './asset-plan';
 import { AssetActions } from '$lib/replay/asset-actions';
-import { replayEffects, resetSoundCursor, EffectCache, playbackCues, startCueBatch, effectKey, type AudioCue } from '$lib/replay/effects';
+import { replayEffects, resetSoundCursor, EffectCache, playbackCues, stepMix, startCueBatch, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
 import { layout, paintPov, paintRadar, paintDeathRadar } from './pov';
@@ -435,7 +435,16 @@ function updateEffectsVolume(){
   if(effectsOutput)effectsOutput.gain.setValueAtTime(Number(effectsVolume.value)/100,effectsOutput.context.currentTime);
 }
 effectsVolume.addEventListener('input',updateEffectsVolume);
+const activeSteps = new Set<AudioScheduledSourceNode>();
+function stopSteps() {
+  for (const source of activeSteps) {
+    try { source.stop(); } catch {}
+    activeSounds.delete(source);
+  }
+  activeSteps.clear();
+}
 function stopSounds() {
+  activeSteps.clear();
   for (const source of activeSounds) { try { source.stop(); } catch {} }
   activeSounds.clear();
 }
@@ -520,13 +529,27 @@ function cue(event: AudioCue): boolean {
   const key = kind === 'shot' ? effectKey(weapon) : effect || kind;
   const buffer=samples.get(key) ?? cachedEffects.samples.get(key);
   if (!buffer) return false;
+  let mix;
+  if (kind === 'step' && selectedPlayer !== null) {
+    const {round} = scene.hudAt(eventTick);
+    if (!round) return false;
+    const listener = radarFrameAt(displayFrames.get(selectedPlayer) ?? [], eventTick,
+      round.startTick, round.endTick, tickRate);
+    const death = deaths.get(round.startTick)?.get(selectedPlayer);
+    mix = stepMix(event, selectedPlayer, listener, round, tickRate, death?.tick);
+    if (!mix) return false;
+  }
   const source=ctx.createBufferSource(),gain=ctx.createGain();
   source.buffer=buffer;
   gain.gain.value = kind === 'shot' ? 0.22 : 0.08;
   const pan = ctx.createStereoPanner();
   let attenuation = 1;
-  const listener = selectedPlayer === null ? null : latestFrameAt(framesByPlayer.get(selectedPlayer) || [], eventTick);
-  if (listener && eventTick-listener.tick <= tickRate/4 && listener.isAlive && x !== undefined && y !== undefined) {
+  const listener = kind === 'step' || selectedPlayer === null
+    ? null : latestFrameAt(framesByPlayer.get(selectedPlayer) ?? [], eventTick);
+  if (mix) {
+    pan.pan.value = mix.pan;
+    attenuation = mix.attenuation;
+  } else if (listener && eventTick-listener.tick <= tickRate/4 && listener.isAlive && x !== undefined && y !== undefined) {
     const dx = x - listener.x, dy = y - listener.y, distance = Math.hypot(dx, dy);
     const yaw = listener.yaw * Math.PI / 180;
     pan.pan.value = Math.max(-1, Math.min(1, (dx * Math.sin(yaw) - dy * Math.cos(yaw)) / Math.max(100, distance)));
@@ -535,7 +558,8 @@ function cue(event: AudioCue): boolean {
   gain.gain.value *= attenuation;
   source.connect(gain); gain.connect(pan); pan.connect(effectsOutput);
   activeSounds.add(source);
-  source.onended = () => { activeSounds.delete(source); source.disconnect(); gain.disconnect(); pan.disconnect(); };
+  if (kind === 'step') activeSteps.add(source);
+  source.onended = () => { activeSteps.delete(source); activeSounds.delete(source); source.disconnect(); gain.disconnect(); pan.disconnect(); };
   source.start(now);
   startedEffects++;
   return true;
@@ -545,7 +569,10 @@ function advanceAudio(tick: number) {
   if (tick < audioCursor || tick - audioCursor > tickRate * 0.5) {
     stopSounds(); audioCursor = tick; return;
   }
-  startCueBatch(audioCues, audioCursor, tick, cue);
+  const start = scene.hudAt(tick).round?.startTick;
+  if (start !== undefined && audioCursor < start) stopSteps();
+  startCueBatch(audioCues, audioCursor, tick, event =>
+    event.kind === 'step' && start !== undefined && event.tick < start ? false : cue(event));
   audioCursor = tick;
 }
 
@@ -616,6 +643,7 @@ for(const panel of [$('hud-ct-list'),$('hud-t-list')]){
 }
 function selectPlayer(id: bigint | null) {
   scene.profile.interrupt('игрок');
+  if (id !== selectedPlayer) stopSteps();
   selectedPlayer = id; updateBroadcastHud(true);syncVoice(true);
   playerSelect.value = id === null ? '' : id.toString();
   if (id !== null) setCamera($('pov').classList.contains('active') ? 'player' : 'follow'); else setCamera('free');

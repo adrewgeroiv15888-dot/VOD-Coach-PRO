@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EffectCache, resetSoundCursor, eventCues, playbackCues, firstCueAfter, startCueBatch, effectKey, replayEffects} from '../src/lib/replay/effects.ts';
+import {EffectCache, resetSoundCursor, eventCues, playbackCues, stepMix, firstCueAfter, startCueBatch, effectKey, replayEffects} from '../src/lib/replay/effects.ts';
 import {hudTimeline} from '../src/lib/replay/hud-clock.ts';
-import {indexFrames, latestFrameAt} from '../src/lib/replay/index.ts';
+import {indexFrames, radarFrameAt, latestFrameAt} from '../src/lib/replay/index.ts';
 import {clipAt} from '../src/lib/renderer/pov-time.ts';
 
 test('unavailable samples do not crowd out a recorded step or play on a later update',()=>{
@@ -337,4 +337,42 @@ test('extraction tags stay with the decoded WAV and never identify a shot or sur
   for(const key of ['usps','usp','step'])assert.doesNotMatch(cache.describe(key,false),/VPK|private/);
   await load({glock:wav()});
   assert.doesNotMatch(cache.describe('glock',false),/VPK/);
+});
+
+test('step stereo follows interpolated camera yaw across zero, not the preceding sample',()=>{
+  const round={startTick:80,endTick:160};
+  const pose={tick:100,team:2,steamId:1n,x:0,y:0,z:10,yaw:340,isAlive:true};
+  const frames=[pose,{...pose,tick:104,yaw:20,x:4}];
+  const event={kind:'step',player:2n,tick:103,x:903,y:0,z:10};
+  const atEvent=radarFrameAt(frames,event.tick,80,160,64);
+  const mix=stepMix(event,1n,atEvent,round,64);
+  assert.ok(stepMix(event,1n,pose,round,64).pan<0);
+  assert.ok(Math.abs(mix.pan-Math.sin(Math.PI/18))<1e-10);
+  assert.equal(mix.attenuation,.5);
+  assert.deepEqual(stepMix({...event,player:1n},1n,atEvent,round,64),{pan:0,attenuation:1});
+});
+
+test('step distance uses recorded height without assigning a floor, missing height keeps XY',()=>{
+  const frame={tick:10,team:3,steamId:1n,x:0,y:0,z:100,yaw:0,isAlive:true};
+  const [step]=eventCues({noises:[{tick:10,steamId:2n,noiseType:'footstep',x:0,y:300,z:500}],bombs:[],nades:[]});
+  const mix=e=>stepMix(e,1n,frame,{startTick:1,endTick:11},64);
+  assert.equal(step.z,500);
+  assert.deepEqual(mix(step),{pan:-1,attenuation:1/(1+500/900)});
+  assert.deepEqual(mix({...step,z:undefined}),{pan:-1,attenuation:1/(1+300/900)});
+  assert.deepEqual(mix({...step,y:0}),{pan:0,attenuation:1/(1+400/900)});
+});
+
+test('no full-volume fallback for missing, wrong, dead or prior-round step listeners',()=>{
+  const frame={tick:99,team:2,steamId:1n,x:0,y:0,z:0,yaw:0,isAlive:true};
+  const event={kind:'step',tick:100,player:2n,x:110,y:0,z:0};
+  const mix=(listener,death,startTick=90)=>stepMix(event,1n,listener,{startTick,endTick:110},64,death);
+  for(const change of [{steamId:2n},{team:0},{tick:101},{tick:89},{isAlive:false},{yaw:NaN}]){
+    assert.equal(mix({...frame,...change}),null);
+  }
+  assert.equal(mix(null),null);
+  assert.equal(mix(frame,100),null);
+  assert.equal(mix(frame,98),null);
+  assert.equal(mix({...frame,tick:83},undefined,80),null);
+  assert.ok(mix(frame,89));
+  assert.ok(mix(frame,101));
 });

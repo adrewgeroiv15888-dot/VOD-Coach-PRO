@@ -2,7 +2,7 @@ import type { PlayerFrame, ReplayData } from '$lib/types/replay/replay_pb';
 import type { hudTimeline } from './hud-clock';
 
 export type AudioCue = { player?: bigint; tick: number; kind: 'shot' | 'step' | 'reload' | 'bomb' | 'nade';
-  x: number; y: number; effect?: string };
+  x: number; y: number; z?: number; effect?: string };
 
 export function effectKey(name: string) {
   // demoinfocs displays item 16 as M4A4 and item 60 as M4A1.
@@ -22,7 +22,7 @@ export function eventCues(data: ReplayData): AudioCue[] {
     // Older "running" also includes PlayerSound with no indication of a footstep.
     const kind = n.noiseType === 'shooting' ? 'shot' : n.noiseType === 'footstep' ? 'step' :
       n.noiseType === 'weapon_reload' ? 'reload' : null;
-    if (kind) cues.push({tick: n.tick, player:n.steamId, kind, x: n.x, y: n.y});
+    if (kind) cues.push({tick: n.tick, player:n.steamId, kind, x: n.x, y: n.y, z: n.z});
   }
   for (const b of data.bombs) cues.push({tick: b.tick, kind: 'bomb', x: b.x, y: b.y});
   const flashes = new Map<string, ReplayData['nades'][number]>();
@@ -73,6 +73,27 @@ export function playbackCues(data: ReplayData, hudAt: ReturnType<typeof hudTimel
     const last = events && events[firstCueAfter(events,tick)-1];
     return !last || last.tick < frame.tick;
   });
+}
+
+// The selected player's interpolated pose is the listener in both player
+// views. The chase camera offset is visual only. Pan is horizontal, while
+// distance uses recorded player origins, without a floor or occlusion model.
+export function stepMix(event: AudioCue, id: bigint, listener: PlayerFrame | null,
+    round: {startTick:number; endTick:number}, rate:number, deathTick?:number) {
+  const {tick,x,y,z}=event;
+  if (event.kind!=='step' || !event.player || !id || !listener?.isAlive || listener.steamId!==id ||
+      (listener.team!==2 && listener.team!==3) || !Number.isFinite(rate) || rate<=0 ||
+      !Number.isSafeInteger(tick) || !Number.isSafeInteger(listener.tick) ||
+      tick<round.startTick || tick>round.endTick || listener.tick<round.startTick ||
+      listener.tick>tick || tick-listener.tick>rate/4 ||
+      (deathTick!==undefined && deathTick>=round.startTick && deathTick<=tick)) return null;
+  // Local steps belong to the listener even between sparse position samples.
+  if (event.player===id) return {pan:0, attenuation:1};
+  if (![x,y,listener.x,listener.y,listener.yaw].every(Number.isFinite)) return null;
+  const dx=x-listener.x, dy=y-listener.y, yaw=listener.yaw*Math.PI/180;
+  const dz=z!==undefined && Number.isFinite(z) && Number.isFinite(listener.z) ? z-listener.z : 0;
+  const side=(dx*Math.sin(yaw)-dy*Math.cos(yaw))/Math.max(100,Math.hypot(dx,dy));
+  return {pan:Math.max(-1,Math.min(1,side)), attenuation:1/(1+Math.hypot(dx,dy,dz)/900)};
 }
 
 export function firstCueAfter(cues: readonly {tick:number}[], tick: number): number {
