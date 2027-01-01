@@ -206,7 +206,25 @@ def events(report):
     return selection(report)[0]
 
 
-def summary(evidence, refs, checks=(), *, coverage, local=False, reason=""):
+def event_clocks(report, events):
+    """Display only. Never substitute a default rate or move a replay anchor."""
+    rounds, rate = _rounds(report), report.get("tick_rate")
+    result = []
+    for event in events:
+        n, tick = event.get("round"), event.get("tick")
+        rd = (rounds.get(n) if type(n) is int else None) or {}
+        live = rd.get("freeze_end_tick")
+        if (type(rate) in (int, float) and 1 <= rate <= 1024 and rd.get("time_known") is not False
+                and type(live) is int and type(tick) is int and rd["start_tick"] < live < rd["end_tick"]
+                and live <= tick <= rd["end_tick"]):
+            seconds = int((tick - live) / rate)
+            result.append(f"{seconds // 60:02}:{seconds % 60:02}")
+        else:
+            result.append(None)
+    return result
+
+
+def summary(evidence, refs, checks=(), *, coverage, local=False, reason="", clocks=None):
     lines = [
         "Локальная проверка по DEM. Без ответа AI."
         if local
@@ -221,6 +239,7 @@ def summary(evidence, refs, checks=(), *, coverage, local=False, reason=""):
     links = []
     for j, i in enumerate(refs[:3]):
         e = evidence[i]
+        clock = clocks[i] if clocks else None
         action = "Фраг" if e["action"] == "kill" else "Гибель"
         smoke = " · фраг через дым по DEM" if e["through_smoke"] is True else ""
         flash = " · стрелявший ослеплён по DEM" if e["flash"] is True else ""
@@ -236,7 +255,7 @@ def summary(evidence, refs, checks=(), *, coverage, local=False, reason=""):
             code = checks[j]
         lines.extend(
             [
-                f"Раунд {e['round']} · {action}{smoke}{flash}",
+                f"Раунд {e['round']} · {clock or 'время неизвестно'} · {action}{smoke}{flash}",
                 "Проверка · " + CHECKS[code],
             ]
         )
@@ -318,7 +337,7 @@ def fallback(report, reason, *, cards=None):
         refs.append(i)
         remaining.remove(i)
     return {
-        **summary(evidence, refs, coverage=coverage, local=True, reason=reason),
+        **summary(evidence, refs, coverage=coverage, local=True, reason=reason, clocks=event_clocks(report, evidence)),
         "facts": duel_review(report, cards=cards),
         "round_reviews": cards,
         "coverage": coverage,
@@ -474,7 +493,7 @@ def _weapon_drill(kills, clock):
                     "цель до открытия второй линии.")
     else:
         return ""
-    return f"Тик {event['tick']} · {clock(event['tick'])} · {weapon.upper()}. {exercise}"
+    return f"{clock(event['tick'])} · {weapon.upper()}. {exercise}"
 
 
 def round_reviews(report, *, checked=None):
@@ -562,8 +581,8 @@ def round_reviews(report, *, checked=None):
                 if prior:
                     previous_tick = max(p["tick"] for p in prior)
                     delay = (e["tick"] - previous_tick) / rate
-                    replies.append(f"Гибель союзника (тик {previous_tick}) → твой ответный фраг "
-                                   f"по тому же сопернику (тик {e['tick']}). Интервал {delay:.2f} с.")
+                    replies.append(f"Гибель союзника ({clock(previous_tick)}) → твой ответный фраг "
+                                   f"по тому же сопернику ({clock(e['tick'])}). Интервал {delay:.2f} с.")
         assists_in_round = sorted(assists.get(n, []))
         quick = awp = False
         if n in uncertain:

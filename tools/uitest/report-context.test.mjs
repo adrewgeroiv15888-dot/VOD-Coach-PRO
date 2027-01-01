@@ -1953,6 +1953,8 @@ test('private browser copy round trip, closed schema, corrupt bytes and late rea
   const {w,nav,click}=await coach(t),a=w.state().analysis;
   a.tick_rate=10;a.rounds[0].freeze_end_tick=20;
   a.local_coach={partial:false,duel_indices:[0],reviews:[]};
+  a.coach_method_references=[{source_title:'SyntheticCaptainYQ52L78'}];
+  a.shared_reference_cases=[{source:'SyntheticCaptainYQ52L78'}];
   a.players['1'].name='PRIVATE_NAME';a.source_path='PRIVATE_PATH';a.chat_events=['PRIVATE_CHAT'];
   a.players['76561198000000000']={name:'PRIVATE_ALIAS'};
   Object.assign(a.kills[0],{attacker_side:'CT',victim_side:'T',is_duel:true});
@@ -1968,7 +1970,7 @@ test('private browser copy round trip, closed schema, corrupt bytes and late rea
   nav('profile');click('[data-browser-copy]');
   const bytes=new Uint8Array(await (await saved.promise).arrayBuffer());
   const json=new TextDecoder().decode(bytes.slice(42));
-  assert.doesNotMatch(json,/PRIVATE|76561198000000000|steamid|match_id/i);
+  assert.doesNotMatch(json,/SyntheticCaptainYQ52L78|PRIVATE|76561198000000000|steamid|match_id/i);
   const src=name=>readFileSync(new URL('local-report/'+name,web),'utf8');
   const dom=new JSDOM(src('index.html'),{url:'http://localhost/local-report/',runScripts:'outside-only',pretendToBeVisual:true});
   const v=dom.window,get=id=>v.document.getElementById(id);
@@ -1978,6 +1980,7 @@ test('private browser copy round trip, closed schema, corrupt bytes and late rea
   v.eval(src('report.js')+'\nwindow.validateCopy=validate');
   const file=new File([bytes],'test.aqreport'),load=f=>get('file').onchange({target:{files:[f]}});
   await load(file);
+  assert.doesNotMatch(v.document.body.textContent,/SyntheticCaptainYQ52L78/);
   assert.equal(v.document.querySelectorAll('nav button:enabled').length,9);
   v.document.querySelectorAll('nav button')[3].click();
   assert.match(get('view').textContent,/00:04.*не подтверждает попадание/s);

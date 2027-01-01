@@ -28,7 +28,7 @@ class AICache:
 
     @staticmethod
     def make_key(kind: str, payload: dict) -> str:
-        encoded = json.dumps({"cache_revision": "ai-coach-cost-v1", "kind": kind, "payload": payload}, ensure_ascii=False,
+        encoded = json.dumps({"cache_revision": "ai-coach-report-only-v2", "kind": kind, "payload": payload}, ensure_ascii=False,
                              sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -68,6 +68,6 @@ def review_identity(analysis, provider, model, prepared=None, endpoint=None):
         "report": AICache.make_key("report", {k: analysis.get(k) for k in (
             "match_id", "steamid", "analysis_version", "role_used", "round_roles", "postplants",
             "personal_stats", "player_stats", "rounds", "kills", "decisions", "tactical_episodes",
-            "structured_review", "question", "coach_method_references", "warnings",
+            "structured_review", "question", "warnings",
         )}),
     }

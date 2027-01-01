@@ -117,7 +117,7 @@ def test_ollama_provider_uses_local_chat_api_without_api_key(monkeypatch):
 
 
 
-def test_explain_includes_shared_cases_as_reference_only(monkeypatch):
+def test_explain_excludes_catalogue_context(monkeypatch):
     captured = {}
 
     def fake_cloud(payload, api_key, model, timeout, provider="deepseek", ollama_url="http://127.0.0.1:11434"):
@@ -134,8 +134,8 @@ def test_explain_includes_shared_cases_as_reference_only(monkeypatch):
     }
     result = llm.explain(finding)
     assert result["text"] == "Разбор с историческим контекстом."
-    assert "shared_reference_cases" in captured["prompt"]
-    assert "не доказательство для текущего эпизода" in captured["prompt"]
+    assert "shared_reference_cases" not in captured["prompt"]
+    assert "не доказательство для текущего эпизода" not in captured["prompt"]
 
 
 def test_shared_knowledge_default_url_uses_existing_corpus_ref(tmp_path):

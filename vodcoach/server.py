@@ -408,34 +408,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         register_shared_knowledge_routes(app, shared_knowledge)
         register_captain(app, store, pro_knowledge, coach_library)
 
-    def attach_shared_examples(payload: dict, *, sync=True) -> dict:
-        enriched = dict(payload)
-        if not captain_owner:
-            return {**enriched, "shared_reference_cases": [], "coach_method_references": []}
-        cfg = settings.get()
-        if sync and cfg.get("shared_knowledge_auto_sync", False):
-            shared_knowledge.sync_if_due(cfg.get("shared_knowledge_url"))
-        map_name = enriched.get("map_name") or enriched.get("map")
-        context = {"map": map_name}
-        if enriched.get("teammates_alive") is not None and enriched.get("enemies_alive") is not None:
-            context["alive_diff"] = int(enriched["teammates_alive"]) - int(enriched["enemies_alive"])
-        found = shared_knowledge.search(context, 4)
-        enriched["shared_reference_cases"] = [
-            {"source": row["source"], "map": row["episode"].get("map"),
-             "alive": row["episode"].get("alive"), "kills": row["episode"].get("kills"),
-             "grenades": row["episode"].get("grenades"),
-             "evidence_note": "Исторический пример из общей базы; не доказательство для текущего эпизода."}
-            for row in found["matches"] if row["similarity"] > 0
-        ][:3]
-        enriched["coach_method_references"] = []
-        if not cfg.get("coach_context_enabled"):
-            return enriched
-        try:
-            enriched["coach_method_references"] = coach_library.context_for_analysis(enriched, limit=6)
-        except Exception:
-            log.exception("Coach library retrieval failed")
-            enriched["coach_method_references"] = []
-        return enriched
+    def report_only(payload):
+        # Never retrieve Captain material for Coach, including legacy opt-in profiles.
+        return {k: v for k, v in payload.items()
+                if k not in ("coach_method_references", "shared_reference_cases", "context_sources")}
 
     @app.exception_handler(asset_limits.AssetLimit)
     async def asset_limit_error(request, exc):
@@ -2178,7 +2154,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
     def explain(req: ExplainReq):
         try:
             cfg = settings.get()
-            payload = {"finding": attach_shared_examples(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload = {"finding": report_only(req.finding), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg, "finding"), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             payload["geometry_guidance"] = llm.GEOMETRY_GUIDANCE
             result, cached = ai_cache.get_or_compute("finding", payload, lambda: llm.explain(payload["finding"], url=payload["ollama_url"], model=payload["model"], api_key=_configured_ai_key(cfg), provider=payload["provider"]))
             result["cache_hit"] = cached
@@ -2203,7 +2179,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 facts = coach_evidence.duel_review(saved, f["round"], None if round_only else f["metrics"]["tick"])
                 if round_only:
                     return {"local": True, "cache_hit": False, "text": facts}
-            payload = {"finding": attach_shared_examples(f, sync=False), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
+            payload = {"finding": report_only(f), "provider": cfg.get("ai_provider", "deepseek"), "model": _configured_ai_model(cfg), "ollama_url": cfg.get("ollama_url", "http://127.0.0.1:11434")}
             payload["geometry_guidance"] = llm.GEOMETRY_GUIDANCE
             payload["prompt_revision"] = "moment-2"
 
@@ -2220,7 +2196,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 return {"local": True, "cache_hit": False, "text": facts + "\nAI недоступен или ответ не проверен. "
                         "Показан локальный разбор по событиям DEM."}
             result = {**result, "facts": facts, "cache_hit": cached}
-            result["context_sources"] = [ref["source_title"] for ref in payload["finding"]["coach_method_references"][:4]]
+            result["context_sources"] = []
             return result
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError):
             raise HTTPException(503, "AI недоступен. Проверь события в Replay.") from None
@@ -2259,7 +2235,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 raise HTTPException(422, "Проверь оружейные роли раундов")
             if structured and (coach_evidence.partial(source) or not coach_evidence.events(source)):
                 return coach_evidence.fallback(source, "Недостаточно телеметрии. Проверь исходный DEM.")
-            analysis_payload = attach_shared_examples(source, sync=False)
+            analysis_payload = report_only(source)
             provider = cfg.get("ai_provider", "deepseek")
             model = _configured_ai_model(cfg)
             url = cfg.get("ollama_url", "http://127.0.0.1:11434")

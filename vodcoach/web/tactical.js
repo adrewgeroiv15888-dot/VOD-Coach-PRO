@@ -49,7 +49,7 @@
   const captainAllowed = document.body.dataset.captain !== "off";
   if (!captainAllowed) {
     q('#nav [data-page="knowledge"]').remove();
-    q("[data-owner-only]").remove();
+    all("[data-owner-only]").forEach(node=>node.remove());
   }
   q(".hud-topbar").insertAdjacentHTML(
     "afterbegin",

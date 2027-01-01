@@ -13,14 +13,14 @@ from .analyzers.coaching import (
     tactical_principles_for_context,
     tactical_scenarios_for_death,
 )
-from .coach_evidence import CHECKS, selection, summary
+from .coach_evidence import CHECKS, event_clocks, selection, summary
 from .reasoning_policy import choose_effort
 
 GEOMETRY_GUIDANCE = (
     " through_smoke или thrusmoke=true — отметка DEM о фраге через дым. "
     "Форма, плотность и видимость в дыму неизвестны. Отсутствие облака в модели не опровергает событие. "
     "При неполной реконструкции не утверждай видимость или ошибку. Для факта укажи источник, "
-    "раунд, тик Replay и участника по имени или роли. Не путай тик снимка с тиком фрага."
+    "раунд и участника. В тексте не выводи номера тиков. Показывай только подтверждённое время от конца закупки (ММ:СС). Если его нет, оставь только раунд."
     " Луч между глазами игроков на снимке не описывает траекторию пули. "
     "Пересечение со статической поверхностью не доказывает невозможность попадания, "
     "а отсутствие пересечения не доказывает видимость. Не называй отсутствие размена ошибкой "
@@ -201,10 +201,6 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "de
         raise ValueError("В карточке анализа отсутствуют поля: " + ", ".join(missing))
 
     facts = {k: finding[k] for k in required}
-    if finding.get("shared_reference_cases"):
-        facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
-    if finding.get("coach_method_references"):
-        facts["coach_method_references"] = finding["coach_method_references"][:4]
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
     if finding.get("round") is not None:
         facts["round"] = finding["round"]
@@ -261,7 +257,6 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "de
         "намерения, гранаты, бомбу, экономику или коммуникацию, если этих данных нет. "
         "Расстояния по прямой не доказывают линию видимости или возможность размена. Статус размена — только "
         "результат после смерти, не оценка решения до неё. Отличай факты от гипотез и не называй гипотезу ошибкой. "
-        "Примеры из общей базы — только исторические ориентиры, не доказательство того, что текущая ситуация идентична. Не копируй решения без проверки контекста. "
         "Используй условные тактические принципы из контекста как идеи для проверки, а не как доказательство, "
         "что ситуация точно произошла. Для CT учитывай перераспределение контроля после пустой проверки зоны, "
         "ценность блокирующих дымов/молотовых при малом времени и сохранение маршрутов ротации. Для T в равных "
@@ -293,10 +288,6 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     if missing:
         raise ValueError("В карточке момента отсутствуют поля: " + ", ".join(missing))
     facts = {k: finding[k] for k in required}
-    if finding.get("shared_reference_cases"):
-        facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
-    if finding.get("coach_method_references"):
-        facts["coach_method_references"] = finding["coach_method_references"][:4]
     for key in ("round", "time_in_round", "side", "map_name", "position_context", "position_samples",
                 "grenade_events", "round_kills"):
         if finding.get(key) is not None:
@@ -308,10 +299,10 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
         "Не приписывай игроку намерения, которых нет в данных. Не утверждай, что он видел соперника или слышал "
         "информацию, если это не подтверждено. Позиционные снимки редкие: они показывают только отдельные точки, "
         "не точный маршрут между ними. Серия убийств сама по себе не доказывает оптимальность каждого решения и не означает, что каждое решение было идеальным. "
-        "Отделяй подтверждённые факты от вероятной тактической интерпретации. Исторические примеры из общей базы не являются фактами этого раунда. Если данных мало, укажи это. "
+        "Отделяй подтверждённые факты от вероятной тактической интерпретации. Если данных мало, укажи это. "
         "Структура: 1) Что точно произошло; 2) Какие решения могли создать преимущество и почему; "
         "3) Что можно повторить в похожей ситуации; 4) Какие детали нельзя подтвердить по демке. "
-        "Пиши по-русски кратко, предметно, без общих фраз и без SteamID. Исторические примеры общей базы — только ориентир, не доказательство для этого момента."
+        "Пиши по-русски кратко, предметно, без общих фраз и без SteamID."
     )
     prompt = "Разбери этот момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
     payload = {"model": model.strip(), "system": system + GEOMETRY_GUIDANCE, "prompt": prompt,
@@ -402,13 +393,15 @@ def prepare_demo(analysis: dict, model: str):
                 })
 
     replay_moments_by_round = {}
-    for moment in analysis.get("error_timeline") or []:
+    moments = analysis.get("error_timeline") or []
+    for moment, clock in zip(moments, event_clocks(analysis, moments)):
         if moment.get("round") is None or moment.get("tick") is None:
             continue
         compact_moment = {key: moment.get(key) for key in (
             "id", "source", "kind", "tick", "title", "summary", "level",
             "confidence", "severity", "is_error", "position", "replay",
         )}
+        compact_moment["round_clock"] = clock
         replay_moments_by_round.setdefault(int(moment["round"]), []).append(compact_moment)
 
     def compact_player(row):
@@ -612,8 +605,6 @@ def prepare_demo(analysis: dict, model: str):
         "unassigned_kill_events": [event for event in (analysis.get("kill_events") or [])
                                    if event.get("phase") == "unassigned"],
         "unassigned_event_rows": unassigned_event_rows,
-        "shared_reference_cases": analysis.get("shared_reference_cases") or [],
-        "coach_method_references": analysis.get("coach_method_references") or [],
         "limitations": [
             "Метрики null и *_known=false недоступны. ADR partial — неполная оценка. Не делай выводов по отсутствующим значениям.",
             "Это реконструкция по событиям и позиционным снимкам, не просмотр видео или аудио.",
@@ -640,13 +631,12 @@ def prepare_demo(analysis: dict, model: str):
         "В итоговом отчёте дай краткую матрицу этих направлений: что подтверждено, что смешанное, что нельзя оценить по демке. "
         "сохранение/потерю пространства, клатчи и повторяющиеся решения. "
         "Не делай вывод о контроле конкретной зоны карты без надёжной разметки координат. "
-        "Используй coach_method_references как методические источники капитана: цитируй только релевантные фрагменты, указывай название и таймкод, но проверяй применимость к фактам текущей демки. Не выдавай мнение из видео за факт матча и не копируй тактику без учёта стороны, экономики, состава и информации. "
         "Не объявляй решение ошибкой только по смерти или проигрышу раунда; оценивай доступную игроку информацию до контакта. " +
-        "Используй replay_linked_moments как точные адреса эпизодов: называй раунд и tick, учитывай координаты только если они переданы. " +
+        "Используй replay_linked_moments как точные адреса эпизодов: указывай раунд и только известное время round_clock, учитывай координаты только если они переданы. " +
         "is_error=false означает измеренный сигнал или нейтральный эпизод, а не доказанную ошибку; не повышай его статус без независимых фактов. "
         "Не выдумывай видимость, звук, коммуникацию, цель выхода, plant/defuse, урон гранат или экономику игрока. "
         "Если данные позволяют только гипотезу, так и маркируй её и объясни, какие данные отсутствуют. "
-        "Damage, flash/blind, bomb plant/defuse/drop, chat и raw game events разбирай по точному tick, участникам и последствиям; пустые датасеты не трактуй как ноль, если capability отсутствует. "
+        "Damage, flash/blind, bomb plant/defuse/drop, chat и raw game events сопоставляй по порядку событий, участникам и последствиям; пустые датасеты не трактуй как ноль, если capability отсутствует. "
         "Utility анализируй по типу, моменту, траектории, доступным позициям и дальнейшим событиям: какую линию/маршрут она могла закрыть, "
         "какое пространство могла дать, кого могла изолировать и что команда сделала после. Не называй гранату полезной или бесполезной только по урону. "
         "Сравнивай раунды между собой и выдели максимум 3 повторяющихся паттерна с точными номерами раундов. "
@@ -718,7 +708,6 @@ def prepare_demo(analysis: dict, model: str):
         "selected_player_utility": facts["selected_player_utility"],
         "selected_player_situations": facts["selected_player_situations"],
         "team_contribution_context": facts["team_contribution_context"],
-        "shared_reference_cases": bounded_rows(facts["shared_reference_cases"], 8),
         "round_coverage": [item.get("round") for item in compact_rounds],
         "rounds": compact_rounds,
         "event_counts": facts["event_counts"],
@@ -806,6 +795,7 @@ def prepare_demo(analysis: dict, model: str):
     if structured:
         meta["coverage"]["rounds_in_context"] = meta["coverage"].pop("rounds_reviewed")
         meta["coverage"].update(sample)
+        meta["_clocks"] = event_clocks(analysis, evidence)
         meta["disclaimer"] = "Выборка подтверждённых эпизодов. Охват контекста не означает просмотр каждого раунда."
     return payload, meta, evidence if structured else None
 
@@ -817,7 +807,9 @@ def run_demo(prepared, url, model, api_key, provider):
     if evidence is not None:
         _, checks, references = _review_parts(answer, len(evidence))
         # Model text is not a trusted source of names, numbers, or links.
-        return {**meta, "model": model, **summary(evidence, references, checks, coverage=meta["coverage"])}
+        public = {k: v for k, v in meta.items() if k != "_clocks"}
+        return {**public, "model": model, **summary(evidence, references, checks, coverage=meta["coverage"],
+                                                   clocks=meta.get("_clocks"))}
     return {**meta, "text": answer, "model": model, "references": references}
 
 

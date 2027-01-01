@@ -326,7 +326,8 @@ def test_full_review_offline_same_frame_victims_trade_and_sparse_rounds(tmp_path
         assert "+0:01" in card["reason"] and "AWP" in card["alternative"]
         assert "10 выходов с AWP" in card["drill"] and card["drill"] in result["facts"]
         assert "№ 2 и № 3 записаны в одном кадре" in card["reason"]
-        assert "Тик 890" in card["drill"]
+        assert "+0:04" in card["drill"] and "Тик" not in card["drill"]
+        assert card["events"][-1]["tick"] == 890
     data["rounds"][7].pop("freeze_end_tick")
     assert "время неизвестно" in coach_evidence.duel_review(data, 8)
     data["timeline"] = {"status": "partial"}
@@ -530,7 +531,9 @@ def test_reply_is_one_pair_even_when_another_frag_intervenes():
     ]
     card, = coach_evidence.round_reviews(data)
     note, = card["replies"]
-    assert "тик 30" in note and "тик 42" in note and "1.20 с" in note
+    assert note.count("время неизвестно") == 2 and "тик" not in note and "1.20 с" in note
+    data["rounds"][0]["freeze_end_tick"] = 20
+    assert "+0:01" in coach_evidence.duel_review(data) and "+0:02" in coach_evidence.duel_review(data)
     assert "по одному" not in note
     data["kills"][2]["victim"] = "6"
     assert not coach_evidence.round_reviews(data)[0]["replies"]
