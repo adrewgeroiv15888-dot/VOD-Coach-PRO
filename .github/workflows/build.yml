@@ -182,6 +182,7 @@ jobs:
           Copy-Item "dist\zequant.exe" $stage
           Copy-Item "installer\README_RU.txt" $stage
           Copy-Item "installer\Aqviro-Browser.cmd" $stage
+          Copy-Item "installer\Aqviro-Export.cmd" $stage
           New-Item "$stage\portable.txt" -ItemType File | Out-Null
           Compress-Archive -Path "stage\zequant" -DestinationPath "dist\zequant-windows-x64.zip"
       - name: Build installer (Inno Setup)
@@ -210,6 +211,9 @@ jobs:
       - name: Exercise packaged portable browser mode without Python on app PATH
         timeout-minutes: 5
         run: python tools/check_browser_launch.py dist/zequant-windows-x64.zip
+      - name: Export synthetic map with packaged EXE and reopen in local browser
+        timeout-minutes: 5
+        run: python tools/check_zqa.py dist/zequant-windows-x64.zip
       - name: Silent install
         env:
           PREVIOUS_SETUP: previous/dist/VODCoachPRO_Setup.exe
@@ -279,7 +283,7 @@ jobs:
           $b = [System.IO.File]::ReadAllBytes("dl\zequant.exe")[0..1]
           if ($b[0] -ne 77 -or $b[1] -ne 90) { throw "zequant.exe is not a Windows PE file" }
           Expand-Archive dl\zequant-windows-x64.zip -DestinationPath zipcheck
-          foreach ($n in "zequant.exe","portable.txt","Aqviro-Browser.cmd") { if (-not (Test-Path "zipcheck\zequant\$n")) { throw "ZIP lacks $n" } }
+          foreach ($n in "zequant.exe","portable.txt","Aqviro-Browser.cmd","Aqviro-Export.cmd") { if (-not (Test-Path "zipcheck\zequant\$n")) { throw "ZIP lacks $n" } }
           "ARTIFACT OK"
   publish-release:
     needs: [windows, verify-artifact]

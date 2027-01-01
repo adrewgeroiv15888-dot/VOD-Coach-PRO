@@ -125,12 +125,19 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("gui")
     sub.add_parser("browser", help="Открыть локальное приложение в системном браузере")
+    z = sub.add_parser("export-zqa", help="Сохранить подготовленную карту для личного просмотра")
+    for flag in ("--map", "--map-key", "--agent-key", "--out"):
+        z.add_argument(flag)
+    z.add_argument("--personal-use", action="store_true")
     a = sub.add_parser("players"); a.add_argument("demo")
     a = sub.add_parser("analyze"); a.add_argument("demo"); a.add_argument("--steamid", required=True)
     a.add_argument("--role", default="auto", choices=["auto", "rifler", "awper"]); a.add_argument("--team", action="store_true")
     a.add_argument("--json", action="store_true")
     a = sub.add_parser("plan"); a.add_argument("--steamid", required=True)
     args = ap.parse_args(argv)
+    if args.cmd == "export-zqa":
+        from . import zqa
+        return zqa.main(args)
     if args.cmd == "browser":
         if os.environ.get("VODCOACH_REQUIRE_WEBVIEW") == "1":
             ap.error("В этом режиме требуется встроенное окно")

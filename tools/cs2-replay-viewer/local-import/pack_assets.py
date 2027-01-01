@@ -101,7 +101,19 @@ def choose(paths, key):
     return paths[0] if paths else None
 
 
-def resolve(data, name, map_key=None, agent_key=None):
+def agent_candidates(data, agent_key=None):
+    markers = tuple(tag + ".current" for tag in ("ct", "t", *POV_MODELS))
+    folders = candidates(data / "3d_agents", KEY)
+    for folder in folders:
+        plain(folder, True)
+    primaries = [d for d in folders if any((d / f).exists() for f in markers)]
+    agents = primaries
+    if agent_key or not primaries:
+        agents = [d for d in folders if d in primaries or (d / "ct.glb").exists() or (d / "t.glb").exists()]
+    return agents
+
+
+def resolve(data, name, map_key=None, agent_key=None, *, strict_markers=False):
     plain(data, True)
     require(re.fullmatch("de_[a-z0-9_]{2,40}", name))
     maps = []
@@ -119,12 +131,7 @@ def resolve(data, name, map_key=None, agent_key=None):
     files = {"map": root / "maps" / (name + ".gltf")}
     # Desktop can publish POV independently of either side. Prefer marker
     # directories over their GLB leaves, even when only a weapon is ready.
-    markers = tuple(tag + ".current" for tag in ("ct", "t", *POV_MODELS))
-    folders = candidates(data / "3d_agents", KEY)
-    primaries = [d for d in folders if any((d / f).exists() for f in markers)]
-    agents = primaries
-    if agent_key or not primaries:
-        agents = [d for d in folders if d in primaries or (d / "ct.glb").exists() or (d / "t.glb").exists()]
+    agents = agent_candidates(data, agent_key)
     cache = choose(agents, agent_key)
     if agent_key and not cache:
         raise ValueError("Не найден выбранный кэш агентов")
@@ -137,6 +144,8 @@ def resolve(data, name, map_key=None, agent_key=None):
                 require(re.fullmatch(KEY, k))
                 directory = cache.parent / k
             model = directory / (side + ".glb")
+            if strict_markers and marker.exists():
+                require(model.exists())
             if model.exists():
                 files[side] = model
         for gun in POV_MODELS:
@@ -151,6 +160,7 @@ def resolve(data, name, map_key=None, agent_key=None):
             if all(p.exists() for p in parts.values()):
                 files.update(parts)
             else:
+                require(not strict_markers or not marker.exists())
                 print(gun, "нет комплекта POV")
     return files
 
@@ -468,8 +478,8 @@ def build(path, limit, role, compact_budget=None):
     yield binary
 
 
-def export(data, name, output, map_key=None, agent_key=None, compact=False):
-    files = resolve(data, name, map_key, agent_key)
+def export(data, name, output, map_key=None, agent_key=None, compact=False, *, strict_markers=False):
+    files = resolve(data, name, map_key, agent_key, strict_markers=strict_markers)
     plain(output.parent, True)
     require(output.suffix == ".zqa" and not output.exists() and not output.is_relative_to(data))
     models = sum(k != "map" and not k.endswith("_idle") for k in files)
@@ -497,6 +507,18 @@ def export(data, name, output, map_key=None, agent_key=None, compact=False):
             f.write(header.ljust(4096))
             f.flush()
             os.fsync(f.fileno())
+            # Verify the actual temporary file before publishing the no-clobber link.
+            f.seek(0)
+            require(f.read(4096) == header.ljust(4096))
+            for _, size, expected in parts:
+                check = hashlib.sha256()
+                while size:
+                    block = f.read(min(size, MIB))
+                    require(block)
+                    check.update(block)
+                    size -= len(block)
+                require(check.hexdigest() == expected)
+            require(not f.read(1))
         os.link(path, output)
     finally:
         path.unlink(missing_ok=True)

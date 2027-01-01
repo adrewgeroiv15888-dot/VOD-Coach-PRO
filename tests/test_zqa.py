@@ -1,0 +1,76 @@
+import io
+import sys
+
+import pytest
+
+from tools.check_zqa import KEY, MAP, fixture
+from vodcoach import zqa
+from vodcoach.__main__ import main
+
+
+def test_interactive_revision_and_consent(tmp_path, monkeypatch):
+    home = tmp_path / "profile"
+    monkeypatch.setenv("VODCOACH_HOME", str(home))
+    data = home / "data"
+    old = fixture(data)
+    (old / "pixel.png").write_bytes(b"bad")
+    fixture(data, KEY + "-r1")
+    out = tmp_path / "My map.zqa"
+
+    def choose(number, confirm):
+        monkeypatch.setattr(
+            sys, "stdin", io.StringIO(f'{number}\n"{out}"\n{confirm}\n')
+        )
+        return main(["export-zqa"])
+
+    assert choose("", "") == 2
+    assert choose("2", "0") == 2
+    assert choose("1", "1") == 1
+    assert (
+        main(["export-zqa", "--map", MAP, "--map-key", KEY + "-r1", "--out", str(out)])
+        == 2
+    )
+    assert not out.exists()
+    assert choose("2", "1") == 0
+    saved = out.read_bytes()
+    assert choose("2", "1") == 1 and out.read_bytes() == saved
+
+
+def test_unfinished_cache_and_destination(tmp_path):
+    data = tmp_path / "profile" / "data"
+    scene = fixture(data)
+    out = tmp_path / "map.zqa"
+    for dest in (
+        data.parent / "test.zqa",
+        tmp_path / ".." / "test.zqa",
+        tmp_path / "wrong.txt",
+    ):
+        with pytest.raises(ValueError):
+            zqa.save(data, MAP, KEY, None, dest)
+    folder = data / "3d_agents" / KEY
+    folder.mkdir(parents=True)
+    (folder / "ct.current").write_bytes(KEY.encode())
+    with pytest.raises(ValueError):
+        zqa.save(data, MAP, KEY, KEY, out)
+    (scene / "triangle.bin").unlink()
+    assert not list(zqa.revisions(data))
+    with pytest.raises(OSError):
+        zqa.save(data, MAP, KEY, None, out)
+    assert not out.exists()
+
+
+def test_verify_before_publication(tmp_path, monkeypatch):
+    data = tmp_path / "profile" / "data"
+    fixture(data)
+    out = tmp_path / "test.zqa"
+    sync = zqa.pack.os.fsync
+
+    def corrupt(fd):
+        sync(fd)
+        zqa.pack.os.lseek(fd, 4097, 0)
+        zqa.pack.os.write(fd, b"!")
+
+    monkeypatch.setattr(zqa.pack.os, "fsync", corrupt)
+    with pytest.raises(ValueError):
+        zqa.save(data, MAP, KEY, None, out)
+    assert list(tmp_path.iterdir()) == [data.parent]

@@ -109,7 +109,7 @@ function plan(){
   if(!model?.pose)return 'Нет данных камеры для загрузки карты.';
   const tags=['AWP','Desert Eagle'].filter((_,i)=>model.gear?.has(i+1));
   return model.map+' · карта, CT и T'+(tags.length?' · руки для '+tags.join(', '):'')+
-    (model.gear?'':' · ZQ2 без данных об оружии')+'. Выберите один файл .zqa из pack_assets.py.';
+    (model.gear?'':' · ZQ2 без данных об оружии')+'. Выберите свой файл .zqa из Aqviro (Aqviro-Export.cmd или «Aqviro - Export ZQA» в меню «Пуск»).';
 }
 el('removePack').onclick=()=>{detach();assetState.textContent=plan();draw()};
 el('pack').onchange=async e=>{
