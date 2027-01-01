@@ -2,6 +2,7 @@
 # Build on Windows: pyinstaller vodcoach.spec --noconfirm
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 import sys
+import subprocess
 from pathlib import Path
 
 datas, binaries, hidden = [("vodcoach/web", "vodcoach/web")], [], []
@@ -20,6 +21,12 @@ if not parser_exe.is_file():
 if not (extractor_dir / "Source2Viewer-CLI.exe").is_file():
     raise RuntimeError("The Source 2 map extractor has not been provisioned")
 binaries.append((str(parser_exe), "tools/cs2-replay-viewer"))
+# Build the read-only desktop entry point beside the bundled VRF. No extra installation.
+probe = Path(workpath).resolve() / "aq-map-probe.exe"
+probe.parent.mkdir(parents=True, exist_ok=True)
+subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -X main.desktopOnly=yes",
+                "-o", str(probe), "."], cwd=root / "tools" / "collector", check=True)
+binaries.append((str(probe), "tools/source2viewer"))
 for runtime_file in extractor_dir.iterdir():
     if runtime_file.is_file() and runtime_file.suffix.lower() in (".exe", ".dll"):
         binaries.append((str(runtime_file), "tools/source2viewer"))

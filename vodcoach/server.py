@@ -40,6 +40,7 @@ from . import (
     asset_limits,
     coach_evidence,
     llm,
+    map_diagnostics,
     map_instances,
     replay_cache,
     voice_cache,
@@ -1037,6 +1038,38 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             raise HTTPException(400, "Не найдены game/csgo/gameinfo.gi и исполняемый файл CS2.")
         settings.update({"cs2_game_path": info["root"]})
         return {"saved": True, **info}
+
+    map_probe_gate = threading.Lock()
+
+    def _run_map_probe(*args, **kwargs):
+        # Serialize with normal VRF exports, releasing the gate between maps.
+        if not source2viewer_lock.acquire(blocking=False):
+            raise HTTPException(409, "Идёт подготовка 3D. Повторите после её завершения.")
+        try:
+            return _run_external_process(*args, **kwargs)
+        finally:
+            source2viewer_lock.release()
+
+    @app.post("/api/cs2/map-evidence")
+    def map_evidence(request: LocalRequest):
+        if (request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+                or request.headers.get("X-Aqviro-Local") != "map-evidence"):
+            raise HTTPException(403, "Откройте настройки приложения.")
+        if not map_probe_gate.acquire(blocking=False):
+            raise HTTPException(409, "Проверка карт уже выполняется.")
+        try:
+            saved = settings.get().get("cs2_game_path", "")
+            root = Path(saved)
+            if (not root.is_absolute() or root.anchor.startswith(("//", "\\\\"))
+                    or not _inspect_cs2_root(root)["valid"]):
+                raise HTTPException(400, "Сначала сохраните папку установленной CS2.")
+            result = map_diagnostics.collect(root, dirs["data"], source2viewer_executable(),
+                                             _run_map_probe, external_process_shutdown_event)
+            return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
+        except (OSError, ValueError, RuntimeError):
+            raise HTTPException(503, "Не удалось проверить папку карт или встроенные инструменты.") from None
+        finally:
+            map_probe_gate.release()
 
     def _export_cache_key(asset: Path) -> str:
         try:

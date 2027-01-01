@@ -217,6 +217,12 @@ func run(in *bufio.Scanner, base string) error {
 	return nil
 }
 func main() {
+	if desktopOnly == "yes" {
+		if desktopCommand(os.Args[1:]) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--world-data" {
 		if err := worldCommand(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

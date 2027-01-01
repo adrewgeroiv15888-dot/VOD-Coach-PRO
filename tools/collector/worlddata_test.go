@@ -153,3 +153,35 @@ func TestWorldCommand(t *testing.T) {
 		t.Fatal("staging residue")
 	}
 }
+
+func TestDesktopScan(t *testing.T) {
+	dir := t.TempDir()
+	src, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	for _, level := range []string{"de_mirage", "de_private"} {
+		name := level + ".vpk"
+		b := mapVPK(testLevel(level))
+		if err := src.WriteFile(name, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := scanDesktop(src, name, func([]byte) ([]byte, error) { return []byte("m_worldLightingInfo =\nm_private = secret\n"), nil })
+		if err != nil || s.Revision != fmt.Sprintf("%x", sha256.Sum256(b)) || s.PhysBlocks < 1 || s.NodeData != 1 || s.EntityData != 1 || s.Fields["m_worldLightingInfo"] != 1 || s.WorldStatus != "observed_lines" {
+			t.Fatal(s, err)
+		}
+		data, _ := json.Marshal(s)
+		if bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("secret")) {
+			t.Fatal("leak")
+		}
+		s, err = scanDesktop(src, name, func([]byte) ([]byte, error) { return []byte("secret"), nil })
+		if err != nil || s.WorldStatus != "unrecognized_output" || s.Fields != nil {
+			t.Fatal(s, err)
+		}
+		s, err = scanDesktop(src, name, func([]byte) ([]byte, error) { return nil, invalid })
+		if err != nil || s.WorldStatus != "tool_failed" || s.Headers == 0 {
+			t.Fatal(s, err)
+		}
+	}
+}
