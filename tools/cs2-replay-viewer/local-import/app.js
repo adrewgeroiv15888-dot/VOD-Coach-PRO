@@ -29,6 +29,25 @@ const errors={archive:'Не удалось проверить ZQ2. Файл по
   timeout:'Разбор остановлен через 10 минут.',cancel:'Разбор отменён.'};
 const space=el('space'),mode=el('mode'),who=el('who'),speed=el('speed'),orbit=el('orbit');
 let scene,archive;
+const viewer=el('viewer'),expand=el('expandReplay');
+// Leave the same canvases, controls and clock mounted. Only the viewer
+// remains reachable by Tab while it covers the surrounding report.
+function watch(active){
+  viewer.classList.toggle('watch',active);
+  for(const node of document.querySelectorAll('header,footer,main > :not(#report),#report > :not(#viewer)')){
+    node.inert=active;
+  }
+  expand.setAttribute('aria-pressed',String(active));
+  expand.textContent=active?'К статистике · Esc':'Развернуть повтор';
+  expand.focus({preventScroll:true});
+  if(!active)expand.scrollIntoView({block:'nearest'});
+}
+expand.onclick=()=>watch(!viewer.classList.contains('watch'));
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.defaultPrevented&&viewer.classList.contains('watch')){
+    e.preventDefault();watch(false);
+  }
+});
 const timeline=mountTimeline(el,seek);
 const scheme=mountScheme(flat,el,who,draw);
 el('save').onclick=()=>{
@@ -50,7 +69,7 @@ function finish(task,message,success=false){
   task.worker.terminate();clearTimeout(task.timer);job=null;
   start.disabled=!file.files.length;
   if(document.activeElement===stop)(start.disabled?file:start).focus();
-  stop.disabled=true;progress.hidden=true;
+  expand.disabled=false;stop.disabled=true;progress.hidden=true;
   if(success)statusLine.textContent=message;
   else importStatus(message);
 }
@@ -70,7 +89,7 @@ start.onclick=()=>{
   try{worker=new Worker('./worker.js')}catch{importStatus(errors.runtime);return}
   const task=job={worker};
   task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
-  stop.disabled=false;
+  expand.disabled=true;stop.disabled=false;
   if(document.activeElement===start)stop.focus();
   start.disabled=true;progress.hidden=false;progress.value=0;
   importStatus(isCopy()?'Проверка ZQ2…':'Запуск локального парсера…');
@@ -144,6 +163,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();scheme.reset();model=next;radar.bind(model);rate=meta.Rate;assetState.textContent=plan();
+  el('watchMap').textContent=model.map;
   const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,by:e.By,victim:e.Victim}))??[];
   const deathIndex=indexDeaths(next.rounds,meta.Players,deaths);
   next.hud=roundHud(next.rounds,meta.Players,{...hud,kills:deaths},meta.Rate);
@@ -235,5 +255,12 @@ mode.onclick=()=>{
 };
 camera.onchange=orbit.oninput=draw;
 who.onchange=()=>{updateOverview?.();draw()};
+// The stage also resizes on pause when opening details or the event list.
+new ResizeObserver(()=>{
+  const canvas=space.hidden?flat:space;
+  const scale=space.hidden?window.devicePixelRatio||1:1;
+  if(current&&canvas.clientWidth&&canvas.clientHeight&&
+    (canvas.width!==Math.round(canvas.clientWidth*scale)||canvas.height!==Math.round(canvas.clientHeight*scale)))draw();
+}).observe(el('stage'));
 window.onresize=draw;
 window.onpagehide=()=>{pause();stop.onclick()};

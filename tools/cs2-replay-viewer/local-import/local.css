@@ -26,7 +26,7 @@ button:disabled{opacity:.5}
   background:#302018;color:#ffd8c2;text-align:left;overflow-wrap:anywhere;font:600 13px/1.45 system-ui}
 #deathJump:hover,#deathJump:focus-visible{background:#502c1b;color:white}
 #roundHud{text-align:center;font-variant-numeric:tabular-nums;margin-bottom:6px}
-#centerView:has(#space[hidden]) #roundHud{
+#roundHud{
   display:grid;grid-template-columns:max(58px,12%) minmax(0,1fr) max(58px,12%);align-items:center;
   padding:6px 8px;border-radius:10px;background:#11151a;line-height:1.35;
 }
@@ -34,7 +34,7 @@ button:disabled{opacity:.5}
 #roundHud b{font-size:24px}
 #time{display:block;font-weight:650;color:#edf2fa;overflow-wrap:anywhere}
 #scoreWarning{grid-column:1/-1;color:#ffbf81}
-#centerView:has(#space:not([hidden])) #roundHud :is(.ct,.t,small){display:none}
+
 header{padding:8px 2vw;border-bottom:1px solid #283241}
 .brand{width:126px;height:auto}
 header strong,.overview>div:first-child>small:first-child{font-size:11px;letter-spacing:.14em;color:#ffaa55;font-weight:750}
@@ -177,10 +177,12 @@ main{padding:0 2vw}
 #trainingList button.priority[aria-pressed=true]{background:#ff782e;color:#11151a}
 
 /* Keep names and keyboard focus outside the map and its kill feed. */
-#replayView:has(#space[hidden]){
+#replayView{
   display:grid;grid-template-columns:clamp(116px,10vw,176px) minmax(0,1fr) clamp(116px,10vw,176px);gap:6px;
 }
-#replayView:has(#space:not([hidden])) .roster{display:none}
+/* Preserve the full inline 3D width. Its two team lists sit below the scene. */
+#viewer:not(.watch) #replayView:has(#space:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
+#viewer:not(.watch) #centerView:has(#space:not([hidden])){grid-column:1/-1;grid-row:1}
 #stage{min-width:0}
 .roster{min-width:0;align-self:start;background:#11151a;border-radius:10px;padding:5px;font-size:12px}
 .roster>b{display:block;padding:3px 6px;letter-spacing:.06em}
@@ -197,7 +199,7 @@ main{padding:0 2vw}
 #unknownRoster{grid-column:1/-1}
 #unknownRoster>div{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));max-height:112px}
 @media(max-width:660px){
-  #replayView:has(#space[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  #replayView{grid-template-columns:repeat(2,minmax(0,1fr))}
   #centerView{grid-column:1/-1;grid-row:1}
 }
 #schemeTools{display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;margin:6px 0}
@@ -252,3 +254,45 @@ main{padding:0 2vw}
 #coachPanel p{margin:6px 0}
 #coachPanel button{background:#273240;color:#cbe3ff;padding:6px;margin:3px 5px 0 0;font-size:12px}
 #coachPanel button:hover{background:#39485c}
+
+#viewBar{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+#viewBar #resource,#viewBar #controls{margin:0}
+#viewBar #resource[open]{flex-basis:100%;min-width:0;overflow-wrap:anywhere}
+#expandReplay{background:#382319;color:#ffb36b;border:1px solid #904925;padding:7px 14px}
+#expandReplay:hover{background:#502c1b}
+#viewer :focus-visible{outline:2px solid #ffb36b;outline-offset:2px}
+main:has(.watch){overflow:hidden}
+#viewer.watch{
+  position:fixed;inset:0;z-index:10;overflow:auto;overscroll-behavior:contain;
+  display:flex;flex-direction:column;padding:10px 1vw;background:#0b0d10;
+}
+.watch #viewBar{font-size:14px}
+#watchMap{display:none}
+.watch #watchMap{display:block;max-width:18vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-weight:700;letter-spacing:.04em;color:#edf2fa;padding:0 10px}
+.watch #viewBar #controls{margin-left:auto;gap:8px}
+.watch #controls :is(select,button){padding:7px 12px}
+.watch #timeline{margin:0 0 8px}
+.watch #replayView{flex:1 0 auto}
+.watch #centerView{display:flex;flex-direction:column}
+.watch #stage{flex:1 0 280px;background:#11151a;border-radius:12px}
+.watch #stage:not(.radar) canvas:first-child,.watch #space{
+  position:absolute;inset:0;width:100%;height:100%;
+}
+.watch #roundHud{background:#171c23}
+.watch #roundHud .ct{border-right:1px solid #384b60}
+.watch #roundHud .t{border-left:1px solid #594032}
+.watch .roster{font-size:14px;padding:7px}
+.watch .roster button{padding:9px}
+.watch .roster small{font-size:12px}
+.watch #notice,.watch #schemeHelp{text-align:center}
+@media(min-width:1100px){
+  .watch #timeline{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;column-gap:16px}
+  .watch #timeline>.timeRow{display:contents}
+  .watch #timeline>.timeRow label,.watch #freezeLabel{grid-column:1;grid-row:1;align-self:center}
+  .watch #freezeLabel{grid-column:2}
+  .watch #markKey{grid-column:3;grid-row:1}
+  .watch #allMarks{grid-column:4;grid-row:1}
+  .watch #timeline>:is(#timeMarks,#timeBand,#seek,#timeGuides,#markPanel){grid-column:1/-1}
+  .watch #replayView{grid-template-columns:14vw minmax(0,1fr) 14vw;gap:10px}
+}

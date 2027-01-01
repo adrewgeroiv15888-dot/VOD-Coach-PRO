@@ -192,6 +192,10 @@ def browser(out, root):
             page.locator("#assetState").filter(
                 has_text="текстура и UV у 1 из 1"
             ).wait_for()
+            page.click("#resource summary")
+            page.select_option("#speed", "2")
+            page.select_option("#camera", "pov")
+            toggle = page.locator("#expandReplay")
             for hidden in [False, True]:
                 page.click("#mode")
                 assert page.is_hidden("#space") == hidden and state() == [
@@ -199,6 +203,42 @@ def browser(out, root):
                     "2",
                     "205",
                 ]
+                if not hidden:
+                    # Look at the front face of the test triangle.
+                    page.locator("#orbit").press("End")
+                canvas = page.locator("#stage canvas:visible").last
+                original = canvas.element_handle()
+                before = canvas.bounding_box()
+                toggle.press("Enter")
+                page.wait_for_function(
+                    """c => c.isConnected && c.offsetWidth > 0 &&
+                      c.width === Math.round(c.clientWidth * (c.id === 'space' ? 1 : devicePixelRatio))""",
+                    arg=original,
+                )
+                after = canvas.bounding_box()
+                assert after["width"] * after["height"] > (
+                    before["width"] * before["height"]
+                )
+                assert after["y"] + after["height"] <= height
+                assert page.evaluate("""() => {
+                    const viewer = document.getElementById('viewer');
+                    return viewer.scrollWidth <= viewer.clientWidth &&
+                      ['ctScore','tScore','beforeRound','time','ctRoster','tRoster']
+                        .every(id => document.getElementById(id).offsetWidth > 0);
+                }""")
+                assert state() == ["1", "2", "205"]
+                page.click("#allMarks")
+                page.keyboard.press("Escape")
+                assert page.is_hidden("#markPanel")
+                assert toggle.get_attribute("aria-pressed") == "true"
+                page.keyboard.press("Escape")
+                assert toggle.get_attribute("aria-pressed") == "false"
+                assert toggle.evaluate("el => el === document.activeElement")
+                assert page.input_value("#speed") == "2"
+                assert page.input_value("#camera") == "pov"
+                assert page.input_value("#orbit") == "180"
+                assert page.is_hidden("#space") == hidden
+                assert state() == ["1", "2", "205"]
             assert not errors, errors
             print(width, "bad SHA refused, map loaded, 2D/3D/2D OK")
             page.close()

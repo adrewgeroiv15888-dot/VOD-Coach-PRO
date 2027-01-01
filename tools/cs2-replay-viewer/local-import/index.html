@@ -114,7 +114,10 @@
 <p>KAST — доля сыгранных раундов с убийством, ассистом, выживанием или разменом. Размен получают все жертвы из одной команды, за которых союзник ответил в течение 5,25 с. Каждый раунд учитывается один раз. Прочерк означает, что данных недостаточно. Данные FACEIT не загружались.</p></details>
 <button id="save" hidden>Сохранить v2 на устройство</button>
 <small id="archive"></small></div>
-<div><details id="resource"><summary>Локальные ресурсы 3D</summary>
+<div id="viewer" role="region" aria-label="Повтор">
+<div id="viewBar"><button type="button" id="expandReplay" aria-pressed="false">Развернуть повтор</button>
+<bdi id="watchMap"></bdi>
+<details id="resource"><summary>Локальные ресурсы 3D</summary>
 <label>Мой пакет из кэша CS2 <input id="pack" type="file" accept=".zqa"></label>
 <button id="removePack" hidden>Отключить</button>
 <p id="assetState" role="status"></p>
@@ -123,7 +126,7 @@
 <select id="who" aria-label="Игрок"></select>
 <select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
 <select id="camera" hidden aria-label="Камера"><option value="follow">Сзади</option><option value="pov">POV</option></select>
-<button id="mode">3D</button></div>
+<button id="mode">3D</button></div></div>
 <div id="timeline" role="group" aria-label="Шкала времени фрагмента">
 <div class="timeRow"><label for="seek">Время фрагмента <b id="fragmentTime"></b> / <b id="fragmentDuration"></b></label>
 <small id="freezeLabel"></small>
