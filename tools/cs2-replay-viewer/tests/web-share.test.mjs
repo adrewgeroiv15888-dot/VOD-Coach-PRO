@@ -162,6 +162,67 @@ test('web entry is explicit, clears fragment and advances a single playback cloc
   events.pagehide();assert.equal(disposed,1);
 });
 
+import {indexFrames,frameAt} from '../src/lib/replay/index.ts';
+import {hudTimeline} from '../src/lib/replay/hud-clock.ts';
+
+test('pinned guest sizes the first XY and 3D frames after revealing the controls',async()=>{
+  const script=readFileSync(new URL('../frontend/share/review.ts',import.meta.url),'utf8');
+  const entry=stripTypeScriptTypes(script.slice(script.indexOf('const token=')));
+  const fixture=fromBinary(ReplayDataSchema,body);
+  fixture.rounds[0].freezetimeEndTick=fixture.frames[0].tick;
+  fixture.frames[0].isAlive=true;
+  const bytes=toBinary(ReplayDataSchema,fixture);
+  for(const flat of [true,false]){
+    const elements={},reads=[],rendering=[];
+    const el=id=>elements[id]??={value:'1',childNodes:[],remove(){},replaceWith(){},
+      replaceChildren(first){this.value=first.value}};
+    el('controls').hidden=true;
+    const height=()=>el('controls').hidden?668:615;
+    const labels=[];
+    const ctx={clearRect(){},beginPath(){},arc(){},fill(){},stroke(){},fillText:id=>labels.push(id)};
+    Object.assign(el('flat'),{clientWidth:1170,getContext:()=>ctx});
+    Object.defineProperty(el('flat'),'clientHeight',{get:height});
+    el('scene').parentElement={classList:{remove(){}}};
+    const loaded=Promise.withResolvers(),started=Promise.withResolvers();
+    let tick,player;
+    class Scene {
+      setReplay(){} setPlayerEquipmentSettings(){} setPlayerSelectHandler(){}
+      setRendering(active){rendering.push([active,height(),tick,player])}
+      async loadMap(){started.resolve();await loaded.promise}
+      setTick(t){tick=t}
+      setCamera(mode,id){player=id}
+      hudAt(){return {clock:{label:'play',time:'+00:00'}}}
+    }
+    const doc={getElementById:el,hidden:false,body:{dataset:{}}};
+    runInNewContext(entry,{
+      pin:{},mountLattice(){},getComputedStyle:()=>({getPropertyValue:()=>'2'}),
+      window:{WebGL2RenderingContext:true,addEventListener(){}},document:doc,
+      location:{hash:'#'+token},history:{replaceState(){}},Option:class{constructor(_,v){this.value=v}},
+      validate,fromBinary,ReplayDataSchema,checkScene(){},ReplayScene:Scene,ReplayClock,
+      indexFrames,frameAt,hudTimeline,AbortController,AbortSignal,URL,Blob,cancelAnimationFrame(){},
+      receive:async(key,kind)=>{assert.equal(key,token);reads.push(kind);return bytes}
+    });
+    assert.equal(doc.body.dataset.boot,'ready');
+    assert.equal(el('controls').hidden,true);
+    const opening=el(flat?'open-flat':'open').onclick();
+    if(!flat){
+      await started.promise;
+      assert.equal(el('controls').hidden,true);
+      assert.deepEqual(rendering,[[false,668,undefined,undefined]]);
+      loaded.resolve();
+    }
+    await opening;
+    assert.equal(el('controls').hidden,false);
+    assert.equal(el('gate').hidden,true);
+    assert.deepEqual(reads,flat?['replay']:['replay','scene']);
+    assert.equal(el('tick').value,'100');
+    if(flat){
+      assert.equal(el('flat').height,615);
+      assert.deepEqual(labels,['1']);
+    }else assert.deepEqual(rendering.at(-1),[true,615,100,1n]);
+  }
+});
+
 async function accountFixture(t){
   const db=new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../share/schema.sql',import.meta.url),'utf8'));

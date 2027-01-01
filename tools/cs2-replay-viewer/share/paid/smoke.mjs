@@ -92,8 +92,35 @@ try{
   for(const flat of [false,true]){
     await guest.goto('about:blank');await guest.goto(url);
     assert(guest.url()===origin+'/');
+    // Sample once at the first visible layout, after the viewer's ResizeObserver.
+    // Merely checking CSS visibility and a live context misses a cleared canvas.
+    await guest.evaluate(flat=>{
+      const controls=document.querySelector('#controls');
+      const activation=new MutationObserver(()=>{
+        if(controls.hidden)return;
+        activation.disconnect();
+        const canvas=document.querySelector(flat?'#flat':'#scene');
+        const first=new ResizeObserver(()=>{
+          first.disconnect();
+          const ratio=flat?1:Math.min(2,devicePixelRatio);
+          const sized=canvas.width===Math.floor(canvas.clientWidth*ratio)&&
+            canvas.height===Math.floor(canvas.clientHeight*ratio);
+          const sample=document.createElement('canvas');
+          sample.width=64;sample.height=36;
+          const ctx=sample.getContext('2d');
+          ctx.drawImage(canvas,0,0,64,36);
+          const pixels=ctx.getImageData(0,0,64,36).data;
+          window.firstFrame={sized,drawn:new Set(new Uint32Array(pixels.buffer)).size>1,
+            tick:document.querySelector('#tick').value,player:document.querySelector('#player').value};
+        });
+        first.observe(canvas);
+      });
+      activation.observe(controls,{attributes:true,attributeFilter:['hidden']});
+    },flat);
     await guest.click(flat?'#open-flat':'#open');
     try{await guest.waitForSelector('#controls');await ready()}catch(e){console.error(await guest.textContent('#status'));throw e}
+    await guest.waitForFunction(()=>!!window.firstFrame);
+    assert.deepEqual(await guest.evaluate(()=>window.firstFrame),{sized:true,drawn:true,tick:'321',player:'1'});
     assert.equal(await guest.locator('#owner').count(),0);
     assert.equal(await guest.locator('#round option').count(),24);
     assert.equal(await guest.locator('#player option').count(),10);

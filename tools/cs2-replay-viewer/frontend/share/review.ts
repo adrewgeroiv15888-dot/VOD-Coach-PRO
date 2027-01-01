@@ -80,6 +80,8 @@ async function start(onlyFlat=false){
       signal.throwIfAborted();
       checkScene(bytes);
       scene=new ReplayScene(canvas);
+      // Do not start the guest loop with an empty world behind the gate.
+      if(pin)scene.setRendering(false);
       scene.setPlayerEquipmentSettings(false,false,false);
       scene.setReplay(replay,frames);
       const url=URL.createObjectURL(new Blob([bytes],{type:'model/gltf-binary'}));
@@ -198,12 +200,15 @@ async function start(onlyFlat=false){
     player.onchange=camera.onchange=()=>{canvas.parentElement!.classList.remove('holding');focus();draw()};rounds.onchange=jump;
     document.onvisibilitychange=()=>{pause();viewer?.setRendering(!waiting&&flat.hidden&&!document.hidden)};
     viewer?.setPlayerSelectHandler(id=>{if(id){player.value=String(id);focus()}});
-    jump();focus();viewer?.setRendering(!waiting&&!document.hidden);
+    // The controls change the grid height. Size both canvases in the final
+    // layout, before a post-render resize can clear the first WebGL frame.
     el('map').textContent=replay.header!.mapName;
     el('controls').hidden=false;el('gate').hidden=true;
+    jump();focus();viewer?.setRendering(!waiting&&!document.hidden);
   }catch(e){
     if(controller.signal.aborted)return;
     dispose();
+    el('controls').hidden=true;el('gate').hidden=false;
     status.textContent=signal.reason?.name==='TimeoutError'?'Загрузка заняла слишком много времени.':
       e instanceof Error?e.message:'Повтор недоступен.';
     open.disabled=false;(el('open-flat') as HTMLButtonElement).disabled=false;open.textContent='Повторить';
