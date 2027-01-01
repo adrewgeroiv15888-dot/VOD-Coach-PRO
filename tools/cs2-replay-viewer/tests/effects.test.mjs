@@ -296,3 +296,27 @@ test('an incremental cache read cannot extend the original key or PCM budgets',a
   assert.deepEqual(reads,[keys.slice(0,32),['k3']]);
   assert.deepEqual([...c.samples.keys()],keys.slice(0,3));
 });
+
+test('an omitted WAV is unknown, not corrupt, and diagnostics follow the active source',async()=>{
+  const cache=new EffectCache(), opening=new AbortController(), wav={pcm:'AA=='};
+  const decode=async()=>({length:1,numberOfChannels:1});
+  let summary;
+  const load=batch=>cache.load(['step','usps','usp','glock'],async()=>batch,decode,
+    msg=>summary=msg,opening.signal,'v4-'+'a'.repeat(20));
+  await load({step:wav,usps:'missing',usp:'unsupported',glock:'corrupt'});
+  assert.match(cache.describe('step',false),/поверхность неизвестна/);
+  assert.match(cache.describe('usps',false),/нет в кэше · без звука/);
+  assert.match(cache.describe('usp',false),/не поддерживается/);
+  assert.match(cache.describe('glock',false),/повреждённый WAV/);
+  await load({usps:wav,usp:wav,glock:wav});
+  assert.match(summary,/повреждены: 0 .*без ответа: 1/);
+  assert.match(cache.describe('step',false),/прежний WAV из памяти .нет ключа в ответе/);
+  assert.match(cache.describe(effectKey('weapon_usp_silencer'),false),/глушитель не подтверждён/);
+  assert.match(cache.describe(effectKey('USP'),false),/глушитель не подтверждён/);
+  assert.equal(cache.describe(effectKey('Glock-18'),true),'ручной WAV · источник не проверен');
+  await load({step:wav});
+  assert.doesNotMatch(cache.describe('step',false),/прежний/);
+  opening.abort();
+  assert.equal(cache.describe('step',false),'WAV не загружен');
+  assert.equal(cache.describe('usp',false),'WAV не загружен');
+});

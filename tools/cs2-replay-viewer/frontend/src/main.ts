@@ -375,6 +375,7 @@ files.onchange=async()=>{
   }
   if (lifetime.aborted) return;
   soundButton.textContent='Звук: '+(audioEnabled?'вкл':'выкл');
+  showAssets();
   status.textContent='Локальных WAV: '+samples.size+'. '+loadSounds.title+(failed.length?' Не прочитаны: '+failed.join(', '):'');
 };
 $('play').parentElement!.appendChild(soundButton);
@@ -416,6 +417,7 @@ function restoreEffects(first?:string, published?:string) {
   const body = assetBody();
   return cachedEffects.load(keys.filter(k=>!samples.has(k)), async (keys,signal)=>{
     wavRead='загрузка';
+    showAssets();
     const response = await fetch('/api/3d-viewer/effects/cache',{
       method:'POST', cache:'no-store', redirect:'error', mode:'same-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,keys}),
@@ -439,7 +441,7 @@ function restoreEffects(first?:string, published?:string) {
   },actions.signal,body.map_key,published);
 }
 soundButton.addEventListener('click', async () => {
-  if (audioEnabled) { muteEffects(); return; }
+  if (audioEnabled) { muteEffects(); showAssets(); return; }
   soundButton.disabled = true;
   const lifetime = actions.signal;
   const source = replay;
@@ -601,6 +603,8 @@ async function loadReplay(demoPath: string, matchId = '') {
   assetMapKey = undefined;
   effectRevision = null;
   indexedReplay = null;
+  effectChoice.replaceChildren();
+  showEffectSource();
   $<HTMLButtonElement>('share-copy').disabled=true;
   $('share-note').textContent='Локальный файл .zqr без имён, SteamID, карты и голосов. Движения и счёт могут раскрыть матч. Передавайте только с разрешения.';
   scene.viewModel.resetReplay();
@@ -999,6 +1003,7 @@ function assetChoices() {
   weaponChoice.replaceChildren(...[...weapons].sort().map(w=>new Option(w,w)));
   const effects = replayEffects(audioCues,observedWeapon);
   effectChoice.replaceChildren(...[...effects].map(([key,label])=>new Option(label,key)));
+  showEffectSource();
 }
 function observedWeapon(e: AudioCue) {
   const frame = e.player && latestFrameAt(framesByPlayer.get(e.player) || [],e.tick);
@@ -1264,12 +1269,23 @@ $('copy-support').onclick=()=>{
     scene.portableModels(),plan.snapshot(),
     'Звук '+sound+' · WAV из кэша '+cachedEffects.samples.size+' · ручных '+samples.size+
       ' · чтение '+wavRead+' · запусков Web Audio '+startedEffects,
+    ...['glock','usp','usps','step'].filter(key=>Array.from(effectChoice.options).some(o=>o.value===key))
+      .map(key=>key+' · '+effectSource(key)),
     playbackSample.text(tickRate,speed)
   ].join('\n');
   supportData.hidden=false;
   void copyReport(supportData,supportNote);
 };
+function effectSource(key:string) {
+  return audioEnabled ? cachedEffects.describe(key,samples.has(key)) : 'звук выключен';
+}
+function showEffectSource() {
+  const key=effectChoice.value;
+  $('effect-source').textContent=key ? key+' · '+effectSource(key) : '';
+}
+effectChoice.onchange=showEffectSource;
 function showAssets() {
+  showEffectSource();
   const keys=[...new Set([...samples.keys(),...cachedEffects.samples.keys()])];
   $('asset-live').textContent=mapStatus
     ? [mapStatus,scene.agentCoverage(),audioEnabled

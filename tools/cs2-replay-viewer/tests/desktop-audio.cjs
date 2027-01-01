@@ -17,6 +17,7 @@ function pcm(level){
 const scene=`
  import {hudTimeline} from '$lib/replay/hud-clock';
  export class ReplayScene {
+   portableModels(){return ''}
    assetReport=[]; profile={record(){},interrupt(){}}; viewModel={resetReplay(){},portableStatus(){return ''},
      missingQuickRig(){return false},retry(){},retryMissing(){}};
    loaded=false;
@@ -53,6 +54,7 @@ const hooks=`
  window.stopAll=pausePlayback;
  window.refresh=restoreEffects;
  window.checkPlan=()=>readPlan(actions.signal);
+ window.manualCount=()=>samples.size;
  window.snapshot=()=>[...cachedEffects.samples.keys()];
 `;
 async function bundle(){
@@ -197,6 +199,14 @@ async function test(browser,js,width,height,partial=false){
  assert.deepEqual(keys,['glock','usps','step','hegrenade']);
  assert.ok(await p.evaluate(()=>[...document.querySelectorAll('.volume')].length===2&&
    [...document.querySelectorAll('.volume')].every(e=>e.getBoundingClientRect().right<=innerWidth&&e.getBoundingClientRect().bottom<=innerHeight)));
+ const detail=async key=>{
+   await p.locator('#asset-effect').selectOption(key,{force:true,timeout:2000});
+   return p.locator('#effect-source').textContent();
+ };
+ assert.match(await detail('glock'),/glock · WAV из кэша · по ключу Glock/);
+ assert.match(await detail('usps'),/глушитель не подтверждён/);
+ assert.match(await detail('step'),/поверхность неизвестна/);
+ assert.match(await detail('hegrenade'),/нет в кэше · без звука/);
  const glock=.25*.22/Math.sqrt(2);
  await drive(2);await expect(1,1,glock);
  await slide('Громкость голосов',0);await expect(1,1,glock);
@@ -226,6 +236,13 @@ async function test(browser,js,width,height,partial=false){
  resume.resolve();
  await p.evaluate(()=>window.preparation);
  assert.deepEqual(await p.evaluate(()=>window.snapshot()),['glock','usps','step','hegrenade']);
+ assert.match(await detail('step'),/прежний WAV из памяти .нет ключа в ответе/);
+ assert.match(await detail('glock'),/ошибка декодирования/);
+ assert.match(await detail('usps'),/прежний WAV из памяти .лимит/);
+ await p.evaluate(()=>document.getElementById('copy-support').onclick());
+ const report=await p.locator('#support-data').inputValue();
+ assert.match(report,/step · прежний WAV из памяти .нет ключа в ответе/);
+ assert.doesNotMatch(report.split('запусков Web Audio').at(-1),/Glock-18|USP-S/);
  await drive(10);await expect(7,0,0);
  await drive(9);await drive(10);await expect(8,1,.125*.08/Math.sqrt(2));
  await drive(1);await expect(8,0,0);
@@ -248,6 +265,18 @@ async function test(browser,js,width,height,partial=false){
  assert.deepEqual(await p.evaluate(()=>window.snapshot()),[]);
  await expect(13,0,0);
  await drive(1);await drive(2);await expect(13,0,0);
+ assert.equal(await detail('step'),'step · WAV не загружен');
+ await p.locator('input[accept=".wav"]').setInputFiles([
+   {name:'Glock-18.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm(4096).pcm,'base64')},
+   {name:'private-custom.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm(4096).pcm,'base64')}
+ ]);
+ await p.waitForFunction(()=>window.manualCount()===2);
+ assert.match(await detail('glock'),/ручной WAV/);
+ await p.evaluate(()=>document.getElementById('copy-support').onclick());
+ const manual=await p.locator('#support-data').inputValue();
+ assert.match(manual,/glock · ручной WAV/);
+ assert.doesNotMatch(manual,/private|\.wav/i);
+ await drive(1);await drive(2);await expect(14,1,glock/2);
  assert.equal(reads,5);
  assert.deepEqual(calls.slice(initialCalls),['agents',...items.map(i=>i.key)]);
  revision=identity;

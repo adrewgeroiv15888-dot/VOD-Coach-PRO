@@ -95,10 +95,29 @@ export function startCueBatch(cues: readonly AudioCue[], previous: number, tick:
 
 type Batch = Record<string, string | {pcm:string}>;
 
+const problems = {
+  missing:'нет в кэше', unsupported:'извлечение не поддерживается', corrupt:'повреждённый WAV',
+  limit:'лимит', omitted:'нет ключа в ответе', decode:'ошибка декодирования', read:'ошибка чтения'
+};
+type Problem = keyof typeof problems;
+
 // A decode already submitted to Web Audio cannot be cancelled. Serialize across
 // toggles and discard results from any superseded session.
 export class EffectCache {
   samples = new Map<string,AudioBuffer>();
+  private readonly issues = new Map<string,Problem>();
+
+  // Same precedence as cue(). The cache carries PCM, not a verified source path.
+  describe(key:string, manual:boolean) {
+    if (manual) return 'ручной WAV · источник не проверен';
+    const issue = this.issues.get(key);
+    if (!this.samples.has(key)) return issue ? problems[issue]+' · без звука' : 'WAV не загружен';
+    const variant = key==='step' ? 'пример шага, поверхность неизвестна' :
+      key==='glock' ? 'по ключу Glock, запись не подтверждена' :
+      key==='usp'||key==='usps' ? 'по названию USP, глушитель не подтверждён' : 'вариант не подтверждён';
+    return (issue ? 'прежний WAV из памяти ('+problems[issue]+')' : 'WAV из кэша')+' · '+variant;
+  }
+
   private pending = Promise.resolve();
   private session?: AbortController;
   private opening?: AbortSignal;
@@ -113,6 +132,7 @@ export class EffectCache {
     this.opening = undefined;
     this.mapKey = undefined;
     this.samples.clear();
+    this.issues.clear();
     this.encoded.clear();
   }
 
@@ -141,13 +161,16 @@ export class EffectCache {
     const {signal} = this.session;
     const unique = [...new Set(keys.filter(k=>/^[a-z0-9]{1,48}$/.test(k)))];
     const wanted = unique.slice(0,32);
+    const requested = published === undefined ? wanted : [published];
     this.pending = this.pending.then(async()=>{
       if (signal.aborted) return;
       if (published !== undefined && (!wanted.includes(published) || this.samples.has(published))) return;
-      const requested = published === undefined ? wanted : [published];
+      if (published === undefined) {
+        for (const key of this.issues.keys()) if (!wanted.includes(key)) this.issues.delete(key);
+      }
       const batch = requested.length ? await read(requested,signal) : {};
       if (signal.aborted) return;
-      const counts = {missing:0,unsupported:0,corrupt:0,limit:unique.length-wanted.length};
+      const counts = {missing:0,unsupported:0,corrupt:0,omitted:0,decode:0,limit:unique.length-wanted.length};
       // Limit both the response and the union of old and new samples. Only
       // replace a working buffer after the corresponding decode succeeds.
       let remaining = 12<<20, encoded = 0, decoded = 0, kept = 0;
@@ -164,34 +187,49 @@ export class EffectCache {
       }
       for (const key of requested) {
         if (signal.aborted) return;
+        const reject = (reason:Exclude<Problem,'read'>) => {
+          counts[reason]++;
+          this.issues.set(key,reason);
+        };
+        if (!Object.hasOwn(batch,key)) { reject('omitted'); continue; }
         const item = batch[key];
-        if (item==='missing'||item==='unsupported'||item==='limit') { counts[item]++; continue; }
-        if (!item || typeof item==='string') { counts.corrupt++; continue; }
+        if (item==='missing'||item==='unsupported'||item==='limit') { reject(item); continue; }
+        if (!item || typeof item==='string') { reject('corrupt'); continue; }
+        let decoding = false;
         try {
-          if (item.pcm.length > 4*Math.ceil(Math.min(remaining,4<<20)/3)) { counts.limit++; continue; }
+          if (item.pcm.length > 4*Math.ceil(Math.min(remaining,4<<20)/3)) { reject('limit'); continue; }
           const raw = atob(item.pcm);
           // decodeAudioData detaches its ArrayBuffer. Account for the WAV first.
           const length = raw.length;
-          if (length > Math.min(remaining,4<<20)) { counts.limit++; continue; }
+          if (length > Math.min(remaining,4<<20)) { reject('limit'); continue; }
           remaining -= length;
           const nextEncoded = encoded - (this.encoded.get(key) ?? 0) + length;
-          if (nextEncoded > (12<<20)) { counts.limit++; continue; }
+          if (nextEncoded > (12<<20)) { reject('limit'); continue; }
           const bytes = new Uint8Array(length);
           for (let i=0; i<length; i++) bytes[i] = raw.charCodeAt(i);
+          decoding = true;
           const buffer = await decode(bytes.buffer);
           if (signal.aborted) return;
           const old = this.samples.get(key);
           const nextDecoded = decoded - size(old) + size(buffer);
-          if (nextDecoded > (48<<20)) { counts.limit++; continue; }
+          if (nextDecoded > (48<<20)) { reject('limit'); continue; }
           if (old) kept--;
           encoded = nextEncoded;
           decoded = nextDecoded;
           this.encoded.set(key,length);
           this.samples.set(key,buffer);
-        } catch { counts.corrupt++; }
+          this.issues.delete(key);
+        } catch {
+          if (signal.aborted) return;
+          reject(decoding?'decode':'corrupt');
+        }
       }
-      if (!signal.aborted) report(`Кэш WAV: ${this.samples.size} · отсутствуют: ${counts.missing} · не поддерживаются: ${counts.unsupported} · повреждены: ${counts.corrupt} · сверх лимита: ${counts.limit} · сохранено прежних: ${kept}`);
-    }).catch(()=>{ if (!signal.aborted) report('Не удалось проверить кэш WAV. Сохранено прежних: '+this.samples.size+'. Проверьте путь и версию CS2.'); });
+      if (!signal.aborted) report(`Кэш WAV: ${this.samples.size} · отсутствуют: ${counts.missing} · не поддерживаются: ${counts.unsupported} · повреждены: ${counts.corrupt} · сверх лимита: ${counts.limit} · без ответа: ${counts.omitted} · ошибок декодирования: ${counts.decode} · сохранено прежних: ${kept}`);
+    }).catch(()=>{
+      if (signal.aborted) return;
+      for (const key of requested) this.issues.set(key,'read');
+      report('Не удалось проверить кэш WAV. Сохранено прежних: '+this.samples.size+'. Проверьте путь и версию CS2.');
+    });
     return this.pending;
   }
 }
