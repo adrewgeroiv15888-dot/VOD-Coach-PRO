@@ -1317,6 +1317,18 @@
   text-align: right;
 }
 
+#ti #viewerContext {
+  padding: 0 6px;
+  line-height: 24px;
+  font-size: 13px;
+  color: var(--gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ti #page-3d #viewerContext:not([hidden]) + #viewerFrame {
+  height: calc(100dvh - 102px) !important;
+}
 #ti #page-3d #viewerFrame {
   width: 100%;
   height: calc(100dvh - 78px) !important;

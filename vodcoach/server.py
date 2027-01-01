@@ -48,7 +48,12 @@ from .ai_cache import AICache
 from .ai_cache import review_identity as _demo_ai_cache_identity
 from .captain import register as register_captain
 from .coach_library import CoachLibrary
-from .demo_files import DemoSizeLimitError, prepare_demo_file, require_disk
+from .demo_files import (
+    DemoSizeLimitError,
+    prepare_demo_file,
+    require_disk,
+    source_stamp,
+)
 from .engine import ANALYSIS_VERSION
 from .jobs import JobBusy, JobManager
 from .local_training import LocalTrainingData
@@ -524,6 +529,23 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         data["faceit_key_configured"] = bool(data.pop("faceit_api_key", ""))
         return data
 
+    # Opaque correlation handles for this process/profile only. They convey no
+    # authority, do not grant data access and never enter report JSON or URLs.
+    view_contexts = {}
+    context_lock = threading.Lock()
+
+    def remember_view(kind, value):
+        handle = uuid.uuid4().hex
+        with context_lock:
+            if len(view_contexts) >= 256:
+                del view_contexts[next(iter(view_contexts))]
+            view_contexts[handle] = (kind, value)
+        return handle
+
+    def report_headers(mid, sid, revision):
+        return {"Cache-Control": "private, no-store",
+                "X-VOD-Report-Context": remember_view("report", (mid, sid, revision))}
+
     @app.get("/api/3d-viewer/status")
     def three_d_viewer_status():
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
@@ -551,10 +573,15 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         except (OSError, ValueError) as exc:
             raise HTTPException(409, "Проверьте доступ и ссылки в каталоге 3D Replay.") from exc
 
-    def bound_response(path, match_id, size, blocks, linked, cache):
+    def bound_response(path, match_id, size, blocks, linked, cache, record, revision, source):
+        context = {}
+        if linked == "analysis-set":
+            context["X-VOD-Replay-Context"] = remember_view(
+                "replay", ((match_id, record, revision, source), source_stamp(path))
+            )
         return StreamingResponse(
             replay_cache.checked_stream(path, size, blocks), media_type="application/octet-stream",
-            headers={"Cache-Control": "no-store", "Content-Length": str(size),
+            headers={**context, "Cache-Control": "no-store", "Content-Length": str(size),
                      "X-VOD-Replay-Cache": cache, "X-VOD-Replay-Version": "v14",
                      "X-VOD-Replay-Origin": linked,
                      "X-VOD-Replay-Stale": "false", "X-VOD-Match-ID": match_id},
@@ -570,13 +597,14 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 raise HTTPException(413, "Сохранённый 3D Replay превышает 256 МиБ.")
             try:
                 digest, blocks = replay_cache.inspect_pb(bound, length)
+                record = store.replay_origin(match_id)
                 revision, source = replay_cache.verify_origin(
-                    store.replay_origin(match_id), match_id, length, digest, expected_source,
+                    record, match_id, length, digest, expected_source,
                 )
                 linked = store.replay_link(match_id, revision, source)
             except (ValueError, OSError, sqlite3.Error) as exc:
                 raise HTTPException(409, "Не подтверждена целостность 3D Replay.") from exc
-            return bound_response(bound, match_id, length, blocks, linked, "HIT")
+            return bound_response(bound, match_id, length, blocks, linked, "HIT", record, revision, source)
         size = replay_size(cached)
         if size and size <= limit:
             return cached_replay(match_id, cached)
@@ -744,7 +772,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 raise HTTPException(409, "Файл 3D Replay уже создан. Откройте матч повторно.") from exc
             except (sqlite3.Error, ValueError) as exc:
                 raise HTTPException(409, "Не удалось сохранить привязку 3D Replay к отчёту.") from exc
-            return bound_response(bound, match_id, size, blocks, linked, "MISS")
+            return bound_response(bound, match_id, size, blocks, linked, "MISS", record, revision, source_digest.hexdigest())
         except (asset_limits.ProcessDeadline, subprocess.TimeoutExpired) as e:
             raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
         except asset_limits.AssetLimit as e:
@@ -1959,14 +1987,16 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                     raise HTTPException(409, "Телеметрия повреждена или недоступна. Повтори анализ демки.")
                 report = coach_evidence.desktop_report(result)
                 first = _overview_line(report, job_id)
-                headers = {"Cache-Control": "private, no-store", "Vary": "Accept"}
+                headers = {**report_headers(mid, sid, revision), "Vary": "Accept"}
                 if first:
                     return _OverviewResponse(_report_stream(first, report), media_type=OVERVIEW_STREAM, headers=headers)
                 return JSONResponse({"result": report}, headers=headers)
-            result = store.get(mid, sid)
-            if result is None:
+            saved = store.get(mid, sid, with_revision=True)
+            if saved is None:
                 raise HTTPException(500, "Сохранённый результат анализа не найден в локальном хранилище")
-            return JSONResponse({"result": coach_evidence.desktop_report(result)})
+            result, revision = saved
+            return JSONResponse({"result": coach_evidence.desktop_report(result)},
+                                headers=report_headers(mid, sid, revision))
         return {"result": j["result"]}
 
     @app.post("/api/jobs/{job_id}/cancel")
@@ -2016,11 +2046,34 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         return rows
 
     @app.get("/api/analyses/{match_id}/{steamid}")
-    def get_analysis(match_id: str, steamid: str):
-        r = store.get(match_id, steamid)
-        if not r:
+    def get_analysis(match_id: str, steamid: str, request: LocalRequest):
+        report_id = request.headers.get("X-VOD-Report-Context")
+        replay_id = request.headers.get("X-VOD-Replay-Context")
+        if report_id is not None or replay_id is not None:
+            with context_lock:
+                kind, report = view_contexts.get(report_id, (None, None))
+                other, replay = view_contexts.get(replay_id, (None, None))
+            state = "stale"
+            if kind == "report" and report[:2] == (match_id, steamid) and (replay_id is None or other == "replay"):
+                if replay is None:
+                    state = store.check_viewer_context(report, None)
+                else:
+                    binding, stamp = replay
+                    # Veto removal/replacement during scene loading. Positive
+                    # evidence comes only from the verified response and Store.
+                    path = replay_cache_path(binding[0]).with_suffix(".bound.pb")
+                    try:
+                        if replay_cache.replay_size(path) and source_stamp(path) == stamp:
+                            state = store.check_viewer_context(report, binding)
+                    except (OSError, ValueError):
+                        pass
+            return JSONResponse({"context": state}, headers={"Cache-Control": "private, no-store"})
+
+        saved = store.get(match_id, steamid, with_revision=True)
+        if not saved:
             raise HTTPException(404, "not found")
-        return JSONResponse(coach_evidence.desktop_report(r))
+        r, revision = saved
+        return JSONResponse(coach_evidence.desktop_report(r), headers=report_headers(match_id, steamid, revision))
 
     @app.post("/api/analyses/{match_id}/{steamid}/tactics")
     def refresh_tactics(match_id: str, steamid: str, cache_key: str):

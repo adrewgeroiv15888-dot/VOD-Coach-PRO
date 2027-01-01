@@ -88,6 +88,9 @@ window.addEventListener('message',e=>{
     pausePlayback();
     clip=target?.clip??null;
     span=null;
+    if(!target && d.owner && /^[1-9]\d{0,19}$/.test(d.owner) && framesByPlayer.has(BigInt(d.owner))){
+      selectPlayer(BigInt(d.owner));
+    }
     if(target){
       speed=target.rate;
       $<HTMLSelectElement>('speed').value=String(speed);
@@ -101,7 +104,8 @@ window.addEventListener('message',e=>{
   } catch(error) {
     status.textContent=error instanceof Error?error.message:'Не удалось перейти к эпизоду';
   }
-  window.parent.postMessage({type:'replay-ack',session,matchId,seq:lastCommand,ok},location.origin);
+  window.parent.postMessage({type:'replay-ack',session,matchId,seq:lastCommand,ok,
+    player:currentParticipant(),round:activeRound,tick:currentTick},location.origin);
 });
 document.addEventListener('visibilitychange',()=>setVisible(foreground));
 window.addEventListener('pageshow',()=>setVisible(foreground));
@@ -641,10 +645,19 @@ for(const panel of [$('hud-ct-list'),$('hud-t-list')]){
   panel.addEventListener('pointerdown',pick);
   panel.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')pick(e)});
 }
+function currentParticipant(){
+  if(selectedPlayer===null || !framesByPlayer.has(selectedPlayer) ||
+    replay?.players.filter(p=>p.steamId===selectedPlayer).length!==1)return null;
+  return String(selectedPlayer);
+}
 function selectPlayer(id: bigint | null) {
   scene.profile.interrupt('игрок');
   if (id !== selectedPlayer) stopSteps();
   selectedPlayer = id; updateBroadcastHud(true);syncVoice(true);
+  if(session && bridgeReady && foreground){
+    window.parent.postMessage({type:'replay-player',session,matchId,seq:lastCommand,
+      player:currentParticipant()},location.origin);
+  }
   playerSelect.value = id === null ? '' : id.toString();
   if (id !== null) setCamera($('pov').classList.contains('active') ? 'player' : 'follow'); else setCamera('free');
 }
@@ -877,7 +890,10 @@ async function loadReplay(demoPath: string, matchId = '') {
     if(((clip && params.get('anchor')!=='1') || params.get('resume')==='1') && !cancelledStart && !document.hidden && !playing)$('play').click();
     if(session){
       bridgeReady=true;
-      window.parent.postMessage({type:'replay-ready',session,matchId},location.origin);
+      const context = confirmedMatch && confirmedMatch === matchId &&
+        response.headers.get('X-VOD-Replay-Origin') === 'analysis-set'
+        ? response.headers.get('X-VOD-Replay-Context') : null;
+      window.parent.postMessage({type:'replay-ready',session,matchId,context},location.origin);
     }
     if(foreground)canvas.focus();
 

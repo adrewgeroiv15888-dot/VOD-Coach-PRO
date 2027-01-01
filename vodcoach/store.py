@@ -522,6 +522,22 @@ class Store:
                 return "", False
             return hashlib.sha256(json.dumps([match_id, tokens]).encode()).hexdigest(), verified
 
+    def check_viewer_context(self, report, replay):
+        """Point-in-time check of one report and the exact PB already streamed."""
+        mid, sid, revision = report
+        with self._lock:
+            row = self.db.execute("SELECT analyzed_at, payload FROM analyses WHERE match_id=? AND steamid=?",
+                                  (mid, sid)).fetchone()
+            if not row or self._report_revision(row) != revision:
+                return "stale"
+            if replay is None:
+                return "unverified"
+            replay_mid, record, group, source = replay
+            if (mid != replay_mid or self.replay_origin(mid) != record
+                    or self.replay_link(mid, group, source) != "analysis-set"):
+                return "stale"
+            return "matched"
+
     def replay_origin(self, match_id: str):
         with self._lock:
             row = self.db.execute("""
@@ -778,13 +794,14 @@ class Store:
             ORDER BY analyzed_at DESC, match_id, steamid""").fetchall()
         return [dict(r) for r in rows]
 
-    def get(self, match_id: str, steamid: str, *, revision: str | None = None) -> dict | None:
+    def get(self, match_id: str, steamid: str, *, revision: str | None = None, with_revision=False):
         with self._lock:
             row = self.db.execute("SELECT analyzed_at, payload FROM analyses WHERE match_id=? AND steamid=?",
                                   (match_id, steamid)).fetchone()
             if not row or (revision is not None and self._report_revision(row) != revision):
                 return None
-            return self._hydrate(row["payload"])
+            result = self._hydrate(row["payload"])
+            return (result, self._report_revision(row)) if with_revision else result
 
     def delete(self, match_id: str, steamid: str) -> None:
         with self._lock:

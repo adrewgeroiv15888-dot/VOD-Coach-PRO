@@ -168,3 +168,56 @@ def test_bound_api_requires_independent_analysis_source(tmp_path, monkeypatch):
             assert source not in str(response.headers)
         pb.write_bytes(b"swap")
         assert client.get("/api/3d-viewer/replay/" + mid).status_code == 409
+
+
+def test_report_context_scoped_to_process_owner_revision_and_bound_response(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from vodcoach import replay_cache, server
+
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    path = tmp_path / "input.dem"
+    path.write_bytes(b"unpacked")
+    mid = hashlib.sha1(path.read_bytes()).hexdigest()[:16]
+    store = Store(tmp_path / "profile.db")
+    origin = {"mid": mid, "source": SOURCE, "stamp": source_stamp(path)}
+    for sid in ("1", "2"):
+        store.save_analysis(report(mid, sid), str(path), origin)
+    revision = store.replay_revision(mid)
+    root = tmp_path / "data/3d_replay"
+    root.mkdir(parents=True)
+    pb = root / f"replay-{mid}-v14.bound.pb"
+    body = b"synthetic"
+    record = replay_cache.origin_record(mid, revision, SOURCE, len(body), hashlib.sha256(body).hexdigest())
+    store.publish_replay(mid, revision, record, lambda: pb.write_bytes(body))
+    history = "/api/analyses/" + mid + "/"
+    rh, ph = "X-VOD-Report-Context", "X-VOD-Replay-Context"
+
+    def check(client, headers, sid="1"):
+        reply = client.get(history + sid, headers=headers)
+        assert reply.headers["cache-control"] == "private, no-store"
+        assert set(reply.json()) == {"context"}
+        return reply.json()["context"]
+
+    with TestClient(server.create_app(store)) as client:
+        first = client.get(history + "1")
+        assert first.headers[rh] not in first.text and SOURCE not in first.text
+        tags = {rh: first.headers[rh], ph: client.get("/api/3d-viewer/replay/" + mid).headers[ph]}
+        assert check(client, tags) == "matched"
+        assert check(client, tags, "2") == "stale"
+        assert check(client, {rh: client.get(history + "2").headers[rh], ph: tags[ph]}, "2") == "matched"
+        assert check(client, {rh: tags[rh]}) == "unverified"
+        assert check(client, {rh: tags[ph], ph: tags[rh]}) == "stale"
+        assert check(client, {rh: tags[rh], ph: "foreign"}) == "stale"
+        with TestClient(server.create_app(Store(tmp_path / "profile.db"))) as other:
+            assert check(other, tags) == "stale"
+        pb.unlink()
+        assert check(client, tags) == "stale"
+        pb.write_bytes(body)
+        tags[ph] = client.get("/api/3d-viewer/replay/" + mid).headers[ph]
+        assert check(client, tags) == "matched"
+        store.save_analysis({**report(mid), "player_name": "changed"}, str(path), origin)
+        assert check(client, tags) == "stale"
+        assert check(client, {rh: client.get(history + "1").headers[rh], ph: tags[ph]}) == "stale"
+        store.delete(mid, "1")
+        assert check(client, tags) == "stale"

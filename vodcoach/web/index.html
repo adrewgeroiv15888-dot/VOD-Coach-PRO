@@ -481,7 +481,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <div class="muted small"># — номер уникального ID внутри состава, * — выбранный игрок, @ — тик записи. Вне окна — снимок из будущего или старше 0,5 с. Сравнивайте номера только при одинаковом составе.</div>
 <div id="replayRosterText" style="white-space:pre-wrap;user-select:text"></div></details>
 <details class="replay-loadout"><summary>Экипировка в конце заморозки</summary><div id="replayBuys"></div></details></section>
-<section id="page-3d" class="hidden"><div class="intro"><div><div class="eyebrow">SPATIAL REVIEW</div><h1>3D Replay</h1><p>Просмотр демки внутри Aqviro.</p></div><button class="btn" id="close3d">← 2D Replay</button></div><div class="card"><div id="viewerEmpty" class="empty">Загрузи демку, чтобы открыть 3D Replay.</div><iframe id="viewerFrame" class="viewer hidden" title="CS2 3D Replay" src="about:blank"></iframe></div></section>
+<section id="page-3d" class="hidden"><div class="intro"><div><div class="eyebrow">SPATIAL REVIEW</div><h1>3D Replay</h1><p>Просмотр демки внутри Aqviro.</p></div><button class="btn" id="close3d">← 2D Replay</button></div><div class="card"><div id="viewerEmpty" class="empty">Загрузи демку, чтобы открыть 3D Replay.</div><div id="viewerContext" role="status" hidden></div><iframe id="viewerFrame" class="viewer hidden" title="CS2 3D Replay" src="about:blank"></iframe></div></section>
 <section id="page-coach" class="hidden">
 <div class="intro"><div><div class="eyebrow">РАЗБОР ИГРОКА</div><h1>AI Coach</h1></div><span class="pill" role="status" id="coachState">Ожидает отчёта</span></div>
 <div class="card">
@@ -542,7 +542,17 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function api(url,opts={}){const r=await fetch(url,{method:opts.method||"GET",headers:opts.body?{"Content-Type":"application/json"}:opts.overview?{Accept:overviewStream}:{},body:opts.body?JSON.stringify(opts.body):undefined,signal:opts.signal});if(!r.ok){let msg=await r.text();try{msg=JSON.parse(msg).detail||msg}catch{}throw Error(msg)}return opts.overview && r.headers.get("content-type")===overviewStream?readOverview(r,opts.overview):r.json()}
+// Keep local response correlation outside reports, exports, URLs and storage.
+const reportContexts=new WeakMap();
+async function api(url,opts={}){
+ const r=await fetch(url,{method:opts.method||"GET",headers:opts.body?{"Content-Type":"application/json"}:opts.overview?{Accept:overviewStream}:{},body:opts.body?JSON.stringify(opts.body):undefined,signal:opts.signal});
+ if(!r.ok){let msg=await r.text();try{msg=JSON.parse(msg).detail||msg}catch{}throw Error(msg)}
+ const value=await (opts.overview && r.headers.get("content-type")===overviewStream?readOverview(r,opts.overview):r.json());
+ const context=r.headers?.get?.("X-VOD-Report-Context");
+ const report=value?.result??value;
+ if(context && typeof report==="object" && report)reportContexts.set(report,context);
+ return value;
+}
 async function pollApi(url,timeoutMs=8000,request=null){
  const controller=new AbortController(),cancel=()=>controller.abort(),timeout=setTimeout(cancel,timeoutMs);
  request?.signal.addEventListener("abort",cancel,{once:true});
@@ -785,8 +795,7 @@ function installReport(report,match,sid){
  analysis=report;
  selected=String(sid);
  if(viewerSession && viewerSession.identity!==viewerIdentity()){
-  viewerSession=null;
-  $("#viewerFrame").src="about:blank";
+  discardViewer();
  }
  faceitNames={};
  nameSequence++;
@@ -808,22 +817,62 @@ async function openSaved(b,match,sid,resolveNames){
  }catch(e){if(!signal.aborted)b.textContent="Повторить · "+e.message}
  finally{if(!signal.aborted)release()}
 }
-// The match ID hashes the DEM. Player, camera and clip are commands, not cache keys.
+// The report owner is fixed. Camera focus and clips may change within a report.
 let viewerSession=null, viewerGeneration=0;
 function viewerIdentity(){
  const id=analysis?.match_id;
- return id?JSON.stringify([id,analysis.replay_revision??analysis.revision??analysis.analysis_version]):
+ return id?JSON.stringify([id,selected,reportContexts.get(analysis),analysis.replay_revision??analysis.revision??analysis.analysis_version]):
    "file:"+$("#demoPath").value.trim();
 }
-function sendViewerCommand(){
- const s=viewerSession;
- if(!s?.ready || $("#page-3d").hidden || s.identity!==viewerIdentity() || s.sent===s.seq)return;
- s.sent=s.seq;
- $("#viewerFrame").contentWindow?.postMessage({type:"replay-seek",session:s.session,matchId:s.matchId,
-   seq:s.seq,target:s.target,clocks:desktopClocks(analysis)},location.origin);
+function viewerNote(text){
+ const note=$("#viewerContext");
+ note.hidden=!text;note.textContent=text;
 }
+function discardViewer(){
+ viewerSession=null;
+ viewerNote("");
+ $("#viewerFrame").src="about:blank";
+}
+function showViewerPlayer(s,player){
+ if(!s.matched)viewerNote("Просмотр без подтверждения связи с отчётом.");
+ else if(player===selected)viewerNote("Матч и игрок совпадают с открытым отчётом.");
+ else viewerNote(player?"Камера другого игрока. Отчёт не изменился.":"Игрок отчёта не выбран.");
+}
+async function sendViewerCommand(){
+ const s=viewerSession;
+ if(!s?.ready || $("#page-3d").hidden || s.identity!==viewerIdentity() || s.sent===s.seq || s.checking===s.seq)return;
+ const seq=s.seq,signal=reportIntent.signal;
+ if(s.report){
+  s.checking=seq;
+  const headers={"X-VOD-Report-Context":s.report};
+  if(s.replay)headers["X-VOD-Replay-Context"]=s.replay;
+  const controller=new AbortController(),abort=()=>controller.abort();
+  signal.addEventListener("abort",abort,{once:true});
+  const timeout=setTimeout(abort,8000);
+  let state;
+  try{
+   const url="/api/analyses/"+encodeURIComponent(s.matchId)+"/"+encodeURIComponent(selected);
+   const res=await fetch(url,{headers,signal:controller.signal,cache:"no-store",mode:"same-origin",redirect:"error"});
+   if(res.ok)state=(await res.json()).context;
+  }catch{}finally{clearTimeout(timeout);signal.removeEventListener("abort",abort)}
+  if(signal.aborted||s!==viewerSession||seq!==s.seq||s.identity!==viewerIdentity()||$("#page-3d").hidden)return;
+  if(controller.signal.aborted||state!==(s.replay?"matched":"unverified")){
+   discardViewer();
+   viewerNote("Не удалось сверить отчёт с повтором. Открой матч заново из истории.");
+   return;
+  }
+  s.matched=state==="matched";
+ }
+ s.sent=seq;
+ const child=$("#viewerFrame").contentWindow;
+ child?.postMessage({type:"replay-visible",session:s.session,visible:true},location.origin);
+ child?.postMessage({type:"replay-seek",session:s.session,matchId:s.matchId,
+   seq,target:s.target,owner:s.report&&!s.ack?selected:null,clocks:desktopClocks(analysis)},location.origin);
+}
+window.addEventListener("pagehide",()=>{if(viewerSession)discardViewer()});
 function openViewer(query=null){
  const frame=$("#viewerFrame"),matchId=analysis?.match_id||"",identity=viewerIdentity();
+ viewerNote(matchId?"Загрузка повтора…":"");
  const demo=matchId?replaySource():$("#demoPath").value.trim();
  frame.classList.toggle("hidden",!demo&&!matchId);
  $("#viewerEmpty").classList.toggle("hidden",!!(demo||matchId));
@@ -835,10 +884,10 @@ function openViewer(query=null){
  $("#page-3d .intro p").textContent="Просмотр демки внутри Aqviro.";
  const fresh=viewerSession?.identity!==identity;
  if(fresh){
-  viewerSession={identity,matchId,session:String(++viewerGeneration),seq:0,sent:0,ack:0,ready:false};
+  viewerSession={identity,matchId,report:reportContexts.get(analysis),session:String(++viewerGeneration),seq:0,sent:0,ack:0,ready:false};
  }
  const s=viewerSession;
- s.seq++;
+ s.seq++;s.matched=false;
  frame.dataset.command=s.session+":"+s.seq;
  s.target=query?Object.fromEntries(["round","tick","player","focus","speed","start","end","anchor","resume"]
    .filter(key=>query.has(key)).map(key=>[key,query.get(key)])):null;
@@ -851,8 +900,11 @@ function openViewer(query=null){
 function viewerVisibility(){
  const s=viewerSession;
  if(!s)return;
- $("#viewerFrame").contentWindow?.postMessage({type:"replay-visible",session:s.session,
-   visible:!$("#page-3d").hidden&&s.identity===viewerIdentity()},location.origin);
+ const visible=!$("#page-3d").hidden&&s.identity===viewerIdentity();
+ if(!visible && s.report && s.ack!==s.seq){discardViewer();return}
+ if(!visible||s.sent===s.seq){
+  $("#viewerFrame").contentWindow?.postMessage({type:"replay-visible",session:s.session,visible},location.origin);
+ }
  sendViewerCommand();
 }
 function page(name,subnav=null,command=null){
@@ -1613,12 +1665,27 @@ window.addEventListener("message",async event=>{
  d.matchId!==viewerSession.matchId)return;
  const s=viewerSession;
  if(d.type==="replay-ready"){
+  if(s.ready)return;
+  s.replay=typeof d.context==="string"&&d.context||null;
   s.ready=true;viewerVisibility();return;
  }
  if(d.seq!==s.seq||d.seq!==s.sent||$("#page-3d").hidden)return;
  if(d.type==="replay-ack"){
-  if(d.ok===true)s.ack=d.seq;
-  else $("#page-3d .intro p").textContent="Не удалось перейти к моменту. Проверьте игрока и границы раунда.";
+  const target=s.target;
+  const expected=target?.focus??target?.player;
+  const tick=target?.focus!==undefined||target?.anchor==="1"?target?.tick:target?.start;
+  if(d.ok!==true || (s.matched && target &&
+     (d.player!==expected||d.round!==Number(target.round)||d.tick!==Number(tick)))){
+   if(s.matched)discardViewer();
+   viewerNote("Не удалось перейти к выбранному моменту.");
+   return;
+  }
+  s.ack=d.seq;
+  showViewerPlayer(s,d.player);
+  return;
+ }
+ if(d.type==="replay-player"&&s.ack===d.seq){
+  showViewerPlayer(s,d.player);
   return;
  }
  if(d.type!=="return-2d"||!analysis||analysis.match_id!==d.matchId||s.ack!==d.seq)return;
@@ -2097,6 +2164,9 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopReplay2
 window.addEventListener("pagehide",stopReplay2D);
 $("#play2d").onclick=()=>{if(replay2dTimer)stopReplay2D();else startReplay2D()};$$(".replay-speed").forEach(b=>b.onclick=()=>{replay2dSpeed=Number(b.dataset.speed)||1;$$(".replay-speed").forEach(x=>x.classList.toggle("active",x===b))});$("#prevTick").onclick=()=>{stopReplay2D();setReplayElapsed(Number($("#tickSlider").value)-1)};$("#nextTick").onclick=()=>{stopReplay2D();setReplayElapsed(Number($("#tickSlider").value)+1)};$("#close3d").onclick=returnFromViewer;
 function returnFromViewer(){
+ if(viewerSession?.report&&viewerSession.ack!==viewerSession.seq){
+  discardViewer();page("replay");return;
+ }
  const frame=$("#viewerFrame"),fromMatch=analysis?.match_id,command=frame.dataset?.command;
  const control=frame.contentDocument?.getElementById("return2d");
  // Use the viewer's live tick and focus, including seeks made inside 3D.

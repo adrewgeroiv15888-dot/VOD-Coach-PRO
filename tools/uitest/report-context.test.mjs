@@ -35,6 +35,11 @@ async function viewer(t){
     window.drawClock=(n,t)=>{roundNum=n;drawGlobalHud([],t,20);return document.querySelector(".map-hud-clock").textContent};
     window.coachSamples=rows=>{snapshotsByRound=Map.groupBy(rows,p=>p.round)};
     window.state=()=>({analysis,selected,faceitNames});
+    window.localFocus=()=>page("3d","episode",new URLSearchParams({focus:"1",round:1,tick:100,speed:1}));
+    window.bindLocal=(report,id)=>{
+      reportContexts.set(report,id);
+      installReport(report,report.match_id,report.steamid);
+    };
     window.renderMatchCenter=renderMatchCenter;window.buildMatchTeamContext=buildMatchTeamContext;
   `);
   const click=s=>{assert.ok($(s),s);$(s).click()};
@@ -402,6 +407,63 @@ test('different report revision and A B A require new sessions, old ready cannot
   fromViewer(w,'A',{type:'replay-ready',session:old.session});
   assert.equal(sent.length,0);
   assert.equal(readyViewer(w,'A').length,1);
+});
+
+test('local 3D checks the open owner after load and cancels stale A B A even on one match',async t=>{
+  const {w,$,nav,click}=await coach(t);
+  const pending=[],frame=$('#viewerFrame');
+  w.fetch=(url,options)=>{
+    if(!options?.headers?.['X-VOD-Report-Context'])return Promise.resolve({ok:true,json:async()=>[]});
+    const p=Promise.withResolvers();
+    pending.push({url,options,end:context=>p.resolve({ok:true,json:async()=>({context})})});
+    return p.promise; // simulate a response arriving even after abort
+  };
+  function launch(sid,handle,focus=false){
+    w.bindLocal(report('A',sid),handle);
+    if(focus)w.localFocus();else nav('3d');
+    assert(!frame.src.includes(handle));
+    const commands=[];
+    frame.contentWindow.postMessage=d=>{if(d.type==='replay-seek')commands.push(d)};
+    fromViewer(w,'A',{type:'replay-ready',context:'bound-pb'});
+    assert.equal(pending.at(-1).url,'/api/analyses/A/'+sid);
+    assert.equal(pending.at(-1).options.headers['X-VOD-Replay-Context'],'bound-pb');
+    return commands;
+  }
+  const a=launch('1','first-report'),first=frame.src;
+  const b=launch('2','other-report');
+  assert.notEqual(frame.src,first);
+  const again=launch('1','reopened-report');
+  pending[0].end('matched');pending[1].end('matched');await flush();
+  assert.deepEqual([a.length,b.length,again.length],[0,0,0]);
+  pending[2].end('matched');await flush();
+  assert.equal(again.length,1);
+  assert.equal(again[0].owner,'1');
+  assert.doesNotMatch($('#viewerContext').textContent,/совпадают/);
+  const seq=again[0].seq;
+  fromViewer(w,'A',{type:'replay-ack',seq,player:'1',ok:true});
+  assert.match($('#viewerContext').textContent,/совпадают/);
+  fromViewer(w,'A',{type:'replay-player',seq,player:'2'});
+  assert.match($('#viewerContext').textContent,/другого/);
+  fromViewer(w,'A',{type:'replay-player',seq:seq-1,player:'1'});
+  assert.doesNotMatch($('#viewerContext').textContent,/совпадают/);
+  const closing=launch('1','close-report');
+  click('#close3d');
+  assert(pending[3].options.signal.aborted);
+  pending[3].end('matched');await flush();
+  assert.equal(closing.length,0);
+  assert.equal(frame.src,'about:blank');
+  const stale=launch('1','stale-report');
+  pending[4].end('stale');await flush();
+  assert.equal(stale.length,0);
+  assert.equal(frame.src,'about:blank');
+  assert.match($('#viewerContext').textContent,/заново/);
+  for(const mismatch of [{player:'2'},{tick:101},{round:2}]){
+    const sent=launch('1','bad-result',true);
+    pending.at(-1).end('matched');await flush();
+    fromViewer(w,'A',{type:'replay-ack',seq:sent[0].seq,ok:true,player:'1',round:1,tick:100,...mismatch});
+    assert.equal(frame.src,'about:blank');
+    assert.doesNotMatch($('#viewerContext').textContent,/совпадают/);
+  }
 });
 
 test('round review has a distinct local action and output',async t=>{

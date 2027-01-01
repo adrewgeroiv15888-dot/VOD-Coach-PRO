@@ -654,6 +654,11 @@ def test_job_overview_stream_is_one_verified_revision_and_full_response(tmp_path
     for i, encoding in enumerate(("gzip", "identity"), 1):
         response = c.get(a, headers={**stream, "Accept-Encoding": encoding})
         assert len(reads) == i and response.headers["content-type"] == server.OVERVIEW_STREAM
+        context = response.headers["X-VOD-Report-Context"]
+        assert context != original.headers["X-VOD-Report-Context"]
+        assert context.encode() not in response.content
+        check = c.get(f"/api/analyses/{match.match_id}/1", headers={"X-VOD-Report-Context": context})
+        assert check.json() == {"context": "unverified"} and len(reads) == i
         assert response.headers.get("content-encoding", "identity") == encoding
         assert "no-store" in response.headers["cache-control"]
         first, full = response.content.split(b"\n", 1)
