@@ -460,7 +460,13 @@ function replay(n,anchor){
   }
   slider.oninput=()=>{pause();position=Number(slider.value);draw()};
   controls.append(select,play,time,slider,speeds);
-  view.append(controls,panel,stage,unknown,ticker,status,legend);
+  // A static projection cannot authorize a local viewer session. Keep the
+  // directions text-only, without probing the device or constructing a URL.
+  const help=node("details",null,"viewer-help");
+  help.append(node("summary","Как открыть 3D в полном приложении"),
+    node("div","Копия .aqreport не подтверждает связь с исходным матчем и игроком. Автоматический переход из этой вкладки недоступен."),
+    node("p","В Aqviro открой исходный отчёт в «Истории матчей». В «2D Replay» выбери игрока и момент, затем нажми «→ 3D». Вернуться к текущему моменту можно кнопкой «← 2D». Нужны установленный просмотрщик, данные повтора и карта."));
+  view.append(controls,panel,stage,unknown,ticker,status,legend,help);
   let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
   for(const tick of ticks)for(const [,,,x,y] of index.get(tick).values()){
     left=Math.min(left,x);right=Math.max(right,x);top=Math.max(top,y);bottom=Math.min(bottom,y);

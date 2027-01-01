@@ -20,6 +20,8 @@ def test_browser_report_is_read_only_static_shell(tmp_path, monkeypatch):
                 assert forbidden not in result.text
             assert client.post(path).status_code in (403, 405)
         assert client.get("/local-report/other").status_code == 404
+        monkeypatch.setattr("vodcoach.server.web_dir", lambda: tmp_path / "empty-web")
+        assert client.get("/3d-viewer/").status_code == 503
 
 
 def test_reader_bundle_is_closed_and_reproducible(tmp_path):

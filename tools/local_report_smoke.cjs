@@ -28,16 +28,22 @@ const server=createServer((req,res)=>{
   assert(files.has(path));
   res.writeHead(200,{'Content-Type':types[extname(path)]}).end(files.get(path));
 });
-function synthetic(){
-  const body=Buffer.from(JSON.stringify({
+function synthetic(version=4,extra={}){
+  const data={
     map:'de_mirage',rate:64,rounds:[[1,0,64,500,true,'CT'],[2,520,null,700,false,'T']],
     lessons:[["flash",1,128,192,null,null,null]],methods:[200,198,0,2,2],players:[[2,1,0,0,100,100,1,0,1,0],[1,0,1,0,0,0,0,0,0,0]],
     events:[[1,192,0,1]],
     frames:[63,128,191,192,256].flatMap(t=>[[1,t,0,t,0,1,1],[1,t,1,t,0,2,t<192?1:0]]),
     cards:[['kill',1,192,20,256,[marker],'','',[],false],['kill',1,55,20,90,['Buy'],'','',[],false]]
-  }));
+  };
+  if(version===1){
+    delete data.events;
+    delete data.lessons;
+    delete data.methods;
+  }
+  const body=Buffer.from(JSON.stringify({...data,...extra}));
   return {name:marker+'.aqreport',mimeType:'application/octet-stream',
-    buffer:Buffer.concat([Buffer.from('AQREPORT4\n'),createHash('sha256').update(body).digest(),body])};
+    buffer:Buffer.concat([Buffer.from('AQREPORT'+version+'\n'),createHash('sha256').update(body).digest(),body])};
 }
 async function clean(page,url){
   assert.equal(page.url(),url);
@@ -102,6 +108,11 @@ async function check(browser,origin,width){
   assert.equal(await page.locator('.team.t button span').innerText(),'Жив');
   assert.equal(await page.locator('.events button').count(),0);
   for(let i=1;i<=8;i++)await page.locator('nav button').nth(i).click();
+  const viewer=page.locator('nav button').filter({hasText:'3D Replay'});
+  assert(await viewer.isDisabled());
+  await page.locator('#view details summary').click();
+  assert.match(await page.innerText('#view details'),/Истории матчей.*→ 3D.*← 2D/s);
+  assert.equal(await page.locator('iframe, #view details a').count(),0);
   const slider=page.locator('input[type=range]');
   assert.equal(await slider.inputValue(),'64');
   const pick=page.waitForEvent('filechooser');
@@ -132,7 +143,22 @@ async function check(browser,origin,width){
     }
   }
   await clean(page,url);
+  // Even a fresh digest over a file claiming a viewer session grants nothing.
+  const replace=async file=>{
+    const picking=page.waitForEvent('filechooser');
+    await page.click('#choose');
+    await (await picking).setFiles(file);
+  };
+  await replace(synthetic(4,{match_id:marker,session:marker,viewer:marker}));
+  await page.getByText(/Отчёт не открыт/).waitFor();
+  assert(await viewer.isDisabled());
+  assert.equal(await page.locator('#view').textContent(),'');
+  await replace(synthetic(1));
+  await page.waitForSelector('#view:not([hidden])');
+  assert(await viewer.isDisabled());
+  assert.equal(page.frames().length,1);
   await page.click('#close');
+  assert(await viewer.isDisabled());
   await page.waitForTimeout(300);
   assert(!(await page.content()).includes(marker));
   await clean(page,url);
@@ -154,6 +180,10 @@ async function check(browser,origin,width){
   // Header and meta policies may each report the same blocked request.
   assert.deepEqual([...probes],['connect-src '+origin+'/blocked-probe']);
   assert.equal(requests,count);
+  await context.clearCookies();
+  const signedOut=await context.request.get(url);
+  assert.equal(signedOut.status(),403);
+  assert.equal(await signedOut.text(),'');
   await context.close();
 }
 (async()=>{

@@ -15,8 +15,8 @@ LOGO = "Aqviro-logo.png"
 PINS = {
     LOGO: "f8cd5dfd009ae7ff0e750ccd52752d7d7798b378aee7e02d15bca3af1d1f4014",
     INDEX: "1fc05966e37ad2243077af2f9cd5d96fd114b8a21566172f5297f68f7c03cdb6",
-    "local-report/report.css": "2dadbfe7425091d50eb99437045c1041a3deae25f4e25a161f6f27ef6b0f038d",
-    "local-report/report.js": "335d1e483a43c8674727199a6de2736161095fb0d241a3713f546c81549d39d9",
+    "local-report/report.css": "96fe4c3ce5e4635748c6a8b45fd38db4f29fc27fb898fe928d519dd4a1d02cda",
+    "local-report/report.js": "2e2ed67463cccd1401a3985d351df6a311cfdc4cdef2dfc36813403ac5068077",
 }
 
 
