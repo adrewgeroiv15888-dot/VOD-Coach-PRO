@@ -135,7 +135,9 @@ def test_header_uses_live_viewer_return_and_recovers_unloaded_frame():
     subprocess.run(["node", "-"], input=fn + """
 const assert = require('node:assert/strict');
 const analysis={match_id:"a"}, panel={hidden:false};
-let clicked=0, reset=0, later;
+let clicked=0, reset=0, later, discarded=0;
+let viewerSession={report:'current',seq:1,ack:1};
+function discardViewer(){discarded++;viewerSession=null}
 const control={click(){clicked++}};
 const frame={contentDocument:{getElementById:id=>id==='return2d'?control:null}};
 control.ownerDocument=frame.contentDocument;
@@ -151,9 +153,14 @@ panel.hidden=false;
 returnFromViewer();
 later();
 assert.equal(reset,1);
+viewerSession.seq++;
+returnFromViewer();
+assert.equal(discarded,1);
+assert.equal(clicked,2);
+assert.equal(reset,2);
 frame.contentDocument=null;
 returnFromViewer();
-assert.equal(reset,2);
+assert.equal(reset,3);
 """, text=True, encoding="utf-8", check=True, timeout=10)
 
 
