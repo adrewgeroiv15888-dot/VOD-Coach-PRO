@@ -530,3 +530,84 @@ def test_weapon_event_filters_and_untrusted_legacy_cache(tmp_path, key, folder, 
     with pytest.raises(ValueError, match="VSND"):
         vm.sound_sample(key, tmp_path / "pak01_dir.vpk", cache, tmp_path / "cli", list_only)
     assert not (cache / vm.effect_filename(key)).exists()
+
+
+def test_effect_extraction_record_is_local_and_bound_to_response(tmp_path, monkeypatch):
+    import base64
+    import hashlib
+    import json
+    import wave
+    from pathlib import Path
+    from subprocess import CompletedProcess
+
+    from vodcoach import viewmodel as vm
+    from vodcoach.replay_cache import export_cache_key
+
+    body = _game(tmp_path, monkeypatch)
+    pak = Path(body["game_path"]) / "game/csgo/pak01_dir.vpk"
+    cache = vm.asset_folder(tmp_path / "home/data", export_cache_key(pak))
+    selected = []
+    members = ["weapons/glock18/glock_02", "weapons/usp/usp_03", "weapons/usp/usp_unsilenced_02",
+               "weapons/usp/usp_01", "player/footsteps/dirt_01"]
+
+    def run(args, **kwargs):
+        if "-l" in args:
+            rows = [f"sounds/{name}.vsnd_c CRC:abcd size:512" for name in members]
+            return CompletedProcess(args, 0, "\n".join(rows), "")
+        selected.append(args[args.index("-f") + 1])
+        with wave.open(args[args.index("-o") + 1], "wb") as stream:
+            stream.setparams((1, 2, 8000, 0, "NONE", ""))
+            stream.writeframes(bytes(32))
+        return CompletedProcess(args, 0, "", "")
+
+    sample = vm.sound_sample
+
+    def local_sample(key, pak, cache, cli, runner, shutdown, revision):
+        return sample(key, pak, cache, cli, run, shutdown, revision)
+
+    monkeypatch.setattr(vm, "sound_sample", local_sample)
+    expected = {"glock": "glock_02", "usp": "usp_unsilenced_02", "usps": "usp_01", "step": "representative"}
+    with TestClient(create_app(Store(tmp_path / "db.sqlite"))) as client:
+        def extract(key):
+            return client.post("/api/3d-viewer/effect", json={**body, "weapon": key, "extract": True})
+
+        def read():
+            return client.post("/api/3d-viewer/effects/cache", json={**body, "keys": list(expected)}).json()
+
+        for key in expected:
+            assert extract(key).status_code == 200
+            target = cache / vm.effect_filename(key)
+            record = json.loads(target.with_name(target.name + ".source.json").read_bytes())
+            assert record["member"] == selected[-1]
+            assert record["revision"] == cache.name and record["key"] == key and record["version"] == 1
+            assert record["wav_sha256"] == hashlib.sha256(target.read_bytes()).hexdigest()
+            assert str(tmp_path) not in str(record)
+        results = read()
+        assert {k: v["source"] for k, v in results.items()} == expected
+        target = cache / vm.effect_filename("usps")
+        marker = target.with_name(target.name + ".source.json")
+        proof, original = marker.read_bytes(), target.read_bytes()
+        changed = original[:-1] + b"x"
+        target.write_bytes(changed)
+        assert read()["usps"] == {"pcm": base64.b64encode(changed).decode()}
+        target.write_bytes(original)
+        for bad in (proof.replace(b"usp_01", b"usp_03"), proof[:12], b"x"*1025,
+                    vm._effect_record("usps", "v4-"+"0"*20, selected[2], original),
+                    vm._effect_record("usps", cache.name, selected[1], original),
+                    vm._effect_record("usp", cache.name, selected[2], original)):
+            marker.write_bytes(bad)
+            assert read()["usps"] == {"pcm": results["usps"]["pcm"]}
+        marker.unlink()
+        assert extract("usps").content == original
+        assert not marker.exists() and len(selected) == 4
+        assert "source" not in read()["usps"]
+        # An installation change during export must not publish either file.
+        target.unlink()
+        def change(*args, **kwargs):
+            result = run(*args, **kwargs)
+            if "-o" in args[0]:
+                pak.write_bytes(b"changed during extraction")
+            return result
+        with pytest.raises(ValueError, match="Изменилась"):
+            sample("usps", pak, cache, tmp_path / "cli", change, revision=export_cache_key)
+        assert not target.exists() and not marker.exists()

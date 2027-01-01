@@ -1326,6 +1326,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                     continue
                 remaining -= len(data)
                 results[key] = {"pcm": base64.b64encode(data).decode("ascii")}
+                source = vm.effect_source(cache, key, data)
+                if source:
+                    results[key]["source"] = source
         if cache.name != _export_cache_key(pak):
             raise HTTPException(409, "Установка CS2 изменилась")
         return JSONResponse(results, headers={"Cache-Control": "no-store"})
@@ -1340,7 +1343,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 _check_plan(req, pak, cache)
                 cache.mkdir(parents=True, exist_ok=True)
                 sample = vm.sound_sample(
-                    req.weapon, pak, cache, cli, run_asset, external_process_shutdown_event
+                    req.weapon, pak, cache, cli, run_asset, external_process_shutdown_event, _export_cache_key
                 )
                 if req.identity is not None:
                     _check_plan(req, pak, cache)

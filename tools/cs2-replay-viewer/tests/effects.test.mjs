@@ -320,3 +320,21 @@ test('an omitted WAV is unknown, not corrupt, and diagnostics follow the active 
   assert.equal(cache.describe('step',false),'WAV не загружен');
   assert.equal(cache.describe('usp',false),'WAV не загружен');
 });
+
+test('extraction tags stay with the decoded WAV and never identify a shot or surface in the DEM',async()=>{
+  const cache=new EffectCache(), opening=new AbortController();
+  const wav=source=>({pcm:'AA==',source});
+  const load=batch=>cache.load(['step','usps','usp','glock'],async()=>batch,
+    async()=>({length:1,numberOfChannels:1}),()=>{},opening.signal,'v4-'+'b'.repeat(20));
+  await load({step:wav('representative'),usps:wav('usp_03'),usp:wav('usp_unsilenced_01'),glock:wav('glock_02')});
+  assert.match(cache.describe('usps',false),/usp_03, глушитель в матче не подтверждён/);
+  assert.match(cache.describe('usp',false),/usp_unsilenced_01/);
+  assert.match(cache.describe('step',false),/из VPK · пример шага, поверхность неизвестна/);
+  assert.match(cache.describe('glock',false),/glock_02, вариант в матче неизвестен/);
+  assert.doesNotMatch(cache.describe('glock',true),/VPK/);
+  await load({glock:'limit',usps:wav('usp_unsilenced_01'),usp:wav('usp_03'),step:wav('/private/file')});
+  assert.match(cache.describe('glock',false),/прежний WAV.*glock_02/);
+  for(const key of ['usps','usp','step'])assert.doesNotMatch(cache.describe(key,false),/VPK|private/);
+  await load({glock:wav()});
+  assert.doesNotMatch(cache.describe('glock',false),/VPK/);
+});

@@ -93,7 +93,21 @@ export function startCueBatch(cues: readonly AudioCue[], previous: number, tick:
   }
 }
 
-type Batch = Record<string, string | {pcm:string}>;
+type Batch = Record<string, string | {pcm:string; source?:string}>;
+
+// Only fixed extraction tags may enter the support report. A VPK selection
+// cannot identify which variant was heard in the recorded match.
+function extraction(key:string, source:unknown) {
+  if (typeof source!=='string') return;
+  if (key==='glock' && source==='glock_02') return 'из VPK · glock_02, вариант в матче неизвестен';
+  if ((key==='usp' && /^usp_unsilenced_0[123]$/.test(source)) ||
+      (key==='usps' && /^usp_0[123]$/.test(source))) {
+    return 'из VPK · '+source+', глушитель в матче не подтверждён';
+  }
+  if (source==='representative' && !['glock','usp','usps'].includes(key)) {
+    return key==='step' ? 'из VPK · пример шага, поверхность неизвестна' : 'из VPK · пример эффекта';
+  }
+}
 
 const problems = {
   missing:'нет в кэше', unsupported:'извлечение не поддерживается', corrupt:'повреждённый WAV',
@@ -107,14 +121,16 @@ export class EffectCache {
   samples = new Map<string,AudioBuffer>();
   private readonly issues = new Map<string,Problem>();
 
-  // Same precedence as cue(). The cache carries PCM, not a verified source path.
+  private readonly sources = new Map<string,string>();
+
+  // Same precedence as cue(). Keep extraction metadata with the decoded buffer.
   describe(key:string, manual:boolean) {
     if (manual) return 'ручной WAV · источник не проверен';
     const issue = this.issues.get(key);
     if (!this.samples.has(key)) return issue ? problems[issue]+' · без звука' : 'WAV не загружен';
-    const variant = key==='step' ? 'пример шага, поверхность неизвестна' :
+    const variant = this.sources.get(key) ?? (key==='step' ? 'источник не подтверждён, поверхность неизвестна' :
       key==='glock' ? 'по ключу Glock, запись не подтверждена' :
-      key==='usp'||key==='usps' ? 'по названию USP, глушитель не подтверждён' : 'вариант не подтверждён';
+      key==='usp'||key==='usps' ? 'источник неизвестен, глушитель не подтверждён' : 'источник не подтверждён');
     return (issue ? 'прежний WAV из памяти ('+problems[issue]+')' : 'WAV из кэша')+' · '+variant;
   }
 
@@ -133,6 +149,7 @@ export class EffectCache {
     this.mapKey = undefined;
     this.samples.clear();
     this.issues.clear();
+    this.sources.clear();
     this.encoded.clear();
   }
 
@@ -178,6 +195,7 @@ export class EffectCache {
       for (const [key,buffer] of this.samples) {
         if (!wanted.includes(key)) {
           this.samples.delete(key);
+          this.sources.delete(key);
           this.encoded.delete(key);
         } else {
           encoded += this.encoded.get(key)!;
@@ -218,6 +236,9 @@ export class EffectCache {
           decoded = nextDecoded;
           this.encoded.set(key,length);
           this.samples.set(key,buffer);
+          const source = extraction(key,item.source);
+          if (source) this.sources.set(key,source);
+          else this.sources.delete(key);
           this.issues.delete(key);
         } catch {
           if (signal.aborted) return;

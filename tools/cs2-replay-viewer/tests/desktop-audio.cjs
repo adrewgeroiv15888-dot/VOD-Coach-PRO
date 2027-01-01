@@ -127,7 +127,8 @@ async function test(browser,js,width,height,partial=false){
      reads++;
      if(partial){
        batches.push(keys);
-       const available=reads===1?{glock:pcm(8192)}:{usps:pcm(4096),step:pcm(16384)};
+       const available=reads===1?{glock:{...pcm(8192),source:'glock_02'}}:{
+         usps:{...pcm(4096),source:'usp_03'},step:{...pcm(16384),source:'representative'}};
        return route.fulfill({json:Object.fromEntries(keys.map(k=>[k,available[k]||'missing']))});
      }
      if(reads===2){
@@ -172,6 +173,11 @@ async function test(browser,js,width,height,partial=false){
      console.error('still blocked',calls,batches);throw e;
    });
    assert.deepEqual(calls,['agents','usps','step','glock-18','usp-s','hegrenade']);
+   await p.evaluate(()=>document.getElementById('copy-support').onclick());
+   const sources=await p.locator('#support-data').inputValue();
+   assert.match(sources,/glock · WAV из кэша · из VPK · glock_02, вариант в матче неизвестен/);
+   assert.match(sources,/usps · WAV из кэша · из VPK · usp_03, глушитель в матче не подтверждён/);
+   assert.match(sources,/step · WAV из кэша · из VPK · пример шага, поверхность неизвестна/);
    await drive(6);await expect(1,0,0); // no backfill
    await effects(50);await slide('Громкость голосов',0);
    await drive(7);await drive(7);await expect(2,1,.5*.08/2/Math.sqrt(2));

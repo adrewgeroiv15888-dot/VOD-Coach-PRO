@@ -1,5 +1,6 @@
 """Local CS2 first-person assets. Paths come only from the catalogue below."""
 
+import hashlib
 import json
 import math
 import re
@@ -460,23 +461,54 @@ def cached_pcm(folder, key):
     return data
 
 
-def sound_sample(key, pak, cache, cli, run, shutdown=None):
+def _effect_record(key, revision, member, data):
+    # Integrity record of the extractor input and output, not a signature or a DEM event.
+    record = {"version": 1, "key": key, "revision": revision, "member": member,
+              "wav_sha256": hashlib.sha256(data).hexdigest()}
+    record["checksum"] = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    return json.dumps(record, sort_keys=True).encode()
+
+
+def effect_source(cache, key, data):
+    """Validate against the exact response bytes. Never return a path from local storage."""
+    try:
+        proof = local_file(cache, effect_filename(key) + ".source.json", 1024)
+        with proof.open("rb") as stream:
+            raw = stream.read(1025)
+        member = json.loads(raw)["member"]
+        prefix, pattern = EFFECTS[key]
+        if (not re.fullmatch(r"v4-[0-9a-f]{20}", cache.name)
+                or not isinstance(member, str) or len(member) > 256
+                or not re.fullmatch(re.escape(prefix) + pattern + r"\.vsnd_c", member)
+                or raw != _effect_record(key, cache.name, member, data)):
+            return None
+    except (OSError, ValueError, TypeError, KeyError, RecursionError, RuntimeError):
+        return None
+    if key in ("glock", "usp", "usps"):
+        return member[len(prefix):-len(".vsnd_c")]
+    return "representative"
+
+
+def sound_sample(key, pak, cache, cli, run, shutdown=None, revision=None):
     import tempfile
     import wave
 
     prefix, pattern = EFFECTS[key]
     target = cache / effect_filename(key)
 
-    def validate(folder):
-        cached_pcm(folder, key)
-        return folder / target.name
-
     if target.is_file():
         try:
-            return validate(cache)
+            cached_pcm(cache, key)
+            return target
         except (ValueError, wave.Error, EOFError):
             if target.is_symlink():
                 raise ValueError("Недопустимый путь WAV") from None
+
+    def check_revision():
+        if revision and (not re.fullmatch(r"v4-[0-9a-f]{20}", cache.name) or revision(pak) != cache.name):
+            raise ValueError("Изменилась установка CS2")
+
+    check_revision()
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         folder = Path(tmp)
         budget = asset_limits.ExportBudget(cache, folder, asset_limits.EFFECT_BYTES, shutdown)
@@ -489,7 +521,19 @@ def sound_sample(key, pak, cache, cli, run, shutdown=None):
                      cwd=cli.parent, timeout=30, check=budget.check)
         if result.returncode:
             raise ValueError("Не удалось извлечь VSND")
-        checked = validate(folder)
+        data = cached_pcm(folder, key)
+        marker = cache / (target.name + ".source.json")
+        staged = folder / marker.name
+        record_source = revision is not None and len(candidates[0]) <= 256
+        if record_source:
+            with staged.open("xb") as stream:
+                stream.write(_effect_record(key, cache.name, candidates[0], data))
         budget.finish()
-        checked.replace(target)
+        check_revision()
+        # Invalidate first, even for a replacement yielding identical PCM.
+        # An interrupted publication leaves an unverified, still playable WAV.
+        marker.unlink(missing_ok=True)
+        (folder / target.name).replace(target)
+        if record_source:
+            staged.replace(marker)
     return target
