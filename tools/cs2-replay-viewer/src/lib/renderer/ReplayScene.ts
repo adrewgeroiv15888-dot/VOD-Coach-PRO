@@ -1,6 +1,7 @@
 import { FollowCollision } from './follow-collision';
 import {FrameProfile, renderRatio, type Quality} from './profile';
 import { isSmokeEffect, smokeActive, smokeEnvelope } from '$lib/replay/smoke';
+import { FireClusters } from './fire-surface';
 import { smokeSurface, softenSmoke } from './smoke-surface';
 import { probeSegment } from './segment';
 import { povAction, eyeAt, scopeZoom } from './pov-time';
@@ -2053,12 +2054,8 @@ export class ReplayScene {
             const seconds = (this.tick - nade.detonationTick) / tickRate;
             const fade = Math.min(1, (endTick - this.tick) / (tickRate * .45));
             effect.material.opacity = .68 * fade;
-            effect.children.forEach((sheet, i) => {
-              const pulse = 1 + .18 * Math.sin(seconds * 17 + i * 2) + .09 * Math.cos(seconds * 29 - i);
-              sheet.scale.y = pulse;
-              sheet.position.z = sheet.userData.height * pulse / 2;
-              (sheet as Mesh<PlaneGeometry,MeshBasicMaterial>).material.opacity = .94 * fade;
-            });
+            const clusters = effect.children[0];
+            if (clusters instanceof FireClusters) clusters.update(seconds, fade);
           } else {
             effect.material.opacity = Math.max(0.04, 0.72 * (1 - age));
             effect.scale.setScalar(0.35 + age * 0.8);
@@ -2095,7 +2092,7 @@ export class ReplayScene {
     );
   }
 
-  private utilityEffectTexture(kind: 'smoke' | 'fire' | 'flame'): CanvasTexture {
+  private utilityEffectTexture(kind: 'smoke' | 'fire'): CanvasTexture {
     const cached = this.effectTextures.get(kind);
     if (cached) return cached;
     const canvas = document.createElement('canvas');
@@ -2108,7 +2105,7 @@ export class ReplayScene {
       const image = context.createImageData(canvas.width, canvas.height);
       image.data.set(smokeSurface(canvas.width));
       context.putImageData(image, 0, 0);
-    } else if (kind === 'fire') {
+    } else {
       const glow = context.createRadialGradient(128, 128, 8, 128, 128, 124);
       glow.addColorStop(0, 'rgba(255,244,190,0.98)');
       glow.addColorStop(0.28, 'rgba(255,151,46,0.92)');
@@ -2116,22 +2113,6 @@ export class ReplayScene {
       glow.addColorStop(1, 'rgba(150,25,12,0)');
       context.fillStyle = glow;
       context.fillRect(0, 0, 256, 256);
-    } else {
-      for (let index = 0; index < 9; index++) {
-        const x = 28 + index * 25;
-        const height = 95 + ((index * 53) % 146);
-        const flame = context.createLinearGradient(0, 256, 0, 256 - height);
-        flame.addColorStop(0, 'rgba(255,225,120,0.92)');
-        flame.addColorStop(0.48, 'rgba(255,112,25,0.72)');
-        flame.addColorStop(1, 'rgba(255,54,10,0)');
-        context.fillStyle = flame;
-        context.beginPath();
-        context.moveTo(x - 15, 250);
-        context.quadraticCurveTo(x - 25, 180, x + 2, 256 - height);
-        context.quadraticCurveTo(x + 25, 180, x + 15, 250);
-        context.closePath();
-        context.fill();
-      }
     }
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
@@ -2172,22 +2153,7 @@ export class ReplayScene {
       core.renderOrder = 2;
       effect.add(core);
     }
-    if (isFire) {
-      // Only a detonation centre is known. Crossed sheets suggest height,
-      // not a reconstruction of burning cells or a damage boundary.
-      const height = radius * .55;
-      const sheet = new PlaneGeometry(radius * 1.4, height);
-      const flames = material.clone();
-      flames.map = this.utilityEffectTexture('flame');
-      for (const angle of [0, Math.PI/2]) {
-        const flame = new Mesh(sheet,flames);
-        flame.userData.height = height;
-        flame.rotation.set(Math.PI/2,angle,0);
-        flame.position.z=radius*.275;
-        flame.renderOrder=3;
-        effect.add(flame);
-      }
-    }
+    if (isFire) effect.add(new FireClusters(radius));
     effect.renderOrder = 3;
     effect.castShadow = false;
     effect.receiveShadow = false;

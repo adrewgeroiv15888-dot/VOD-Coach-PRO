@@ -190,20 +190,53 @@ try {
     replay:{rounds:[{startTick:1,endTick:199},{startTick:200,endTick:400}],header:{tickRate:64},kills:[],bombs:[]},
     utilityEffectTexture:()=>null
   });
-  fx.utilityVisuals=['smoke','molotov'].map(nadeType=>{
+  fx.utilityVisuals=['smoke','molotov','incendiary'].map(nadeType=>{
     const nade={nadeType,tick:100,detonationTick:100,fadeTick:300,trajectory:[],trajectory3d:[],
       effectRadius:150,endX:1,endY:2,endZ:3};
     return {nade, effect:fx.createUtilityEffect(nade)};
   });
-  const [cloud,fire]=fx.utilityVisuals.map(v=>v.effect);
+  const [cloud,fire,incendiary]=fx.utilityVisuals.map(v=>v.effect);
   assert.equal(cloud.children.length,1);
-  assert.equal(fire.children.length,2);
-  assert.notEqual(fire.material,fire.children[0].material);
-  const at=t=>{fx.tick=t;fx.updateUtilities();return [cloud.visible,fire.visible,fire.children[0].scale.y]};
+  for (const disk of [fire,incendiary]) {
+    assert.equal(disk.children.length,1);
+    const [batch]=disk.children;
+    assert.ok(batch.isInstancedMesh && batch.material.transparent && !batch.material.depthWrite);
+    assert.notEqual(disk.material,batch.material);
+    assert.equal(batch.renderOrder,disk.renderOrder);
+    const radius=disk.geometry.parameters.radius;
+    const heights=new Set(), centers=new Set();
+    for(let i=0;i<batch.count;i++){
+      const m=new Matrix4();
+      batch.getMatrixAt(i,m);
+      const {x,y,z}=new Vector3().setFromMatrixPosition(m);
+      const size=new Vector3().setFromMatrixScale(m);
+      assert.equal(z,0);
+      // Unit cap plus maximum shader sway in the disk plane.
+      assert.ok(Math.hypot(x,y)+1.45*Math.max(size.x,size.y)<radius);
+      assert.ok(size.z>0 && size.z<radius*.42);
+      heights.add(size.z);
+      centers.add(x+','+y);
+    }
+    assert.ok(heights.size>10 && centers.size>10);
+  }
+  const at=t=>{
+    fx.tick=t;
+    fx.updateUtilities();
+    assert.equal(fire.visible,incendiary.visible);
+    assert.equal(fire.children[0].age.value,incendiary.children[0].age.value);
+    return [cloud.visible,fire.visible,fire.children[0].age.value,fire.children[0].material.opacity];
+  };
+  assert.equal(at(99)[1],false);
+  assert.equal(at(100)[2],0);
   const shown=at(130);
-  assert.deepEqual(shown.slice(0,2),[true,true]);
-  assert.notEqual(at(145)[2],shown[2]);
+  assert.deepEqual(shown.slice(0,3),[true,true,30/64]);
+  assert.deepEqual(at(130),shown);
+  assert.equal(at(145)[2],45/64);
   assert.deepEqual(at(200).slice(0,2),[false,false]);
+  assert.deepEqual(at(130),shown);
+  for(const {nade} of fx.utilityVisuals) nade.fadeTick=180;
+  assert.ok(at(179)[3]<shown[3]);
+  assert.equal(at(180)[1],false);
   assert.deepEqual(at(130),shown);
   console.log('Follow camera: free space and adjacent wall passed');
 } finally {
