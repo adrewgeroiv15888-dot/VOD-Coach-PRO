@@ -5,8 +5,9 @@ const labels={kill:"Твой фраг",death:"Гибель",opening:"Первы�
 const integer=Number.isSafeInteger;
 function check(ok){if(!ok)throw Error("Некорректная копия")}
 function tuple(a,n){return Array.isArray(a)&&a.length===n}
-function validate(data){
-  check(data&&Object.keys(data).length===6&&Object.keys(data).sort().join()==="cards,frames,map,players,rate,rounds");
+function validate(data,version=1){
+  const keys=version===2?"cards,frames,map,methods,players,rate,rounds":"cards,frames,map,players,rate,rounds";
+  check(data&&Object.keys(data).length===(version===2?7:6)&&Object.keys(data).sort().join()===keys);
   const {players,rate,rounds,frames,cards,map}=data;
   check(typeof map==="string"&&/^de_[a-z0-9_]{2,48}$/.test(map)&&Number.isFinite(rate)&&rate>=1&&rate<=1024);
   for(const [rows,max] of [[players,64],[rounds,256],[frames,600000],[cards,2048]])
@@ -14,6 +15,15 @@ function validate(data){
   for(const p of players)check(tuple(p,10)&&p.every((v,i)=>v===null||
     (Number.isFinite(v)&&v>=0&&v<=1e6&&((i===4||i===5)||integer(v))))&&
     p[0]<=rounds.length&&p[5]<=100);
+  if(version===2){
+    check(tuple(data.methods,5));
+    const [board,reported,post,all,last]=data.methods,p=players[0],n=p[0];
+    check(n===rounds.length&&(board!==null||all!==null));
+    check(board===null?reported===null&&post===null:
+      [board,reported,post].every(v=>integer(v)&&v>=0&&v<=1e6)&&post<=board&&p[4]===board/n);
+    check(all===null?last===null:integer(all)&&integer(last)&&last>=0&&last<=all&&all<=n&&
+      Number.isFinite(p[5])&&Math.abs(100*all/n-p[5])<=.050001);
+  }
   const samples=rounds.map((row,i)=>{
     check(tuple(row,6));
     const [n,start,live,end,won,side]=row;
@@ -48,10 +58,11 @@ async function readFile(file){
   check(file.name.toLowerCase().endsWith(".aqreport")&&file.size>42&&file.size<=32*1024*1024+42);
   const bytes=new Uint8Array(await file.arrayBuffer()),body=bytes.subarray(42);
   const decode=new TextDecoder("utf-8",{fatal:true});
-  check(decode.decode(bytes.subarray(0,10))==="AQREPORT1\n");
+  const magic=decode.decode(bytes.subarray(0,10));
+  check(magic==="AQREPORT1\n"||magic==="AQREPORT2\n");
   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",body));
   check(digest.every((v,i)=>v===bytes[i+10]));
-  return validate(JSON.parse(decode.decode(body)));
+  return validate(JSON.parse(decode.decode(body)),magic==="AQREPORT2\n"?2:1);
 }
 
 const $=id=>document.getElementById(id),view=$("view"),nav=[...document.querySelectorAll("nav button")];
@@ -105,6 +116,21 @@ function clock(n,t){
   const s=Math.floor((t-live)/report.rate);
   return [Math.floor(s/60),s%60].map(v=>String(v).padStart(2,"0")).join(":");
 }
+function methodCard([board,event,post,all,last],p){
+  const n=p[0],box=node("details",null,"aq-methods");
+  // Keep exact half-tenths visible across toFixed and locale rounding.
+  const adrLabel=hp=>(hp/n).toFixed((hp*20)%n===0&&(hp*10)%n!==0?2:1);
+  const metrics=[board!=null?"ADR":"",all!=null?"KAST":""].filter(Boolean);
+  box.append(node("summary","Как считаются твои показатели · "+metrics.join(" и ")));
+  if(board!=null)box.append(node("div","ADR · Табло CS2 "+board+"/"+n+" = "+adrLabel(board)+
+    " · По попаданиям до исхода "+event+"/"+n+" = "+adrLabel(event)),
+    node("small","Противники потеряли "+(board-post)+" HP до исхода и "+post+" после. В попаданиях записано "+event+" HP до исхода."));
+  if(all!=null)box.append(node("div","KAST · Размен всей группы "+all+"/"+n+" = "+p[5].toFixed(1)+
+    "% · Только последней жертвы "+last+"/"+n+" = "+(last*100/n).toFixed(1)+"%"),
+    node("small","Если напарник убивает соперника, размен получают все погибшие от него за последние 5,25 с или только последний. Фраги, ассисты и выживание считаются одинаково."));
+  box.append(node("small","Сравнение по DEM. Формула FACEIT не подтверждена."));
+  return box;
+}
 const fmt=v=>v==null?"—":v.toLocaleString("ru",{maximumFractionDigits:1});
 function metric(label,value){
   const box=node("article");box.append(node("small",label),node("strong",value));return box;
@@ -151,7 +177,9 @@ function show(i,n=1,t=null){
     const wins=rounds.filter(r=>r[4]===true).length;
     grid.append(metric("Твоя команда · счёт",rounds.some(r=>r[4]==null)?"—":wins+" : "+(rounds.length-wins)),
       metric("K / D / A",p.slice(1,4).map(fmt).join(" / ")),metric("ADR  ·  KAST",fmt(p[4])+"  ·  "+fmt(p[5])+(p[5]==null?"":"%")));
-    view.append(grid,node("h2","Что пересмотреть"));stories(["kill","death"]);
+    view.append(grid);
+    if(report.methods)view.append(methodCard(report.methods,p));
+    view.append(node("h2","Что пересмотреть"));stories(["kill","death"]);
   }else if(i===2||i===4){
     const utility=i===4;
     table(utility?["Игрок","Броски","Урон","Ослеплено","Флеш-ассисты"]:["Игрок","Раунды","K","D","A","ADR","KAST %"],

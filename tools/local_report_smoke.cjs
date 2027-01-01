@@ -31,12 +31,12 @@ const server=createServer((req,res)=>{
 function synthetic(){
   const body=Buffer.from(JSON.stringify({
     map:'de_'+marker,rate:64,rounds:[[1,0,64,500,true,'CT'],[2,520,null,700,false,'T']],
-    players:[[1,1,0,0,100,100,1,0,1,0],[1,0,1,0,0,0,0,0,0,0]],
+    methods:[200,198,0,2,2],players:[[2,1,0,0,100,100,1,0,1,0],[1,0,1,0,0,0,0,0,0,0]],
     frames:[63,128,192,256].flatMap(t=>[[1,t,0,t,0,1,1],[1,t,1,t,0,2,0]]),
     cards:[['kill',1,192,20,256,[marker],'','',[],false],['kill',1,55,20,90,['Buy'],'','',[],false]]
   }));
   return {name:marker+'.aqreport',mimeType:'application/octet-stream',
-    buffer:Buffer.concat([Buffer.from('AQREPORT1\n'),createHash('sha256').update(body).digest(),body])};
+    buffer:Buffer.concat([Buffer.from('AQREPORT2\n'),createHash('sha256').update(body).digest(),body])};
 }
 async function clean(page,url){
   assert.equal(page.url(),url);
@@ -85,6 +85,8 @@ async function check(browser,origin,width){
   await page.waitForSelector('#view:not([hidden])',{timeout:5000});
   assert((await page.innerText('#view')).includes(marker));
   assert.equal(await page.locator('nav button:enabled').count(),9);
+  await page.click('.aq-methods summary',{timeout:4000});
+  assert.match(await page.innerText('.aq-methods'),/198\/2 = 99.0.*2\/2 = 100.0%/s);
   for(let i=1;i<=8;i++)await page.locator('nav button').nth(i).click();
   const slider=page.locator('input[type=range]');
   assert.equal(await slider.inputValue(),'64');

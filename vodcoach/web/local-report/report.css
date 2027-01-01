@@ -42,3 +42,8 @@ output{font-variant-numeric:tabular-nums}
 .line+.line{margin-top:10px;gap:6px}
 button[aria-pressed]{padding:5px 9px}
 button[aria-pressed=true]{color:var(--orange);border-color:var(--orange)}
+
+.aq-methods{margin:12px 0;padding:12px 16px;background:#191e25;border:1px solid #3c424a;border-radius:10px;color:#f4f6f9;font-size:14px;line-height:1.5}
+.aq-methods summary{color:#ff9b51;font-weight:700;cursor:pointer}
+.aq-methods div{margin-top:10px;font-weight:600}
+.aq-methods small{display:block;margin-top:4px;font-size:13px;color:#bdc6d1}

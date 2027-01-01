@@ -1739,3 +1739,8 @@
 #ti [data-review-facts] button { padding: 6px 9px; }
 #ti [data-review-facts] details { color: var(--muted); font-size: 12px; }
 #ti [data-review-facts] summary { cursor: pointer; }
+
+.aq-methods{margin:12px 0;padding:12px 16px;background:#191e25;border:1px solid #3c424a;border-radius:10px;color:#f4f6f9;font-size:14px;line-height:1.5}
+.aq-methods summary{color:#ff9b51;font-weight:700;cursor:pointer}
+.aq-methods div{margin-top:10px;font-weight:600}
+.aq-methods small{display:block;margin-top:4px;font-size:13px;color:#bdc6d1}

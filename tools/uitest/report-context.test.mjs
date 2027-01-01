@@ -1720,6 +1720,15 @@ test('private browser copy round trip, closed schema, corrupt bytes and late rea
   v.document.querySelectorAll('nav button')[3].click();
   assert.match(get('view').textContent,/00:04.*не подтверждает попадание/s);
   const data=JSON.parse(json);
+  assert.equal(v.document.querySelector('.aq-methods'),null);
+  const modern={...data,players:[[data.rounds.length,1,0,0,100,100,...data.players[0].slice(6)],...data.players.slice(1)],
+    methods:[100*data.rounds.length,99,0,data.rounds.length,0]};
+  v.validateCopy(modern,2);
+  assert.throws(()=>v.validateCopy(modern));
+  assert.throws(()=>v.validateCopy(data,2));
+  for(const methods of [[0,0,0,null,null],[null,0,0,1,1],[null,null,null,null,null],
+    [null,null,null,0,1],[null,null,null,1,-1],[null,null,null,1,0,"extra"],["x",1,1,1,1]])
+    assert.throws(()=>v.validateCopy({...modern,methods},2));
   assert.throws(()=>v.validateCopy({...data,extra:true}));
   assert.throws(()=>v.validateCopy({...data,frames:[...data.frames,data.frames[0]]}));
   assert.throws(()=>v.validateCopy({...data,cards:[['awp',1,901,...data.cards[0].slice(3)]]}));
@@ -1745,4 +1754,40 @@ test('a buy event cannot masquerade as an exact live 2D link',async t=>{
   await w.jump2D({round:1,tick:41},'1',true);
   assert.equal(Number($('#tickSlider').value)*64,1);
   assert.equal(w.state().selected,'1');
+});
+
+test('selected-player comparison isolates trade credit and suppresses inconsistent evidence',()=>{
+  const compare=new Function('selected','REPORT_VERSION','knownResult',
+    tactical.slice(tactical.indexOf('  function tradeComparison'),tactical.indexOf('  function overview()'))+
+    'return methodComparison;')('1',5,r=>r.won===true);
+  const kill=(tick,attacker,victim,attacker_side,victim_side)=>({
+    round:1,phase:'round',tick,attacker,victim,attacker_side,victim_side,is_duel:true,assister:null
+  });
+  const kills=[kill(90,'4','1','T','CT'),kill(100,'4','2','T','CT'),kill(426,'3','4','CT','T')];
+  const stats={kills:0,deaths:1,assists:0,rounds_played:1,kast_rounds:1,kast:100,
+    total_damage:34,adr:34,scoreboard_tick:500,scoreboard:{total_damage:34,scoreboard_tick:500},
+    damage_audit:{coverage:'events',live_hp:31,capped:30,post_hp:3,unknown_hits:0}};
+  const report={analysis_version:5,steamid:'1',players:{1:{},2:{},3:{},4:{}},tick_rate:64,
+    rounds:[{round:1,player_side:'CT',won:true,time_known:true,start_tick:5,freeze_end_tick:60,end_tick:500,kills}],
+    local_coach:{partial:false},timeline:{diagnostics:{sources:{kills:{indexed:3,skipped:0}}}},
+    player_stats:{1:stats},personal_stats:{adr_source:'scoreboard'},kills,kill_events:structuredClone(kills)};
+  assert.deepEqual(compare(report),{n:1,changed:[1],values:[34,30,3,1,0]});
+  assert.equal(compare({...report,steamid:'2'}),null);
+  assert.equal(compare({...report,local_coach:{partial:true}}),null);
+  assert.equal(compare({...report,analysis_version:4}),null);
+  for(const mutate of [
+    r=>r.kill_events.pop(),r=>r.kill_events[0].victim='2',r=>r.players['4']=null,
+    r=>r.rounds[0].time_known=false,r=>r.player_stats[1].kills++,
+    r=>r.kill_events[1].tick=r.kills[1].tick=90,
+    r=>r.kill_events[2].tick=r.kills[2].tick=427,
+  ]){
+    const a=structuredClone(report);mutate(a);
+    assert.deepEqual(compare(a).values,[34,30,3,null,null]);
+  }
+  stats.damage_audit.unknown_hits=1;
+  assert.deepEqual(compare(report).values,[null,null,null,1,0]);
+  kills[2].assister=report.kill_events[2].assister='1';
+  stats.assists=1;
+  assert.deepEqual(compare(report).values,[null,null,null,1,1]);
+  assert.equal(compare({...report,kill_events:[]}),null);
 });

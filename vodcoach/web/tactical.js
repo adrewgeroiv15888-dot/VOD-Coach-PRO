@@ -556,6 +556,97 @@
       statSource(report) + (audit ? scoreAudit(report) : "") + "</details>";
   }
 
+  // Compare one rule at a time. Keep the native assistant (including flashes)
+  // and window. Never infer survival from a missing victim in a partial ledger.
+  function tradeComparison(a,p){
+    const ledger=a.timeline?.diagnostics?.sources?.kills, rate=a.tick_rate;
+    if(!Array.isArray(a.kills)||!Array.isArray(a.kill_events)||ledger?.skipped!==0||
+       ledger.indexed!==a.kills.length||!Number.isSafeInteger(rate)||rate<=0||rate%4||
+       !Number.isInteger(p.kast_rounds)||!Number.isFinite(p.kast))return null;
+    const participant=id=>typeof id==="string"&&Object.hasOwn(a.players,id)&&a.players[id];
+    const recorded=a.kill_events.filter(k=>k?.phase==="round");
+    if(recorded.length!==a.kills.length)return null;
+    const groups=a.rounds.map(()=>[]);
+    for(const [i,k] of a.kills.entries()){
+      const r=a.rounds[k?.round-1],copy=recorded[i];
+      if(!r||!Number.isSafeInteger(k.round)||!Number.isSafeInteger(k.tick)||k.tick<r.freeze_end_tick||k.tick>r.end_tick||
+         k.is_duel!==true||!participant(k.attacker)||!participant(k.victim)||k.attacker===k.victim||
+         (k.assister!==null&&(!participant(k.assister)||[k.attacker,k.victim].includes(k.assister)))||
+         !["round","tick","attacker","victim","assister","attacker_side","victim_side","is_duel"]
+           .every(key=>Object.hasOwn(k,key)&&k[key]===copy[key]))return null;
+      groups[k.round-1].push(k);
+    }
+    let assists=0,kills=0,deaths=0,base=0;
+    const changed=[];
+    for(const [i,rows] of groups.entries()){
+      const r=a.rounds[i], sides=new Map([[selected,r.player_side]]),dead=new Set();
+      if(r.round!==i+1||!knownResult(r)||r.time_known!==true||!(r.freeze_end_tick>r.start_tick)||
+         !(r.end_tick>r.freeze_end_tick)||rows.length!==r.kills?.length)return null;
+      const side=(id,s)=>{
+        if(!["CT","T"].includes(s)||sides.has(id)&&sides.get(id)!==s)return false;
+        sides.set(id,s);return true;
+      };
+      for(const k of rows){
+        if(dead.has(k.victim)||k.attacker_side===k.victim_side||
+           (k.assister!==null&&!side(k.assister,k.attacker_side))||
+           !side(k.attacker,k.attacker_side)||!side(k.victim,k.victim_side))return null;
+        dead.add(k.victim);
+      }
+      const frags=rows.filter(k=>k.attacker===selected).length;
+      const help=rows.filter(k=>k.assister===selected).length;
+      const loss=rows.find(k=>k.victim===selected);
+      kills+=frags;assists+=help;deaths+=Number(!!loss);
+      if(frags||help||!loss){base++;continue}
+      const reply=rows.find(k=>k.victim===loss.attacker);
+      if(!reply)continue;
+      if(reply.tick<=loss.tick)return null;
+      if(reply.tick-loss.tick>rate*5.25)continue;
+      const victims=rows.filter(k=>k.attacker===loss.attacker&&k.tick>=loss.tick);
+      if(victims.some(k=>k.tick>=reply.tick||k!==loss&&k.tick===loss.tick))return null;
+      base++;
+      if(victims.length>1)changed.push(r.round);
+    }
+    if(kills!==p.kills||deaths!==p.deaths||assists!==p.assists||base!==p.kast_rounds||
+       Math.abs(p.kast-100*base/p.rounds_played)>.050001)return null;
+    return {base,changed};
+  }
+
+  function methodComparison(a){
+    const p=a.player_stats?.[selected],n=p?.rounds_played;
+    if(a.analysis_version!==REPORT_VERSION||selected!==a.steamid||!a.players?.[selected]||
+       !Number.isSafeInteger(n)||n<=0||!Array.isArray(a.rounds)||n!==a.rounds.length||
+       !a.rounds.every(r=>r&&Number.isSafeInteger(r.start_tick)&&Number.isSafeInteger(r.end_tick))||
+       a.local_coach?.partial!==false||!a.timeline||a.timeline.unavailable)return null;
+    const h=p.damage_audit,b=p.scoreboard;
+    const adr=h?.coverage==="events"&&h.unknown_hits===0&&a.personal_stats?.adr_source==="scoreboard"&&
+      [h.live_hp,h.post_hp,h.capped,b?.total_damage].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=1e6)&&
+      b.total_damage===h.live_hp+h.post_hp&&b.total_damage===p.total_damage&&
+      b.total_damage/n===p.adr&&b.scoreboard_tick===p.scoreboard_tick&&Number.isInteger(p.scoreboard_tick)&&
+      p.scoreboard_tick>=a.rounds.at(-1).start_tick&&p.scoreboard_tick<=a.rounds.at(-1).end_tick;
+    const trade=tradeComparison(a,p);
+    if(!adr&&!trade)return null;
+    return {n,changed:trade?.changed,values:[...(adr?[b.total_damage,h.capped,h.post_hp]:[null,null,null]),
+      ...(trade?[trade.base,trade.base-trade.changed.length]:[null,null])]};
+  }
+
+  function methodCard(a){
+    const data=methodComparison(a);
+    if(!data)return "";
+    const {n,changed,values:[board,event,post,all,last]}=data;
+    // Keep exact half-tenths visible across toFixed and locale rounding.
+    const adrLabel=hp=>(hp/n).toFixed((hp*20)%n===0&&(hp*10)%n!==0?2:1);
+    const rows=[];
+    if(board!=null)rows.push('<div><b>ADR</b> · Табло CS2 '+board+'/'+n+' = '+adrLabel(board)+
+      ' · По попаданиям до исхода '+event+'/'+n+' = '+adrLabel(event)+
+      '<small>Противники потеряли '+(board-post)+' HP до исхода и '+post+' после. В попаданиях записано '+event+' HP до исхода.</small></div>');
+    if(all!=null)rows.push('<div><b>KAST</b> · Размен всей группы '+all+'/'+n+' = '+fmtOneDecimal(a.player_stats[selected].kast)+
+      '% · Только последней жертвы '+last+'/'+n+' = '+fmtOneDecimal(last*100/n)+
+      '%<small>Если напарник убивает соперника, размен получают все погибшие от него за последние 5,25 с или только последний. Фраги, ассисты и выживание считаются одинаково. '+
+      (changed.length?'Разница по раундам — '+changed.join(', ')+'.':'В этом матче итог одинаковый.')+'</small></div>');
+    return '<details class="aq-methods"><summary>Как считаются твои показатели · '+[board!=null?'ADR':'',all!=null?'KAST':''].filter(Boolean).join(' и ')+'</summary>'+rows.join('')+
+      '<small>Сравнение по DEM. Формула FACEIT не подтверждена.</small></details>';
+  }
+
   function overview() {
     const a = analysis,
       r = a.rounds || [],
@@ -581,7 +672,7 @@
       })
       .join("");
     return (
-      scoreboard(a, teams, w, l, known) + timelineWarning(a) + statSource(a, true) +
+      scoreboard(a, teams, w, l, known) + timelineWarning(a) + statSource(a, true) + methodCard(a) +
       '<div class="match-stats"><article class="ti-box">' +
       metrics({
         "K/D": p.kd,
@@ -946,20 +1037,23 @@
         add(e,e.evidence.killer===selected?"opening":"lost");
     }
     if(!frames.length)throw Error();
-    return {map:a.map_name,rate:a.tick_rate,players,rounds,frames,cards};
+    const copy={map:a.map_name,rate:a.tick_rate,players,rounds,frames,cards};
+    const methods=methodComparison(a);
+    if(methods)copy.methods=methods.values;
+    return copy;
   }
   async function saveBrowserCopy(b){
     const current=analysis,id=selected,out=b.parentElement.querySelector("output");
     b.disabled=true;
     out.textContent="Готовим копию…";
     try{
-      const bytes=new TextEncoder().encode(JSON.stringify(browserCopy()));
+      const copy=browserCopy(), bytes=new TextEncoder().encode(JSON.stringify(copy));
       if(bytes.length>32*1024*1024)throw Error();
       const digest=await crypto.subtle.digest("SHA-256",bytes);
       if(!b.isConnected||current!==analysis||id!==selected)return;
       const link=document.createElement("a");
       link.download="Aqviro.aqreport";
-      link.href=URL.createObjectURL(new Blob(["AQREPORT1\n",digest,bytes],{type:"application/octet-stream"}));
+      link.href=URL.createObjectURL(new Blob([copy.methods?"AQREPORT2\n":"AQREPORT1\n",digest,bytes],{type:"application/octet-stream"}));
       try{link.click()}finally{setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
       out.textContent="Откройте сохранённый .aqreport в браузерном отчёте.";
     }catch{
