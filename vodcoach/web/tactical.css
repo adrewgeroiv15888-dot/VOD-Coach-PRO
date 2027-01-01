@@ -1896,3 +1896,15 @@
 #ti #historyList .archive-games button[data-match] {max-width:100%;padding:8px 12px;background:#ff782e!important;color:#0b0d10!important;white-space:normal;overflow-wrap:anywhere;font-weight:750}
 #ti #historyList .archive-games button[data-match]:hover {background:#ffa269!important}
 #ti #historyList #profile-transfer {margin-top:18px}
+
+#ti .aq-rival .aq-kda {font-size:clamp(20px,1.6vw,30px);font-weight:750;font-variant-numeric:tabular-nums;color:var(--orange)}
+#ti .aq-rival:last-child .aq-kda {color:var(--blue)}
+#ti .aq-rival small {font-size:12px;color:#b8c4d2}
+#ti .aq-rival :is(strong,small,.aq-kda) {max-width:100%;overflow-wrap:anywhere;text-align:center}
+#ti .aq-rival .duel-chart {max-height:160px}
+#ti #compareResult .aq-matchup {background:linear-gradient(115deg,#ff782e10,transparent 45% 55%,#69adff10),#11151a}
+#ti #compareResult .aq-pair {grid-template-columns:minmax(0,1fr) 40% minmax(0,1fr);column-gap:6px}
+#ti #compareResult .aq-pair span {position:static;transform:none;white-space:normal;text-align:center}
+#ti #compareResult .aq-pair i {grid-column:1;grid-row:2}
+#ti #compareResult .aq-pair i+i {grid-column:3}
+#ti #compareResult .aq-pair b {white-space:normal;overflow-wrap:anywhere}

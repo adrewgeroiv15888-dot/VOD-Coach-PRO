@@ -2698,72 +2698,77 @@
     filter();
   }
   function versus(a, b) {
-    const {kills,openings}=duelEvents(analysis.rounds);
+    const legacy=analysis.analysis_version!==REPORT_VERSION;
+    const partial=analysis.local_coach?.partial||analysis.timeline?.unavailable||
+      ["partial","unavailable"].includes(analysis.timeline?.status)||analysis.timeline?.diagnostics?.sources?.kills?.skipped;
+    const live=Array.isArray(analysis.kills)&&Array.isArray(analysis.rounds)&&analysis.rounds.length>0&&analysis.rounds.every(Boolean);
+    const {kills,openings}=live?duelEvents(analysis.rounds):{kills:[],openings:[]};
+    const uncertain=partial||!live||!kills.length||analysis.local_coach?.uncertain_rounds?.length;
+    const pair=[a,b].map(x=>{
+      const frags=kills.filter(k=>String(k.attacker)===x.id);
+      const hsPct=!uncertain&&frags.length&&frags.every(k=>typeof k.headshot==="boolean")
+        ?Math.round(100*count(frags,k=>k.headshot)/frags.length):null;
+      return {...x,frags,hsPct};
+    });
+    const comparable=!legacy&&!partial&&a.source&&a.source===b.source&&a.rounds&&a.rounds===b.rounds;
     const fields=[["K/D","kd"],["ADR","adr"],["KAST %","kast"],["Рейтинг","rating"],
       ["Фраги","kills"],["Смерти","deaths"],["Помощь","assists"],["Урон гранатами","utility"],["Доля K+A, %","points"]];
     const center=fields.map(([label,key])=>{
       const x=a[key],y=b[key];
-      const valid=[x,y].every(n=>n!=null && Number.isFinite(Number(n)) && Number(n)>=0);
-      const max=valid?Math.max(x,y):0;
-      return `<div class="aq-pair"><b>${esc(fmt(x))}</b><span>${label}</span><b>${esc(fmt(y))}</b>
-        <i style="width:${pct(x,max)}%"></i><i style="width:${pct(y,max)}%"></i></div>`;
+      if(key==="rating"&&x==null&&y==null)return "";
+      const max=comparable&&[x,y].every(n=>n!=null&&Number.isFinite(Number(n)))?Math.max(x,y):0;
+      const bars=max?`<i style="width:${pct(x,max)}%"></i><i style="width:${pct(y,max)}%"></i>`:"";
+      return `<div class="aq-pair"><b>${esc(fmt(x))}</b><span>${label}</span><b>${esc(fmt(y))}</b>${bars}</div>`;
     }).join("");
-    const profiles=[a,b].map((x,i)=>{
+    const profiles=pair.map((x,i)=>{
       const tone=i?"blue":"orange";
+      const role=x.id===selected&&Object.hasOwn(roleNames,analysis.role_used)?roleNames[analysis.role_used]:null;
+      const kda=[x.kills,x.deaths,x.assists].map(fmt).join(" / ");
+      const chart=comparable&&!uncertain?spider(x,pair[1-i],tone):"";
       return `<div class="aq-rival">${badge(x.id,x.name.replace(/^[-_]+(?=.)/u,""),false,tone)}<strong>${esc(x.name)}</strong>
-        <small>Команда ${esc(x.team)} · ${x.estimated?"по событиям":"табло DEM"}</small>
-        ${spider(x,i?a:b,tone)||note("Недостаточно данных для диаграммы")}</div>`;
+        <small>${x.team?"Команда "+x.team:"Команда неизвестна"}${role?" · "+role+" (роль разбора)":""}</small>
+        <b class="aq-kda">${kda}</b><small>K / D / A · ${x.source||"нет сводки"}${x.rounds?" · раундов "+x.rounds:""}</small>
+        ${chart}</div>`;
     });
     const direct=kills.filter(k=>[k.attacker,k.victim].map(String).every(id=>id===a.id||id===b.id));
-    return '<div class="aq-matchup">'+profiles[0]+'<div class="aq-ratios"><b>VS</b>'+center+'</div>'+profiles[1]+'</div>'+
-      note("Шкалы относительно большего значения пары. Доля K+A рассчитана внутри команды. Тире означает отсутствие данных.")+
+    const warning=[legacy?"Старая версия отчёта.":"",partial?"Телеметрия неполная.":"",
+      !comparable?"Шкалы скрыты. Для сравнения нужны одинаковый источник и число сыгранных раундов.":""].filter(Boolean).join(" ");
+    return (warning?note(warning):"")+
+      '<div class="aq-matchup">'+profiles[0]+'<div class="aq-ratios"><b>'+esc(analysis.map_name||"Матч")+'</b>'+center+'</div>'+profiles[1]+'</div>'+
+      note("K/D/A и ADR — из указанного источника. KAST, HS и разбивка T / CT — по событиям. Доля K+A — внутри команды. Прочерк означает нехватку данных.")+
       (direct.length ? `<details class="aq-direct"><summary>Очные дуэли · ${esc(a.name)} ${count(direct,k=>String(k.attacker)===a.id)} : ${count(direct,k=>String(k.attacker)===b.id)} ${esc(b.name)}</summary>
        ${direct.map(k=>duelLink(k,String(k.attacker))).join("")}</details>` : note("Очные дуэли не подтверждены."))+
-      grid(
-      ...[a, b].map((x, i) => {
-        const fights = openings.filter(k=>[k.attacker,k.victim].map(String).includes(x.id));
-        const wins = count(fights, (k) => String(k.attacker) === x.id);
-        const splits = Object.fromEntries(
-          ["T", "CT"].map((side) => [
-            side + " · K / D",
-            count(kills, (k) => k.attacker === x.id && k.attacker_side === side) +
-              " / " +
-              count(kills, (k) => k.victim === x.id && k.victim_side === side),
-          ]),
-        );
-        const roles = [
-          ...new Set(
-            archive
-              .filter((r) => r.match_id === analysis.match_id && r.steamid === x.id && r.role_used)
-              .map((r) => r.role_used),
-          ),
-        ];
-        if (x.id === selected && analysis.role_used && !roles.includes(analysis.role_used))
-          roles.push(analysis.role_used);
-        const clips = fights.map(k=>duelLink(k,x.id)).join("");
-        const other=i?a:b;
-        const delta=["adr","kast"].flatMap(key=>{
-          if ([x[key],other[key]].some(v=>v==null || !Number.isFinite(Number(v)))) return [];
-          const diff=Math.round((Number(x[key])-Number(other[key]))*10)/10;
-          return [key.toUpperCase()+" "+(diff>0?"+":"")+diff+(key==="kast"?" п.п.":"")];
-        });
+      grid(...pair.map((x,i)=>{
+        const other=pair[1-i];
+        const delta=comparable?["adr","kast"].flatMap(k=>{
+          if(x[k]==null||other[k]==null)return [];
+          const diff=Number((x[k]-other[k]).toFixed(2));
+          return [k.toUpperCase()+" "+(diff>0?"+":"")+diff+(k==="kast"?" п.п.":"")];
+        }):[];
+        const fights=openings.filter(k=>[k.attacker,k.victim].map(String).includes(x.id));
+        const wins=count(fights,k=>String(k.attacker)===x.id);
+        const deaths=kills.filter(k=>String(k.victim)===x.id);
+        const splits=Object.fromEntries(["T","CT"].map(side=>{
+          const k=count(x.frags,e=>e.attacker_side===side),d=count(deaths,e=>e.victim_side===side);
+          return [side+" · K / D",k+d?k+" / "+d:"—"];
+        }));
+        const mismatch=live&&kills.length&&x.source==="Табло CS2"&&(x.kills!=null&&x.kills!==x.frags.length||x.deaths!=null&&x.deaths!==deaths.length);
+        const clips=fights.map(k=>duelLink(k,x.id)).join("");
+        const weapons=new Map();
+        for(const k of x.frags){
+          const key=aliases[normalize(k.weapon)]||normalize(k.weapon);
+          if(!key)continue;
+          const item=weapons.get(key)||[k.weapon,0];
+          item[1]++;
+          weapons.set(key,item);
+        }
         return box(x.name,
-            (delta.length?note("Разница со вторым игроком · "+delta.join(" / ")):"") +
-            note("Роль в отчёте · " + (roles.join(", ") || "не определена")) +
-            (kills.length ? metrics(splits) : note("Нет подтверждённых дуэлей по сторонам")) +
-            (clips
-              ? `<details class="trend-proof"><summary>Первые дуэли · ${wins} из ${fights.length}</summary>${clips}</details>`
-              : note("Нет первых дуэлей")) +
-            note("Оружие · фраги") + bars(
-              arsenal(x.id)
-                .filter((r) => r.k)
-                .slice(0, 3)
-                .map((r) => [r.name, r.k]),
-              i ? "blue" : "orange",
-            ),
-        );
-      }),
-    );
+          (delta.length?note("Разница с "+other.name+" · "+delta.join(" / ")):"")+
+          (mismatch?note("В ленте дуэлей K / D — "+x.frags.length+" / "+deaths.length+". Итог на табло может включать фраги после исхода раунда."):"")+
+          (uncertain?note("Показаны только подтверждённые эпизоды."):metrics(splits))+
+          (clips?`<details class="trend-proof"><summary>Первые дуэли · ${wins} из ${fights.length}</summary>${clips}</details>`:note("Первые дуэли не подтверждены."))+
+          (weapons.size?note("Оружие · фраги в дуэлях")+bars([...weapons.values()].sort((a,b)=>b[1]-a[1]).slice(0,3),i?"blue":"orange"):""));
+      }));
   }
   function economy() {
     const rounds = analysis.rounds || [];

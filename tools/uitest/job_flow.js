@@ -140,6 +140,41 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector('[data-page="compare"]').click();
   check("Compare is a standalone sidebar page",!d.querySelector("#page-compare").classList.contains("hidden"));
   check("Compare offers every player in the loaded demo fixture",d.querySelectorAll("#compareA option").length>=2&&d.querySelectorAll("#compareB option").length===d.querySelectorAll("#compareA option").length);
+  const pairCheck=w.eval(`(()=>{
+   const saved=analysis, owner=selected;
+   const a=$("#compareA"), b=$("#compareB"), out=$("#compareResult");
+   const board={scoreboard_tick:19,kills:2,deaths:1,assists:0,total_damage:105,adr:52.5};
+   const stats={...board,scoreboard:board,rounds_played:2,kast:50,kast_rounds:1};
+   try{
+    selected="1";
+    analysis={analysis_version:REPORT_VERSION,match_id:"pair",steamid:selected,
+     players:{"1":{name:"same"},"2":{name:"same"}},rounds:[{start_tick:1,end_tick:10},{start_tick:11,end_tick:20}],
+     player_stats:{"1":stats,"2":{...stats}},kills:[]};
+    renderComparePage();
+    const bars=()=>out.querySelectorAll(".aq-pair i").length;
+    const ok=a.value==="1"&&b.value==="2"&&bars()>0&&!out.textContent.includes("Рейтинг")&&
+      out.querySelectorAll(".aq-kda")[1].textContent==="2 / 1 / 0";
+    b.value="1"; b.onchange();
+    const same=!out.querySelector(".aq-matchup");
+    b.value="2"; b.onchange();
+    const stale=b.onchange;
+    const bad=[{}, {...stats,steamid:"1"}, {...stats,kills:3}, {...stats,scoreboard_tick:21}].every(row=>{
+     analysis={...analysis,player_stats:{"1":stats,"2":row}};
+     renderComparePage();stale();
+     return !bars()&&out.querySelectorAll(".aq-kda")[1].textContent==="— / — / —";
+    });
+    analysis.player_stats["2"]={...stats,rounds_played:1};
+    renderComparePage();
+    const unequal=!bars();
+    analysis.player_stats["2"]=stats;
+    analysis.analysis_version=0;
+    renderComparePage();
+    const legacy=!bars()&&out.textContent.includes("Старая версия");
+    analysis=null;renderComparePage();stale();
+    return {ok,same,bad,unequal,legacy,cleared:a.disabled&&b.disabled&&!out.querySelector(".aq-matchup")};
+   }finally{analysis=saved;selected=owner;renderComparePage()}
+  })()`);
+  for(const [key,value] of Object.entries(pairCheck))check("Comparison scope and sources: "+key,value);
   d.querySelector('[data-page="episodes"]').click();
   for(const name of ["profile","weapons","utility"]){
    d.querySelector('#nav [data-page="'+name+'"]').click();
