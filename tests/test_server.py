@@ -731,3 +731,42 @@ def test_verified_report_stream_roundtrip_and_strict_fallback(monkeypatch):
             with pytest.raises(ValueError):
                 server._report_bytes({"frame": [value]})
         assert json.loads(server._report_bytes({"name": "Infinity NaN"})) == {"result": {"name": "Infinity NaN"}}
+
+
+def test_history_revision_pins_player_and_payload_even_same_timestamp(tmp_path, monkeypatch):
+    from vodcoach.engine import analyze
+
+    store = Store(tmp_path / "history.sqlite")
+    match = weak_opening_match()
+    first = analyze(match, "1").to_dict()
+    first["analysis_version"] = 2
+    store.save(first)
+    store.save(analyze(match, "2").to_dict())
+    client = TestClient(create_app(store))
+    listing = client.get("/api/analyses")
+    assert "no-store" in listing.headers["cache-control"]
+    rows = {row["steamid"]: row for row in listing.json()}
+    url = f"/api/analyses/{match.match_id}/"
+    tag = '"' + rows["1"]["revision"] + '"'
+    headers = {"If-Match": tag}
+    old = client.get(url + "1", headers=headers)
+    assert old.json()["analysis_version"] == 2 and old.headers["etag"] == tag
+    assert old.headers["X-VOD-Report-Context"]
+    assert client.get(url + "2", headers=headers).status_code == 412
+    assert client.get(url + "1", headers={"If-Match": "*"}).status_code == 412
+    with store.db:
+        store.db.execute("UPDATE analyses SET payload=json_set(payload,'$.analysis_version',3) WHERE steamid='1'")
+    assert client.get(url + "1").json()["analysis_version"] == 3
+    new = {row["steamid"]: row for row in client.get("/api/analyses").json()}
+    assert new["1"]["analyzed_at"] == rows["1"]["analyzed_at"]
+    assert new["2"]["revision"] == rows["2"]["revision"]
+    assert new["1"]["revision"] != rows["1"]["revision"]
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_hydrate", lambda _: (_ for _ in ()).throw(AssertionError("stale read")))
+        assert client.get(url + "1", headers=headers).status_code == 412
+        assert client.delete(url + "1", headers=headers).status_code == 412
+    fresh = {"If-Match": '"' + new["1"]["revision"] + '"'}
+    assert client.get(url + "1", headers=fresh).json()["steamid"] == "1"
+    assert client.delete(url + "1", headers=fresh).status_code == 200
+    assert client.get(url + "1", headers=fresh).status_code == 412
+    assert client.get(url + "2").json()["steamid"] == "2"

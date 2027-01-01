@@ -2068,6 +2068,16 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             raise HTTPException(409, "Эпизод изменился или телеметрия повреждена. Обнови выборку и проверь DEM.")
         return JSONResponse(coach_evidence.desktop_report(report))
 
+    changed_report = "Отчёт изменился. Обновите историю."
+
+    def expected_revision(request):
+        tag = request.headers.get("If-Match")
+        if tag is None:
+            return None
+        if not re.fullmatch(r'"[a-f0-9]{64}"', tag):
+            raise HTTPException(412, changed_report)
+        return tag[1:-1]
+
     @app.get("/api/analyses")
     def analyses():
         rows = store.list_analyses()
@@ -2076,7 +2086,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 row["source_available"] = bool(row["source_path"] and Path(row["source_path"]).is_file())
             except (OSError, ValueError):
                 row["source_available"] = False
-        return rows
+        return JSONResponse(rows, headers={"Cache-Control": "private, no-store"})
 
     @app.get("/api/analyses/{match_id}/{steamid}")
     def get_analysis(match_id: str, steamid: str, request: LocalRequest):
@@ -2102,11 +2112,16 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                         pass
             return JSONResponse({"context": state}, headers={"Cache-Control": "private, no-store"})
 
-        saved = store.get(match_id, steamid, with_revision=True)
+        expected = expected_revision(request)
+        saved = store.get(match_id, steamid, revision=expected, with_revision=True)
+        if not saved and expected is not None:
+            raise HTTPException(412, changed_report)
         if not saved:
             raise HTTPException(404, "not found")
         r, revision = saved
-        return JSONResponse(coach_evidence.desktop_report(r), headers=report_headers(match_id, steamid, revision))
+        headers = report_headers(match_id, steamid, revision)
+        headers["ETag"] = f'"{revision}"'
+        return JSONResponse(coach_evidence.desktop_report(r), headers=headers)
 
     @app.post("/api/analyses/{match_id}/{steamid}/tactics")
     def refresh_tactics(match_id: str, steamid: str, cache_key: str):
@@ -2140,8 +2155,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         return {"tactical_episodes": episodes, "tactical_map_key": cache_key, "tactical_episodes_version": 2}
 
     @app.delete("/api/analyses/{match_id}/{steamid}")
-    def del_analysis(match_id: str, steamid: str):
-        store.delete(match_id, steamid)
+    def del_analysis(match_id: str, steamid: str, request: LocalRequest):
+        if not store.delete(match_id, steamid, revision=expected_revision(request)):
+            raise HTTPException(412, changed_report)
         return {"ok": True}
 
     @app.get("/api/recurring/{steamid}")

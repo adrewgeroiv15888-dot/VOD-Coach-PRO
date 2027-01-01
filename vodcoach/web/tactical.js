@@ -2947,12 +2947,15 @@
     }
   }
   let historyRows = [];
+  const knownScore = r => !r.incomplete && Number.isSafeInteger(r.rounds) && r.rounds>0 &&
+    [r.wins,r.losses].every(n=>Number.isSafeInteger(n) && n>=0) && r.wins+r.losses===r.rounds;
   function historySummary(rows) {
+    if(!rows.length)return note("Совпадений нет. Измени фильтры или сбрось их.");
     const players = new Set(rows.map(r=>r.steamid));
     const matches = new Set(rows.map(r=>r.match_id));
     const totals = {Матчей:matches.size,Игроков:players.size,Отчётов:rows.length};
     if (players.size!==1) return metrics(totals)+note("Для доли побед выбери одного игрока.");
-    const complete = rows.filter(r=>!r.incomplete && r.version===REPORT_VERSION && r.rounds && r.wins+r.losses===r.rounds);
+    const complete = rows.filter(r=>r.version===REPORT_VERSION && knownScore(r));
     const wins = count(complete,r=>r.wins>r.losses), losses=count(complete,r=>r.wins<r.losses);
     return '<div class="archive-summary">'+ring(wins,complete.length)+
       metrics({...totals, Победы:wins,Поражения:losses,Ничьи:complete.length-wins-losses})+'</div>'+
@@ -3054,23 +3057,43 @@
         [...values].map(([v,name])=>`<option value="${esc(v)}">${esc(name)}</option>`).join("")+"</select>";
     }
     return (
-      transferPanel()+'<div id="ti-history-summary">'+historySummary(rows)+'</div>'+
-      row(options("steamid","Все игроки"),options("map_name","Все карты"),options("role_used","Все роли"))+
+      '<div id="ti-history-summary">'+historySummary(rows)+'</div>'+
+      '<div class="archive-tools">'+row(options("steamid","Все игроки"),options("map_name","Все карты"),options("role_used","Все роли"))+
       row(
         '<select id="sortReports" aria-label="Сортировка"><option value="analyzed_at">Сначала новые</option><option value="adr">ADR ↓</option><option value="kd">K/D ↓</option></select>',
         '<input id="ti-search" placeholder="Карта или игрок" type="search" aria-label="Поиск матчей">',
         '<select id="ti-completeness" aria-label="Полнота отчёта"><option value="">Все отчёты</option><option value="complete">Текущие сводки</option><option value="partial">Неполные</option><option value="old">Старые версии</option></select>',
         '<select id="ti-result" aria-label="Результат"><option value="">Все результаты</option><option>Победа</option><option>Поражение</option><option>Ничья</option></select>',
-      ) +
-      `<div class="table-wrap"><table><thead><tr>${["Карта", "Игрок", "Счёт", "Результат", "Дата анализа", "Роль", "K/D", "Первые дуэли", "ADR", "Рейтинг", "Отчёт", ""].map((k) => "<th>" + k + "</th>").join("")}</tr></thead><tbody>${rows
-        .map((r, i) => {
-          const known = !r.incomplete && r.rounds && r.wins + r.losses === r.rounds,
-            verdict = known ? result(r.wins, r.losses) : "—";
-          return `<tr data-report="${i}" data-verdict="${verdict}"><td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name)}</span></td><td>${esc(r.player_name)}</td><td>${known ? r.wins + " : " + r.losses : "—"}</td><td>${verdict}</td><td>${new Date(r.analyzed_at * 1000).toLocaleDateString("ru")}</td><td>${esc(r.role_used)}</td><td>${esc(fmt(r.kd))}</td><td>${esc(fmt(r.openings))}/${esc(fmt(r.attempts))}</td><td>${esc(fmt(r.adr))}${r.adr_status==="partial"?" (частично)":""}</td><td>${esc(fmt(r.rating))}</td><td>${r.incomplete ? "Неполный отчёт" : r.version === REPORT_VERSION ? "Сводка" : "Устаревшая статистика"}${r.source_available ? "" : " · DEM недоступна"}</td><td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button> ${r.source_available ? "<button data-repeat>Импорт заново</button>" : ""} <button data-delete-report>Удалить</button></td></tr>`;
-        })
-        .join("")}</tbody></table></div>`
+        '<button id="archive-clear">Сбросить</button>',
+      ) + '</div>'+
+      `<div class="table-wrap"><table class="archive-games"><thead><tr>${["Карта", "Игрок", "Счёт", "Результат", "Дата анализа", "Рейтинг", "Детали", ""].map(k=>"<th>"+k+"</th>").join("")}</tr></thead><tbody>${rows
+        .map((r,i)=>{
+          const known=knownScore(r), verdict=known?result(r.wins,r.losses):"—";
+          const date=Number.isFinite(r.analyzed_at)&&r.analyzed_at>0?new Date(r.analyzed_at*1000):null;
+          const day=date&&Number.isFinite(date.getTime())?date.toLocaleDateString("ru-RU"):"—";
+          const value=v=>Number.isFinite(v)?esc(fmt(v)):"—";
+          const status=r.incomplete?"Неполный отчёт":r.version!==REPORT_VERSION?"Старая версия":"";
+          return `<tr data-report="${i}" data-verdict="${verdict}">
+            <td><span class="map-label ${coverClass(r.map_name)}">${esc(r.map_name||"Карта неизвестна")}</span></td>
+            <td><b>${esc(r.player_name||"Игрок")}</b><small>${esc(r.role_used||"")}</small></td>
+            <td><strong>${known?r.wins+" : "+r.losses:"—"}</strong></td>
+            <td><b>${verdict}</b>${status?`<small class="archive-warning">${status}</small>`:""}</td>
+            <td>${day}</td><td>${r.incomplete?"—":value(r.rating)}</td>
+            <td><details><summary>Статистика</summary>
+              <small>K/D ${value(r.kd)} · ADR ${value(r.adr)}${r.adr_status==="partial"?" (частично)":""}</small>
+              <small>Первые дуэли ${value(r.openings)}/${value(r.attempts)}</small>
+              ${r.source_available?"<button data-repeat>Импорт заново</button>":"<small>DEM недоступна</small>"}
+              <button data-delete-report>Удалить</button></details></td>
+            <td><button data-match="${esc(r.match_id)}" data-player="${esc(r.steamid)}">Открыть</button></td></tr>`;
+        }).join("")}</tbody></table></div>` + transferPanel()
     );
   }
+  document.addEventListener("click",e=>{
+    if(e.target.id!=="archive-clear")return;
+    for(const el of all("#historyList .archive-tools select"))el.selectedIndex=0;
+    q("#ti-search").value="";
+    for(const id of ["#sortReports","#ti-search"])q(id).dispatchEvent(new Event("input",{bubbles:true}));
+  });
   const topics={principle:"Принцип",role:"Роль",concept:"Концепция",map:"Карта",position:"Позиция",situation:"Ситуация",recommendation:"Рекомендация"};
   const kinds={general:"Общие знания",observation:"Личное наблюдение",hypothesis:"Гипотеза",fact:"Событие DEM"};
   let filterCaptain=false;
@@ -3510,7 +3533,7 @@
       ) {
         api(
           "/api/analyses/" + encodeURIComponent(report.match_id) + "/" + encodeURIComponent(report.steamid),
-          { method: "DELETE" },
+          { method: "DELETE", revision: report.revision??null },
         )
           .then(() => loadHistory())
           .catch((e) => alert(e.message));

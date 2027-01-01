@@ -1869,3 +1869,30 @@
 #ti #coachPlayer {font-size:19px;margin:0}
 #ti #coachOutput .coach-start small {font-weight:650;color:#ff995b!important}
 #ti #coachOutput .coach-start[data-side=CT] small {color:#83beff!important}
+
+/* Keep the report action visible beside the player's score. */
+#ti #historyList {text-align:left;color:var(--text)}
+#ti .archive-tools {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin:14px 0}
+@media(max-width:1550px){#ti .archive-tools {grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:820px){#ti .archive-tools {grid-template-columns:repeat(2,minmax(0,1fr))}}
+#ti .archive-tools .ti-row {display:contents}
+#ti .archive-tools :is(select,input) {width:100%;min-width:0;background:#11151a}
+#ti .archive-games {width:100%;min-width:780px;table-layout:fixed;border-collapse:separate;border-spacing:0 5px}
+#ti .archive-games :is(th,td) {white-space:normal;overflow-wrap:anywhere;padding:9px 8px;border:0}
+#ti .archive-games th {font-size:12px;color:var(--dim);background:transparent}
+#ti .archive-games th:nth-child(1) {width:16%}
+#ti .archive-games th:nth-child(2) {width:17%}
+#ti .archive-games th:nth-child(3),#ti .archive-games th:nth-child(6) {width:9%}
+#ti .archive-games th:nth-child(7) {width:14%}
+#ti .archive-games tr[data-report] {background:#11151a}
+#ti .archive-games tr[data-report][hidden] {display:none}
+#ti .archive-games td:first-child {border-radius:9px 0 0 9px}
+#ti .archive-games td:last-child {border-radius:0 9px 9px 0;text-align:right}
+#ti .archive-games .map-label {min-width:0;background-color:#171c23}
+#ti .archive-games strong {font-size:17px;white-space:nowrap}
+#ti .archive-games small {display:block;margin-top:4px;color:var(--dim)}
+#ti .archive-games .archive-warning {color:#ffb17d}
+#ti .archive-games summary {cursor:pointer;color:#ccd4de;font-size:13px}
+#ti #historyList .archive-games button[data-match] {max-width:100%;padding:8px 12px;background:#ff782e!important;color:#0b0d10!important;white-space:normal;overflow-wrap:anywhere;font-weight:750}
+#ti #historyList .archive-games button[data-match]:hover {background:#ffa269!important}
+#ti #historyList #profile-transfer {margin-top:18px}

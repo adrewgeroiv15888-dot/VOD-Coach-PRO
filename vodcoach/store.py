@@ -180,6 +180,9 @@ class Store:
         self.telemetry_dir.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, check_same_thread=False, timeout=10)
         self.db.row_factory = sqlite3.Row
+        # Bind the displayed summary to the same SQLite snapshot, without reading sidecars.
+        self.db.create_function("report_revision", 2, lambda at, payload:
+                                self._report_revision({"analyzed_at": at, "payload": payload}))
         self._proof_cache = {}
         self._proof_gate = threading.Lock()
         self._import_gate = threading.Lock()
@@ -771,6 +774,7 @@ class Store:
     def _list_analyses(self) -> list[dict]:
         rows = self.db.execute("""
             SELECT match_id,steamid,analyzed_at,map_name,player_name,role_used,team_analysis,source_path,
+                   report_revision(analyzed_at, payload) AS revision,
                    json_extract(payload,'$.analysis_version') AS version,
                    json_extract(payload,'$.personal_stats.adr') AS adr,
                    json_extract(payload,'$.personal_stats.adr_status') AS adr_status,
@@ -801,11 +805,17 @@ class Store:
             if not row or (revision is not None and self._report_revision(row) != revision):
                 return None
             result = self._hydrate(row["payload"])
-            return (result, self._report_revision(row)) if with_revision else result
+            return (result, revision or self._report_revision(row)) if with_revision else result
 
-    def delete(self, match_id: str, steamid: str) -> None:
+    def delete(self, match_id: str, steamid: str, *, revision: str | None = None) -> bool:
         with self._lock:
-            return self._delete(match_id, steamid)
+            if revision is not None:
+                row = self.db.execute("SELECT analyzed_at, payload FROM analyses WHERE match_id=? AND steamid=?",
+                                      (match_id, steamid)).fetchone()
+                if not row or self._report_revision(row) != revision:
+                    return False
+            self._delete(match_id, steamid)
+            return True
 
     def _delete(self, match_id: str, steamid: str) -> None:
         row = self.db.execute(

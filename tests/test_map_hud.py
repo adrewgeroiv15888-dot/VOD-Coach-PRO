@@ -247,3 +247,48 @@ assert.ok(text.includes("#1* T погиб @80 дубль"));
 assert.doesNotMatch(text,/765611|hidden/);
 assert.match(rosterEvidence([],ids,81,64,null),/Нет снимка/);
 """, text=True, encoding="utf-8", check=True, timeout=10)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_archive_open_requires_listed_revision_and_cancels_on_filter_change():
+    html = (ROOT / "vodcoach/web/index.html").read_text(encoding="utf-8")
+    api = html[html.index("const reportContexts="):html.index("async function pollApi")]
+    intent = html[html.index("let reportIntent="):html.index("// The report owner is fixed")]
+    controls = html[html.index("function cancelHistoryOpen"):html.index("let knowledgeSequence")]
+    subprocess.run(["node", "-"], input=r"""
+const assert=require('node:assert/strict');
+const window={addEventListener(){}};
+let selected=null, analysis=null, viewerSession=null,faceitNames={}, opened=0, filter, reply;
+const renderAnalysis=()=>opened++, page=()=>{};
+const button={isConnected:true,setAttribute(){this.busy=true},removeAttribute(){this.busy=false}};
+function $(selector){
+ if(selector==='#historyList')return {addEventListener(name,fn){filter=fn}};
+ if(selector.includes('aria-busy'))return button.busy?button:null;
+ return {};
+}
+const tag='a'.repeat(64);
+""" + api + intent + controls + r"""
+function fetch(url,opts){
+ assert.equal(opts.headers['If-Match'],'"'+tag+'"');
+ return new Promise(resolve=>reply=etag=>resolve({
+  ok:true,headers:{get:k=>k==='ETag'?etag:'local'},json:async()=>({match_id:'m',steamid:'1'})
+ }));
+}
+(async()=>{
+ const start=()=>openSaved(button,'m','1',false,tag);
+ const a=start(),late=reply;
+ filter({target:{closest:()=>true}});
+ assert(!button.disabled);
+ const b=start();
+ reply('"other"');
+ await b;
+ assert.equal(opened,0);
+ const c=start();
+ reply('"'+tag+'"');
+ await c; late('"'+tag+'"');await a;
+ assert.equal(opened,1);
+ assert.equal(selected,'1');
+ assert.equal(reportContexts.get(analysis),'local');
+})().catch(e=>{console.error(e);process.exitCode=1});
+""",
+                   text=True, encoding="utf-8", check=True, timeout=10)

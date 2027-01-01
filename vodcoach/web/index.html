@@ -504,7 +504,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <section id="page-goals" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Цели на следующий матч</h1><p>Измеримые цели по результатам матча.</p></div></div><div class="card"><h2>Исходные показатели и критерии · открытый матч</h2><div id="goalContent">После анализа появятся цели.</div></div></section>
 
 
-<section id="page-history" class="hidden"><div class="intro"><div><div class="eyebrow">LOCAL ARCHIVE</div><h1>История анализов</h1><p>Сохранённые результаты на этом компьютере.</p></div><button class="btn" id="refreshHistory">Обновить</button></div><div class="card"><div id="historyList" class="empty">Загрузка истории…</div></div></section>
+<section id="page-history" class="hidden"><div class="intro"><div><div class="eyebrow">AQVIRO / АРХИВ</div><h1>История матчей</h1><p>Счёт со стороны выбранного в отчёте игрока. Дата относится к анализу.</p></div><button class="btn" id="refreshHistory">Обновить</button></div><div class="card"><div id="historyList">Загрузка истории…</div></div></section>
 <section id="page-knowledge" class="hidden"><div class="intro"><div><div class="eyebrow">CAPTAIN KNOWLEDGE</div><h1>База знаний</h1><p>Локальные материалы, личные заметки и события DEM.</p></div><button class="btn" id="refreshKnowledge">Обновить</button></div><details class="card"><summary>Состав базы и синхронизация</summary><p id="sharedStatus"></p><p id="localKnowledge"></p><p>Импорт сам по себе не подтверждает профессиональный статус. Материалы используются для поиска примеров, веса модели не меняются.</p></details></section>
 <section id="page-settings" class="hidden"><details data-owner-only><summary>Администрирование</summary><button class="secondary" onclick="page('knowledge')">База знаний</button></details><div class="intro"><div><div class="eyebrow">CONFIGURATION</div><h1>Настройки</h1><p>Провайдер AI и параметры локального анализа.</p></div></div><article class="card" id="localStoragePanel">
 <div class="storageHeader"><h2>Локальное хранилище</h2><span id="storageStatus" class="muted small" role="status">Проверка только по кнопке</span><button type="button" class="btn" id="storageRefresh">Обновить</button></div>
@@ -551,8 +551,11 @@ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 // Keep local response correlation outside reports, exports, URLs and storage.
 const reportContexts=new WeakMap();
 async function api(url,opts={}){
- const r=await fetch(url,{method:opts.method||"GET",headers:opts.body?{"Content-Type":"application/json"}:opts.overview?{Accept:overviewStream}:{},body:opts.body?JSON.stringify(opts.body):undefined,signal:opts.signal});
+ const tag=opts.revision===undefined?null:'"'+opts.revision+'"';
+ if(tag&&!/^"[a-f0-9]{64}"$/.test(tag))throw Error("Обновите историю.");
+ const r=await fetch(url,{method:opts.method||"GET",headers:tag?{"If-Match":tag}:opts.body?{"Content-Type":"application/json"}:opts.overview?{Accept:overviewStream}:{},body:opts.body?JSON.stringify(opts.body):undefined,signal:opts.signal});
  if(!r.ok){let msg=await r.text();try{msg=JSON.parse(msg).detail||msg}catch{}throw Error(msg)}
+ if(tag && !opts.method && r.headers.get("ETag")!==tag)throw Error("Отчёт изменился. Обновите историю.");
  const value=await (opts.overview && r.headers.get("content-type")===overviewStream?readOverview(r,opts.overview):r.json());
  const context=r.headers?.get?.("X-VOD-Report-Context");
  const report=value?.result??value;
@@ -806,7 +809,7 @@ function installReport(report,match,sid){
  faceitNames={};
  nameSequence++;
 }
-async function openSaved(b,match,sid,resolveNames){
+async function openSaved(b,match,sid,resolveNames,revision){
  if(!b.isConnected||b.disabled)return;
  const signal=nextIntent();
  const release=busyUntilChange(signal,b,()=>{
@@ -815,7 +818,7 @@ async function openSaved(b,match,sid,resolveNames){
  });
  b.textContent="Открываем…";b.setAttribute("aria-busy","true");
  try{
-  const report=await api("/api/analyses/"+encodeURIComponent(match)+"/"+encodeURIComponent(sid),{signal});
+  const report=await api("/api/analyses/"+encodeURIComponent(match)+"/"+encodeURIComponent(sid),{signal,revision:revision??null});
   if(signal.aborted||!b.isConnected)return;
   installReport(report,match,sid);
   renderAnalysis();page("review");
@@ -1124,7 +1127,7 @@ async function renderHudRecent(){
  const rows=current ? history.filter(r=>String(r.steamid)===String(current.steamid)) : history;
  const label=$("#hudMatches").parentElement?.querySelector("em");
  if(label)label.textContent=current?"История игрока":"Локальная история";
-$("#hudMatches").textContent=rows.length;const recent=rows.slice(0,4);$("#hudRecentMatches").innerHTML=recent.length?recent.map(r=>'<div class="aim-match-row"><div><b>'+esc(r.map_name||"CS2 match")+'</b><br><small>'+esc(r.player_name||r.steamid||"Локальный игрок")+'</small></div><small>'+esc(Number.isFinite(r.analyzed_at)?"Анализ · "+new Date(r.analyzed_at*1000).toLocaleDateString("ru"):"Сохранённый анализ")+'</small><button class="btn smallbtn" data-hud-match="'+esc(r.match_id)+'" data-hud-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История анализов пока пуста. Загруженные матчи появятся здесь.</div>';$$("[data-hud-match]").forEach(b=>b.onclick=()=>openSaved(b,b.dataset.hudMatch,b.dataset.hudPlayer,false))}catch(e){if(seq!==recentSequence||analysis!==current)return;$("#hudMatches").textContent="—";$("#hudRecentMatches").innerHTML='<div class="empty">История пока недоступна.</div>'}}
+$("#hudMatches").textContent=rows.length;const recent=rows.slice(0,4);$("#hudRecentMatches").innerHTML=recent.length?recent.map(r=>'<div class="aim-match-row"><div><b>'+esc(r.map_name||"CS2 match")+'</b><br><small>'+esc(r.player_name||r.steamid||"Локальный игрок")+'</small></div><small>'+esc(Number.isFinite(r.analyzed_at)?"Анализ · "+new Date(r.analyzed_at*1000).toLocaleDateString("ru"):"Сохранённый анализ")+'</small><button class="btn smallbtn" data-hud-match="'+esc(r.match_id)+'" data-hud-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История анализов пока пуста. Загруженные матчи появятся здесь.</div>';$$("[data-hud-match]").forEach((b,i)=>b.onclick=()=>openSaved(b,b.dataset.hudMatch,b.dataset.hudPlayer,false,recent[i].revision))}catch(e){if(seq!==recentSequence||analysis!==current)return;$("#hudMatches").textContent="—";$("#hudRecentMatches").innerHTML='<div class="empty">История пока недоступна.</div>'}}
 function hudRoundResult(r,sides){
  if(typeof r.won==="boolean")return r.won;
  const winner=normMatchSide(r.winner_side),side=sides.get(Number(r.round));
@@ -2533,9 +2536,25 @@ async function loadHistory(){
  try{
  const rows=await api("/api/analyses",{signal});
  if(signal.aborted||seq!==historySequence)return;
- $("#historyList").innerHTML=window.tactical?window.tactical.history(rows):rows.length?rows.map(r=>'<div class="evidence"><b>'+esc(r.map_name||r.match_id||"Матч")+'</b><p class="muted small">'+esc(r.player_name||r.steamid||"Игрок")+'</p><button class="btn smallbtn" data-match="'+esc(r.match_id)+'" data-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История пока пуста.</div>';$$("[data-match]").forEach(b=>b.onclick=()=>openSaved(b,b.dataset.match,b.dataset.player,true))
+ const keep=$$("#historyList [data-history-filter],#historyList select[id],#ti-search").map(el=>[el.id,el.dataset.historyFilter,el.value]);
+ $("#historyList").innerHTML=window.tactical?window.tactical.history(rows):rows.length?rows.map(r=>'<div class="evidence"><b>'+esc(r.map_name||r.match_id||"Матч")+'</b><p class="muted small">'+esc(r.player_name||r.steamid||"Игрок")+'</p><button class="btn smallbtn" data-match="'+esc(r.match_id)+'" data-player="'+esc(r.steamid)+'">Открыть</button></div>').join(""):'<div class="empty">История пока пуста.</div>';
+ $$("#historyList [data-match]").forEach((b,i)=>{
+   const r=rows[i];
+   b.onclick=()=>openSaved(b,r.match_id,r.steamid,true,r.revision);
+ });
+ for(const [id,key,value] of keep){
+  const el=id?document.getElementById(id):$('#historyList [data-history-filter="'+key+'"]');
+  if(el&&(el.tagName==="INPUT"||Array.from(el.options).some(o=>o.value===value)))el.value=value;
+ }
+ if(keep.length)for(const id of ["sortReports","ti-search"])document.getElementById(id)?.dispatchEvent(new Event("input",{bubbles:true}));
  }catch(e){if(!signal.aborted&&seq===historySequence)$("#historyList").textContent=e.message}}
-$("#refreshHistory").onclick=loadHistory;
+function cancelHistoryOpen(){
+ if($("#historyList [data-match][aria-busy]"))nextIntent();
+}
+$("#historyList").addEventListener("input",e=>{
+ if(e.target.closest(".archive-tools"))cancelHistoryOpen();
+});
+$("#refreshHistory").onclick=()=>{cancelHistoryOpen();loadHistory()};
 let knowledgeSequence=0;
 async function loadKnowledge(){
  if(document.body.dataset.captain==="off")return;
