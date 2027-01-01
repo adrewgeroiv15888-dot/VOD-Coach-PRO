@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -21,8 +22,12 @@ type testObject struct {
 	id, serial int
 	class      string
 	removed    func()
+	model      any
 }
 
+func (e *testObject) PropertyValue(name string) (st.PropertyValue, bool) {
+	return st.PropertyValue{Any: e.model}, name == "CBodyComponent.m_hModel" && e.model != nil
+}
 func (e *testObject) ID() int                     { return e.id }
 func (e *testObject) SerialNum() int              { return e.serial }
 func (e *testObject) ServerClass() st.ServerClass { return objectClass{name: e.class} }
@@ -66,7 +71,7 @@ func TestObjectDeathSeekAndReopen(t *testing.T) {
 	first := ObjectGeneration{"CBreakable", 7, 1029, 9}
 	second := ObjectGeneration{"CBreakable", 7, 5, 52}
 	third := ObjectGeneration{"CBreakable", 7, 5, 90}
-	want := []MapObjectDeath{{first, 1, 34, 40, 51}, {second, 1, 69, 69, 80}, {third, 2, 150, 150, 180}}
+	want := []MapObjectDeath{{first, 1, 34, 40, 51, nil}, {second, 1, 69, 69, 80, nil}, {third, 2, 150, 150, 180, nil}}
 	got := o.timeline(rounds)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
@@ -190,5 +195,58 @@ func TestUnfinishedRestartCutsOffPaddedRound(t *testing.T) {
 	got := o.timeline([]RoundData{{RoundNumber: 1, StartTick: 10, EndTick: 70}})
 	if len(got) != 1 || got[0].EndTick != 49 || got[0].Tick != 30 {
 		t.Fatalf("crossed restart: %+v", got)
+	}
+}
+
+func TestObjectModelAtDeath(t *testing.T) {
+	const handle uint64 = 1<<63 + 7
+	for _, tc := range []struct {
+		name             string
+		first, duplicate any
+		want             bool
+	}{
+		{"exact", handle, handle, true},
+		{"absent", nil, handle, false},
+		{"changed", handle, handle + 1, false},
+		{"lost", handle, nil, false},
+		{"empty", uint64(0), uint64(0), false},
+		{"invalid", ^uint64(0), ^uint64(0), false},
+		{"rounded", float64(handle), float64(handle), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := objectRecorder{slots: make(map[int]*objectLife)}
+			o.startRound(10)
+			death := events.OtherDeath{OtherID: 7, OtherType: "func_breakable"}
+			for i, serial := range []int{1029, 5} {
+				tick := 20 + i*30
+				e := &testObject{id: 7, serial: serial, class: "CBreakable", model: tc.first}
+				o.created(tick-1, e)
+				now := func() int { return tick + 1 }
+				o.observe(tick, death, e, now)
+				e.model = tc.duplicate
+				o.observe(tick, death, e, now)
+				e.model = handle + 2
+				e.remove()
+			}
+			got := o.timeline([]RoundData{{RoundNumber: 1, StartTick: 10, EndTick: 90}})
+			if len(got) != 2 || got[0].RecordedAt(got[1].ObjectGeneration, 1, 50) {
+				t.Fatal("crossed lifetime")
+			}
+			for _, d := range got {
+				data, err := json.Marshal(d)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.want {
+					var back MapObjectDeath
+					if !bytes.Contains(data, []byte(`"Handle":"9223372036854775815"`)) || json.Unmarshal(data, &back) != nil ||
+						back.ModelAtDeath == nil || back.ModelAtDeath.Source != "CBodyComponent.m_hModel" || back.ModelAtDeath.Handle != handle {
+						t.Fatal(string(data))
+					}
+				} else if bytes.Contains(data, []byte("ModelAtDeath")) {
+					t.Fatal(string(data))
+				}
+			}
+		})
 	}
 }

@@ -18,14 +18,34 @@ type ObjectGeneration struct {
 	CreatedTick int
 }
 
+const objectModelProperty = "CBodyComponent.m_hModel"
+
+// ObjectModelSample records the network resource value at other_death only.
+// A model may be shared by many instances. It is not a placement or collider
+// ID. Keep all 64 bits even for JSON readers using double precision.
+type ObjectModelSample struct {
+	Source string
+	Handle uint64 `json:"Handle,string"`
+}
+
+func modelAtDeath(e st.Entity) *ObjectModelSample {
+	value, found := e.PropertyValue(objectModelProperty)
+	handle, ok := value.Any.(uint64)
+	if !found || !ok || handle == 0 || handle == ^uint64(0) {
+		return nil
+	}
+	return &ObjectModelSample{Source: objectModelProperty, Handle: handle}
+}
+
 // MapObjectDeath is private native evidence. Tick is other_death, not the
 // (possibly later) network removal. EndTick bounds lookup, not visibility.
 type MapObjectDeath struct {
 	ObjectGeneration
-	RoundNumber int
-	Tick        int
-	RemovedTick int
-	EndTick     int
+	RoundNumber  int
+	Tick         int
+	RemovedTick  int
+	EndTick      int
+	ModelAtDeath *ObjectModelSample `json:"ModelAtDeath,omitempty"`
 }
 
 // RecordedAt is independent of seek order. False means no confirmed event for
@@ -127,6 +147,12 @@ func (o *objectRecorder) observe(tick int, e events.OtherDeath, live st.Entity, 
 	}
 	if life.Tick != 0 {
 		life.conflict = life.Tick != tick || life.round != o.round
+		// Duplicate messages cannot upgrade absent or conflicting evidence.
+		if life.ModelAtDeath != nil {
+			if sample := modelAtDeath(live); sample == nil || *sample != *life.ModelAtDeath {
+				life.ModelAtDeath = nil
+			}
+		}
 		return
 	}
 	if len(o.deaths) >= maxObjectDeaths {
@@ -137,6 +163,7 @@ func (o *objectRecorder) observe(tick int, e events.OtherDeath, live st.Entity, 
 	}
 	life.round = o.round
 	life.Tick = tick
+	life.ModelAtDeath = modelAtDeath(live)
 	o.deaths = append(o.deaths, life)
 	live.OnDestroy(func() {
 		if life.entity == nil {

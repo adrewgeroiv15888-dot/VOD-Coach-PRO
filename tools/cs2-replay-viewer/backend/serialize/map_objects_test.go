@@ -16,6 +16,7 @@ func TestPrivateObjectEvidenceNotInReplayOrClean(t *testing.T) {
 		}
 		r.ObjectDeaths = []parser.MapObjectDeath{{
 			ObjectGeneration: parser.ObjectGeneration{Class: "CBreakable", EntityID: 8, Serial: 37, CreatedTick: 1},
+			ModelAtDeath:     &parser.ObjectModelSample{Source: "CBodyComponent.m_hModel", Handle: 1<<63 + 7},
 			RoundNumber:      1, Tick: 35, RemovedTick: 41, EndTick: 80,
 		}}
 		after, err := encode(r)
