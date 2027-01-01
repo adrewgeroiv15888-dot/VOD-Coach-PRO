@@ -849,7 +849,7 @@
     const action=lead&&own===0&&enemy>0&&r.player_side==="CT"&&bomb.tick>=e.tick&&
       bomb.tick-e.tick<=analysis.tick_rate/4?
       "На ретейк заходите вместе. Так у второго будет шанс разменять первого.":"";
-    return {facts,meaning,action};
+    return {facts,meaning,action,nearby:phase+" · своих "+own+", соперников "+enemy};
   }
   function reviewSwing(e,r,last){
     const rate=analysis.tick_rate,rows=snapshotsByRound.get(r.round)||[];
@@ -959,7 +959,7 @@
     const stats=frames?.facts.filter((_,i)=>i||frames.hasBefore||frames.hasAfter)||[];
     return {start,end,clock,story,stats,partial};
   }
-  function reviewFacts(e,r,title,tacticIndex=null) {
+  function reviewFacts(e,r,title,tacticIndex=null,context="") {
     const data=reviewData(e,r);
     if(!data)return "";
     const {start,end,clock,story,stats,partial}=data;
@@ -968,20 +968,34 @@
     const button=(tick,label,attr="")=>`<button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}" data-round="${r.round}" data-tick="${tick}" ${attr}>${label}</button>`;
     const buying=live!=null&&e.tick<live;
     const flat=buying?"Эпизод закупки недоступен в 2D.":tacticIndex==null?
-      button(e.tick,"Событие · 2D"):`<button data-tactic="${tacticIndex}">Событие · 2D</button>`;
+      button(e.tick,"2D"):`<button data-tactic="${tacticIndex}">2D</button>`;
     const spatial=tacticIndex==null?
       `<button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}" data-round="${r.round}" data-tick="${e.tick}">3D</button>`:
       `<button data-tactic="${tacticIndex}" data-spatial="true">3D</button>`;
-    return `<section data-review-facts>
-      <header><strong>Раунд ${r.round} · ${buying?"Закупка":esc(clock)}</strong><span>${esc(reviewResult(r))}</span></header>
-      <b>${esc(title)}</b>
-      ${story.facts.map(f=>`<div class="review-event">${esc(f)}</div>`).join("")}
-      ${story.meaning?`<p>${esc(story.meaning)}</p>`:""}
-      ${story.action?`<p class="review-action">${esc(story.action)}</p>`:""}
-      ${stats.length?`<small>${stats.map(esc).join(" · ")}</small>`:""}
-      <div class="ti-row">${flat}${spatial}${from<e.tick?button(from,"Начало · 2D","data-review-start"):""}${!buying&&end>e.tick?button(end,"Конец · 2D","data-review-end"):""}<output></output></div>
-      ${partial?note("Запись неполная. Часть событий могла не попасть в отчёт."):""}
-      <details><summary>Ограничения записи</summary>${analysis.timeline?.diagnostics?.skipped?"В индексе матча есть пропуски. ":""}HP относится к указанным кадрам. Прочерк означает, что нет надёжного значения. Отметки на карте не доказывают видимость. Близость событий по времени не устанавливает причину.</details>
+    const side=["CT","T"].includes(r.player_side)?r.player_side:"";
+    const facts=story.nearby?[story.nearby]:story.facts;
+    const shot=e.kind==="awp_shot"||e.kind==="awp";
+    const result=reviewResult(r);
+    const clockLabel=buying?"Закупка":clock==="—"?"Время неизвестно":esc(clock);
+    return `<section data-review-facts data-side="${side}">
+      <header>
+        ${side?`<span class="review-side">${side}</span>`:""}
+        <strong title="Время с окончания закупки">Раунд ${r.round} · ${clockLabel}</strong>
+        <div class="review-links">${flat}${spatial}<output role="status"></output></div>
+      </header>
+      <h3>${esc(title)}</h3>
+      ${facts.map(f=>`<div class="review-event">${esc(f)}</div>`).join("")}
+      ${story.meaning?`<p class="review-meaning">${esc(story.meaning)}</p>`:""}
+      ${story.action?`<p class="review-action"><b>Как сыграть</b>${esc(story.action)}</p>`:""}
+      <details class="review-info">
+        <summary>Детали${partial?" · Запись неполная":""}<span>${knownResult(r)?esc(result.replace(/^.*? · /,"").replace("счёт после раунда ","")):""}</span></summary>
+        <div>${esc(result)}</div>
+        ${story.nearby?`<div>${esc(story.facts[0])}</div>`:""}
+        ${stats.length?`<div>${stats.map(esc).join(" · ")}</div>`:""}
+        ${context}
+        <div class="review-links">${from<e.tick?button(from,"Начало · 2D","data-review-start"):""}${!buying&&end>e.tick?button(end,"Конец · 2D","data-review-end"):""}<output role="status"></output></div>
+        <small>${partial?"Часть событий могла не попасть в отчёт. ":""}${analysis.timeline?.diagnostics?.skipped?"В записи есть пропуски. ":""}${stats.length?"HP относится к указанным кадрам. Прочерк означает, что нет надёжного значения. ":""}${shot?"Смещение измерено по прямой. Оно не показывает длину маршрута или попадание. ":""}Отметки на карте не доказывают видимость. Близость событий по времени не устанавливает причину.</small>
+      </details>
     </section>`;
   }
   function rankedReviews() {
@@ -1003,11 +1017,10 @@
         const [e,...rest]=c.events,k=analysis.kills[e.index],frag=e.action==="kill";
         const other=analysis.players?.[frag?k.victim:k.attacker]?.name;
         const title=[frag?"Фраг":"Гибель",other,k.weapon].filter(Boolean).join(" · ");
-        const card=reviewFacts(e,reviewRound(e),title);
+        const more=rest.length?`<details><summary>Другие события раунда · ${rest.length}</summary>${rest.map(x=>duelLink(analysis.kills[x.index],selected)).join("")}</details>`:"";
+        const card=reviewFacts(e,reviewRound(e),title,null,more);
         if(!card&&!rest.length)return "";
-        return `<section class="review-copy">${card||duelLink(k,selected)}
-          ${rest.length?`<details><summary>Другие события раунда · ${rest.length}</summary>${rest.map(x=>duelLink(analysis.kills[x.index],selected)).join("")}</details>`:""}
-          </section>`;
+        return `<section class="review-copy">${card||duelLink(k,selected)+more}</section>`;
       }).join("")||note("Недостаточно подтверждённых эпизодов для вывода.");
     }
     return note("Недостаточно подтверждённых эпизодов для вывода.");
@@ -1212,18 +1225,15 @@
             "blue",
           ) + go("performance"),
         ),
-        box(
-          "Что пересмотреть",
-          `<div class="ti-row">${window.pywebview?
+      ) +
+      box("Что пересмотреть",
+        '<div class="review-grid">'+reviewParagraphs()+'</div>'+
+        '<div class="review-tools">'+go("coach")+`<div class="ti-row">${window.pywebview?
             '<a href="/" target="_blank" rel="noopener noreferrer">Открыть приложение в браузере для экспорта</a>':
             '<button data-browser-copy>Сохранить для браузера</button>'}
           <a href="/local-report/" target="_blank" rel="noopener noreferrer">Открыть отчёт в браузере</a>
           <small>Приватная копия без имён и Steam ID. Содержит статистику и позиции. Не публикуйте файл.</small>
-          <output role="status"></output></div>`+
-          reviewParagraphs() +
-            go("coach"),
-        ),
-      )
+          <output role="status"></output></div>`+'</div>')
     );
   }
   // Scopes are local to the open report and never change the underlying statistics.
@@ -1294,7 +1304,7 @@
       (awp
         ? box(
             "После выстрела AWP",
-            note("Смещение между кадрами измеряется по прямой. Оно не показывает длину маршрута или попадание.") + awp,
+            '<div class="review-grid">' + awp + '</div>',
           )
         : "") +
       box(
@@ -1582,14 +1592,12 @@
         const sameTick=e.kind==="opening"&&(analysis.kills||[]).some(k=>k.round===e.round&&k.tick===e.tick&&k.victim!==f.victim);
         const opening=verifiedOpening(e);
         const title=sameTick?"Одновременные фраги":opening?(f.killer===selected?"Ты открыл раунд":"Ты погиб первым"):duel?(f.killer===selected?"Твой фраг":"Твоя гибель")+(c.weapon?" · "+c.weapon:""):e.title;
-        const card=reviewFacts(e,r,title,i);
-        if(!card)return "";
-        return `<article data-kind="${esc(e.kind)}">
-          ${card}
-          <details><summary>Контекст раунда</summary>${facts.length?`<p>${esc(facts.join(" / "))}</p>`:""}${kit}</details>
+        const context=`${facts.length?`<p>${esc(facts.join(" / "))}</p>`:""}${kit}
           ${trade ? `<details><summary>Линии размена · ${lines.length} · ${roundTimeLabel(analysis,e.round,f.sample_tick)}</summary>
           ${trade}<p>Проверен отрезок между глазами на снимке до фрага. Траектория пули, видимость и безопасность выхода не подтверждены.</p></details>` : ""}
-          </article>`;
+        `;
+        const card=reviewFacts(e,r,title,i,context);
+        return card?`<article data-kind="${esc(e.kind)}">${card}</article>`:"";
       });
     const visible=episodes.filter((_,i)=>cards[i]);
     if(!visible.length)return "";
@@ -1602,8 +1610,7 @@
       '<select id="ti-kind" aria-label="Тип эпизода"><option value="">Все эпизоды · ' +
       visible.length + '</option>' + Array.from(names, ([key, title]) =>
         `<option value="${esc(key)}">${esc(title)} · ${totals.get(key)}</option>`).join("") + '</select>' +
-      note("Дистанции в единицах карты по прямой. Отметка соперника не подтверждает прямую видимость. Сведения о противнике показаны для разбора демки.") +
-      '<div class="decision-list" id="ti-evidence">' + cards.join("") + '</div>');
+      '<div class="decision-list review-grid" id="ti-evidence">' + cards.join("") + '</div>');
   }
   function renderMapState(report, text) {
     if (analysis !== report || active !== "tactical") return;
@@ -1785,7 +1792,7 @@
       `<button class="aq-pattern" data-pattern="${esc(kind)}"><span>${esc(g.title)}</span><b>${g.rounds.size} р.</b><i style="width:${pct(g.rounds.size,analysis.rounds.length)}%"></i></button>`).join("")+
       note("Разные раунды одного матча. Повтор ситуации сам по себе не доказывает ошибку.") : note("Нет эпизодов одного типа в разных раундах.")));
     return '<div class="aq-side">'+panels.join("")+'</div>'+
-      note("¹ Победы из раундов с известным исходом, где игрок был жив при установке. Участие в ретейке не установлено. Первые дуэли учитывают все события первого тика с фрагами. Тире означает, что данных или случаев нет.");
+      note("¹ Победы из раундов с известным исходом, где игрок был жив при установке. Участие в ретейке не установлено. Если первые фраги произошли одновременно, учитываются все. Тире означает, что данных или случаев нет.");
   }
   function tactics() {
     const p = analysis.personal_stats || {},

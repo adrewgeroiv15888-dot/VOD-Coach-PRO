@@ -821,7 +821,10 @@ test('desktop review binds selected kills and separates exact event from clipped
   assert.doesNotMatch($(sel).textContent,/тик |тики|\?/);
   assert.match($(sel).textContent,/Одновременные фраги · 2/);
   assert.equal($(sel+" > small"),null);
-  assert.equal($(sel+' [data-review-start]').dataset.tick,'30');
+  assert.deepEqual([...$(sel).querySelectorAll('header button')].map(b=>[b.dataset.proof,b.dataset.tick]),
+    [['2D','100'],['3D','100']]);
+  assert.equal($(sel+' details.review-info').open,false);
+  assert.equal($(sel+' details [data-review-start]').dataset.tick,'30');
   assert.equal($(sel+' [data-review-end]').dataset.tick,'420');
   click(sel+' [data-proof="2D"]');await flush();
   assert.equal($('#page-replay').hidden,false);
@@ -1740,7 +1743,14 @@ test('plant comparison needs the actual plant and the exact complete sample',asy
     w.coachSamples(frames);nav('profile');nav('tactical');
     return $('#ti-evidence [data-review-facts]');
   };
-  assert.match(show(rows).textContent,/своих 0, соперников 1.*5 в 4/s);
+  const card=show(rows);
+  assert.match(card.textContent,/своих 0, соперников 1.*5 в 4/s);
+  assert.equal(card.querySelectorAll('header button[data-tactic]').length,2);
+  assert.match(card.querySelector('.review-event').textContent,/своих 0, соперников 1/);
+  assert.match(card.querySelector('details.review-info').textContent,/700/);
+  const face=card.cloneNode(true);
+  face.querySelector('details').remove();
+  assert.doesNotMatch(face.textContent,/700|HP|ед\.|тик /);
   assert.equal(show(rows.slice(1)),null);
   evidence.near_allies=1;assert.equal(show(rows),null);
   evidence.near_allies=0;a.bomb_events[0].tick=102;assert.equal(show(rows),null);
