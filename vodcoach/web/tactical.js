@@ -1417,12 +1417,13 @@
       box(
         "Контакты · по событиям DEM",
         '<select id="decisionSide" aria-label="Сторона"><option value="">Обе стороны</option><option>CT</option><option>T</option></select>' +
-          '<div class="decision-list">' +
+          '<p>Время контакта с конца закупки. Повтор начинается чуть раньше.</p><div class="decision-list">' +
           clips
             .map((d, i) => {
               const side = analysis.rounds.find((r) => r.round === d.round)?.player_side;
-              return `<article data-side="${esc(side)}"><b>R${Number(d.round)} · ${esc(d.title)}</b>
-       <p>Факт · ${name(d.attacker)} → ${name(d.victim)} · ${esc(d.weapon)} · ticks ${Number(d.start)}–${Number(d.end)}</p>
+              const time = roundTimeLabel(analysis,d.round,d.tick);
+              return `<article data-side="${esc(side)}"><b>Раунд ${Number(d.round)} · ${time==="—"?"время неизвестно":time} · ${esc(d.title)}</b>
+       <p>Факт · ${name(d.attacker)} → ${name(d.victim)} · ${esc(d.weapon)}</p>
        ${note(d.review)}<button data-decision="${i}">2D</button> <button data-film="${i}">3D</button></article>`;
             })
             .join("") +
@@ -1513,8 +1514,8 @@
   }
   function roundTimeLabel(a, number, tick) {
     const r=a.rounds.find(x=>x.round===number),rate=a.tick_rate,live=r?.freeze_end_tick;
-    if(r?.time_known===false||!Number.isFinite(tick)||!Number.isFinite(rate)||rate<=0||!Number.isFinite(live)||
-       !Number.isFinite(r.end_tick)||live>r.end_tick||!Number.isFinite(r.start_tick)||live<r.start_tick||tick<r.start_tick||tick>r.end_tick)return "—";
+    if(r?.time_known===false||!Number.isFinite(tick)||!Number.isFinite(rate)||rate<=0||!Number.isSafeInteger(live)||
+       !Number.isSafeInteger(r.end_tick)||live>=r.end_tick||!Number.isSafeInteger(r.start_tick)||r.start_tick<0||live<=r.start_tick||tick<r.start_tick||tick>r.end_tick)return "—";
     const freeze=tick<live, seconds=freeze?Math.ceil((live-tick)/rate):Math.floor((tick-live)/rate);
     return (freeze?"Заморозка −":"")+[Math.floor(seconds/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":");
   }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {indexFrames, frameAt, radarFrameAt} from '../src/lib/replay/index.ts';
 import {ReplayClock} from '../src/lib/replay/clock.ts';
-import {deathDisplayFrames,localKillFeed,roundDeaths,deathPoint,deathTime,visibleDeath} from '../frontend/src/death-timing.ts';
+import {deathDisplayFrames,localKillFeed,roundDeaths,deathPoint,deathTime,elapsedRoundTime,visibleDeath} from '../frontend/src/death-timing.ts';
 
 const player=(tick,isAlive=true,team=3)=>({steamId:7n,tick,isAlive,team,x:tick,y:0,z:0,health:85});
 const samples=[player(96),player(100),{...player(104,false),x:900,health:0},player(140)];
@@ -116,4 +116,13 @@ test('revisiting a death cannot start a cue at the destination or replay a misse
     for(const end of [102,104])startCueBatch(cues,102,end,k=>{played.push(k.tick);return true});
     assert.deepEqual(played,[104]);
   }
+});
+
+test('viewer cursor needs a known live start and stays inside this round',()=>{
+  const r={...round,freezetimeEndTick:88};
+  assert.equal(elapsedRoundTime(119.9,r,16),'0:01');
+  assert.equal(elapsedRoundTime(120,r,16),'0:02');
+  for(const tick of [NaN,87,131])assert.equal(elapsedRoundTime(tick,r,16),'—');
+  for(const rate of [0,NaN,Infinity])assert.equal(elapsedRoundTime(120,r,rate),'—');
+  for(const freezetimeEndTick of [0,80,130,undefined])assert.equal(elapsedRoundTime(120,{...r,freezetimeEndTick},16),'—');
 });

@@ -77,10 +77,16 @@ export function roundDeaths(replay: ReplayData) {
 }
 
 export function deathTime(k: Kill, round: Round, rate: number) {
+  return elapsedRoundTime(k.tick,round,rate);
+}
+
+export function elapsedRoundTime(tick:number, round:Round, rate:number) {
   const start = round.freezetimeEndTick;
-  if (!Number.isFinite(rate) || rate <= 0 || !start || start <= round.startTick ||
-      start > k.tick || k.tick > round.endTick) return '—';
-  const s = Math.floor((k.tick - start) / rate);
+  if (!Number.isFinite(rate) || rate <= 0 || !Number.isFinite(tick) ||
+      ![round.startTick,start,round.endTick].every(Number.isSafeInteger) ||
+      !start || start <= round.startTick || start >= round.endTick ||
+      start > tick || tick > round.endTick) return '—';
+  const s = Math.floor((tick - start) / rate);
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2,'0');
 }
 

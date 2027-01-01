@@ -13,7 +13,7 @@ import { voiceSession } from '$lib/replay/voice-session';
 import { replayBody } from '$lib/replay/replay-body';
 import { desktopBombClock, paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
-import { deathDisplayFrames, localKillFeed, roundDeaths, deathTime, visibleDeath } from './death-timing';
+import { deathDisplayFrames, localKillFeed, roundDeaths, deathTime, elapsedRoundTime, visibleDeath } from './death-timing';
 import { hudFrameAt, radarFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
 import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
@@ -239,10 +239,19 @@ function selectedDeath(round: ReplayData['rounds'][number], force:boolean) {
   return changed;
 }
 
+function momentLabel(round: ReturnType<typeof scene.hudAt>['round']) {
+  if (!round) return 'Время раунда неизвестно';
+  const time = elapsedRoundTime(currentTick,round,replay?.header?.tickRate ?? 0);
+  return 'Раунд ' + round.roundNumber + ' · ' +
+    (time === '—' ? 'время неизвестно' : time + ' от конца закупки');
+}
+
 function updateBroadcastHud(force = false) {
   if (!replay) return;
   const rounds = sortedRounds;
   const {round,clock} = scene.hudAt(currentTick);
+  const label = momentLabel(round);
+  if (tickInput.getAttribute('aria-valuetext') !== label) tickInput.setAttribute('aria-valuetext',label);
   paintHudClock(hudClock,hudPhase,desktopClock(clock,round,currentTick));
   if (!round) { $('pov-game').hidden=true; updateMarkup($('hud-killfeed'),''); lastFeed=[]; shownDeath=null; notice.hidden=true; $('hud-round').textContent = 'ROUND —'; return; }
 
@@ -1074,8 +1083,8 @@ $('probe').addEventListener('click', () => {
     if (selectedPlayer === null) throw new Error('Выберите игрока для проверки.');
     const rows = scene.inspectLines(selectedPlayer);
     $('line-title').textContent = (playerNames.get(selectedPlayer) || String(selectedPlayer)) +
-      ' · тик ' + Math.floor(currentTick);
-    if (!rows.length) list.textContent = 'На этом тике нет целей с координатами.';
+      ' · ' + momentLabel(scene.hudAt(currentTick).round);
+    if (!rows.length) list.textContent = 'В этот момент нет данных о положении целей.';
     for (const {target, result} of rows) {
       const row = document.createElement('div');
       const name = target === null ? 'C4' : (playerNames.get(target) || String(target));

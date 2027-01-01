@@ -2237,3 +2237,40 @@ test('a mismatched or late radar cannot replace the current map or manual seek',
   assert.match($('#mapDataNote').textContent,/Нет координат/);
   assert.equal(Number($('#tickSlider').value),3);
 });
+
+test('replay labels show elapsed time, including smoke, without inventing an unknown clock',async t=>{
+  const {w,$}=await coach(t),a=w.state().analysis;
+  a.tick_rate=64;
+  const rd=a.rounds[0];
+  Object.assign(rd,{start_tick:10,freeze_end_tick:40,end_tick:500,time_known:true});
+  a.smoke_effects=[{round:1,tick:104,estimated_end:232,radius:50,center:[0,0,0]}];
+  w.loadReplayLayers=async()=>({upper:null,lower:null});
+  await w.jump2D({round:1,tick:168},'1',true);
+  assert.match($('#mapDataNote').textContent,/Радар недоступен · Раунд 1 · 00:02/);
+  assert.match($('#tickSlider').getAttribute('aria-valuetext'),/00:02/);
+  function smoke(){
+    const svg=w.document.createElementNS('http://www.w3.org/2000/svg','svg');
+    w.drawSmoke(svg,1,168,()=>({x:1,y:1}),1,1024,'upper');
+    return svg.querySelector('title').textContent;
+  }
+  assert.match(smoke(),/начало 00:01 · ожидаемое рассеивание 00:03/);
+  for(const live of [10,500,null,40]){
+    rd.freeze_end_tick=live;rd.time_known=live!==40;
+    w.drawMap();
+    assert.match($('#tickSlider').getAttribute('aria-valuetext'),/время неизвестно/);
+    assert.match($('#mapDataNote').textContent,/время неизвестно/);
+    assert.doesNotMatch(smoke(),/тик|104|232|\d:\d/);
+  }
+});
+
+test('round details and contact cards use the same event clock, never a guessed countdown',async t=>{
+  const {w,$}=await coach(t),a=w.state().analysis;
+  a.tick_rate=64;
+  const rd=a.rounds[0];
+  Object.assign(rd,{freeze_end_tick:36,time_known:false});
+  w.showRound(1);
+  assert.doesNotMatch($('#roundDetails').textContent,/\d:\d\d/);
+  rd.time_known=true;
+  w.showRound(1);
+  assert.match($('#roundDetails').textContent,/00:01/);
+});
