@@ -371,3 +371,34 @@ assert.equal(second.label.x,144);
 assert.ok(first.label.x+first.label.w<second.label.x);
 assert.deepEqual(radarPlacements([a,incoming],250,250,anchors),rows);
 """)
+
+
+def test_joint_radar_placement_is_atomic_local_and_deterministic():
+    layout = section("function radarPlacements", "function drawLiveRadar", HTML)
+    scenario = """
+const pins=new Map();
+const rows=coords=>coords.map(([x,y],id)=>({x,y,id:String(id),name:"player"}));
+const first=rows([[130,91],[128,131],[53,54],[127,110]]);
+const next=rows([[132,94],[129,126],[56,49],[127,109]]);
+radarPlacements(first,220,220,pins);
+const before=new Map(pins);
+const out=radarPlacements(next,220,220,pins);
+assert.deepEqual(out,radarPlacements([...next].reverse(),220,220,new Map(before)));
+assert.deepEqual(out,radarPlacements(next,220,220,pins)); // paused redraw
+const shifts=out.map(({id,x,y,label:b},i)=>{
+  assert.deepEqual([id,x,y],[next[i].id,next[i].x,next[i].y]);
+  for(const other of out){
+    assert.ok(b.x+b.w<=other.x-9 || other.x+9<=b.x || b.y+16<=other.y-9 || other.y+9<=b.y);
+    const a=other.label;
+    assert.ok(a===b || b.x+b.w<=a.x || a.x+a.w<=b.x || b.y+16<=a.y || a.y+16<=b.y);
+  }
+  const old=before.get(id);
+  return Math.hypot(b.x-x-old.dx,b.y-y-old.dy);
+});
+"""
+    # Two names can share a small adjustment. Unrelated offsets stay fixed.
+    run(layout + scenario + "assert.deepEqual(shifts,[1,0,0,3]);")
+    # Interrupt the bounded search. No tentative moves may leak to the old layout.
+    limited = layout.replace("let budget=512", "let budget=1")
+    assert limited != layout
+    run(limited + scenario + "assert.deepEqual(shifts,[0,0,0,32]);")

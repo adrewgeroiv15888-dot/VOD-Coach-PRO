@@ -1988,6 +1988,7 @@ function radarPlacements(rows,width,height,anchors=null){
      const last=anchors.get(row.id);
      return last&&Math.abs(last.x*width/last.width-row.x)<1e-6&&Math.abs(last.y*height/last.height-row.y)<1e-6;
    });
+   let blocked=false;
    for(const row of ordered){
      const old=anchors.get(row.id);
      if(!old)continue;
@@ -2002,6 +2003,7 @@ function radarPlacements(rows,width,height,anchors=null){
      const x=Math.max(0,Math.min(width-w,row.x+zoomOffset(pin.dx,w,width/pin.width)));
      const y=Math.max(0,Math.min(height-h,row.y+zoomOffset(pin.dy,h,height/pin.height)));
      if(available(x,y,w))reserve(row,{x,y,w,h});
+     else blocked=true;
    }
    for(const row of ordered){
      const old=anchors.get(row.id),label=placed.get(row.id);
@@ -2079,6 +2081,88 @@ function radarPlacements(rows,width,height,anchors=null){
      }
      if(best&&label)Object.assign(label,best);
      else if(best)reserve(row,best);
+   }
+   // A cascade can evict the next owner even when each individual move
+   // looked locally optimal. Keep the valid greedy result as a fallback.
+   if(blocked&&!stationary&&rows.length<=10&&placed.size===rows.length&&anchors.size===rows.length){
+     let max=h/8,worst;
+     for(const row of ordered){
+       const pin=anchors.get(row.id),b=placed.get(row.id);
+       if(!pin||pin.width!==width||pin.height!==height){worst=null;break}
+       const d=Math.hypot(b.x-row.x-pin.dx,b.y-row.y-pin.dy);
+       if(d>max){max=d;worst=row}
+     }
+     // Only spend the extra search on crowded radars (>5% occupied).
+     if(worst&&busy.reduce((area,b)=>area+b.w*b.h,0)>width*height/20)repair(worst,max);
+   }
+   function repair(worst,max){
+     const hits=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+h>b.y;
+     const pins=ordered.map(row=>{
+       const old=anchors.get(row.id),box=placed.get(row.id);
+       return {row,old,box,w:box.w,h,x:row.x+old.dx,y:row.y+old.dy};
+     });
+     // Connected component of competing old offsets and proposed slots.
+     // All dots and every label outside it remain fixed obstacles.
+     const group=[pins.find(p=>p.row===worst)];
+     for(const a of group)for(const b of pins){
+       if(!group.includes(b)&&(hits(a,b)||hits(a,b.box)||hits(a.box,b)))group.push(b);
+     }
+     // Sub-line shifts only justify sharing space within a close pair.
+     if(group.length<2||(max<h&&group.length!==2))return;
+     if(max<h&&!group.some(p=>Math.hypot(Math.max(p.old.dx,-p.old.dx-p.w,0),Math.max(p.old.dy,-p.old.dy-h,0))<=preferredY))return;
+     const fixed=busy.filter(b=>!group.some(p=>p.box===b));
+     const limit=Math.min(max<h?h/8:h/2,max-1);
+     let candidates=1024;
+     const obstacles=[...fixed,...group];
+     for(const p of group){
+       // Try the old offset, last screen position, and actual edges.
+       // A shared edge can also be cleared by splitting the displacement.
+       const xs=[p.x,p.old.x+p.old.dx],ys=[p.y,p.old.y+p.old.dy];
+       for(const b of obstacles){
+         if(b===p)continue;
+         for(const x of [b.x-p.w-1,b.x+b.w+1]){
+           if(Math.abs(x-p.x)<=limit)xs.push(x);
+           if(b.row&&Math.abs(x-p.x)<=2*limit)xs.push((x+p.x)/2);
+         }
+         for(const y of [b.y-h-1,b.y+b.h+1]){
+           if(Math.abs(y-p.y)<=limit)ys.push(y);
+           if(b.row&&Math.abs(y-p.y)<=2*limit)ys.push((y+p.y)/2);
+         }
+       }
+       const choices=[],uniqueY=new Set(ys);
+       for(const x of new Set(xs))for(const y of uniqueY){
+         if(--candidates<0)return;
+         const d=Math.hypot(x-p.x,y-p.y);
+         if(d>limit||x<0||x+p.w>width||y<0||y+h>height)continue;
+         // Leave horizontal headroom so the next step needn't flip sides.
+         const reach=preferredX+extraRoom-(d>0?h/4:0);
+         if(Math.max(x-p.row.x,p.row.x-x-p.w)>reach||Math.abs(y+h/2-p.row.y)>preferredY+extraRoom)continue;
+         const option={x,y,w:p.w,h,d,flip:(p.old.dx+p.w/2)*(x-p.row.x+p.w/2)<0?1:0};
+         if(!fixed.some(b=>hits(option,b)))choices.push(option);
+       }
+       if(!choices.length)return;
+       p.choices=choices.sort((a,b)=>a.d-b.d||a.flip-b.flip).slice(0,12);
+     }
+     group.sort((a,b)=>a.choices.length-b.choices.length);
+     // Lexicographic minimax, then total travel and side flips. Neither
+     // search budget depends on machine speed. Never commit a partial plan.
+     let budget=512,best=max,total=Infinity,flips=Infinity,solution;
+     const stack=[];
+     function visit(i,peak,sum,turns){
+       if(i===group.length){
+         best=peak;total=sum;flips=turns;solution=stack.slice();return;
+       }
+       for(const b of group[i].choices){
+         if(budget<=0)return;
+         budget--;
+         const d=Math.max(peak,b.d),s=sum+b.d,f=turns+b.flip;
+         if(d>best)return;
+         if((d===best&&(s>total||(s===total&&f>=flips)))||stack.some(a=>hits(a,b)))continue;
+         stack.push(b);visit(i+1,d,s,f);stack.pop();
+       }
+     }
+     visit(0,0,0,0);
+     if(budget>0&&solution)group.forEach((p,i)=>{p.box.x=solution[i].x;p.box.y=solution[i].y});
    }
    anchors.clear();
  }
