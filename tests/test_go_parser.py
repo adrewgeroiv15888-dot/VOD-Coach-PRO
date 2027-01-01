@@ -320,6 +320,8 @@ def test_scoreboard_uses_scoring_tick_and_keeps_combat_counts(tmp_path):
     assert result["player_stats"][sid]["kast_rounds"] == 1
     stats = result["personal_stats"]
     assert [stats[k] for k in ("kills", "deaths", "assists", "adr", "kd")] == [2, 1, 3, 198, 2]
+    for key in ("kills", "deaths", "assists"):
+        assert stats["event_" + key] == match.player_stats[sid][key]
     for invalid in ({"Tick": 201}, {"Tick": 99}, {"Assists": None}, {"Damage": -1}):
         raw["Players"][0] = {**row, "Board": {**row["Board"], **invalid}}
         fallback = _to_match(raw, tmp_path / "offline.dem", "mid").display_stats(sid)

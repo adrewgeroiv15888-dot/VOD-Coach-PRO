@@ -1869,6 +1869,23 @@ test('selected-player comparison isolates trade credit and suppresses inconsiste
     const a=structuredClone(report);mutate(a);
     assert.deepEqual(compare(a).values,[34,30,3,null,null]);
   }
+  // A separate final scoreboard kill must not grant a live KAST credit.
+  const split=structuredClone(report),row=split.player_stats[1];
+  const board={kills:1,deaths:1,assists:0};
+  Object.assign(row,board);Object.assign(row.scoreboard,board);
+  Object.assign(split.personal_stats,board,{scoreboard_tick:500,event_assists:0});
+  assert.deepEqual(compare(split).values,[34,30,3,null,null]); // no native live counters in old report
+  Object.assign(split.personal_stats,{event_kills:0,event_deaths:1});
+  assert.deepEqual(compare(split).values,[34,30,3,1,0]);
+  for(const mutate of [
+    r=>r.personal_stats.event_kills++,r=>r.personal_stats.event_assists++,
+    r=>delete r.personal_stats.event_deaths,r=>r.personal_stats.scoreboard_tick--,
+    r=>r.player_stats[1].scoreboard.kills++,r=>r.personal_stats.kills++,
+    r=>r.kill_events[0].victim='2',r=>r.player_stats[1].kast_rounds=0,
+  ]){
+    const broken=structuredClone(split);mutate(broken);
+    assert.deepEqual(compare(broken).values,[34,30,3,null,null]);
+  }
   stats.damage_audit.unknown_hits=1;
   assert.deepEqual(compare(report).values,[null,null,null,1,0]);
   kills[2].assister=report.kill_events[2].assister='1';

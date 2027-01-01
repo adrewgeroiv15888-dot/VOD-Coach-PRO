@@ -635,6 +635,9 @@ def build_personal_stats(match, sid: str, *, sides: dict[int, str] | None = None
         # Combat totals can differ from CS2 scoring (including post-round hits).
         "damage_total": board["total_damage"] if board else event_total,
         "event_damage_total": event_total,
+        # Preserve native in-round counters before display_stats overlays the final board.
+        "event_kills": match.player_stats.get(sid, {}).get("kills"),
+        "event_deaths": match.player_stats.get(sid, {}).get("deaths"),
         "event_assists": match.player_stats.get(sid, {}).get("assists"),
         "scoreboard_tick": board.get("scoreboard_tick"),
         "damage_events_used": damage_rows,

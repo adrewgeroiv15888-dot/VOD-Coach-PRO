@@ -606,7 +606,20 @@
       base++;
       if(victims.length>1)changed.push(r.round);
     }
-    if(kills!==p.kills||deaths!==p.deaths||assists!==p.assists||base!==p.kast_rounds||
+    // KAST is credited only during live play. The final board can include
+    // post-outcome kills. Never infer a missing live count from the difference.
+    const stats=a.personal_stats,board=p.scoreboard;
+    const keys=["kills","deaths","assists"];
+    const live=Object.hasOwn(stats||{},"event_kills")||Object.hasOwn(stats||{},"event_deaths");
+    if(live&&board){
+      const end=a.rounds.at(-1);
+      if(!Number.isSafeInteger(board.scoreboard_tick)||board.scoreboard_tick!==p.scoreboard_tick||
+         stats.scoreboard_tick!==p.scoreboard_tick||board.scoreboard_tick<end.start_tick||
+         board.scoreboard_tick>end.end_tick||keys.some(k=>!Number.isSafeInteger(p[k])||p[k]<0||
+           board[k]!==p[k]||stats[k]!==p[k]))return null;
+    }
+    const totals=live&&board?keys.map(k=>stats["event_"+k]):keys.map(k=>p[k]);
+    if([kills,deaths,assists].some((v,i)=>v!==totals[i])||base!==p.kast_rounds||
        Math.abs(p.kast-100*base/p.rounds_played)>.050001)return null;
     return {base,changed};
   }
@@ -629,6 +642,14 @@
       ...(trade?[trade.base,trade.base-trade.changed.length]:[null,null])]};
   }
 
+  function combatNote(a){
+    const stats=a.personal_stats,keys=["kills","deaths","assists"];
+    if(!a.player_stats[selected].scoreboard||!Number.isSafeInteger(stats?.event_kills)||
+       keys.every(k=>stats[k]===stats["event_"+k]))return "";
+    return "Для KAST учтены события до исхода раунда. K/D/A до исхода — "+
+      keys.map(k=>stats["event_"+k]).join("/")+", на табло — "+keys.map(k=>stats[k]).join("/")+". ";
+  }
+
   function methodCard(a){
     const data=methodComparison(a);
     if(!data)return "";
@@ -641,7 +662,7 @@
       '<small>Противники потеряли '+(board-post)+' HP до исхода и '+post+' после. В попаданиях записано '+event+' HP до исхода.</small></div>');
     if(all!=null)rows.push('<div><b>KAST</b> · Размен всей группы '+all+'/'+n+' = '+fmtOneDecimal(a.player_stats[selected].kast)+
       '% · Только последней жертвы '+last+'/'+n+' = '+fmtOneDecimal(last*100/n)+
-      '%<small>Если напарник убивает соперника, размен получают все погибшие от него за последние 5,25 с или только последний. Фраги, ассисты и выживание считаются одинаково. '+
+      '%<small>'+combatNote(a)+'Если напарник убивает соперника, размен получают все погибшие от него за последние 5,25 с или только последний. Фраги, ассисты и выживание считаются одинаково. '+
       (changed.length?'Разница по раундам — '+changed.join(', ')+'.':'В этом матче итог одинаковый.')+'</small></div>');
     return '<details class="aq-methods"><summary>Как считаются твои показатели · '+[board!=null?'ADR':'',all!=null?'KAST':''].filter(Boolean).join(' и ')+'</summary>'+rows.join('')+
       '<small>Сравнение по DEM. Формула FACEIT не подтверждена.</small></details>';
