@@ -86,7 +86,7 @@ def portable(archive, root):
     seed(Path(__file__).resolve().parents[1])
     env = os.environ.copy()
     del env["VODCOACH_HOME"]  # portable.txt must select the seeded profile
-    env["PATH"] = r"{0}\System32;{0}".format(env["SystemRoot"])
+    env["PATH"] = r"{0}\System32;{0}".format(env["SYSTEMROOT"])
     # Python's standard browser preference passes the URL to a local stand-in.
     # The test driver opens that exact URL in Chrome, outside the app process.
     env["BROWSER"] = "cmd.exe /d /c capture.cmd %s"
