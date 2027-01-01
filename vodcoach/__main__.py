@@ -14,7 +14,38 @@ def _free_port() -> int:
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 
-def run_gui() -> int:
+def _browser_window(url: str, port: int) -> None:
+    """Keep the local app under user control, independently of browser tabs."""
+    import webbrowser
+
+    while True:
+        try:
+            opened = webbrowser.open(url)
+        except (OSError, webbrowser.Error):
+            opened = False
+        status = "Aqviro работает на этом компьютере." if opened else "Откройте этот адрес в браузере вручную."
+        message = (f"{status}\n{url}\n\nОставьте это окно открытым, пока работаете в браузере. "
+                   "Закрытие вкладки не завершает Aqviro.\n\n"
+                   "ОК — открыть браузер ещё раз.\nОтмена или × — завершить Aqviro и остановить локальный сервер.")
+        if sys.platform != "win32":
+            try:
+                action = input(f"{status} {url}\nВведите + для открытия или нажмите Enter для выхода: ")
+            except EOFError:
+                return
+            if action != "+":
+                return
+            continue
+        import ctypes
+
+        # MB_OKCANCEL | MB_ICONINFORMATION. No HTTP control channel.
+        result = ctypes.windll.user32.MessageBoxW(None, message, f"Aqviro · Браузер ({port})", 0x41)
+        if not result:
+            raise ctypes.WinError()
+        if result != 1:
+            return
+
+
+def run_gui(*, browser: bool = False) -> int:
     import logging
 
     import uvicorn
@@ -46,6 +77,16 @@ def run_gui() -> int:
             raise RuntimeError("Локальный сервер интерфейса не запустился")
         url = f"http://127.0.0.1:{port}/"
         log.info("Сервер запущен: %s", url)
+        if browser:
+            try:
+                _browser_window(url, port)
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=30)
+            if server_thread.is_alive():
+                raise RuntimeError("Не удалось завершить локальный сервер за 30 секунд")
+            log.info("Локальный режим браузера завершён")
+            return 0
         try:
             import webview
 
@@ -83,12 +124,17 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="vodcoach")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("gui")
+    sub.add_parser("browser", help="Открыть локальное приложение в системном браузере")
     a = sub.add_parser("players"); a.add_argument("demo")
     a = sub.add_parser("analyze"); a.add_argument("demo"); a.add_argument("--steamid", required=True)
     a.add_argument("--role", default="auto", choices=["auto", "rifler", "awper"]); a.add_argument("--team", action="store_true")
     a.add_argument("--json", action="store_true")
     a = sub.add_parser("plan"); a.add_argument("--steamid", required=True)
     args = ap.parse_args(argv)
+    if args.cmd == "browser":
+        if os.environ.get("VODCOACH_REQUIRE_WEBVIEW") == "1":
+            ap.error("В этом режиме требуется встроенное окно")
+        return run_gui(browser=True)
     if args.cmd in (None, "gui"):
         return run_gui()
     from . import parser
