@@ -1709,7 +1709,20 @@
  #ti #page-coach .card:has(#coachBtn)>.row,#ti .aq-library,#ti #trainingFocus>.ti-grid {grid-template-columns:minmax(0,1fr)}
 }
 
+#ti [data-review-facts] header {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px;
+  color:var(--muted); font-size:12px;
+}
+#ti [data-review-facts] header strong {color:var(--orange); font-size:14px}
+#ti [data-review-facts] > b {font-size:16px}
+#ti [data-review-facts] > p {margin:3px 0}
+#ti [data-review-facts] .review-action {border-left:3px solid var(--orange);padding:6px 10px;background:#ff782e10}
+#ti [data-review-facts] > small {color:var(--muted)}
 #ti [data-review-facts] {
+  background:#141920;
+  border:1px solid var(--edge);
+  padding:14px;
+  border-radius:10px;
   display: grid;
   gap: 5px;
   min-width: 0;

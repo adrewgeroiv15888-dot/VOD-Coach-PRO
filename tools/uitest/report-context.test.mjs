@@ -478,7 +478,8 @@ test('same-tick opening multikill keeps both filters, both victims and the local
     replies:[],events,timeline:['first victim','second victim']};
   a.local_coach={reviews:[card]};
   nav('profile');
-  assert.match($('.review-copy').textContent,/two confirmed kills.*10 attempts/s);
+  assert.doesNotMatch($('.review-copy').textContent,/10 attempts|тик |\?/);
+  assert.equal($('.review-copy').querySelectorAll('[data-proof="2D"]').length,2);
   nav('episodes');
   for(const id of [2,4]){
     click('[data-cat="'+id+'"]');
@@ -552,7 +553,7 @@ test('playlist preserves one selected tick on return but resets on another repor
   assert.equal($('.ti-moment:not([hidden])').dataset.tick,'222');
   assert.equal($('.ti-moment:not([hidden]) .aq-feed').children.length,2);
   nav('review');nav('episodes');
-  assert.equal($('#aq-playlist [aria-pressed=true] small').textContent,'тик 222');
+  assert.equal($('#aq-playlist [aria-pressed=true] small').textContent,'—');
   assert.equal($('[data-cat="2"]').getAttribute('aria-pressed'),'true');
   nav('history');await flush();open('B');latest('analyses/B').resolve(report('B','2'));await flush();
   nav('episodes');
@@ -633,7 +634,8 @@ test('Coach round switch isolates the timeline and rejects unknown actions',asyn
   assert.equal($(scope+'article:not([hidden]) b').textContent,'Раунд 1 · CT');
   click(scope+'> .ti-row button:nth-child(2)');
   const card=$(scope+'article:not([hidden])');
-  assert.match(card.textContent,/Раунд 2.*confirmed.*950/s);
+  assert.match(card.textContent,/Раунд 2.*confirmed.*—/s);
+  assert.equal(card.querySelector('button').dataset.anchor,'950');
   assert.doesNotMatch(card.textContent,/invalid/);
   assert.equal(card.querySelectorAll('button').length,2);
 });
@@ -694,7 +696,7 @@ test('local Coach uses checked indices for exact links and ignores uncertain sam
   nav('coach');
   assert.match($('#page-coach').textContent,/Недостаточно данных/);
   assert.equal($('#page-coach').querySelectorAll('[data-local-step]').length,2);
-  assert.match($('[data-local-step="3"]').closest('article').textContent,/тик 100/);
+  assert.match($('[data-local-step="3"]').closest('article').textContent,/R1 · —/);
   const calls=[];
   w.jump2D=(e,id,exact)=>calls.push([e.round,e.tick,id,exact]);
   w.coach3D=(round,tick)=>calls.push([round,tick]);
@@ -754,9 +756,9 @@ test('desktop review binds selected kills and separates exact event from clipped
   a.local_coach={reviews:[{round:1,events}],duel_indices:[0,1]};
   nav('profile');
   const sel='.review-copy [data-review-facts]';
-  assert.match($(sel).textContent,/тик 100/);
-  assert.match($(sel).textContent,/На том же тике · фраг \+ фраг/);
-  assert.match($(sel).textContent,/До — → после —/);
+  assert.doesNotMatch($(sel).textContent,/тик |тики|\?/);
+  assert.match($(sel).textContent,/Одновременные фраги · 2/);
+  assert.equal($(sel+" > small"),null);
   assert.equal($(sel+' [data-review-start]').dataset.tick,'10');
   assert.equal($(sel+' [data-review-end]').dataset.tick,'420');
   click(sel+' [data-proof="2D"]');await flush();
@@ -778,7 +780,8 @@ test('tactical cards use their own interval and never upgrade a mismatched kill 
     evidence:{source:'kills',victim:'9',killer:'1'},context:{},participants:['1','9'],conclusion:'Видимость неизвестна'}];
   nav('tactical');
   const sel='#ti-evidence [data-review-facts]';
-  assert.match($(sel).textContent,/55 → 100 → 203/);
+  assert.doesNotMatch($(sel).textContent,/тик |тики|\?/);
+  assert.equal($(sel+' [data-review-end]').dataset.tick,'203');
   assert.match($(sel).textContent,/Итог раунда не подтверждён/);
   assert.doesNotMatch($(sel).textContent,/Вывод|Видимость неизвестна/);
   assert.equal($(sel+' [data-review-start]').dataset.tick,'55');
@@ -800,7 +803,7 @@ test('flash review requires the selected thrower and exact recipient even on a s
   a.blind_events.push({...a.blind_events[0],fields:{attacker_steamid:'1',victim_steamid:'9',duration:1.25}});
   nav('profile');nav('tactical');
   assert.ok($('#ti-evidence [data-tactic]'));
-  assert.match($('#ti-evidence').textContent,/Длительность эффекта · 1.25 с/);
+  assert.match($('#ti-evidence').textContent,/Ослеплён/);
 });
 
 test('Coach starts locally without a request, validates the role and withholds unproved trade advice',async t=>{
@@ -820,7 +823,7 @@ test('Coach starts locally without a request, validates the role and withholds u
   assert.match($('#coachOutput').textContent,/неполная/);
   const cards=$('.coach-picks');
   assert.equal(cards.children.length,1);
-  assert.match(cards.textContent,/Фраг · тик 100.*победа.*1:0.*HP/s);
+  assert.match(cards.textContent,/Фраг.*00:08.*победа.*1:0.*HP/s);
   assert.match($('#coachOutput').textContent,/подтверждены только отдельные события/);
   assert.equal(cards.querySelector('select,.trade-drill'),null);
   assert.doesNotMatch(cards.textContent,/проверь|пауз|метк|\?/i);
@@ -860,7 +863,7 @@ test('Coach provider fallback, rejection and cache are explicit and never automa
     episodes:[{...event,action:'death'},{...event,action:'kill'}]});await flush();
   assert.equal(requests('explain-demo').length,3);
   assert.match($('#coachState').textContent,/AI · кэш/);
-  assert.match($('.coach-picks').textContent,/Фраг · тик 100/);
+  assert.match($('.coach-picks').textContent,/R1 · Фраг/);
   assert.doesNotMatch($('.coach-picks').textContent,/Гибель|fixture/);
   assert.equal($('.coach-picks').children.length,1);
 });
@@ -899,7 +902,7 @@ test('Coach preserves verified events without a display roster but rejects contr
   a.kills[0].attacker_side='CT';
   a.rounds[0].time_known=false;
   click('#coachLocal');
-  assert.match($('.coach-picks').textContent,/Фраг · тик 100/);
+  assert.match($('.coach-picks').textContent,/R1 · Фраг/);
   assert.doesNotMatch($('.coach-picks').textContent,/\+00:|победа|поражение/);
   a.kills[0].attacker_side='T';
   click('#coachLocal');
@@ -1360,7 +1363,7 @@ test('postplant advice requires a different CT, a living healthier teammate and 
   }
   assert.match(load(),/одному CT 31 HP.*убил другой.*2 в 2.*35 HP.*100 HP.*Если успеваете/s);
   const labels=[...$('.coach-picks').querySelectorAll('button')].map(b=>b.getAttribute('aria-label'));
-  assert.deepEqual(labels,[90,100,110,147,150].flatMap(tick=>['2D','3D'].map(m=>m+' · R1 · тик '+tick)));
+  assert.deepEqual(labels,[90,100,110,147,150].flatMap(tick=>['2D','3D'].map(m=>m+' · R1 · 00:'+String(Math.floor((tick-20)/10)).padStart(2,'0'))));
   for(const change of [
     r=>r.damage_events[0].fields.victim_steamid='3',
     r=>r.map_snapshots=r.map_snapshots.filter(p=>p.tick!==146),
@@ -1626,4 +1629,60 @@ test('desktop C4 clock follows the same attempt on seek, pause and return from 3
     r.bomb_events=structuredClone(original);change(r.bomb_events);
     assert.match(w.drawClock(1,110),/^От установки · \+00:08/);
   }
+});
+
+test('review compares complete live rosters and drops advice when a frame or death disagrees',async t=>{
+  const {w,$,nav}=await coach(t),a=w.state().analysis;
+  a.tick_rate=10;
+  Object.assign(a.rounds[0],{freeze_end_tick:20,winner_side:'CT',won:true});
+  const ids=Array.from({length:10},(_,i)=>String(i+1));
+  a.players=Object.fromEntries(ids.map(id=>[id,{name:'P'+id}]));
+  a.kills=['6','7','8'].map((victim,i)=>({...a.kills[0],victim,tick:i?110:100,
+    attacker_side:'CT',victim_side:'T',is_duel:true}));
+  const events=a.kills.map((k,index)=>({index,player:'1',round:1,tick:k.tick,action:'kill',source:'kills'}));
+  a.local_coach={partial:false,duel_indices:[0,1,2],reviews:[{round:1,events}]};
+  const rows=[99,111].flatMap(tick=>ids.map(steamid=>({round:1,tick,steamid,side:+steamid<=5?'CT':'T',
+    is_alive:tick===99||!['6','7','8'].includes(steamid)})));
+  const show=frames=>{
+    w.coachSamples(frames);nav('weapons');nav('profile');
+    return $('.review-copy').textContent;
+  };
+  assert.match(show(rows),/двоих одновременно.*5 в 5 → 5 в 2.*на размен/s);
+  for(const bad of [rows.slice(1),rows.concat(rows[0]),rows.map(p=>p.steamid==='7'?{...p,is_alive:true}:p)])
+    assert.doesNotMatch(show(bad),/5 в 2|на размен/);
+  a.local_coach.partial=true;
+  assert.doesNotMatch(show(rows),/5 в 2|на размен/);
+});
+
+test('plant comparison needs the actual plant and the exact complete sample',async t=>{
+  const {w,$,nav}=await coach(t),a=w.state().analysis;
+  a.tick_rate=10;a.kills=[];a.rounds[0].freeze_end_tick=20;
+  const rows=Array.from({length:10},(_,i)=>({round:1,tick:100,steamid:String(i+1),side:i<5?'CT':'T',
+    x:i===5?110:1500,y:0,z:0,is_alive:i!==9}));
+  a.players=Object.fromEntries(rows.map(p=>[p.steamid,{}]));
+  a.bomb_events=[{round:1,event_type:'planted',tick:101,x:100,y:0,z:0}];
+  const evidence={plant_tick:101,sample_tick:100,radius:700,near_allies:0,near_enemies:1};
+  a.tactical_episodes=[{round:1,player:'1',tick:100,kind:'site',title:'Точка',evidence}];
+  const show=frames=>{
+    w.coachSamples(frames);nav('profile');nav('tactical');
+    return $('#ti-evidence [data-review-facts]');
+  };
+  assert.match(show(rows).textContent,/своих 0, соперников 1.*5 в 4/s);
+  assert.equal(show(rows.slice(1)),null);
+  evidence.near_allies=1;assert.equal(show(rows),null);
+  evidence.near_allies=0;a.bomb_events[0].tick=102;assert.equal(show(rows),null);
+});
+
+test('a later AWP frag needs the selected shooter and a distinct intervening shot',async t=>{
+  const {w,$,nav}=await coach(t),a=w.state().analysis;
+  a.tick_rate=10;a.rounds[0].freeze_end_tick=20;
+  Object.assign(a.kills[0],{attacker_side:'CT',victim_side:'T',is_duel:true});
+  const fire=tick=>({round:1,tick,event:'weapon_fire',fields:{weapon:'awp',steamid:'1'}});
+  a.shot_events=[fire(60),fire(80),fire(100)];
+  a.observations=[{kind:'awp_shot',round:1,tick:60,player:'1',samples:[59,81],distance_xy:20}];
+  const show=()=>{nav('profile');nav('weapons');return $('#ti-weapons').textContent};
+  assert.match(show(),/До фрага.*не подтверждает попадание/s);
+  a.kills[0].attacker='2';assert.doesNotMatch(show(),/До фрага/);
+  a.kills[0].attacker='1';a.shot_events[1].fields.steamid='2';assert.doesNotMatch(show(),/До фрага/);
+  a.shot_events[1]=fire(80);a.shot_events.push(fire(80));assert.doesNotMatch(show(),/До фрага/);
 });

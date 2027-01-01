@@ -588,7 +588,7 @@ function renderTrainingPages(){
  if(utility.available&&Number(utility.throws)>0)priorities.push({title:"Результат utility",evidence:"Зафиксировано "+Number(utility.throws)+" бросков."+(Number.isInteger(utility.rounds_with_throws)?" Раундов с бросками · "+utility.rounds_with_throws:""),exercise:"Проверь каждый важный бросок по таймингу, траектории и следующему действию команды. Отдельно помечай гранаты, после которых команда заняла пространство.",target:"В следующем матче разбери два броска. Запиши цель и наблюдаемый результат каждого.",tick:(analysis.grenade_trajectories||[]).find(x=>String(x.thrower_steamid||"")===String(analysis.steamid||"")&&x.start_tick!=null)?.start_tick});
  const cards=goals=>priorities.map((x,i)=>{
    const matches=Number.isSafeInteger(x.tick)?analysis.rounds.filter(r=>r.start_tick<=x.tick&&x.tick<=r.end_tick):[];
-   const links=matches.length===1?`<div class="ti-row"><span>R${Number(matches[0].round)} · тик ${x.tick}</span>
+   const links=matches.length===1?`<div class="ti-row"><span>R${Number(matches[0].round)} · ${window.tactical.roundTimeLabel(analysis,matches[0].round,x.tick)}</span>
      <button data-training-tick="${x.tick}" data-mode="2D">Открыть исходный эпизод · 2D</button>
      <button data-training-tick="${x.tick}" data-mode="3D">3D</button></div>`:'<small>Привязка к раунду недоступна.</small>';
    return `<article class="priority-item"><div><small>0${i+1} / ${goals?"ЦЕЛЬ":"НАВЫК"}</small><b>${esc(x.title)}</b>
@@ -2170,7 +2170,8 @@ function showCoachReview(r,offline=false){
      for(const mode of ["2D","3D"]){
        const btn=document.createElement("button");btn.className="secondary";
        btn.textContent=mode;
-       btn.title=mode+" · R"+round+" · тик "+tick;
+       btn.dataset.anchor=tick;
+       btn.title=mode+" · R"+round+" · "+window.tactical.roundTimeLabel(current,round,tick);
        btn.setAttribute("aria-label",btn.title);
        btn.onclick=()=>{
          if(!btn.isConnected||current!==analysis||identity!==reviewKey())return;
@@ -2212,7 +2213,8 @@ function showCoachReview(r,offline=false){
    const {attacker,victim}=current.kills[event.index];
    for(const mode of ["2D","3D"]){
      const b=document.createElement("button");b.textContent=mode;b.className="secondary";
-     b.setAttribute("aria-label",mode+" · R"+event.round+" · тик "+event.tick);
+     b.dataset.anchor=event.tick;
+     b.setAttribute("aria-label",mode+" · R"+event.round+" · "+window.tactical.roundTimeLabel(current,event.round,event.tick));
      b.onclick=()=>{
        if(!b.isConnected||current!==analysis||identity!==reviewKey()||!window.tactical.coachEvent(event))return;
        const row=current.kills[event.index];
@@ -2297,7 +2299,7 @@ function showCoachReview(r,offline=false){
        const event=window.tactical.coachEvent(e);
        if(!event||event.round!==rd.round)continue;
        const line=document.createElement("div");line.className="ti-row";
-       line.textContent=(c.timeline?.[i]||"Событие")+" · тик "+e.tick+" ";
+       line.textContent=(c.timeline?.[i]||"Событие")+" · "+window.tactical.roundTimeLabel(current,e.round,e.tick)+" ";
        addCoachLinks(line,event);
        row.append(line);
      }

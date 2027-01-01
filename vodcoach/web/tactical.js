@@ -466,7 +466,7 @@
     const missing = Object.entries(d.sources).filter(([, v]) => v.skipped)
       .map(([k, v]) => (labels[k] || k) + " — " + v.skipped).join(", ");
     return note("Неполная шкала событий. В индексе " + d.indexed + ", пропущено " +
-      d.skipped + " (" + missing + "). Проверь данные раундов и тиков.");
+      d.skipped + " (" + missing + ").");
   }
 
   function scoreAudit(a) {
@@ -692,48 +692,170 @@
     const a=left<=e.tick?unique(left):null;
     const b=right>e.tick?unique(right):null;
     const hp=p=>p&&Number.isInteger(p.health)&&p.health>=0&&p.health<=100&&
-      (p.is_alive==null||p.is_alive===(p.health>0))?p.health+" HP (тик "+p.tick+")":"—";
+      (p.is_alive==null||p.is_alive===(p.health>0))?p.health+" HP":"—";
     const before=hp(a),after=hp(b);
-    const facts=[(left===e.tick?"На тике события ":"До ")+before+" → после "+after];
+    const facts=[(left===e.tick?"При событии ":"До ")+before+" → после "+after];
+    let displacement=null;
     if(shot){
       const distance=e.kind==="awp"?e.evidence?.displacement:e.distance_xy;
       const measured=a&&b&&[a.x,a.y,b.x,b.y].every(Number.isFinite)&&a.is_alive===true&&b.is_alive===true&&
         right-e.tick>=2*rate&&!(analysis.kills||[]).some(k=>k.round===e.round&&k.victim===selected&&k.tick<=right);
       if(measured&&Number.isInteger(distance)&&distance>=0&&Math.abs(Math.hypot(b.x-a.x,b.y-a.y)-distance)<=.5){
-        const elapsed=((right-left)/rate).toLocaleString("ru-RU",{maximumFractionDigits:3});
-        facts.push("Между кадрами "+elapsed+" с · по прямой на карте "+distance+" ед.");
+        displacement=distance;
+        facts.push("Смещение по прямой · "+distance+" ед.");
       }else facts.push("Недостаточно данных для сравнения двух позиций.");
     }
-    return {facts,hasBefore:before!=="—",hasAfter:after!=="—"};
+    return {facts,displacement,hasBefore:before!=="—",hasAfter:after!=="—"};
   }
-  function reviewFacts(e,r,title,question,tacticIndex=null) {
+  // Compare complete frames of the same roster. Never count a missing marker as dead.
+  function reviewRoster(r,tick){
+    const rows=(snapshotsByRound.get(r.round)||[]).filter(p=>p.tick===tick);
+    if(!Number.isSafeInteger(tick)||rows.length!==10||new Set(rows.map(p=>p.steamid)).size!==10||
+       !rows.some(p=>p.steamid===selected&&p.side===r.player_side)||
+       !["T","CT"].every(side=>rows.filter(p=>p.side===side).length===5)||
+       rows.some(p=>!/^\d+$/.test(p.steamid)||p.steamid==="0"||!analysis.players?.[p.steamid]||typeof p.is_alive!=="boolean"||
+         (p.health!=null&&(!Number.isInteger(p.health)||p.health<0||p.health>100||p.is_alive!==(p.health>0)))))return null;
+    return rows;
+  }
+  function siteFact(e,r){
+    const f=e.evidence||{},plants=(analysis.bomb_events||[]).filter(x=>x.round===e.round&&x.event_type==="planted");
+    const bomb=plants[0],rows=reviewRoster(r,e.tick);
+    if(!Number.isSafeInteger(r.freeze_end_tick)||e.tick<r.freeze_end_tick||!rows||plants.length!==1||!Number.isSafeInteger(bomb.tick)||bomb.tick!==f.plant_tick||
+       bomb.tick<r.freeze_end_tick||bomb.tick>r.end_tick||e.tick!==f.sample_tick||f.radius!==700||
+       ![bomb.x,bomb.y,bomb.z].every(Number.isFinite)||!(bomb.x||bomb.y||bomb.z))return null;
+    const alive=rows.filter(p=>p.is_alive);
+    if(!alive.some(p=>p.steamid===selected)||alive.some(p=>![p.x,p.y,p.z].every(Number.isFinite)))return null;
+    const near=alive.filter(p=>Math.hypot(p.x-bomb.x,p.y-bomb.y,p.z-bomb.z)<=f.radius);
+    const own=near.filter(p=>p.side===r.player_side).length,enemy=near.length-own;
+    if(own!==f.near_allies||enemy!==f.near_enemies)return null;
+    const phase=e.tick<bomb.tick?"До установки":e.tick===bomb.tick?"При установке":"После установки";
+    const facts=[phase+" · в радиусе 700 ед. от места установки — своих "+own+", соперников "+enemy+"."];
+    const count=alive.filter(p=>p.side===r.player_side).length;
+    const lead=count>alive.length-count;
+    const meaning=lead&&own<enemy?
+      "На карте у вас "+count+" в "+(alive.length-count)+", а у точки перевес у соперника.":"";
+    const action=lead&&own===0&&enemy>0&&r.player_side==="CT"&&bomb.tick>=e.tick&&
+      bomb.tick-e.tick<=analysis.tick_rate/4?
+      "На ретейк заходите вместе. Так у второго будет шанс разменять первого.":"";
+    return {facts,meaning,action};
+  }
+  function reviewSwing(e,r,last){
+    const rate=analysis.tick_rate,rows=snapshotsByRound.get(r.round)||[];
+    let a=-Infinity,b=Infinity;
+    for(const p of rows){
+      if(p.tick<e.tick&&p.tick>=r.freeze_end_tick)a=Math.max(a,p.tick);
+      if(p.tick>last&&p.tick<=r.end_tick)b=Math.min(b,p.tick);
+    }
+    if(e.tick-a>rate/4||b-last>rate/4)return "";
+    const before=reviewRoster(r,a),after=reviewRoster(r,b);
+    if(!before||!after)return "";
+    const losses=(analysis.kills||[]).filter(k=>k.round===r.round&&a<k.tick&&k.tick<=b);
+    if(!losses.length||losses.some(k=>!Number.isSafeInteger(k.tick)||k.tick<e.tick||k.tick>last)||
+       new Set(losses.map(k=>k.victim)).size!==losses.length)return "";
+    for(const k of losses){
+      if(!before.some(p=>p.is_alive&&p.steamid===k.victim&&p.side===k.victim_side)||
+         !before.some(p=>p.is_alive&&p.steamid===k.attacker&&p.side===k.attacker_side))return "";
+    }
+    if(before.some(p=>!after.some(q=>p.steamid===q.steamid&&p.side===q.side&&
+       q.is_alive===(p.is_alive&&!losses.some(k=>k.victim===p.steamid)))))return "";
+    const count=(list,own)=>list.filter(p=>p.is_alive&&(p.side===r.player_side)===own).length;
+    const us=count(after,true),them=count(after,false);
+    return {us,them,label:count(before,true)+" в "+count(before,false)+" → "+us+" в "+them};
+  }
+  function verifiedOpening(e){
+    return e.kind==="opening"&&analysis.local_coach?.partial===false&&
+      !analysis.local_coach.uncertain_rounds?.includes(e.round)&&
+      !(analysis.kills||[]).some(k=>k.round===e.round&&k.tick<=e.tick&&
+        (k.tick<e.tick||k.victim!==e.evidence?.victim));
+  }
+  function openingLossContext(e,r,rate){
+    const fallback="Вы выиграли первую дуэль, но большинство в победу не превратили.";
+    const plants=(analysis.bomb_events||[]).filter(x=>x.round===r.round&&x.event_type==="planted");
+    const pt=plants[0]?.tick;
+    if(r.player_side!=="CT"||plants.length!==1||!Number.isSafeInteger(pt)||pt<=e.tick||pt>r.end_tick)return fallback;
+    const sample=(snapshotsByRound.get(r.round)||[]).reduce((t,p)=>p.tick<=pt&&p.tick>t?p.tick:t,-Infinity);
+    const roster=pt-sample<=rate/4&&reviewRoster(r,sample);
+    const kills=(analysis.kills||[]).filter(k=>k.round===r.round);
+    if(!roster||kills.some(k=>k.tick>=sample&&k.tick<=pt))return fallback;
+    const n=side=>roster.filter(p=>p.is_alive&&p.side===side).length;
+    const atPlant=reviewSwing(e,r,kills.reduce((t,k)=>k.tick<sample?Math.max(t,k.tick):t,e.tick));
+    if(!atPlant||atPlant.us!==n("CT")||atPlant.them!==n("T")||atPlant.us<=atPlant.them)return fallback;
+    const final=reviewSwing(e,r,kills.reduce((t,k)=>Math.max(t,k.tick),pt));
+    return "К установке вы вели "+atPlant.us+" в "+atPlant.them+"."+
+      (final&&final.us<=final.them?" Перевес потеряли уже после установки.":"");
+  }
+  function reviewStory(e,r,end,partial){
+    if(e.kind==="site"){
+      const site=siteFact(e,r);
+      if(site&&(partial||analysis.local_coach?.partial!==false||analysis.local_coach.uncertain_rounds?.includes(e.round)))site.action="";
+      return site;
+    }
+    const shot=e.kind==="awp_shot"||e.kind==="awp";
+    const events=(analysis.kills||[]).filter((k,i)=>k.round===e.round&&k.tick>=e.tick&&k.tick<=end&&
+      (k.attacker===selected||k.victim===selected)&&coachDuel(k,r,i)&&
+      ["CT","T"].includes(k.attacker_side)&&["CT","T"].includes(k.victim_side)&&
+      (!r.player_side||(k.attacker===selected?k.attacker_side:k.victim_side)===r.player_side));
+    const facts=[];
+    let meaning="",action="";
+    const simultaneous=t=>new Set(events.filter(k=>k.tick===t&&k.attacker===selected).map(k=>k.victim)).size;
+    const next=Math.min(...events.filter(k=>k.tick>e.tick).map(k=>k.tick));
+    const first=simultaneous(e.tick),extra=simultaneous(next);
+    if(shot){
+      const follow=(analysis.shot_events||[]).filter(s=>s.round===e.round&&s.tick>e.tick&&s.tick<=Math.min(next,end)&&ownAwp(s));
+      const separate=follow.filter(s=>Number.isSafeInteger(s.tick)&&s.tick<next&&follow.filter(x=>x.tick===s.tick).length===1)
+        .sort((a,b)=>a.tick-b.tick)[0];
+      if(first)facts.push("В момент выстрела у тебя "+(first===1?"фраг.":"фрагов: "+first+"."));
+      if(extra&&separate&&!first&&!partial&&events.some(k=>k.tick===next&&k.attacker===selected&&String(k.weapon).toLowerCase().replace(/^weapon_/,"")==="awp")){
+        facts.push("До фрага ты успел снова выстрелить из AWP.");
+        if(r.time_known!==false&&r.freeze_end_tick>r.start_tick){
+          facts.push(roundTimeLabel(analysis,e.round,separate.tick)+" · повторный выстрел → "+
+            roundTimeLabel(analysis,e.round,next)+" · фраг");
+        }
+        meaning="Поздний фраг не подтверждает попадание первым выстрелом.";
+      }else if(separate)facts.push("Дальше ты снова выстрелил из AWP.");
+    }else if(first||events.some(k=>k.tick===e.tick)){
+      if(first>1)facts.push("Одновременные фраги · "+first);
+      if(extra>1)facts.push(extra===2?"Следом ты снял ещё двоих одновременно.":"Следом ещё несколько фрагов одновременно.");
+      else if(extra===1)facts.push("Следом у тебя ещё один фраг.");
+      if(!partial&&r.time_known!==false&&Number.isSafeInteger(r.freeze_end_tick)&&e.tick>=r.freeze_end_tick&&analysis.local_coach?.partial===false&&!analysis.local_coach.uncertain_rounds?.includes(e.round)){
+        const swing=reviewSwing(e,r,extra?next:e.tick);
+        if(swing)facts.push(swing.label);
+        if(swing&&first&&extra&&swing.us-swing.them>=2&&swing.them>0&&swing.them<=2&&
+           !(analysis.kills||[]).some(k=>k.round===r.round&&k.victim===selected&&k.tick<=next)){
+          meaning=swing.them===2?"Даже после размена один в один вы останетесь "+(swing.us-1)+" в 1.":"У соперника остался один игрок. Ему выгодно встречать вас по одному.";
+          action="Если напарник рядом, играй с ним на размен. За следующим фрагом одному выходить незачем.";
+        }else if(swing&&first&&verifiedOpening(e)&&knownResult(r)&&!r.won&&swing.us>swing.them){
+          meaning=openingLossContext(e,r,analysis.tick_rate);
+        }
+      }
+    }
+    return {facts,meaning,action};
+  }
+  function reviewFacts(e,r,title,tacticIndex=null) {
     const rate=analysis.tick_rate, timed=Number.isFinite(rate)&&rate>=1&&rate<=1024;
     const bounds=timed?episodeWindow(e):{start:e.tick,end:e.tick};
     const start=Math.ceil(bounds.start),end=Math.floor(bounds.end);
     const clock=timed&&r.time_known!==false&&r.freeze_end_tick>r.start_tick&&r.freeze_end_tick<r.end_tick?roundTimeLabel(analysis,e.round,e.tick):"—";
-    const facts=timed?reviewFrames(e,r,rate).facts:["Частота тиков неизвестна. Интервал не рассчитан."];
+    const frames=timed?reviewFrames(e,r,rate):null;
     const partial=analysis.local_coach?.partial||analysis.timeline?.unavailable||
       ["partial","unavailable"].includes(analysis.timeline?.status);
-    const events=(analysis.kills||[]).filter((k,i)=>k.round===e.round&&k.tick>=e.tick&&k.tick<=end&&
-      (k.attacker===selected||k.victim===selected)&&coachDuel(k,r,i)&&
-      ["CT","T"].includes(k.attacker_side)&&["CT","T"].includes(k.victim_side));
-    const next=Math.min(...events.filter(k=>k.tick>e.tick).map(k=>k.tick));
-    for(const tick of [e.tick,next]){
-      const group=events.filter(k=>k.tick===tick);
-      if(!group.length||(tick===e.tick&&group.length===1&&e.source==="kills"))continue;
-      facts.push((tick===e.tick?"На том же тике":"В интервале на тике "+tick)+" · "+
-        group.map(k=>k.attacker===selected?"фраг":"гибель").join(" + "));
-    }
+    const story=reviewStory(e,r,end,partial||!timed||r.time_known===false);
+    if(!story)return "";
+    if((e.kind==="awp"||e.kind==="awp_shot")&&!story.facts.length&&
+       frames?.displacement==null&&!partial)return "";
+    if(e.source==="kills"&&!story.facts.length)return "";
+    const stats=frames?.facts.filter((_,i)=>i||frames.hasBefore||frames.hasAfter)||[];
     const button=(tick,label,attr="")=>`<button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}" data-round="${r.round}" data-tick="${tick}" ${attr}>${label}</button>`;
     const links=tacticIndex==null?button(e.tick,"Событие · 2D")+
       `<button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}" data-round="${r.round}" data-tick="${e.tick}">3D</button>`:
       `<button data-tactic="${tacticIndex}">Событие · 2D</button><button data-tactic="${tacticIndex}" data-spatial="true">3D</button>`;
     return `<section data-review-facts>
-      <b>${esc(title)}</b><div>Раунд ${r.round} · ${esc(clock)} · тик ${e.tick}</div>
-      <div>${esc(reviewResult(r))}</div>
-      ${facts.map(f=>`<div>${esc(f)}</div>`).join("")}
-      <p>${esc(question)}</p>
-      ${timed?`<small>Интервал в тиках · ${start} → ${e.tick} → ${end}</small>`:""}
+      <header><strong>Раунд ${r.round} · ${esc(clock)}</strong><span>${esc(reviewResult(r))}</span></header>
+      <b>${esc(title)}</b>
+      ${story.facts.map(f=>`<div class="review-event">${esc(f)}</div>`).join("")}
+      ${story.meaning?`<p>${esc(story.meaning)}</p>`:""}
+      ${story.action?`<p class="review-action">${esc(story.action)}</p>`:""}
+      ${stats.length?`<small>${stats.map(esc).join(" · ")}</small>`:""}
       <div class="ti-row">${links}${start<e.tick?button(start,"Начало · 2D","data-review-start"):""}${end>e.tick?button(end,"Конец · 2D","data-review-end"):""}<output></output></div>
       ${partial?note("Запись неполная. Часть событий могла не попасть в отчёт."):""}
       <details><summary>Ограничения записи</summary>${analysis.timeline?.diagnostics?.skipped?"В индексе матча есть пропуски. ":""}HP относится к указанным кадрам. Прочерк означает, что нет надёжного значения. Отметки на карте не доказывают видимость. Близость событий по времени не устанавливает причину.</details>
@@ -754,18 +876,14 @@
         const [e,...rest]=c.events,k=analysis.kills[e.index],frag=e.action==="kill";
         const other=analysis.players?.[frag?k.victim:k.attacker]?.name;
         const title=[frag?"Фраг":"Гибель",other,k.weapon].filter(Boolean).join(" · ");
-        const question=frag?"Как изменились твои HP и численность команд от фрага до конца отрезка?":
-          "Сколько HP оставалось перед гибелью и кто ещё выбыл до конца отрезка?";
-        return `<section class="review-copy">${reviewFacts(e,reviewRound(e),title,question)}
+        const card=reviewFacts(e,reviewRound(e),title);
+        if(!card&&!rest.length)return "";
+        return `<section class="review-copy">${card||duelLink(k,selected)}
           ${rest.length?`<details><summary>Другие события раунда · ${rest.length}</summary>${rest.map(x=>duelLink(analysis.kills[x.index],selected)).join("")}</details>`:""}
-          <details><summary>Разбор раунда</summary><p>${esc(c.reason||"")}</p>${(c.replies||[]).map(note).join("")}
-          <p>${esc(c.alternative||"")}</p>${c.drill?note("Упражнение по DEM · "+c.drill):""}</details></section>`;
-      }).join("");
+          </section>`;
+      }).join("")||note("Недостаточно подтверждённых эпизодов для вывода.");
     }
-    if(analysis.local_coach)return note("Недостаточно подтверждённых эпизодов для вывода.");
-    return Array.from(document.querySelectorAll("#hudRecommendations .aim-recommendation"), el=>
-      `<section class="review-copy"><b>${esc(el.querySelector(".aim-rec-title span")?.textContent||"")}</b>
-      <p>${esc(el.querySelector("p")?.textContent||"")}</p></section>`).join("");
+    return note("Недостаточно подтверждённых эпизодов для вывода.");
   }
   function profile() {
     const a = analysis,
@@ -903,18 +1021,19 @@
   function awpMovement(d) {
     if(!Number.isFinite(d.distance_xy)||d.distance_xy<0||!Number.isFinite(d.elapsed)||d.elapsed<=0)
       return "Нет двух позиций для сравнения после выстрела.";
-    const elapsed=d.elapsed.toLocaleString("ru-RU",{maximumFractionDigits:2});
-    return "Через "+elapsed+" с "+(d.distance_xy===0
-      ? "позиция на карте совпала с исходной в пределах округления. Проверь, был ли отход между этими моментами."
-      : "ты был в другой точке карты. Проверь, вышел ли ты из линии ответного огня до следующего выстрела.");
+    return (d.distance_xy===0
+      ? "позиция на карте совпала с исходной в пределах округления."
+      : "ты был в другой точке карты.");
   }
   function recordedShot(e){
-    return (analysis.shot_events||[]).filter(s=>s?.event==="weapon_fire"&&s.round===e.round&&s.tick===e.tick&&
+    return (analysis.shot_events||[]).filter(s=>s?.round===e.round&&s.tick===e.tick&&ownAwp(s)).length===1;
+  }
+  function ownAwp(s){
+    return s.event==="weapon_fire"&&
       (s.fields?.steamid||s.fields?.player_steamid)===selected&&
       (!s.fields.player_steamid||s.fields.player_steamid===selected)&&
-      String(s.fields.weapon).toLowerCase().replace(/^weapon_/,"")==="awp").length===1;
+      String(s.fields.weapon).toLowerCase().replace(/^weapon_/,"")==="awp";
   }
-  const shotQuestion="Изменились ли HP и положение между двумя кадрами? Сверь тики с лентой событий.";
   function evidenceRows(kinds) {
     return (analysis.observations || [])
       .filter((d) => kinds.includes(d.kind))
@@ -922,8 +1041,8 @@
         if(d.kind==="awp_shot"){
           if(d.player!=null&&d.player!==selected)return "";
           const r=reviewRound(d);
-          if(!r||!recordedShot(d))return note("Недостаточно данных для привязки выстрела AWP к игроку и тику.");
-          return reviewFacts(d,r,"Выстрел AWP",shotQuestion);
+          if(!r||!recordedShot(d))return note("Недостаточно данных для привязки выстрела AWP к игроку.");
+          return reviewFacts(d,r,"Выстрел AWP");
         }
         const label=d.grenades.map(g=>equipmentIcon(g)).join(" ");
         return `<div class="ti-row"><div><b>Раунд ${Number(d.round)} · ${roundTimeLabel(analysis,d.round,d.tick)}</b><p>${label}</p></div><button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">2D</button><button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">3D</button><output></output></div>`;
@@ -965,7 +1084,7 @@
           ) +
           go("replay") +
           '<div class="aq-throws">' + n.filter(t=>Number.isInteger(t.round) && Number.isInteger(t.start_tick))
-            .map(t=>`<button data-throw="${trajectories.indexOf(t)}" title="Бросок в 2D · кадр ${t.start_tick}">R${t.round} · ${esc(t.type)}</button>`).join("") + "</div>",
+            .map(t=>`<button data-throw="${trajectories.indexOf(t)}" title="Бросок в 2D · ${roundTimeLabel(analysis,t.round,t.start_tick)}">R${t.round} · ${esc(t.type)}</button>`).join("") + "</div>",
       ),
     );
   }
@@ -1097,21 +1216,9 @@
       box.textContent = err.message;
     }
   }
-  const reviewQuestions={
-    support:"Кто выбыл после твоей гибели? Сверь ники и тики в ленте событий.",
-    contact:"Как изменились твои HP и численность команд после фрага?",
-    opening:"Какая сторона потеряла следующего игрока? Сравни ленту с итогом раунда.",
-    clutch:"Сколько соперников оставалось на этом тике и как изменился состав к концу отрезка?",
-    parity:"В какой момент сравнялась численность команд и кто выбыл?",
-    flash:"Кого затронула флешка и есть ли событие с этим игроком в отмеченное время?",
-    site:"Как изменилось расположение игроков у точки установки за этот отрезок?",
-    recontact:"Как изменились координаты игрока между двумя отметками?",
-    crossfire:"У каких игроков появилась отметка одной цели на этом тике?",
-    awp:shotQuestion
-  };
   function roundTimeLabel(a, number, tick) {
     const r=a.rounds.find(x=>x.round===number),rate=a.tick_rate,live=r?.freeze_end_tick;
-    if(!Number.isFinite(tick)||!Number.isFinite(rate)||rate<=0||!Number.isFinite(live)||
+    if(r?.time_known===false||!Number.isFinite(tick)||!Number.isFinite(rate)||rate<=0||!Number.isFinite(live)||
        !Number.isFinite(r.end_tick)||live>r.end_tick||!Number.isFinite(r.start_tick)||live<r.start_tick||tick<r.start_tick||tick>r.end_tick)return "—";
     const freeze=tick<live, seconds=freeze?Math.ceil((live-tick)/rate):Math.floor((tick-live)/rate);
     return (freeze?"Заморозка −":"")+[Math.floor(seconds/60),seconds%60].map(v=>String(v).padStart(2,"0")).join(":");
@@ -1127,18 +1234,8 @@
       equipment.set(entry.round, equipment.has(entry.round)?null:entry);
     }
     if (!episodes.length) return "";
-    const names = new Map(), totals = new Map();
-    for (const e of episodes) {
-      names.set(e.kind, e.kind === "flash" ? "Флешки" : e.title);
-      totals.set(e.kind, (totals.get(e.kind) || 0) + 1);
-    }
-    const name = id => analysis.players?.[id]?.name || String(id);
-    return box("Тактические эпизоды",
-      '<select id="ti-kind" aria-label="Тип эпизода"><option value="">Все эпизоды · ' +
-      episodes.length + '</option>' + Array.from(names, ([key, title]) =>
-        `<option value="${esc(key)}">${esc(title)} · ${totals.get(key)}</option>`).join("") + '</select>' +
-      note("Дистанции в единицах карты по прямой. Отметка соперника не подтверждает прямую видимость. Сведения о противнике показаны для разбора демки.") +
-      '<div class="decision-list" id="ti-evidence">' + episodes.map(e => {
+    const name = id => analysis.players?.[id]?.name || "Игрок";
+    const cards = episodes.map(e => {
         const i = e.index;
         const f = e.evidence || {}, c = e.context || {};
         const recorded=equipment.get(e.round);
@@ -1154,7 +1251,7 @@
           k.victim===f.victim&&[k.attacker,k.victim].includes(selected)&&coachDuel(k,r,j)):[];
         if(!r||(duel&&matches.length!==1)||(e.kind==="awp"&&!recordedShot(e))||
            (e.kind==="flash"&&(!blind||f.thrower!==selected)))
-          return `<article data-kind="${esc(e.kind)}"><b>Раунд ${Number(e.round)} · тик ${e.tick}</b>
+          return `<article data-kind="${esc(e.kind)}"><b>Раунд ${Number(e.round)} · ${roundTimeLabel(analysis,e.round,e.tick)}</b>
             <p>Недостаточно данных для привязки эпизода к игроку и событию.</p>
             ${kit?"У выбранного игрока"+kit:""}</article>`;
         const lines = tradeLines(f);
@@ -1178,32 +1275,47 @@
           c.money != null && "$" + c.money,
           f.own_alive != null && f.enemy_alive != null && "До события · " + f.own_alive + " против " + f.enemy_alive,
           f.versus != null && "После события · 1 против "+f.versus,
-          Number.isFinite(f.duration_s) && "Длительность эффекта · "+Number(f.duration_s.toFixed(2))+" с",
+          e.kind==="flash" && blind && "Ослеплён " + name(f.victim),
           Number.isFinite(f.angle_deg) && "Угол между отметками · "+f.angle_deg+"°",
           Number.isFinite(f.near_allies)&&Number.isFinite(f.near_enemies) &&
             "У точки установки · своих "+f.near_allies+", соперников "+f.near_enemies,
           f.trader && f.trade_tick>e.tick && (analysis.kills||[]).some(k=>k.round===e.round&&
             k.tick===f.trade_tick&&k.attacker===f.trader&&k.victim===f.killer) &&
-            "Разменял " + name(f.trader) + " · тик " + f.trade_tick,
+            "Разменял " + name(f.trader) + " · " + roundTimeLabel(analysis,e.round,f.trade_tick),
           f.kill_tick!=null && f.kill_tick>=e.tick && (analysis.kills||[]).some(k=>k.round===e.round&&
-            k.tick===f.kill_tick&&k.victim===f.victim) && "Гибель цели · тик "+f.kill_tick,
+            k.tick===f.kill_tick&&k.victim===f.victim) && "Гибель цели · "+roundTimeLabel(analysis,e.round,f.kill_tick),
           e.kind==="recontact"&&Number.isFinite(f.displacement)&&"Между отметками · "+f.displacement+" ед. по прямой",
           f.nearest && "Ближайший союзник · " + name(f.nearest),
           f.spotted != null && (f.spotted ? "Соперник отмечен" : "Нет отметки в этот момент"),
           c.flash_active && "Действовала флешка", f.through_smoke && "Через дым по DEM",
           f.grenades?.join(", "), f.site && "Плент " + f.site,
-          f.offset_s != null && f.offset_s + " с от установки", f.gap_s && "Интервал " + f.gap_s + " с",
+
         ].filter(Boolean);
         const sameTick=e.kind==="opening"&&(analysis.kills||[]).some(k=>k.round===e.round&&k.tick===e.tick&&k.victim!==f.victim);
-        const title=sameTick?"Фраг на общем тике":duel?(f.killer===selected?"Фраг":"Гибель")+" · "+e.title:e.title;
+        const opening=verifiedOpening(e);
+        const title=sameTick?"Одновременные фраги":opening?(f.killer===selected?"Ты открыл раунд":"Ты погиб первым"):duel?(f.killer===selected?"Твой фраг":"Твоя гибель")+(c.weapon?" · "+c.weapon:""):e.title;
+        const card=reviewFacts(e,r,title,i);
+        if(!card)return "";
         return `<article data-kind="${esc(e.kind)}">
-          ${reviewFacts(e,r,title,reviewQuestions[e.kind]||"Какие изменения состава зафиксированы в этом отрезке?",i)}
-          ${facts.length?`<p>${esc(facts.join(" / "))}</p>`:""}${kit}
+          ${card}
+          <details><summary>Контекст раунда</summary>${facts.length?`<p>${esc(facts.join(" / "))}</p>`:""}${kit}</details>
           ${trade ? `<details><summary>Линии размена · ${lines.length} · ${roundTimeLabel(analysis,e.round,f.sample_tick)}</summary>
           ${trade}<p>Проверен отрезок между глазами на снимке до фрага. Траектория пули, видимость и безопасность выхода не подтверждены.</p></details>` : ""}
-          <details><summary>Диагностика</summary><small>${Number.isFinite(f.distance)?"Расстояние по прямой · "+f.distance+" ед. карты. ":""}${f.sample_tick == null ? "Нет свежего снимка" : "Снимок "+Number(f.sample_tick)} · точность привязки ${e.confidence === "high" ? "высокая" : e.confidence === "medium" ? "средняя" : "неизвестна"}</small></details>
           </article>`;
-      }).join("") + '</div>');
+      });
+    const visible=episodes.filter((_,i)=>cards[i]);
+    if(!visible.length)return "";
+    const names = new Map(), totals = new Map();
+    for (const e of visible) {
+      names.set(e.kind, e.kind === "flash" ? "Флешки" : e.title);
+      totals.set(e.kind, (totals.get(e.kind) || 0) + 1);
+    }
+    return box("Тактические эпизоды",
+      '<select id="ti-kind" aria-label="Тип эпизода"><option value="">Все эпизоды · ' +
+      visible.length + '</option>' + Array.from(names, ([key, title]) =>
+        `<option value="${esc(key)}">${esc(title)} · ${totals.get(key)}</option>`).join("") + '</select>' +
+      note("Дистанции в единицах карты по прямой. Отметка соперника не подтверждает прямую видимость. Сведения о противнике показаны для разбора демки.") +
+      '<div class="decision-list" id="ti-evidence">' + cards.join("") + '</div>');
   }
   function renderMapState(report, text) {
     if (analysis !== report || active !== "tactical") return;
@@ -1348,7 +1460,7 @@
   }
   function duelLink(k, id) {
     const opponent = String(k.attacker)===id ? k.victim : k.attacker;
-    return `<div class="aq-duel"><span>R${Number(k.round)} · ${String(k.attacker)===id?"Фраг":"Гибель"} · ${esc(analysis.players?.[opponent]?.name || "соперник")} · ${esc(k.weapon || "—")} · тик ${Number(k.tick)}</span>` +
+    return `<div class="aq-duel"><span>R${Number(k.round)} · ${String(k.attacker)===id?"Фраг":"Гибель"} · ${esc(analysis.players?.[opponent]?.name || "соперник")} · ${esc(k.weapon || "—")} · ${roundTimeLabel(analysis,k.round,k.tick)}</span>` +
       ["2D","3D"].map(mode=>`<button data-proof="${mode}" data-focus="${esc(id)}" data-report-id="${esc(analysis.match_id)}" data-round="${Number(k.round)}" data-tick="${Number(k.tick)}">${mode}</button>`).join("") +
       "<output></output></div>";
   }
@@ -2121,7 +2233,7 @@
       roundTimeLabel(analysis,e.round,e.tick):"—";
     const opponent=analysis.players?.[kill?k.victim:k.attacker]?.name;
     const flags=(k.thrusmoke===true?" · через дым по DEM":"")+(kill&&k.attackerblind===true?" · в ослеплении по DEM":"");
-    return `<b>R${e.round} · ${kill?"Фраг":"Гибель"} · тик ${e.tick}</b>
+    return `<b>R${e.round} · ${kill?"Фраг":"Гибель"}</b>
       <div>${clock==="—"?"":"+"+esc(clock)+" · "}${esc(reviewResult(r))}</div>
       <div>${esc(health)}</div>
       <div class="ti-row"><small>${kill?"Твой фраг":"Фраг соперника"} · ${esc(k.weapon||"—")}${opponent?" · соперник "+esc(opponent):""}${flags}</small></div>`;
@@ -2135,7 +2247,7 @@
       const effect=plan.steps[i].through_smoke===true?" · через дым по DEM":plan.steps[i].flash===true?" · стрелявший ослеплён по DEM":"";
       const rd=analysis.rounds.find(r=>r.round===step.round);
       const time=rd.time_known===false?"—":roundTimeLabel(analysis,step.round,step.tick);
-      return `<article class="evidence"><b>R${step.round} · ${time==="—"?"тик "+step.tick:time} · ${action}${effect}</b>
+      return `<article class="evidence"><b>R${step.round} · ${time} · ${action}${effect}</b>
         <button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
     }).join("");
     return box("События игрока",timelineWarning(analysis)+
@@ -2198,8 +2310,8 @@
     const r = analysis.rounds.find((x) => Number(x.round) === Number(item.round));
     const clock = Number.isFinite(analysis.tick_rate) && analysis.tick_rate>0 &&
       r.time_known!==false && r.freeze_end_tick>r.start_tick && r.freeze_end_tick<=w.start;
-    const range = clock ? [w.start,w.end].map(v=>Math.floor((v-r.freeze_end_tick)/analysis.tick_rate)).join("–")+" с после заморозки"
-      : "тики "+w.start+"–"+w.end;
+    const range = clock ? [w.start,w.end].map(v=>roundTimeLabel(analysis,w.round,v)).join("–")
+      : "время недоступно";
     const samples = (snapshotsByRound.get(Number(item.round)) || []).filter(
       (s) => s.steamid === selected && s.tick >= w.start && s.tick <= w.end,
     );
@@ -2217,7 +2329,7 @@
     const sameTick=(analysis.kills||[]).filter((k,i)=>k.tick===item.tick && coachDuel(k,r,i) &&
       [k.attacker,k.victim].map(String).includes(selected));
     const feed=sameTick.map(k=>`<div>${label(k.attacker)} <em>${esc(k.weapon||"→")}</em> ${label(k.victim)}</div>`).join("");
-    return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.players?.[selected]?.name || analysis.player_name)}</strong><div class="aq-feed">${feed}</div><span>R${w.round} · ${range} · тик ${w.tick}</span></div>`;
+    return `<div class="ti-preview map-label ${coverClass(analysis.map_name)}" data-round="${Number(w.round)}" data-tick="${Number(item.tick)}">${line}<small>${esc(analysis.map_name)}</small><strong>${esc(analysis.players?.[selected]?.name || analysis.player_name)}</strong><div class="aq-feed">${feed}</div><span>R${w.round} · ${range} · ${roundTimeLabel(analysis,w.round,w.tick)}</span></div>`;
   }
   let playlistState;
   function catalog(host) {
@@ -2285,7 +2397,7 @@
         const button=document.createElement("button");
         button.dataset.index=positions.get(card);
         const {round,tick,kind}=card.dataset;
-        button.innerHTML=`<strong>R${round}</strong><span>${esc(kind)}</span><small>тик ${tick}</small>`;
+        button.innerHTML=`<strong>R${round}</strong><span>${esc(kind)}</span><small>${roundTimeLabel(analysis,Number(round),Number(tick))}</small>`;
         button.onclick=()=>select(card);
         return button;
       }));
@@ -3209,7 +3321,7 @@
       }
     }
   });
-  window.tactical = { coachEvent, coachCard, coachReview, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { roundTimeLabel, coachEvent, coachCard, coachReview, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
   else route("review");
 })();

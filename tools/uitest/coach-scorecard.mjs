@@ -26,7 +26,7 @@ function cards() {
   return [...w.document.querySelectorAll('#coachOutput .coach-picks section')].map(card => ({
     facts: [...card.children].slice(0, 3).map(el => el.textContent.trim()),
     subject: card.querySelector('small').textContent,
-    links: [...card.querySelectorAll('.ti-row button')].map(b => b.getAttribute('aria-label')),
+    links: [...card.querySelectorAll('.ti-row button')].map(b => [b.textContent,Number(b.dataset.anchor)]),
     text: card.textContent,
     fact: card.querySelector('.trade-fact')?.textContent,
     balance: card.querySelector('.trade-score')?.textContent,
@@ -48,7 +48,7 @@ try {
   q('#coachLocal').click();
   const local = cards();
   const other = [...w.document.querySelectorAll('.coach-links article')].map(row=>({
-    label:row.querySelector('b').textContent, links:[...row.querySelectorAll('button')].map(b=>b.getAttribute('aria-label'))
+    label:row.querySelector('b').textContent, links:[...row.querySelectorAll('button')].map(b=>[b.textContent,Number(b.dataset.anchor)])
   }));
   if (calls) throw Error('Offline view requested AI');
   const fixed = await request(reply);

@@ -93,10 +93,10 @@ def test_card_scorecard(fixed_selection):
     assert len(ui["missing"]["cards"]) == 3
     assert all(c["facts"][2] == "До — → после —" for c in ui["missing"]["cards"])
     expected = {
-        "kill": ["R1 · Фраг · тик 140", "+00:04 · CT · поражение · счёт после раунда 0:1",
-                 "До 90 HP (тик 139) → после 65 HP (тик 141)"],
-        "death": ["R1 · Гибель · тик 180", "+00:08 · CT · поражение · счёт после раунда 0:1",
-                  "До 38 HP (тик 179) → после 0 HP (тик 181)"],
+        "kill": ["R1 · Фраг", "+00:04 · CT · поражение · счёт после раунда 0:1",
+                 "До 90 HP → после 65 HP"],
+        "death": ["R1 · Гибель", "+00:08 · CT · поражение · счёт после раунда 0:1",
+                  "До 38 HP → после 0 HP"],
     }
     for source in (ui["local"], ui["fixed"]["cards"]):
         assert Counter(c["subject"] for c in source) == Counter([
@@ -106,7 +106,7 @@ def test_card_scorecard(fixed_selection):
             action = "death" if "P4" in card["subject"] else "kill"
             assert card["facts"] == expected[action]
             tick = 180 if action == "death" else 140
-            assert card["links"] == [f"{mode} · R1 · тик {tick}" for mode in ("2D", "3D")]
+            assert card["links"] == [[mode, tick] for mode in ("2D", "3D")]
             assert not card["manual"] and "?" not in card["text"] and not card.get("drill")
     assert report["local_coach"]["trade_window_ticks"] == 52
     print("Desktop facts 6/6 (3 events x 2 paths) | rejected 8/8 | missing HP 3/3")
@@ -257,5 +257,5 @@ def test_offline_trade_lessons():
     assert "2 в 2 → 1 в 2 → 1 в 1" in third["label"]
     for n, row in enumerate([first, card, third], 1):
         ticks = (390, 400, 452) if n == 2 else (200*n, 200*n+52)
-        assert row["links"] == [f"{mode} · R{n} · тик {tick}" for tick in ticks for mode in ("2D", "3D")]
+        assert row["links"] == [[mode, tick] for tick in ticks for mode in ("2D", "3D")]
     print("Retake decision 1/1 | neutral exchanges 2/2 | links 14/14 | regression only")
