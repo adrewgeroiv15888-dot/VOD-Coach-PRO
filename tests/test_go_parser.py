@@ -711,3 +711,17 @@ def test_native_import_consumes_private_frames_without_changing_match(tmp_path, 
     for output in (raw[:-2], b'{}{}', b'{"Players":"\xff"}'):
         with pytest.raises(ValueError):
             go_parser.load_demo_go(source, workdir=tmp_path)
+
+
+def test_defuse_deadlines_are_optional_and_never_inferred_from_header():
+    data = _sample()
+    data["Header"]["BombTimeSeconds"] = 40
+    event = {"Tick": 150, "EventType": "defuse_start", "HasKit": False,
+             "PlayerSteamID": 76561198000000002}
+    clock = {"Rate": 64, "TimerTicks": 2000, "DurationTicks": 600, "MarginTicks": 128}
+    data["Bombs"] = [event, dict(event, Clock=clock), dict(event, Clock=clock, HasKit=None),
+                     dict(event, Clock=dict(clock, Rate=32)), dict(event, Clock=dict(clock, MarginTicks=True)),
+                     dict(event, Clock=dict(clock, DurationTicks=0)), dict(event, Clock=clock, EventType="defused")]
+    rows = _to_match(data, "sample.dem", "clock").bomb_events
+    assert rows[1]["defuse_clock"] == {"rate": 64, "timer": 2000, "duration": 600, "margin": 128}
+    assert all("defuse_clock" not in row for i, row in enumerate(rows) if i != 1)

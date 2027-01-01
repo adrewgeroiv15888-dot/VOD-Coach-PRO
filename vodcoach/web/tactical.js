@@ -1784,8 +1784,36 @@
     return {moments,priority:choices.sort((a,b)=>b.gaps-a.gaps||b.pool.length-a.pool.length)[0]};
   }
 
+  // Compare same-clock deadlines, never the header default or round tail.
+  // Require both starts to agree with elapsed replay ticks since the plant.
+  function defuseBudget(plant,tap,restart,death) {
+    const valid=b=>{
+      const c=b.defuse_clock;
+      return c&&typeof b.has_kit==="boolean"&&[c.rate,c.timer,c.duration,c.margin].every(Number.isSafeInteger)&&
+        c.rate===analysis.tick_rate&&c.duration>0&&c.margin+c.duration>0&&
+        c.timer-c.duration-c.margin===b.tick-plant.tick;
+    };
+    if(!valid(tap)||!valid(restart)||tap.has_kit!==restart.has_kit||
+       tap.defuse_clock.timer!==restart.defuse_clock.timer||tap.defuse_clock.duration!==restart.defuse_clock.duration)return;
+    const {margin,duration}=restart.defuse_clock;
+    if(Math.abs(margin)<=1||death-restart.tick>=duration+margin)return;
+    return {kit:restart.has_kit,margin,duration,previous:restart.tick-tap.tick};
+  }
+
+  function defuseDecision(t) {
+    const budget=t.budget;
+    if(!budget)return "После фрага не обязательно сразу садиться до конца. Если есть запас на тап и полный дефьюз, дай звук и встреть пик. Если времени впритык, держи до конца — при отмене придётся начинать заново. По записи неясно, был ли запас.";
+    const {kit,margin,previous}=budget;
+    const gear=kit?"С китами":"Без китов";
+    if(margin<0)return gear+" ты уже не успевал, даже если бы не отпускал бомбу. Даже мгновенная отмена и новый старт тут уже не помогли бы.";
+    const fact=gear+" ты успевал закончить дефьюз. ";
+    if(margin>previous+1)return fact+"Запас был больше, чем у тебя занял прошлый тап вместе с дуэлью и возвратом на бомбу. По таймеру был вариант ещё раз дать звук и встретить пик. Если соперник не выходит, не затягивай — разминировать придётся с нуля.";
+    if(margin<previous-1)return fact+"На повтор прошлого розыгрыша в том же темпе времени уже не хватало. Держать до конца — разумный вариант. Если отпускаешь, на дуэль и возврат нужно меньше времени, чем в прошлый раз.";
+    return fact+"После отмены придётся начинать заново. По таймеру надёжнее держать до конца.";
+  }
+
   // A release, a duel, then a second start still open at the lethal hit.
-  // Abort can trail death by one tick. Neither the timer nor intent is known.
+  // Abort can trail death by one tick. Only paired deadlines support timing.
   function soloDefuse(r,rows,damage,confirmed,sample) {
     if(r.player_side!=="CT"||r.winner_side!=="T"||!Array.isArray(analysis.bomb_events)||rows.length<2)return;
     const bombs=analysis.bomb_events.filter(b=>b?.round===r.round);
@@ -1825,7 +1853,7 @@
     if(!(last?.get(selected)?.tick>a.tick)||!alone(start,[a.victim,b.attacker])||!alone(sample(a.tick,true),[a.victim,b.attacker])||
        !alone(last,[b.attacker])||!alone(sample(b.tick,true),[b.attacker])||
        !alone(sample(b.tick,false),[b.attacker],false))return;
-    return {event,side:"CT",role:"defuser",start:tap.tick,release:release.tick,frag:a.tick,restart:restart.tick,
+    return {event,side:"CT",role:"defuser",budget:defuseBudget(plant,tap,restart,b.tick),start:tap.tick,release:release.tick,frag:a.tick,restart:restart.tick,
       end:b.tick,plant:plant.site,plantTick:plant.tick,hp:last.get(selected).health,participants:[selected,a.victim,b.attacker]};
   }
 
@@ -2077,7 +2105,7 @@
     if(t.role==="defuser")return {theme:"plant",priority:11,title:"1 в 1 на бомбе · когда стоит держать до конца",
       fact:"На "+t.plant+" ты остался один против двоих. Ты отпустил бомбу и выиграл дуэль. Когда снова сел на дефьюз, тебя убил последний.",
       score:"1 в 2 → 1 в 1 · перед последней попыткой у тебя "+t.hp+" HP",
-      action:"После фрага не обязательно сразу садиться до конца. Если есть запас на тап и полный дефьюз, дай звук и встреть пик. Если времени впритык, держи до конца — при отмене придётся начинать заново. По записи неясно, был ли запас.",
+      action:defuseDecision(t),
       links:[["Установка",t.plantTick],["Начало дефьюза",t.start],["Отпустил бомбу",t.release],["Выход в 1 в 1",t.frag],
         ["Повторный дефьюз",t.restart],["Гибель",t.end]]};
     return t.flash?flashLesson(t):t.hitIndex!=null?contactLesson(t):tradeLesson(t);

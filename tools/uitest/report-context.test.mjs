@@ -1538,6 +1538,25 @@ test('Solo defuse distinguishes release before a duel from death before the next
   a.bomb_events.pop();
   buttons.forEach(b=>b.click());
   assert.equal(moves.length,12);
+  const timed=(margin,change)=>{
+    load(r=>{
+      for(const b of r.bomb_events.filter(x=>x.event_type==='defuse_start')){
+        b.has_kit=false;
+        b.defuse_clock={rate:10,timer:80+60+margin,duration:60,margin:margin+120-b.tick};
+      }
+      change?.(r.bomb_events);
+    });
+    return $('.trade-action').textContent;
+  };
+  assert.match(timed(70),/Без китов ты успевал.*Запас был больше/);
+  assert.match(timed(10,b=>{b[1].has_kit=b[3].has_kit=true}),/С китами ты успевал.*в том же темпе/);
+  assert.match(timed(-5),/уже не успевал/);
+  for(const margin of [-1,0,1,-30])assert.match(timed(margin),/неясно/);
+  for(const change of [
+    b=>delete b[1].defuse_clock,b=>delete b[3].has_kit,b=>b[3].has_kit=true,
+    b=>b[3].defuse_clock.rate=64,b=>b[3].defuse_clock.margin++,
+    b=>b[1].defuse_clock.duration++,b=>b[0].tick++,b=>b[3].defuse_clock.margin=null
+  ])assert.match(timed(70,change),/неясно/);
   for(const change of [
     r=>r.bomb_events.splice(2,1),r=>r.bomb_events[3].player_steamid='3',
     r=>r.bomb_events.push({...r.bomb_events[0]}),r=>r.bomb_events[4].tick=149,

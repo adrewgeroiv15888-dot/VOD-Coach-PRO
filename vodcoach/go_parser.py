@@ -222,6 +222,21 @@ def _buy_snapshot(rd, original):
     return later
 
 
+def _defuse_clock(raw, rate):
+    """Only native deadline evidence. A legacy header can contain a default."""
+    clock = raw.get("Clock")
+    if (raw.get("EventType") != "defuse_start" or type(raw.get("HasKit")) is not bool
+            or not isinstance(clock, dict) or clock.get("Rate") != rate):
+        return {}
+    keys = ("Rate", "TimerTicks", "DurationTicks", "MarginTicks")
+    if not all(type(clock.get(k)) is int and abs(clock[k]) < 2**31 for k in keys):
+        return {}
+    hz, timer, duration, margin = (clock[k] for k in keys)
+    if not (1 <= hz <= 1024 and duration > 0 and 0 < duration + margin < timer):
+        return {}
+    return {"defuse_clock": {"rate": hz, "timer": timer, "duration": duration, "margin": margin}}
+
+
 def _to_match(data: dict, source: Path, match_id: str) -> Match:
     header = data.get("Header") or {}
     tick_rate = float(header.get("TickRate") or 64)
@@ -667,6 +682,7 @@ def _to_match(data: dict, source: Path, match_id: str) -> Match:
             "player_steamid": str(raw.get("PlayerSteamID") or ""),
             "site": str(raw.get("Site") or ""),
             "has_kit": bool(raw.get("HasKit")),
+            **_defuse_clock(raw, header.get("TickRate")),
             "x": float(raw.get("X") or 0), "y": float(raw.get("Y") or 0), "z": float(raw.get("Z") or 0),
         } for raw in (data.get("Bombs") or [])],
         bomb_time_seconds=float(header.get("BombTimeSeconds") or 40),

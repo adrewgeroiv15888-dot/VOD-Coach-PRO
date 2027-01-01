@@ -268,6 +268,7 @@ type NoiseEvent struct {
 }
 
 type BombEvent struct {
+	Clock         *DefuseClock `json:"Clock,omitempty"`
 	Tick          int
 	EventType     string
 	PlayerSteamID uint64
@@ -478,6 +479,9 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 			overLimit = true
 			p.Cancel()
 			return
+		}
+		if mode == desktopParse {
+			recorder.captureDefuseClock(p)
 		}
 		recorder.recordFrameDone(p)
 	})
