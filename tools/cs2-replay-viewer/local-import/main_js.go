@@ -54,19 +54,7 @@ func run() string {
 	if err != nil {
 		return "incomplete"
 	}
-	// Local-only optional pose tags. Never add weapon metadata to the clean archive.
-	poses := make([]byte, len(r.PlayerFrames))
-	for i, frame := range r.PlayerFrames {
-		if !frame.IsAlive || frame.ZoomLevel != 0 || frame.IsReloading {
-			continue
-		}
-		switch frame.Weapon {
-		case "AWP":
-			poses[i] = 1
-		case "Desert Eagle":
-			poses[i] = 2
-		}
-	}
+	poses := localPoses(r)
 	clean, _ := serialize.Clean(r)
 	js.Global().Call("deliver", array(meta), array(frames), array(clean), array(poses))
 	return ""

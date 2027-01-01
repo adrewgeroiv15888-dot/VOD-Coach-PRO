@@ -1,3 +1,4 @@
+import {weapons,labels} from './local-gear.mjs';
 import {bakeMap} from './frame-work.mjs';
 import {AnimationMixer,Box3,DirectionalLight,Group,HemisphereLight,LoadingManager,PerspectiveCamera,Vector3} from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -20,7 +21,6 @@ function release(root){
   for(const t of textures){t.dispose();t.image?.close?.()}
 }
 
-const weapons=['','snip_awp','pist_deagle'];
 function rig(items,name){
   const arms=items.get(name+'_arms').scene,gun=items.get(name).scene;
   const {names,frame}=items.get(name+'_idle');
@@ -46,7 +46,7 @@ function rig(items,name){
 export async function prepare(file,map,signal,progress,gear){
   const files=await plan(file,map);
   const items=new Map(),status=[],rigs=new Map();
-  let pixels=0;
+  let pixels=0,geometry=0,vertices=0,models=0;
   function dispose(){
     for(const [role,asset] of items){
       if(!asset.scene||rigs.has(weapons.indexOf(role)))continue; // gun attached to arms
@@ -63,6 +63,11 @@ export async function prepare(file,map,signal,progress,gear){
       if(idx>0&&!gear?.has(idx))continue;
       if(part.role.endsWith('_idle')){items.set(part.role,contents);continue}
       const {buffer,draws,materials}=contents;
+      // Preserve the previous aggregate ceiling of six non-map GLBs.
+      if(part.role!=='map'){
+        geometry+=contents.total;vertices+=contents.vertices;models+=draws;
+        if(geometry>6*48*1048576||vertices>6000000||models>6*256)throw Error('Лимит моделей');
+      }
       pixels+=contents.pixels;
       if(pixels>192*1048576)throw Error('Лимит текстур');
       signal.throwIfAborted();
@@ -97,11 +102,11 @@ export async function prepare(file,map,signal,progress,gear){
     signal.throwIfAborted();
     for(const side of ['ct','t'])if(!items.has(side))status.push(side.toUpperCase()+' · нет модели');
     if(!gear)status.push('ZQ2 без сведений об оружии · руки недоступны');
-    else for(const i of [1,2]){
+    else for(let i=1;i<weapons.length;i++){
       if(!gear.has(i))continue;
       const name=weapons[i],root=items.has(name)&&rig(items,name);
       if(root)rigs.set(i,root);
-      status.push((i===1?'AWP':'Desert Eagle')+(root?' · поза покоя':' · нет совместимых рук'));
+      status.push(labels[i]+(root?' · поза покоя':' · нет совместимых рук'));
     }
     return {map,items,rigs,status:status.join(' · '),dispose};
   }catch(e){dispose();throw e}
@@ -183,12 +188,15 @@ export function world(scene){
       names.add(clip?(keyName.startsWith('run')?'бег':keyName.startsWith('idle')?'стойка':'движение'):'нет клипа');
     }
     const label=!focus?'Нет активной позиции · обзор':pov?'POV по данным глаз':mode==='pov'?'Нет позиции глаз · вид сзади':'Вид сзади';
-    const hands=pov&&assets.rigs.has(focus.gear);
+    const hands=!!pov&&assets.rigs.has(focus.gear);
     for(const [id,root] of assets.rigs)root.visible=hands&&id===focus.gear;
     lens.aspect=aspect;
     lens.fov=360/Math.PI*Math.atan(Math.tan(28*Math.PI/180)*Math.min(1,(16/9)/aspect));
     lens.updateProjectionMatrix();
-    return {camera,overlay:hands?lens:null,label:label+(pov?(hands?(focus.gear===1?' · AWP':' · Desert Eagle')+' · статичная поза':' · без рук'):'')+' · '+[...names].join(', ')+' · движение оценено по DEM'};
+    const weapon=pov&&labels[focus.gear];
+    const detail=weapon?' · '+weapon+(hands?' · статичная поза':' · нет совместимых рук')+
+      (focus.gear===4?' · состояние глушителя неизвестно':''):' · без рук';
+    return {camera,overlay:hands?lens:null,label:[label+(pov?detail:''),...names,'движение оценено по DEM'].join(' · ')};
   }
   return {show,reset};
 }

@@ -413,3 +413,24 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	}
 	return meta, data, err
 }
+
+func localPoses(r *parser.ReplayData) []byte {
+	// Local-only optional pose tags. Never add weapon metadata to the clean archive.
+	poses := make([]byte, len(r.PlayerFrames))
+	for i, frame := range r.PlayerFrames {
+		if !frame.IsAlive || frame.ZoomLevel != 0 || frame.IsReloading {
+			continue
+		}
+		switch frame.Weapon {
+		case "AWP":
+			poses[i] = 1
+		case "Desert Eagle":
+			poses[i] = 2
+		case "Glock-18":
+			poses[i] = 3
+		case "USP-S":
+			poses[i] = 4
+		}
+	}
+	return poses
+}

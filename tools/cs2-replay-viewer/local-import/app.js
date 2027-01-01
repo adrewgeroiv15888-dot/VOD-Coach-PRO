@@ -1,3 +1,4 @@
+import {labels} from './local-gear.mjs';
 import {smokeIndex,activeCenters} from './smoke-centers.mjs';
 import {mountRadar} from './radar.mjs';
 import {mountCoach} from './coach.mjs';
@@ -130,9 +131,9 @@ function detach(){
 }
 function plan(){
   if(!model?.pose)return 'Нет данных камеры для загрузки карты.';
-  const tags=['AWP','Desert Eagle'].filter((_,i)=>model.gear?.has(i+1));
+  const tags=labels.filter((label,i)=>label&&model.gear?.has(i));
   return model.map+' · карта, CT и T'+(tags.length?' · руки для '+tags.join(', '):'')+
-    (model.gear?'':' · ZQ2 без данных об оружии')+'. Выберите свой файл .zqa из Aqviro (Aqviro-Export.cmd или «Aqviro - Export ZQA» в меню «Пуск»).';
+    (model.gear?'':' · нет данных об оружии для POV')+'. Выберите свой файл .zqa из Aqviro (Aqviro-Export.cmd или «Aqviro - Export ZQA» в меню «Пуск»).';
 }
 el('removePack').onclick=()=>{detach();assetState.textContent=plan();draw()};
 el('pack').onchange=async e=>{

@@ -27,6 +27,8 @@ test('observed local weapon follows tick and slot despite per-tick Go order, nev
     return b.buffer;
   };
   const raw=make([[8,2],[8,1],[9,1]]),tags=Uint8Array.of(1,2,0);
+  assert.deepEqual([...localGear(raw,Uint8Array.of(3,4,0),make([[8,1],[8,2],[9,1]]))],[4,3,0]);
+  assert.equal(localGear(raw,Uint8Array.of(3,5,0),raw),undefined);
   assert.deepEqual([...localGear(raw,tags,make([[8,1],[8,2],[9,1]]))],[2,1,0]);
   for(const rows of [[[8,1],[8,1],[9,1]],[[8,1],[8,2],[10,1]],[[8,1]]])
     assert.equal(localGear(raw,tags,make(rows)),undefined);
@@ -37,4 +39,19 @@ test('partial POV and incompatible idle pose are rejected',async()=>{
   await assert.rejects(validated({role:'snip_awp_idle',blob:bad,sha:await digest(new Uint8Array(await bad.arrayBuffer()))}));
   const row=role=>[role,48,'0'.repeat(64)];
   await assert.rejects(plan(pack([row('map'),row('snip_awp')]),map));
+});
+
+test('four complete POV roles coexist, reject missing parts, aliases and role-swapped poses',async()=>{
+  const row=role=>[role,48,'0'.repeat(64)];
+  const triplet=name=>[name,name+'_arms',name+'_idle'].map(row);
+  const all=['snip_awp','pist_deagle','pist_glock18','pist_usp_silencer'].flatMap(triplet);
+  assert.equal((await plan(pack([row('map'),row('ct'),row('t'),...all]),map)).length,15);
+  for(const parts of [all.slice(0,-1),all.slice(1),triplet('pist_usp'),triplet('glock')])
+    await assert.rejects(plan(pack([row('map'),...parts]),map));
+  const validate=async(role,model)=>{
+    const blob=new Blob([JSON.stringify([['wpn'],[40,0,0,0,0,0,1],model])]);
+    return validated({role,blob,sha:await digest(new Uint8Array(await blob.arrayBuffer()))});
+  };
+  await validate('pist_glock18_idle','pist_glock18');
+  await assert.rejects(validate('pist_glock18_idle','pist_usp_silencer'));
 });

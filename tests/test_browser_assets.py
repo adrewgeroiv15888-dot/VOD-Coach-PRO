@@ -88,7 +88,7 @@ def test_side_markers_are_not_confused_with_their_own_revisions(tmp_path):
     assert files["ct"].parent != files["t"].parent
 
 
-@pytest.mark.parametrize("gun", ["snip_awp", "pist_deagle"])
+@pytest.mark.parametrize("gun", ["snip_awp", "pist_deagle", "pist_glock18", "pist_usp_silencer"])
 def test_pov_marker_without_side_models(tmp_path, gun):
     fixture(tmp_path)
     base = tmp_path / "3d_agents" / ("v4-" + "0"*20)
@@ -403,3 +403,21 @@ def test_compact_static_rigid_only(invalid):
         assert doc["scenes"][0]["nodes"] == [1] and doc["nodes"][1]["children"][-1] == 0
         assert list(doc["nodes"][0]["matrix"]) == matrix and "skin" not in doc["nodes"][0]
         assert doc["meshes"][0]["primitives"][0]["attributes"] == {"POSITION": 3}
+
+
+def test_usp_pose_requires_desktop_clip_source(tmp_path):
+    from vodcoach import viewmodel as vm
+
+    model = "pist_usp_silencer"
+    path = tmp_path / (model + ".v2.json")
+    motion = dict(model=model, names=["wpn"], clips={"idle": {"frames": [[40, 0, 0, 0, 0, 0, 1]]}})
+    for wrong in (None, {"idle": vm.clip_path("p2000", "idle")}):
+        motion["clip_sources"] = wrong
+        path.write_text(json.dumps(motion))
+        with pytest.raises(ValueError):
+            list(pack.build(path, 128 << 10, model + "_idle"))
+    motion["clip_sources"] = {"idle": vm.clip_path("usp-s", "idle")}
+    path.write_text(json.dumps(motion))
+    assert json.loads(next(pack.build(path, 128 << 10, model + "_idle")))[2] == model
+    with pytest.raises(ValueError):
+        list(pack.build(path, 128 << 10, "pist_glock18_idle"))

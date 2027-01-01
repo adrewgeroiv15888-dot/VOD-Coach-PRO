@@ -15,7 +15,8 @@ import tempfile
 
 MIB = 1 << 20
 CAP = 384 * MIB
-POV_MODELS = ("snip_awp", "pist_deagle")
+PISTOLS = ("pist_glock18", "pist_usp_silencer")
+POV_MODELS = ("snip_awp", "pist_deagle", *PISTOLS)
 KEY = r"(?:v4-[a-f0-9]{20}|v[23]-[0-9]+-[0-9]+)"
 
 
@@ -415,7 +416,25 @@ def build(path, limit, role, compact_budget=None):
         names = motion["names"]
         frame = motion["clips"]["idle"]["frames"][0]
         require(0 < len(names) <= 512 and len(frame) == len(names)*7)
-        data = json.dumps([names, frame], allow_nan=False).encode()
+        payload = [names, frame]
+        if motion["model"] in PISTOLS:
+            model = motion["model"]
+            require(role == model + "_idle")
+            # Desktop rejects legacy USP poses from the wrong animation set.
+            if model == "pist_usp_silencer" or "clip_sources" in motion:
+                folder, suffix = (("_default_pistol", "pistol") if model == "pist_usp_silencer"
+                                  else ("pistol_glock18", "glock"))
+                require(set(motion["clips"]) <= {"idle", "draw", "shoot1", "reload"})
+                require(motion.get("clip_sources") == {
+                    action: f"animation/anims/viewmodel/pistol/{folder}/{action}_{suffix}.vnmclip_c"
+                    for action in motion["clips"]
+                })
+            require(all(isinstance(n, str) and 0 < len(n) <= 120 for n in names))
+            require(len(set(names)) == len(names))
+            require(all(type(x) in (int, float) and abs(x) < 10000 for x in frame))
+            require(all(sum(x*x for x in frame[i+3:i+7]) > 1e-8 for i in range(0, len(frame), 7)))
+            payload.append(model)
+        data = json.dumps(payload, allow_nan=False).encode()
         require(len(data) <= min(limit, 128*1024))
         yield data
         return

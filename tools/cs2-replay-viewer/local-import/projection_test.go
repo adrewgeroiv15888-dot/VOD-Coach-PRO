@@ -292,3 +292,14 @@ func TestLocalSmokeNeedsAnObservedEnd(t *testing.T) {
 		t.Fatal("optional layer displaced existing fields")
 	}
 }
+
+func TestLocalPoseTagsExactActiveNames(t *testing.T) {
+	r := &parser.ReplayData{}
+	for _, name := range []string{"AWP", "Desert Eagle", "Glock-18", "USP-S", "USP", "USP-Silencer", "Glock", "P2000", ""} {
+		r.PlayerFrames = append(r.PlayerFrames, parser.PlayerFrame{Weapon: name, IsAlive: true})
+	}
+	r.PlayerFrames = append(r.PlayerFrames, parser.PlayerFrame{Weapon: "Glock-18"}, parser.PlayerFrame{Weapon: "USP-S", IsAlive: true, IsReloading: true}, parser.PlayerFrame{Weapon: "Glock-18", IsAlive: true, ZoomLevel: 1})
+	if tags := localPoses(r); !bytes.Equal(tags, []byte{1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0}) {
+		t.Fatal(tags)
+	}
+}

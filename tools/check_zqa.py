@@ -75,6 +75,46 @@ def fixture(data, key=KEY):
     return folder
 
 
+def pov_fixture(data):
+    # Flat coloured triangles, deliberately not game models.
+    def triangle(node, colour):
+        positions = struct.pack("<9f", 0, -.15, -.12, 0, .15, -.12, 0, 0, .12)
+        doc = dict(
+            asset={"version": "2.0"}, scene=0, scenes=[{"nodes": [0]}],
+            nodes=[{"name": node, "children": [1]}, {
+                "mesh": 0, "translation": [0, .34 if node == "wpn" else 0, 0]
+            }],
+            buffers=[{"byteLength": len(positions)}],
+            bufferViews=[dict(buffer=0, byteLength=len(positions))],
+            accessors=[dict(bufferView=0, componentType=5126, count=3, type="VEC3",
+                            min=[0, -.15, -.12], max=[0, .15, .12])],
+            meshes=[dict(primitives=[dict(material=0, attributes={"POSITION": 0})])],
+            materials=[dict(doubleSided=True, emissiveFactor=colour,
+                            pbrMetallicRoughness={"baseColorFactor": [0, 0, 0, 1]})],
+        )
+        head = json.dumps(doc).encode()
+        head += b" " * (-len(head) % 4)
+        return (struct.pack("<4sIII4s", b"glTF", 2, 28+len(head)+len(positions), len(head), b"JSON")
+                + head + struct.pack("<I4s", len(positions), b"BIN\0") + positions)
+
+    cache = data / "3d_agents" / KEY
+    cache.mkdir(parents=True)
+    for i, model in enumerate(("snip_awp", "pist_deagle", "pist_glock18", "pist_usp_silencer")):
+        leaf = cache.parent / ("v4-" + str(i)*20)
+        leaf.mkdir()
+        (cache / (model + ".current")).write_bytes(leaf.name.encode())
+        (leaf / "arms.glb").write_bytes(triangle("wpn", [0, 0, 0]))
+        (leaf / (model + ".glb")).write_bytes(triangle("weapon", [i % 2, i // 2, 0]))
+        motion = dict(model=model, names=["wpn"],
+                      clips={"idle": dict(duration=0, frames=[[40, 0, 0, 0, 0, 0, 1]])})
+        if model == "pist_usp_silencer":
+            motion["clip_sources"] = {
+                "idle": "animation/anims/viewmodel/pistol/_default_pistol/idle_pistol.vnmclip_c"
+            }
+        (leaf / (model + ".v2.json")).write_text(json.dumps(motion), encoding="utf8")
+    return leaf / "arms.glb"
+
+
 def browser(out, root):
     from playwright.sync_api import sync_playwright
 
@@ -141,14 +181,16 @@ def browser(out, root):
             page.add_init_script("""window.Worker=class {terminate(){} postMessage(){
               const rounds=[1,2].map(Number=>({Number,Start:Number*100,Live:Number*100+4,End:Number*100+20,Winner:2}))
               const frames=new ArrayBuffer(24*20),view=new DataView(frames)
-              let i=0
+              const gear=new Uint8Array(24),pose=new Float32Array(24*8);let i=0
               for(const r of rounds)for(let t=r.Start;t<=r.End;t+=4)for(const id of [1,2]){
                 view.setUint32(i,t,true);view.setFloat32(i+4,id*40,true)
-                view.setUint8(i+16,id);view.setUint8(i+17,id+1);view.setUint8(i+18,1);view.setUint8(i+19,100);i+=20
+                view.setUint8(i+16,id);view.setUint8(i+17,id+1);view.setUint8(i+18,+(id===1||t<216));view.setUint8(i+19,100)
+                gear[i/20]=id===1?3:t===204?3:t===208?4:0
+                pose[i/20*8+4]=64;pose[i/20*8+5]=1;i+=20
               }
               this.onmessage({data:{meta:{Map:'de_demo',Rate:64,Players:[{Name:'A'},{Name:'B'}],Rounds:rounds,
                 SmokeV1:[[205,206,90,30,55]]},
-                frames,pose:new Float32Array(24*8)}})
+                frames,pose,gear}})
             }}""")
             page.goto(origin + "/")
             page.set_input_files(
@@ -245,6 +287,24 @@ def browser(out, root):
                 assert page.input_value("#orbit") == "180"
                 assert page.is_hidden("#space") == hidden
                 assert state() == ["1", "2", "205"]
+            page.click("#mode")
+            for tick, expected in [(204, "Glock-18"), (208, "USP-S"), (212, "без рук"),
+                                   (216, "Нет активной позиции"), (208, "USP-S")]:
+                slider.evaluate("""(s,t)=>{s.value=t;s.dispatchEvent(new Event('input'))}""", tick)
+                label = page.inner_text("#notice")
+                assert expected in label, label
+                assert ("статичная поза" in label) == (tick in (204, 208))
+                assert state() == ["1", "2", str(tick)]
+                assert page.inner_text("#play") == "Пуск"
+            page.select_option("#who", "1")
+            assert "Glock-18" in page.inner_text("#notice")
+            page.select_option("#who", "2")
+            assert "USP-S" in page.inner_text("#notice")
+            page.click("#mode")
+            page.click("#mode")
+            assert "USP-S" in page.inner_text("#notice")
+            page.click("#start")
+            assert page.is_hidden("#camera") and "статичная поза" not in page.inner_text("#notice")
             assert not errors, errors
             print(width, "bad SHA refused, map loaded, 2D/3D/2D OK")
             page.close()
@@ -314,6 +374,22 @@ def check(root, archive):
     ]
     run(1)
     assert out.read_bytes() == contents
+    arms = pov_fixture(data)
+    good_arms = arms.read_bytes()
+    arms.unlink()
+    out = root / "POV.zqa"
+    run(1)  # a published revision cannot borrow another leaf's arms
+    assert not out.exists()
+    arms.write_bytes(good_arms)
+    run(0)
+    contents = out.read_bytes()
+    version, name, parts = json.loads(contents[:4096])
+    assert (version, name, len(parts)) == (1, MAP, 13)
+    offset = 4096
+    for role, size, sha in parts:
+        assert hashlib.sha256(contents[offset:offset+size]).hexdigest() == sha
+        offset += size
+    assert offset == len(contents)
     browser(out, root)
 
 
