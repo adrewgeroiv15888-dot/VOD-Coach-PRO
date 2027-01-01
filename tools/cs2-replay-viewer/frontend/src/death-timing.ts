@@ -49,3 +49,57 @@ export function localKillFeed<T extends {tick:number}>(
     .sort((a,b)=>b.tick-a.tick).slice(0,5);
   return feed.length===previous.length && feed.every((k,i)=>previous[i]===k) ? previous : feed;
 }
+
+type Kill = ReplayData['kills'][number];
+type Round = ReplayData['rounds'][number];
+
+// One recorded elimination per victim per round in standard match replays.
+// Never resolve conflicting actors by array order, or infer a kill from a pose.
+export function roundDeaths(replay: ReplayData) {
+  const repeated = new Set<bigint>();
+  const players = new Set<bigint>();
+  for (const p of replay.players) {
+    if (players.has(p.steamId)) repeated.add(p.steamId);
+    players.add(p.steamId);
+  }
+  const result = new Map<number, Map<bigint, Kill | null>>();
+  for (const k of replay.kills) {
+    if (!k.victimSteamId || !players.has(k.victimSteamId) ||
+        repeated.has(k.victimSteamId) || !Number.isSafeInteger(k.tick) || k.tick < 0) continue;
+    const rounds = replay.rounds.filter(r => r.startTick <= k.tick && k.tick <= r.endTick);
+    if (rounds.length !== 1) continue;
+    const start = rounds[0].startTick;
+    if (!result.has(start)) result.set(start, new Map());
+    const byVictim = result.get(start)!;
+    byVictim.set(k.victimSteamId, byVictim.has(k.victimSteamId) || repeated.has(k.killerSteamId) ? null : k);
+  }
+  return result;
+}
+
+export function deathTime(k: Kill, round: Round, rate: number) {
+  const start = round.freezetimeEndTick;
+  if (!Number.isFinite(rate) || rate <= 0 || !start || start <= round.startTick ||
+      start > k.tick || k.tick > round.endTick) return '—';
+  const s = Math.floor((k.tick - start) / rate);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2,'0');
+}
+
+// Victim.Position() at the event supplies XY only. No floor or sampled Z.
+export function deathPoint(k: Kill, transform: {pos_x:number;pos_y:number;scale:number}) {
+  const {victimX:x, victimY:y} = k;
+  if ((!x && !y) || !Number.isFinite(transform.pos_x) || !Number.isFinite(transform.pos_y) ||
+      !Number.isFinite(transform.scale) || transform.scale <= 0) return null;
+  const u = (x-transform.pos_x) / transform.scale / 1024;
+  const v = (transform.pos_y-y) / transform.scale / 1024;
+  return u>=0 && u<=1 && v>=0 && v<=1 ? {u,v} : null;
+}
+
+// Keep the historical event if frames are missing. A live HUD sample conflicts
+// with a death status, even when it is a held sample before a telemetry gap.
+export function visibleDeath(event: Kill | null | undefined, tick: number, round: Round,
+  sample: PlayerFrame | null) {
+  if (!event || tick < event.tick || tick > round.endTick || event.tick < round.startTick) return null;
+  if (sample && (sample.steamId !== event.victimSteamId || sample.tick > tick ||
+      (sample.tick >= round.startTick && sample.isAlive))) return null;
+  return event;
+}

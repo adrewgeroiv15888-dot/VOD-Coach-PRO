@@ -159,6 +159,10 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
       <div class="hud-top"><div class="hud-side ct"><span class="hud-team-label" id="hud-ct-name">COUNTER-TERRORISTS</span><b class="hud-score" id="hud-ct-score">0</b></div><div class="hud-match-center"><span class="hud-round" id="hud-round">ROUND —</span><b class="hud-clock" id="hud-clock">--:--</b><span class="hud-event" id="hud-phase">Нет времени</span></div><div class="hud-side t"><b class="hud-score" id="hud-t-score">0</b><span class="hud-team-label" id="hud-t-name">TERRORISTS</span></div></div>
       <div class="hud-roster" id="hud-ct-roster"><h4>COUNTER-TERRORISTS</h4><div id="hud-ct-list"></div></div>
       <div class="hud-roster right" id="hud-t-roster"><h4>TERRORISTS</h4><div id="hud-t-list"></div></div>
+      <button id="death-notice" hidden title="Перейти к моменту гибели и поставить на паузу">
+        <canvas id="death-radar" width="256" height="256" hidden aria-label="Место гибели на радаре"></canvas>
+        <span><b id="death-title"></b><span id="death-clock"></span><span id="death-source"></span><small id="death-action"></small></span>
+      </button>
       <div class="hud-killfeed" id="hud-killfeed"></div>
       <div class="loading" id="loading">Загружаю демку и 3D-карту…</div>
     </div>

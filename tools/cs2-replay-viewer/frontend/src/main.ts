@@ -7,13 +7,13 @@ import { AssetActions } from '$lib/replay/asset-actions';
 import { replayEffects, resetSoundCursor, EffectCache, playbackCues, startCueBatch, effectKey, type AudioCue } from '$lib/replay/effects';
 import {playerLabel} from '$lib/replay/radar';
 import './pov.css';
-import { layout, paintPov, paintRadar } from './pov';
+import { layout, paintPov, paintRadar, paintDeathRadar } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
 import { voiceSession } from '$lib/replay/voice-session';
 import { replayBody } from '$lib/replay/replay-body';
 import { desktopBombClock, paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
-import { deathDisplayFrames, localKillFeed } from './death-timing';
+import { deathDisplayFrames, localKillFeed, roundDeaths, deathTime, visibleDeath } from './death-timing';
 import { hudFrameAt, radarFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
 import { roundEntryTick, seekSpan } from '$lib/replay/rounds';
 import { fromBinary } from '@bufbuild/protobuf';
@@ -187,16 +187,66 @@ async function postJson<T>(url: string, body: unknown, lifetime?: AbortSignal): 
   return response.json() as Promise<T>;
 }
 
+type Kill = ReplayData['kills'][number];
+let deaths: ReturnType<typeof roundDeaths> = new Map();
+let confirmedKills: Kill[] = [];
+let shownDeath: Kill | null = null;
+const notice = $<HTMLButtonElement>('death-notice');
+
+function canVisit(k: Kill) {
+  return !clip || (k.tick >= clip.start && k.tick <= clip.end);
+}
+
+function visitDeath(k?: Kill | null) {
+  const round = scene.hudAt(currentTick).round;
+  if (!k || !round || !canVisit(k) || k.tick > currentTick ||
+      deaths.get(round.startTick)?.get(k.victimSteamId) !== k) return;
+  pausePlayback();
+  setTick(k.tick);
+  selectPlayer(k.victimSteamId);
+}
+notice.addEventListener('click', () => visitDeath(shownDeath));
+$('hud-killfeed').addEventListener('click', e => {
+  const button = (e.target as Element).closest<HTMLButtonElement>('button[data-event]');
+  if (button) visitDeath(lastFeed[Number(button.dataset.event)]);
+});
+
+function selectedDeath(round: ReplayData['rounds'][number], force:boolean) {
+  const event = selectedPlayer ? deaths.get(round.startTick)?.get(selectedPlayer) : null;
+  const frame = event ? hudFrameAt(displayFrames.get(event.victimSteamId) ?? [],currentTick,
+    round.startTick,round.endTick,tickRate) : null;
+  const k = visibleDeath(event,currentTick,round,frame);
+  const changed = k !== shownDeath;
+  if (!changed && !force) return false;
+  shownDeath = k;
+  notice.hidden = !k;
+  if (!k) return changed;
+  const name = playerNames.get(k.victimSteamId) || 'Игрок';
+  const killer = playerNames.get(k.killerSteamId);
+  const time = deathTime(k, round, replay!.header?.tickRate ?? 0);
+  $('death-title').textContent = name + ' · Погиб';
+  $('death-clock').textContent = 'Раунд ' + round.roundNumber + (time === '—' ? '' : ' · ' + time + ' от конца закупки');
+  $('death-source').textContent = [killer && k.killerSteamId !== k.victimSteamId ? 'Убил ' + killer : '',
+    k.weapon.replace(/^weapon_/, '')].filter(Boolean).join(' · ');
+  notice.disabled = !canVisit(k);
+  paintDeathRadar(replay!.header?.mapName ?? '',k,()=>updateBroadcastHud(true));
+  $('death-action').textContent = (notice.disabled ? 'За пределами эпизода' : '↶ К моменту гибели') +
+    ($<HTMLCanvasElement>('death-radar').hidden ? ' · Без отметки на карте' : '');
+  return changed;
+}
+
 function updateBroadcastHud(force = false) {
   if (!replay) return;
   const rounds = sortedRounds;
   const {round,clock} = scene.hudAt(currentTick);
   paintHudClock(hudClock,hudPhase,desktopClock(clock,round,currentTick));
-  if (!round) { $('pov-game').hidden=true; $('hud-killfeed').replaceChildren(); $('hud-round').textContent = 'ROUND —'; return; }
+  if (!round) { $('pov-game').hidden=true; updateMarkup($('hud-killfeed'),''); lastFeed=[]; shownDeath=null; notice.hidden=true; $('hud-round').textContent = 'ROUND —'; return; }
 
   const now = performance.now();
-  const feed = localKillFeed(replay.kills, round.startTick, currentTick, tickRate, lastFeed);
-  if (!force && feed === lastFeed && activeRound === round.roundNumber && currentTick <= Number(tickInput.max)
+  const changed = selectedDeath(round,force);
+  const feed = localKillFeed(currentTick > round.endTick ? [] : confirmedKills,
+    round.startTick, currentTick, tickRate, lastFeed);
+  if (!force && !changed && feed === lastFeed && activeRound === round.roundNumber && currentTick <= Number(tickInput.max)
       && now - lastHudUpdate < 80) {
     if(selectedPlayer && $('pov').classList.contains('active') && !$('pov-game').hidden){
       const sample=(id:bigint)=>radarFrameAt(displayFrames.get(id)??[],currentTick,round.startTick,round.endTick,tickRate);
@@ -306,14 +356,18 @@ function updateBroadcastHud(force = false) {
   updateTeam($('hud-ct-list'), renderTeam(3));
   updateTeam($('hud-t-list'), renderTeam(2));
 
-  updateMarkup($('hud-killfeed'), feed.map(k => {
-    const killer = playerNames.get(k.killerSteamId) || 'Игрок';
+  updateMarkup($('hud-killfeed'), feed.map((k,i) => {
+    const killer = playerNames.get(k.killerSteamId) || '—';
     const victim = playerNames.get(k.victimSteamId) || 'Игрок';
     const weapon = (k.weapon || '').replace(/^weapon_/, '').replace(/_/g, ' ');
-    return '<div class="hud-kill"><span>' + escapeHtml(killer) + '</span>' +
-      itemIcon(k.weapon || '', weapon) + '<span>' + escapeHtml(victim) + '</span>' +
+    const selected = k.victimSteamId === selectedPlayer;
+    const time = deathTime(k,round,replay!.header?.tickRate ?? 0);
+    return '<button class="hud-kill' + (selected ? ' selected' : '') + '" data-event="' + i + '"' +
+      (canVisit(k) ? '' : ' disabled') + ' title="Время от конца закупки · Перейти к гибели игрока">' +
+      '<time>' + time + '</time><span>' + escapeHtml(killer) + '</span>' +
+      itemIcon(k.weapon || '', weapon) + '<span>→ ' + escapeHtml(victim) + '</span>' +
       (k.throughSmoke ? '<b class="hs-mark" title="DEM отмечает выстрел через дым. Форма дыма приблизительная. Видимость неизвестна, даже если облака на экране нет.">Дым</b>' : '') +
-      (k.isHeadshot ? '<b class="hs-mark">HS</b>' : '') + '</div>';
+      (k.isHeadshot ? '<b class="hs-mark">HS</b>' : '') + '</button>';
   }).join(''));
 }
 
@@ -688,6 +742,11 @@ async function loadReplay(demoPath: string, matchId = '') {
     indexSides(replay);
     displayFrames = deathDisplayFrames(replay, framesByPlayer);
     scene.setReplay(replay, displayFrames);
+    deaths = roundDeaths(replay);
+    confirmedKills = replay.kills.filter(k => {
+      const round = scene.hudAt(k.tick).round;
+      return round && deaths.get(round.startTick)?.get(k.victimSteamId) === k;
+    });
     audioCues = playbackCues(replay, scene.hudAt, (id,tick)=>latestFrameAt(framesByPlayer.get(id)??[],tick));
     $<HTMLButtonElement>('share-copy').disabled=false;
     scene.setAnalysisMode(false);

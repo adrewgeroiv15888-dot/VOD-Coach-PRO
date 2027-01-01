@@ -1,3 +1,5 @@
+import { deathPoint } from './death-timing';
+import type { KillEvent } from '$lib/types/replay/replay_pb';
 import {lowerFloor} from '$lib/replay/radar';
 import type { PlayerFrame } from '$lib/types/replay/replay_pb';
 import { updateMarkup } from '$lib/replay/hud';
@@ -8,7 +10,7 @@ const ctx = radar.getContext('2d')!;
 const stage = radar.parentElement!.parentElement!;
 const mode = el('pov-layout') as HTMLSelectElement;
 type Transform = {pos_x:number; pos_y:number; scale:number};
-const assets = new Map<string, {image: HTMLImageElement; transform:Transform}>();
+const assets = new Map<string, {image: HTMLImageElement; transform:Transform; singleLevel:boolean}>();
 const requested = new Set<string>();
 let current = '';
 let focused = false;
@@ -31,7 +33,8 @@ async function loadRadar(name: string, lower: boolean, refresh: () => void) {
     const image = new Image();
     image.src = data.image;
     await image.decode();
-    assets.set(key, { image, transform: data.transform });
+    assets.set(key, { image, transform: data.transform,
+      singleLevel:data.map===name && data.lower===false && data.has_lower_level===false });
     if (current === key) refresh();
   } catch (error) {
     if (current === key) el('radar-error').textContent = 'Радар · ' + String(error);
@@ -93,4 +96,28 @@ export function paintRadar(name:string, player:PlayerFrame, frames:Iterable<Play
   ctx.fillStyle='#ffdf62';
   ctx.beginPath(); ctx.moveTo(160,141); ctx.lineTo(174,173); ctx.lineTo(160,167); ctx.lineTo(146,173); ctx.closePath();
   ctx.fill(); ctx.stroke();
+}
+
+// Shared local overview, north up. The kill record has no floor information.
+export function paintDeathRadar(name:string, kill:KillEvent, refresh:()=>void) {
+  const canvas = el('death-radar') as HTMLCanvasElement;
+  canvas.hidden = true;
+  if (!name || (!kill.victimX && !kill.victimY)) return;
+  current = name + false;
+  const asset = assets.get(current);
+  if (!asset) { void loadRadar(name,false,refresh); return; }
+  if (!asset.singleLevel || !asset.transform) return;
+  const point = deathPoint(kill,asset.transform);
+  const c = canvas.getContext('2d');
+  if (!point || !c) return;
+  const size = canvas.width;
+  c.clearRect(0,0,size,size);
+  c.drawImage(asset.image,0,0,size,size);
+  const x=point.u*size, y=point.v*size;
+  c.beginPath();
+  c.moveTo(x-10,y-10); c.lineTo(x+10,y+10);
+  c.moveTo(x-10,y+10); c.lineTo(x+10,y-10);
+  c.strokeStyle='#130c09'; c.lineWidth=11; c.stroke();
+  c.strokeStyle='#ff9237'; c.lineWidth=6; c.stroke();
+  canvas.hidden=false;
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {indexFrames, frameAt, radarFrameAt} from '../src/lib/replay/index.ts';
 import {ReplayClock} from '../src/lib/replay/clock.ts';
-import {deathDisplayFrames,localKillFeed} from '../frontend/src/death-timing.ts';
+import {deathDisplayFrames,localKillFeed,roundDeaths,deathPoint,deathTime,visibleDeath} from '../frontend/src/death-timing.ts';
 
 const player=(tick,isAlive=true,team=3)=>({steamId:7n,tick,isAlive,team,x:tick,y:0,z:0,health:85});
 const samples=[player(96),player(100),{...player(104,false),x:900,health:0},player(140)];
@@ -73,4 +73,47 @@ test('local HUD bypasses throttling on death, expiry and rewind, preserving same
   assert.deepEqual(at(99,last),[]);
   assert.deepEqual(at(100,last),hit);
   assert.deepEqual(localKillFeed([1,2,3,4,5,6].map(t=>kill(t)),1,6,128).map(k=>k.tick),[6,5,4,3,2]);
+});
+
+test('death links require a unique round, victim and event, independent of pose or rig',()=>{
+  const a=kill(102),b=kill(102,8n);
+  const index=(kills,rounds=[round],ids=[7n,8n])=>roundDeaths({kills,rounds,players:ids.map(steamId=>({steamId}))});
+  assert.equal(index([]).size,0);
+  assert.equal(index([a],[round,{startTick:100,endTick:180}]).size,0);
+  assert.equal(index([a],[round],[7n,7n]).size,0);
+  assert.equal(index([kill(102,99n),kill(102,0n),kill(134)]).size,0);
+  assert.equal(index([a,{...a,killerSteamId:8n}]).get(80).get(7n),null);
+  assert.equal(index([a,b]).get(80).get(8n),b);
+  assert.equal(index([a,b]).get(80).get(7n),a);
+  assert.equal(visibleDeath(a,101,round,null),null);
+  assert.equal(visibleDeath(a,102,round,null),a);
+  assert.equal(visibleDeath(a,102,round,player(100)),null);
+  assert.equal(visibleDeath(a,105,round,player(104,false)),a);
+  assert.equal(visibleDeath(b,105,round,player(104,false)),null);
+  assert.equal(visibleDeath(a,106,round,player(106)),null);
+  assert.equal(visibleDeath(a,131,round,null),null);
+  assert.equal(visibleDeath(a,150,{startTick:140,endTick:180},null),null);
+});
+
+test('death marker uses event XY only and time uses known live origin',()=>{
+  const t={pos_x:-512,pos_y:512,scale:1},k={...kill(120),victimX:256,victimY:128};
+  assert.deepEqual(deathPoint(k,t),{u:.75,v:.375});
+  for(const [victimX,victimY] of [[0,0],[NaN,5],[5,Infinity],[550,1]])
+    assert.equal(deathPoint({victimX,victimY},t),null);
+  assert.equal(deathPoint(k,{...t,scale:0}),null);
+  assert.equal(deathTime(k,{...round,freezetimeEndTick:88},16),'0:02');
+  for(const freezetimeEndTick of [0,80,124])assert.equal(deathTime(k,{...round,freezetimeEndTick},16),'—');
+});
+
+test('revisiting a death cannot start a cue at the destination or replay a missed sound',async()=>{
+  const {eventCues,resetSoundCursor,startCueBatch}=await import('../src/lib/replay/effects.ts');
+  const record={kills:[kill(102)],bombs:[],nades:[],noises:[]};
+  assert.deepEqual(eventCues(record),[]);
+  const cues=eventCues({...record,noises:[100,102,104].map(tick=>({tick,noiseType:'shooting',steamId:8n}))});
+  for(const origin of [90,120]){
+    assert.ok(resetSoundCursor(false,false,origin,102,64));
+    const played=[];
+    for(const end of [102,104])startCueBatch(cues,102,end,k=>{played.push(k.tick);return true});
+    assert.deepEqual(played,[104]);
+  }
 });

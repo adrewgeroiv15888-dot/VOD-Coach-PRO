@@ -40,3 +40,16 @@
   .stage:has(#hud-killfeed>:nth-child(4)) #hud-t-roster{top:128px;max-height:calc(100% - 136px)}
   .stage:has(#hud-killfeed>:nth-child(5)) #hud-t-roster{top:156px;max-height:calc(100% - 164px)}
 }
+
+.stage[data-pov=clean] #death-notice{display:none}
+#death-notice:not([hidden]){position:absolute;z-index:4;bottom:4%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;height:auto;max-width:min(430px,55%);padding:8px 14px 8px 10px;border:1px solid #975733;border-left:3px solid #ff9237;background:#10141af2;color:#f4f6fa;text-align:left}
+#death-notice>span{min-width:0;display:grid;gap:5px}
+#death-notice span,#death-notice b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#death-title{font-size:15px}
+#death-source,#death-clock{color:#c4cbd4;font-size:12px}
+#death-action,#hud-killfeed time{color:#ffac64;font-variant-numeric:tabular-nums}
+#death-radar[hidden],#pov-radar[hidden]{display:none}
+#death-radar{flex:none;width:clamp(86px,16vh,146px);height:auto;background:#080b10;border-radius:5px}
+#hud-killfeed button.hud-kill{pointer-events:auto;color:#fff;cursor:pointer;min-width:0;height:auto}
+#hud-killfeed button.hud-kill:hover,#death-notice:hover{border-color:#ff9237}
+#hud-killfeed .hud-kill.selected{border-left:3px solid #ff9237}
