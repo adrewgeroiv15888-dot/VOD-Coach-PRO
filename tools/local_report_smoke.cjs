@@ -31,12 +31,12 @@ const server=createServer((req,res)=>{
 function synthetic(){
   const body=Buffer.from(JSON.stringify({
     map:'de_'+marker,rate:64,rounds:[[1,0,64,500,true,'CT'],[2,520,null,700,false,'T']],
-    methods:[200,198,0,2,2],players:[[2,1,0,0,100,100,1,0,1,0],[1,0,1,0,0,0,0,0,0,0]],
+    lessons:[["flash",1,128,192,null,null,null]],methods:[200,198,0,2,2],players:[[2,1,0,0,100,100,1,0,1,0],[1,0,1,0,0,0,0,0,0,0]],
     frames:[63,128,192,256].flatMap(t=>[[1,t,0,t,0,1,1],[1,t,1,t,0,2,0]]),
     cards:[['kill',1,192,20,256,[marker],'','',[],false],['kill',1,55,20,90,['Buy'],'','',[],false]]
   }));
   return {name:marker+'.aqreport',mimeType:'application/octet-stream',
-    buffer:Buffer.concat([Buffer.from('AQREPORT2\n'),createHash('sha256').update(body).digest(),body])};
+    buffer:Buffer.concat([Buffer.from('AQREPORT3\n'),createHash('sha256').update(body).digest(),body])};
 }
 async function clean(page,url){
   assert.equal(page.url(),url);
@@ -84,9 +84,15 @@ async function check(browser,origin,width){
   await (await chooser).setFiles(synthetic());
   await page.waitForSelector('#view:not([hidden])',{timeout:5000});
   assert((await page.innerText('#view')).includes(marker));
-  assert.equal(await page.locator('nav button:enabled').count(),9);
+  assert.equal(await page.locator('nav button:enabled').count(),10);
   await page.click('.aq-methods summary',{timeout:4000});
   assert.match(await page.innerText('.aq-methods'),/198\/2 = 99.0.*2\/2 = 100.0%/s);
+  for(const [i,t] of [128,192].entries()){
+    await page.getByRole('button',{name:'Разбор без AI',exact:true}).click();
+    assert.match(await page.innerText('.lesson'),/Фраг под флешку/);
+    await page.locator('.lesson button').nth(i).click();
+    assert.equal(await page.locator('input[type=range]').inputValue(),String(t));
+  }
   for(let i=1;i<=8;i++)await page.locator('nav button').nth(i).click();
   const slider=page.locator('input[type=range]');
   assert.equal(await slider.inputValue(),'64');

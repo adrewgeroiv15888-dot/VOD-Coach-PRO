@@ -47,3 +47,8 @@ button[aria-pressed=true]{color:var(--orange);border-color:var(--orange)}
 .aq-methods summary{color:#ff9b51;font-weight:700;cursor:pointer}
 .aq-methods div{margin-top:10px;font-weight:600}
 .aq-methods small{display:block;margin-top:4px;font-size:13px;color:#bdc6d1}
+
+.lesson{border-top:3px solid var(--orange)}
+.lesson p{color:#c4ced9}
+.lesson aside{margin:14px 0;padding:12px;background:#302219;border-left:3px solid var(--orange)}
+.lesson .line{flex-wrap:wrap}

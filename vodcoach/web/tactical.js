@@ -993,6 +993,40 @@
   }
   // Closed, local projection. No report object, filenames, roster strings or IDs
   // cross this boundary. Slots are meaningful only inside this one document.
+  // Project only supported decisions selected by the offline evidence checks.
+  // No lesson strings, provider responses or participant identifiers cross here.
+  function browserLessons(a,frames){
+    if(a.local_coach.partial!==false||!Array.isArray(a.damage_events))return [];
+    const lessons=[];
+    for(const t of coachPicks(coachMoments())){
+      const n=t.event.round,r=a.rounds[n-1];
+      if(!r||r.round!==n||!knownResult(r)||r.player_side!==t.side)continue;
+      let kind,loss=null,us=null,them=null;
+      if(t.flash==="during"&&t.role==="partner"&&t.won===true)kind="flash";
+      else if(t.role==="reply"&&t.side==="CT"&&["A","B"].includes(t.plant)&&
+              !t.follow&&t.us===2&&t.them===2)kind="retake"+t.plant;
+      else if(t.hitIndex!=null&&t.consecutive&&t.secondLoss&&!t.later&&
+              ["hit","helped"].includes(t.role)&&t.us===t.them&&t.us>=1&&t.us<=4){
+        kind=t.role==="hit"?"second":"first";
+        loss=t.secondLoss;us=t.us;them=t.them;
+      }else continue;
+      const anchors=[t.start,t.end,...(loss===null?[]:[loss])];
+      const latest=anchors.map(()=>-1),player=[];
+      for(const p of frames){
+        if(p[0]!==n)continue;
+        anchors.forEach((tick,i)=>{
+          if(p[1]>tick||p[1]<latest[i])return;
+          if(p[1]>latest[i]){latest[i]=p[1];player[i]=null}
+          if(p[2]===0)player[i]=p;
+        });
+      }
+      if(anchors.every((tick,i)=>Number.isSafeInteger(tick)&&tick>=r.freeze_end_tick&&tick<=r.end_tick&&
+         (!i||tick>anchors[i-1])&&latest[i]>=r.freeze_end_tick&&tick-latest[i]<=a.tick_rate/4&&
+         player[i]?.[5]===(t.side==="CT"?1:2)))lessons.push([kind,n,t.start,t.end,loss,us,them]);
+    }
+    return lessons;
+  }
+
   function browserCopy(){
     const a=analysis;
     if(!a||a.analysis_version!==REPORT_VERSION||selected!==a.steamid||!a.local_coach||
@@ -1040,6 +1074,8 @@
     const copy={map:a.map_name,rate:a.tick_rate,players,rounds,frames,cards};
     const methods=methodComparison(a);
     if(methods)copy.methods=methods.values;
+    const lessons=browserLessons(a,frames);
+    if(lessons.length){copy.lessons=lessons;copy.methods??=null}
     return copy;
   }
   async function saveBrowserCopy(b){
@@ -1053,7 +1089,7 @@
       if(!b.isConnected||current!==analysis||id!==selected)return;
       const link=document.createElement("a");
       link.download="Aqviro.aqreport";
-      link.href=URL.createObjectURL(new Blob([copy.methods?"AQREPORT2\n":"AQREPORT1\n",digest,bytes],{type:"application/octet-stream"}));
+      link.href=URL.createObjectURL(new Blob([copy.lessons?"AQREPORT3\n":copy.methods?"AQREPORT2\n":"AQREPORT1\n",digest,bytes],{type:"application/octet-stream"}));
       try{link.click()}finally{setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
       out.textContent="Откройте сохранённый .aqreport в браузерном отчёте.";
     }catch{

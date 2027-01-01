@@ -28,7 +28,7 @@ async function viewer(t){
     calls.push({url,...options,...p});
     return p.promise; // deliberately ignores abort
   };
-  w.eval($('script:not([src])').textContent+'\n'+tactical+`
+  w.eval($('script:not([src])').textContent+'\n'+tactical.replace('  function browserCopy()', '  window.project=browserLessons;function browserCopy()')+`
     const realApi=api;
     api=(url,opts)=>opts?.overview?realApi(url,opts):window.mock(url,opts);
     renderAnalysis=()=>{window.rendered=analysis.match_id; window.tactical.refresh()};
@@ -1232,6 +1232,17 @@ test('Coach separates the timing of a flash from the result of the duel',async t
     click('#coachLocal');
     return $('.coach-picks .evidence')?.textContent||'';
   }
+  load({partner:true});
+  Object.assign(a.rounds[0],{won:true,winner_side:'CT'});
+  a.provider_response={text:'PRIVATE'};a.players['1'].name='PRIVATE';
+  const xy=[[1,99,0,1,1,1,1],[1,115,0,1,1,1,1]];
+  const project=frames=>JSON.parse(JSON.stringify(w.project(a,frames)));
+  assert.deepEqual(project(xy),[['flash',1,100,116,null,null,null]]);
+  assert.deepEqual(project(xy.slice(1)),[]);
+  assert.deepEqual(project([...xy,[1,116,1,1,1,1,1]]),[]);
+  a.blind_events[0].fields.attacker_steamid='2';
+  assert.deepEqual(project(xy),[]);
+  delete a.provider_response;
   const positive=load(),loss=load({won:false});
   assert.match(positive,/Хороший тайминг.*Твоя флешка.*напарник/s);
   assert.match(loss,/Флешка попала, но дуэль проиграна.*может ответить/s);
@@ -1732,6 +1743,18 @@ test('private browser copy round trip, closed schema, corrupt bytes and late rea
   assert.throws(()=>v.validateCopy({...data,extra:true}));
   assert.throws(()=>v.validateCopy({...data,frames:[...data.frames,data.frames[0]]}));
   assert.throws(()=>v.validateCopy({...data,cards:[['awp',1,901,...data.cards[0].slice(3)]]}));
+  const v3={...modern,methods:null,rounds:[[1,1,20,200,true,"CT"]],
+    frames:[[1,30,0,1,1,1,1],[1,40,0,1,1,1,1]],cards:[],lessons:[["flash",1,30,40,null,null,null]]};
+  v3.players=v3.players.map(p=>[1,...p.slice(1)]);
+  v.validateCopy(v3,3);
+  assert.throws(()=>v.validateCopy(v3,2));
+  assert.throws(()=>v.validateCopy({...v3,provider:"PRIVATE"},3));
+  assert.throws(()=>v.validateCopy({...v3,frames:v3.frames.slice(1)},3));
+  assert.throws(()=>v.validateCopy({...v3,rounds:[[1,1,20,200,true,"T"]]},3));
+  for(const lessons of [[],[...v3.lessons,...v3.lessons],[["free text",1,30,40,null,null,null]],
+    [["flash",1,10,40,null,null,null]],[["flash",1,40,30,null,null,null]],
+    [["first",1,30,40,39,2,2]],[["flash",1,30,40,null,null,"PRIVATE"]]])
+    assert.throws(()=>v.validateCopy({...v3,lessons},3));
   const late=Promise.withResolvers();
   const pending=load({name:file.name,size:file.size,arrayBuffer:()=>late.promise});
   bytes[45]^=1;

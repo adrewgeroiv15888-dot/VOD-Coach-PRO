@@ -6,8 +6,9 @@ const integer=Number.isSafeInteger;
 function check(ok){if(!ok)throw Error("Некорректная копия")}
 function tuple(a,n){return Array.isArray(a)&&a.length===n}
 function validate(data,version=1){
-  const keys=version===2?"cards,frames,map,methods,players,rate,rounds":"cards,frames,map,players,rate,rounds";
-  check(data&&Object.keys(data).length===(version===2?7:6)&&Object.keys(data).sort().join()===keys);
+  check([1,2,3].includes(version));
+  const keys=version===3?"cards,frames,lessons,map,methods,players,rate,rounds":version===2?"cards,frames,map,methods,players,rate,rounds":"cards,frames,map,players,rate,rounds";
+  check(data&&Object.keys(data).length===5+version&&Object.keys(data).sort().join()===keys);
   const {players,rate,rounds,frames,cards,map}=data;
   check(typeof map==="string"&&/^de_[a-z0-9_]{2,48}$/.test(map)&&Number.isFinite(rate)&&rate>=1&&rate<=1024);
   for(const [rows,max] of [[players,64],[rounds,256],[frames,600000],[cards,2048]])
@@ -15,7 +16,7 @@ function validate(data,version=1){
   for(const p of players)check(tuple(p,10)&&p.every((v,i)=>v===null||
     (Number.isFinite(v)&&v>=0&&v<=1e6&&((i===4||i===5)||integer(v))))&&
     p[0]<=rounds.length&&p[5]<=100);
-  if(version===2){
+  if(version===2||(version===3&&data.methods!==null)){
     check(tuple(data.methods,5));
     const [board,reported,post,all,last]=data.methods,p=players[0],n=p[0];
     check(n===rounds.length&&(board!==null||all!==null));
@@ -52,17 +53,38 @@ function validate(data,version=1){
     check(typeof kind==="string"&&Object.hasOwn(labels,kind)&&inside(n,t)&&inside(n,start)&&inside(n,end)&&start<=t&&t<=end&&
       lines(facts)&&text(meaning)&&text(action)&&lines(stats)&&typeof partial==="boolean");
   }
-  return {...data,samples,times:samples.map(m=>Array.from(m.keys()).sort((a,b)=>a-b))};
+  const times=samples.map(m=>Array.from(m.keys()).sort((a,b)=>a-b));
+  if(version===3){
+    check(Array.isArray(data.lessons)&&data.lessons.length>=1&&data.lessons.length<=3);
+    const seen=new Set();
+    for(const lesson of data.lessons){
+      check(tuple(lesson,7));
+      const [kind,n,start,end,loss,us,them]=lesson;
+      check(["flash","retakeA","retakeB","first","second"].includes(kind)&&inside(n,start)&&inside(n,end)&&
+        start<end&&!seen.has(n));
+      seen.add(n);
+      const [,,live,,won,side]=rounds[n-1];
+      check(live!==null&&start>=live&&won!==null&&side!==null);
+      if(kind==="first"||kind==="second"){
+        check(integer(us)&&us===them&&us>=1&&us<=4&&inside(n,loss)&&loss>end);
+      }else check(loss===null&&us===null&&them===null&&(kind==="flash"||side==="CT"));
+      for(const t of loss===null?[start,end]:[start,end,loss]){
+        const frame=times[n-1].findLast(x=>x<=t);
+        check(frame>=live&&t-frame<=rate/4&&samples[n-1].get(frame).get(0)?.[5]===(side==="CT"?1:2));
+      }
+    }
+  }
+  return {...data,samples,times};
 }
 async function readFile(file){
   check(file.name.toLowerCase().endsWith(".aqreport")&&file.size>42&&file.size<=32*1024*1024+42);
   const bytes=new Uint8Array(await file.arrayBuffer()),body=bytes.subarray(42);
   const decode=new TextDecoder("utf-8",{fatal:true});
   const magic=decode.decode(bytes.subarray(0,10));
-  check(magic==="AQREPORT1\n"||magic==="AQREPORT2\n");
+  check(/^AQREPORT[123]\n$/.test(magic));
   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",body));
   check(digest.every((v,i)=>v===bytes[i+10]));
-  return validate(JSON.parse(decode.decode(body)),magic==="AQREPORT2\n"?2:1);
+  return validate(JSON.parse(decode.decode(body)),Number(magic[8]));
 }
 
 const $=id=>document.getElementById(id),view=$("view"),nav=[...document.querySelectorAll("nav button")];
@@ -103,10 +125,11 @@ $("file").onchange=async e=>{
     $("status").textContent="";
     $("context").textContent=report.map+" · "+report.rounds.length+" раундов · ты играешь под №1";
     nav.slice(1,9).forEach(b=>b.disabled=false);
+    nav[9].disabled=!report.lessons;
     show(1);
   }catch{
     if(version!==revision)return;
-    clear();$("status").textContent="Отчёт не открыт. Нужна целая копия .aqreport версии 1 до 32 МиБ.";
+    clear();$("status").textContent="Отчёт не открыт. Нужна целая копия .aqreport версии 1–3 до 32 МиБ.";
   }
 };
 function clock(n,t){
@@ -167,6 +190,43 @@ function stories(filter){
   }
   view.append(grid.childElementCount?grid:node("p","В этой копии нет подтверждённых эпизодов раздела."));
 }
+function lessons(){
+  const grid=node("div",null,"grid");
+  for(const [kind,n,start,end,loss,us,them] of report.lessons){
+    const el=node("article",null,"lesson"),links=node("div",null,"line");
+    const link=(label,t)=>links.append(button(label+" · 2D",()=>show(8,n,t)));
+    let title,fact,meaning,action;
+    if(kind==="flash"){
+      title="Фраг под флешку напарника";
+      fact="Напарник ослепил соперника. Ты успел забрать его до конца эффекта.";
+      meaning="В момент фрага флешка работала в одну сторону — соперник был под эффектом, ты нет.";
+      action="Повторите выход в паре. Напарник даёт сигнал перед броском, ты пикаешь под взрыв. Цель — попасть по сопернику до конца эффекта, самому не ослепнуть.";
+      link("Флешка",start);link("Твой фраг",end);
+    }else if(kind.startsWith("retake")){
+      title="Ретейк вдвоём на "+kind.at(-1);
+      fact="После установки ты разменял напарника. Остались 2 в 2.";
+      meaning="Пока вас двое, один может прикрыть дефьюз. Если потеряете ещё одного, прикрывать дефьюз будет некому.";
+      action="Если дошли до бомбы вдвоём, сразу скажи, кто садится. Второй встречает выход соперника.";
+      link("Гибель напарника",start);link("Твой размен",end);
+    }else{
+      const second=kind==="second";
+      title=us===1?"Двое против одного без размена":"Один соперник выиграл обе дуэли";
+      fact=second?"После гибели напарника ты попал по тому же сопернику, но он успел убить и тебя.":
+        "Напарник попал по сопернику, который тебя убил. Следом тот убил и напарника.";
+      meaning="До первой потери у вас было "+(us+1)+" в "+them+". "+(us===1?
+        "К моменту ответного попадания уже шла дуэль 1 в 1. Подстраховки у второго не осталось.":
+        "После первой потери стало поровну, после второй осталось "+(us-1)+" в "+them+".");
+      action=second?"Если планируете пик вдвоём, скажи первому, когда готов. Выходите по одному сигналу, пока оба можете дать урон.":
+        "Если время позволяет, дождись от напарника «готов» перед пиком. Так у вас будет шанс попасть по одной цели ещё до первой потери.";
+      link(second?"Гибель напарника":"Твоя гибель",start);link(second?"Твоё попадание":"Попадание напарника",end);
+      link(second?"Твоя гибель":"Гибель напарника",loss);
+    }
+    el.append(node("b","Раунд "+n+" · "+clock(n,start)+" · "+report.rounds[n-1][5]),node("h2",title),
+      node("p",fact),node("div",meaning),node("aside",action),links);
+    grid.append(el);
+  }
+  view.append(grid);
+}
 function show(i,n=1,t=null){
   if(!report)return;
   stop();view.replaceChildren(node("h1",nav[i].textContent));
@@ -202,9 +262,10 @@ function show(i,n=1,t=null){
     };
     select.onchange();
   }else if(i===8)replay(n,t);
+  else if(i===9&&report.lessons)lessons();
   window.scrollTo(0,0);
 }
-nav.slice(1,9).forEach((b,i)=>b.onclick=()=>show(i+1));
+nav.slice(1,10).forEach((b,i)=>b.onclick=()=>show(i+1));
 
 function replay(n,anchor){
   const {rounds,times,samples,rate}=report;
