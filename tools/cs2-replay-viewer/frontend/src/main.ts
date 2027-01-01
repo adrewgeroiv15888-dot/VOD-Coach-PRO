@@ -604,6 +604,8 @@ voiceVolume.addEventListener('input',()=>syncVoice());
 window.addEventListener('popstate',voice.reset);
 
 function setTick(value: number, fromClock = false) {
+  if (scene.comparing && fromClock && scene.hudAt(value).round?.startTick!==comparisonRound)
+    scene.stopComparison('раунд завершён');
   if (!fromClock) playbackSample.reset();
   if (!fromClock) scene.profile.interrupt('переход');
   else if (scene.profile.measuring && (value >= measurementEnd ||
@@ -663,6 +665,7 @@ function selectPlayer(id: bigint | null) {
 }
 
 function setRound(roundNumber: number) {
+  scene.stopComparison('смена раунда');
   const round = replay?.rounds.find(r => r.roundNumber === roundNumber);
   if (!round) return;
   clip=null;span=null;activeRound = roundNumber;
@@ -1031,7 +1034,7 @@ $('speed').addEventListener('change', e => {
   speed = Number((e.target as HTMLSelectElement).value) || 1;
   syncVoice(true);
 });
-tickInput.addEventListener('input', () => { pausePlayback();audioCursor=Number(tickInput.value);setTick(audioCursor); });
+tickInput.addEventListener('input', () => { scene.stopComparison('перемотка'); pausePlayback();audioCursor=Number(tickInput.value);setTick(audioCursor); });
 roundSelect.addEventListener('change', () => setRound(Number(roundSelect.value)));
 playerSelect.addEventListener('change', () => {
   const value = playerSelect.value;
@@ -1312,7 +1315,48 @@ const badge = $('measure-state');
 const measure = $('measure');
 copyButton.onclick = () => void copyReport(report,note);
 
+const compareButton=$('compare-cameras'), cameraResult=$<HTMLDialogElement>('camera-result');
+const cameraOpen=$<HTMLButtonElement>('camera-open');
+cameraOpen.onclick=()=>cameraResult.showModal();
+const cameraReport=$<HTMLTextAreaElement>('camera-report'), cameraTip=$('camera-tip');
+let comparisonRound:number|undefined, tipTimeout:number|undefined;
+function tip(text:string, delay=4500) {
+  window.clearTimeout(tipTimeout);
+  cameraTip.textContent=text;
+  cameraTip.hidden=!text;
+  if(text) tipTimeout=window.setTimeout(()=>cameraTip.hidden=true,delay);
+}
+$('copy-cameras').onclick=()=>void copyReport(cameraReport,$('camera-copy-note'));
+compareButton.onclick=()=>{
+  if(scene.comparing) return scene.stopComparison('остановлено');
+  comparisonRound=scene.hudAt(currentTick).round?.startTick;
+  const rate=speed;
+  if(!playing || !replay || !selectedPlayer || $('free').classList.contains('active') || comparisonRound===undefined || !foreground || document.hidden ||
+     controls.disabled || !loading.hidden || loadFailed || scene.profile.measuring) {
+    tip('Выберите игрока, дождитесь загрузки и включите воспроизведение.');
+    return;
+  }
+  cameraOpen.disabled=true;
+  $('camera-copy-note').textContent='';
+  compareButton.textContent='Остановить';
+  tip('До 30 с · переключите POV и «Следить» во время игры.',8000);
+  if(!scene.compareCameras(text=>{
+    compareButton.textContent='Замер камер';
+    cameraReport.value='Скорость '+rate+'× · '+text;
+    cameraOpen.disabled=false;
+    tip('Замер готов · нажмите «Итог»');
+  })) {
+    compareButton.textContent='Замер камер';
+    tip('Включите POV или «Следить».');
+  }
+};
+
 function resetMeasurement() {
+  scene.stopComparison('смена повтора');
+  cameraResult.close();
+  cameraReport.value='';
+  cameraOpen.disabled=true;
+  tip('');
   const interrupted = scene.profile.measuring;
   scene.profile.interrupt('смена повтора');
   pbVersion = null;

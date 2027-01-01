@@ -1,3 +1,4 @@
+import {CameraSample} from './camera-sample';
 import { FollowCollision } from './follow-collision';
 import {FrameProfile, renderRatio, type Quality} from './profile';
 import { isSmokeEffect, smokeActive, smokeEnvelope } from '$lib/replay/smoke';
@@ -319,6 +320,25 @@ export class ReplayScene {
   readonly profile = new FrameProfile();
   playback = false;
   private submitMs = 0;
+  private comparison?: CameraSample;
+  get comparing() { return !!this.comparison; }
+  stopComparison(reason:string) { this.comparison?.stop(reason); }
+
+  compareCameras(done:(report:string)=>void) {
+    if (this.comparison || this.profile.measuring || !this.playback || this.cameraMode==='free') return false;
+    const sample = new CameraSample(this.renderer.getContext() as WebGL2RenderingContext, text=>{
+      this.comparison=undefined;
+      this.profile.onInterrupt=undefined;
+      done(text);
+    });
+    this.comparison=sample;
+    this.profile.onInterrupt=reason=>{
+      if (reason==='камера' || reason==='загрузка ресурсов') sample.split(reason);
+      else sample.stop(reason);
+    };
+    sample.observe(this.sunLight.shadow,Array.from(this.playerVisuals.values(),v=>v.body));
+    return true;
+  }
 
   setQuality(mode: Quality) {
     this.profile.reset();
@@ -492,6 +512,7 @@ export class ReplayScene {
   }
 
   setRendering(active: boolean): void {
+    if (!active) this.comparison?.stop('окно скрыто');
     this.viewModel.setVisible(active);
     if (!active) {
       cancelAnimationFrame(this.animationFrame);
@@ -504,6 +525,7 @@ export class ReplayScene {
   }
 
   dispose(): void {
+    this.comparison?.stop('закрытие');
     this.viewModel.dispose();
     this.disposeObject(this.sky);
     cancelAnimationFrame(this.animationFrame);
@@ -561,6 +583,7 @@ export class ReplayScene {
   }
 
   setReplay(replay: ReplayData, frames: FrameIndex = indexFrames(replay)): void {
+    this.comparison?.stop('смена повтора');
     this.replay = replay;
     this.hudAt = hudTimeline(replay.rounds, replay.bombs, replay.header?.tickRate ?? 0);
     this.frames = frames;
@@ -839,6 +862,7 @@ export class ReplayScene {
   }
 
   async loadPlayerModels(ctUrl: string | null, tUrl: string | null, signal?: AbortSignal, keepExisting = false) {
+    this.comparison?.stop('загрузка моделей');
     this.profile.interrupt('загрузка ресурсов');
     const loadOptional = async (url: string | null, side: string) => {
       if (!url) {
@@ -912,6 +936,7 @@ export class ReplayScene {
       return { scene: gltf.scene, animations: clips };
     };
     const ctTemplate = prepare(ct);
+    this.comparison?.stop('обновление моделей');
     const tTemplate = prepare(t);
     for (const [side, previous] of this.agentTemplates) {
       if (!keepExisting && !(side === 3 ? ctTemplate : tTemplate)) {
@@ -948,6 +973,7 @@ export class ReplayScene {
   private attachAgentModel(visual: PlayerVisual, side: number): void {
     const template = this.agentTemplates.get(side);
     if (visual.agentSide === side && visual.agentModel) return;
+    if (template || visual.agentModel) this.comparison?.stop('смена модели');
     if (visual.agentModel) {
       visual.agentMixer?.stopAllAction();
       visual.body.remove(visual.agentModel);
@@ -1050,6 +1076,7 @@ export class ReplayScene {
   }
 
   async loadMap(url: string, signal?: AbortSignal): Promise<void> {
+    this.comparison?.stop('загрузка карты');
     this.profile.interrupt('загрузка ресурсов');
     let failedResource = '';
     const manager = new LoadingManager();
@@ -2423,6 +2450,7 @@ export class ReplayScene {
   }
 
   private resize(): void {
+    this.comparison?.stop('размер окна');
     this.profile.interrupt('графика');
     this.frameDirty = true;
     const width = Math.max(1, this.canvas.clientWidth);
@@ -2588,6 +2616,7 @@ export class ReplayScene {
   beforeRender?: (now: number) => void;
 
   private render = (now = performance.now()): void => {
+    const began = this.comparison ? performance.now() : 0;
     this.beforeRender?.(now);
     this.moveFreeCamera(Math.min(0.1, this.clock.getDelta()));
     // A paused view has no advancing simulation. Skip the world and shadow
@@ -2611,10 +2640,14 @@ export class ReplayScene {
     this.profile.record(now, this.playback);
     this.renderer.info.reset();
     this.viewModel.drawnClip = '';
+    const sample=this.comparison;
+    const updated=sample ? performance.now() : 0;
+    sample?.begin(this.cameraMode,this.canvas.width,this.canvas.height,this.viewModel.pending>0);
     const submitted = performance.now();
-    this.renderPovLayers();
+    try { this.renderPovLayers(); } finally { sample?.end(); }
     const completed = performance.now();
     this.submitMs = completed - submitted;
+    sample?.record(now,updated-began,this.submitMs,this.renderer.info.render.calls);
     if (this.profile.measuring) this.profile.submitted(completed,this.submitMs,this.activeSmoke,this.viewModel.drawnClip);
     this.animationFrame = requestAnimationFrame(this.render);
   };

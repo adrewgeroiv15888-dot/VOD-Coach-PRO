@@ -1,9 +1,11 @@
+import { cameraSampleTests } from './camera-sample.test.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { Matrix4, Quaternion, Color, Box3, PlaneGeometry, BoxGeometry, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 
 const vite = await createServer({ server: { middlewareMode: true, hmr: false } });
 try {
+  await cameraSampleTests(vite);
   const { ReplayScene } = await vite.ssrLoadModule('$lib/renderer/ReplayScene.ts');
   const { FollowCollision } = await vite.ssrLoadModule('$lib/renderer/follow-collision.ts');
   const { ViewModel } = await vite.ssrLoadModule('$lib/renderer/viewmodel.ts');

@@ -164,6 +164,7 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
         <span><b id="death-title"></b><span id="death-clock"></span><span id="death-source"></span><small id="death-action"></small></span>
       </button>
       <div class="hud-killfeed" id="hud-killfeed"></div>
+      <div id="camera-tip" role="status" hidden style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:#11151aef;padding:6px 10px;pointer-events:none;z-index:10"></div>
       <div class="loading" id="loading">Загружаю демку и 3D-карту…</div>
     </div>
     <div class="bottom">
@@ -178,6 +179,8 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
         <button id="back">−1с</button>
         <button id="forward">+1с</button>
         <select id="speed" aria-label="Скорость"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+        <button id="compare-cameras" style="width:116px" title="Во время игры переключите POV и Следить. До 30 с, только локально">Замер камер</button>
+        <button disabled id="camera-open">Итог</button>
         <span class="round-label" id="clock">—</span>
       </div>
       <label for="tick">Перемотка · <span id="round-time"></span></label><input id="tick" title="Перейти к моменту эпизода или просмотренных раундов" type="range" min="0" max="1" value="0" step="1" aria-label="Перемотка раунда">
@@ -185,6 +188,13 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
+  <dialog id="camera-result" style="width:min(620px,90vw);color:#e8edf2;background:#11151a;border:1px solid #495463"><form method="dialog"><button style="float:right">Закрыть</button></form>
+    <strong>Замер камер · только на этом устройстве</strong>
+    <button id="copy-cameras">Копировать замер</button>
+    <span id="camera-copy-note" role="status"></span>
+    <textarea readonly id="camera-report" aria-label="Сравнение камер" rows="9"
+      style="width:100%;box-sizing:border-box;background:#171c23;color:inherit;user-select:text"></textarea>
+  </dialog>
 <dialog id="graphics-panel" style="max-width:min(560px,92vw);color:#e8edf2;background:#11151a;border:1px solid #495463">
   <form method="dialog"><button style="float:right">Закрыть</button></form>
   <h3>Графика 3D</h3><p>Дым и огонь показаны приблизительно. По ним нельзя установить видимость или границы урона. Над союзниками — здоровье и снаряжение кадра, не сумма покупок.</p>

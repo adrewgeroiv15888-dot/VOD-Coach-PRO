@@ -78,6 +78,9 @@ test('viewer click closes modal, never copies live HUD or arbitrary header, A→
     framesByPlayer:new Map(),tickRate:64,hudFrameAt:()=>({team:2}),playing:false,graphics:{close:()=>calls.push('close')}};
   $('graphics-info').textContent=secret;
   $('play').click=()=>calls.push('play');
+  ctx.window={clearTimeout,setTimeout};
+  ctx.scene.stopComparison=()=>{};
+  $('camera-result').close=()=>{};
   const reset=runInNewContext(stripTypeScriptTypes(main.slice(main.indexOf('let pbVersion:'),main.indexOf('function showCounters()')))+'\nresetMeasurement',ctx);
   Object.assign($('support-data'),{focus(){},select(){}});
   $('copy-support').onclick();
@@ -91,8 +94,11 @@ test('viewer click closes modal, never copies live HUD or arbitrary header, A→
   assert.match(report.value,/#1 T/);
   assert.doesNotMatch(report.value,/private|765611/);
   $('measure').onclick();
+  $('camera-report').value='prior';
   reset();
   t.mock.timers.tick(10000);
+  assert.equal($('camera-report').value,'');
+  assert.equal($('camera-open').disabled,true);
   assert.equal(report.value,'');
   assert.equal($('copy-report').disabled,true);
   assert.match($('measure-note').textContent,/смена повтора/);

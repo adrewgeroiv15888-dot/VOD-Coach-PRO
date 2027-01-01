@@ -25,7 +25,8 @@ export class FrameProfile {
     if (now >= this.run.deadline || this.run.add(now,ms,smoke,clip)) this.finish(undefined,now);
   }
 
-  interrupt(reason:Reason) { if (this.run) this.finish(reason); }
+  onInterrupt?: (reason:Reason)=>void;
+  interrupt(reason:Reason) { this.onInterrupt?.(reason); if (this.run) this.finish(reason); }
 
   private finish(reason?:Reason, now=performance.now()) {
     const run = this.run;
