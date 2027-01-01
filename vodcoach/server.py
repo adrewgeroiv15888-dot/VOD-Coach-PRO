@@ -204,6 +204,20 @@ class BundleReq(PathReq):
     steamid: str | None = None
 
 
+def _cs2_folder(value: str) -> str:
+    """Accept one pair of Explorer quotes around a local absolute game root."""
+    if '"' in value:
+        text = value.strip()
+        if text.count('"') != 2 or not (text.startswith('"') and text.endswith('"')):
+            raise HTTPException(400, "Проверьте кавычки в пути к CS2")
+        value = text[1:-1]
+        if not Path(value).is_absolute():
+            raise HTTPException(400, "Укажите полный путь к папке CS2")
+    if re.match(r"^[\\/]{2}", value) or any(c in value for c in "\r\n\0"):
+        raise HTTPException(400, "Укажите локальную установку CS2")
+    return value
+
+
 class Map3DReq(BaseModel):
     map_name: str
     game_path: str = ""
@@ -1011,7 +1025,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
 
     @app.post("/api/cs2/installation")
     def set_cs2_installation(req: PathReq):
-        root = Path(req.path).expanduser()
+        if not req.path.strip():
+            raise HTTPException(400, "Укажите папку CS2")
+        root = Path(_cs2_folder(req.path)).expanduser()
         if not root.is_dir():
             raise HTTPException(404, "Папка игры не найдена")
         info = _inspect_cs2_root(root)
@@ -1149,7 +1165,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         map_name = req.map_name.strip().lower()
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", map_name):
             raise HTTPException(400, "Неподдерживаемое имя карты CS2")
-        game_root = _resolve_cs2_root(req.game_path, map_name)
+        game_root = _resolve_cs2_root(_cs2_folder(req.game_path), map_name)
         vpk = game_root / "game" / "csgo" / "maps" / f"{map_name}.vpk"
         cache_key = _export_cache_key(vpk)
         with map_preparation_lock:
@@ -1230,10 +1246,9 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         name = req.map_name.strip().lower()
         if not re.fullmatch(r"de_[a-z0-9_]{2,48}", name):
             raise HTTPException(400, "Неподдерживаемое имя карты CS2")
-        if req.game_path.startswith(("//", "\\\\")):
-            raise HTTPException(400, "Укажите локальную установку CS2")
+        game_path = _cs2_folder(req.game_path)
         if readonly:
-            path = req.game_path or settings.get().get("cs2_game_path", "")
+            path = game_path or settings.get().get("cs2_game_path", "")
             if not path:
                 detected = installed_map_root(name, "", "")
                 path = str(detected) if detected else ""
@@ -1241,7 +1256,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 raise HTTPException(409, "Не определена локальная установка CS2")
             root = Path(path).expanduser().resolve()
         else:
-            root = _resolve_cs2_root(req.game_path, name)
+            root = _resolve_cs2_root(game_path, name)
         pak = root / "game" / "csgo" / "pak01_dir.vpk"
         if not pak.is_file() or pak.resolve() != pak or str(pak).startswith(("//", "\\\\")):
             raise HTTPException(404, "Не найден локальный game/csgo/pak01_dir.vpk. Проверьте корневую папку CS2.")
@@ -1776,6 +1791,8 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
 
     @app.put("/api/settings")
     def put_settings(patch: dict):
+        if isinstance(patch.get("cs2_game_path"), str):
+            patch["cs2_game_path"] = _cs2_folder(patch["cs2_game_path"])
         settings.update(patch)
         return public_settings()
 

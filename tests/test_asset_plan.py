@@ -329,3 +329,39 @@ def test_auto_preparation_requires_loaded_map_and_complete_local_installation(tm
         (game / "csgo/pak01_dir.vpk").unlink()
         missing = plan(map_key=key)
         assert not missing["auto_ready"] and "pak01_dir.vpk" in missing["detail"]
+
+
+def test_explorer_game_folder_roundtrip_and_warm_map(tmp_path, monkeypatch):
+    from test_tactical_refresh import export
+
+    body = _game(tmp_path, monkeypatch)
+    root = Path(body["game_path"])
+    game = root / "game"
+    (game / "cs2.sh").touch()
+    name = body["map_name"]
+    key = export_cache_key(game / "csgo/maps" / f"{name}.vpk")
+    export(tmp_path / "home/data/3d_maps" / name, key)
+    quoted = f' "{root}" '
+    with TestClient(create_app(Store(tmp_path / "db"))) as client:
+        save = "/api/cs2/installation"
+        lookup = "/api/3d-viewer/map"
+        plan = "/api/3d-viewer/asset-plan"
+        # A missing saved path must not suppress explicit selection.
+        client.put("/api/settings", json={"cs2_game_path": str(tmp_path / "gone")})
+        assert client.post(lookup, json={"map_name": name, "game_path": quoted}).json()["status"] == "ready"
+        assert client.get("/api/settings").json()["cs2_game_path"] == str(root.resolve())
+        assert client.post(save, json={"path": quoted}).json()["root"] == str(root.resolve())
+        assert client.put("/api/settings", json={"cs2_game_path": quoted}).json()["cs2_game_path"] == str(root)
+        assert client.post(lookup, json={"map_name": name}).json()["cache_key"] == key
+        request = {"map_name": name, "map_key": key, "weapons": ["AWP"], "effects": ["step"]}
+        saved = client.post(plan, json=request).json()
+        assert saved["auto_ready"] and saved["identity"]
+        assert client.post(plan, json=dict(request, game_path=quoted)).json() == saved
+        for invalid in ['""', '"relative"', '"//network/share"', r'"\\host\game"', f'"{root}', f'"{root}" extra']:
+            assert client.post(save, json={"path": invalid}).status_code == 400
+            assert client.put("/api/settings", json={"cs2_game_path": invalid}).status_code == 400
+            assert client.post(lookup, json={"map_name": name, "game_path": invalid}).status_code == 400
+            assert not client.post(plan, json=dict(request, game_path=invalid)).json()["auto_ready"]
+        assert client.post(save, json={"path": ""}).status_code == 400
+        assert client.post(save, json={"path": f'"{root / "missing"}"'}).status_code == 404
+        assert client.get("/api/settings").json()["cs2_game_path"] == str(root)
