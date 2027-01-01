@@ -53,7 +53,6 @@ let clip: {start:number;end:number;event:number}|null=null;
 function pausePlayback(){
  playing=false;scene.playback=false;scene.profile.record(0,false);playbackClock.reset();stopSounds();pauseVoice();$('play').textContent='▶';
 }
-let frameId = 0;
 const params = new URLSearchParams(window.location.search);
 const session = window.parent!==window ? params.get('session') : null;
 let foreground = !session, lastCommand = 0, bridgeReady = false;
@@ -68,10 +67,6 @@ function setVisible(visible: boolean){
     voice.stop();
     cancelledStart = true;
     pausePlayback();
-    cancelAnimationFrame(frameId);
-    frameId = 0;
-  } else if (!frameId) {
-    frameId = requestAnimationFrame(animationFrame);
   }
 }
 window.addEventListener('message',e=>{
@@ -871,10 +866,8 @@ function advancePlayback(now: number) {
   if (nextTick >= limit) pausePlayback();
 }
 
-function animationFrame(now: number) {
-  advancePlayback(now);
-  frameId=requestAnimationFrame(animationFrame);
-}
+// Sample the desktop clock in the same RAF that submits the world and POV.
+scene.beforeRender = advancePlayback;
 
 let analysisView = false;
 let assetStatus = "", mapStatus = "";

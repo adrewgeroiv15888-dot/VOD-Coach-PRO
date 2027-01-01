@@ -2613,7 +2613,11 @@ export class ReplayScene {
     this.camera.position.add(movement);
   }
 
+  // Run before the idle-frame check: advancing the replay invalidates the scene.
+  beforeRender?: (now: number) => void;
+
   private render = (now = performance.now()): void => {
+    this.beforeRender?.(now);
     this.moveFreeCamera(Math.min(0.1, this.clock.getDelta()));
     // A paused view has no advancing simulation. Skip the world and shadow
     // passes until a camera, asset, resize or scene update invalidates it.
