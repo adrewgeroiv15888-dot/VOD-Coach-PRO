@@ -150,17 +150,20 @@ def test_windows_assets_and_restart():
     assert "after_upgrade.json" in workflow and "Тест установки VOD" in workflow
 
 
-def test_hidden_3d_stops_both_animation_loops():
+def test_hidden_3d_stops_shared_animation_loop():
     from pathlib import Path
 
     root = Path("tools/cs2-replay-viewer")
     player = (root / "frontend/src/main.ts").read_text(encoding="utf8")
     renderer = (root / "src/lib/renderer/ReplayScene.ts").read_text(encoding="utf8")
-    assert (
-        "cancelAnimationFrame(frameId)" in player
-        and "scene.setRendering(active)" in player
-    )
-    assert "cancelAnimationFrame(this.animationFrame)" in renderer
+    visibility = player.split("function setVisible(", 1)[1].split("window.addEventListener", 1)[0]
+    assert "scene.setRendering(active)" in visibility and "pausePlayback()" in visibility
+    assert "scene.beforeRender = advancePlayback" in player
+    assert "requestAnimationFrame(animationFrame)" not in player
+    rendering = renderer.split("setRendering(active: boolean)", 1)[1].split("dispose():", 1)[0]
+    assert "cancelAnimationFrame(this.animationFrame)" in rendering
+    assert "this.animationFrame = 0" in rendering
+    assert "this.beforeRender?.(now)" in renderer
 
 
 def test_map_covers_served_as_webp(tmp_path):

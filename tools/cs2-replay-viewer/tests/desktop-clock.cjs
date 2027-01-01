@@ -43,6 +43,7 @@ async function run(browser,js,width,height,bytes){
  await page.addInitScript(()=>{
   let now=1000,id=0;const queue=new Map();
   window.requestAnimationFrame=fn=>{queue.set(++id,fn);return id};
+  window.pendingFrames=()=>queue.size;
   window.cancelAnimationFrame=n=>queue.delete(n);
   Object.defineProperty(performance,'now',{value:()=>now});
   window.step=ms=>{now+=ms;const jobs=[...queue.values()];queue.clear();for(const fn of jobs)fn(now);return snapshot()};
@@ -95,6 +96,17 @@ async function run(browser,js,width,height,bytes){
   change('round',1);
   const first=step(125);
   if(first.round!==1||first.drawn.tick!==9||Math.abs(first.drawn.x-25)>1e-5)throw Error('round selection');
+  const hide=hidden=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+   document.dispatchEvent(new Event('visibilitychange'));
+  };
+  hide(true);
+  if(pendingFrames()||step(5000).tick!==9||snapshot().playing)throw Error('hidden playback');
+  hide(false);hide(false);
+  if(pendingFrames()!==1||step(50).tick!==9)throw Error('duplicate or resumed playback');
+  toggle();
+  const resumed=step(125);
+  if(resumed.tick!==17||resumed.drawn.tick!==17)throw Error('hidden time leaked');
  });
  assert.deepEqual(errors,[]);
  await page.close();
