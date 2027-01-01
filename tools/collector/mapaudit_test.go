@@ -262,7 +262,10 @@ func TestMapAuditCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, d, pak, []byte("inventory must not need this index"))
-	put(t, d, "maps/de_mirage.vpk", mapVPK(testLevel("de_mirage")))
+	files := testLevel("de_mirage")
+	files["maps/de_mirage/world.vwrld_c"] = testResource("", resourceRef{77, "private/image.vtex_c"})
+	files["private/image.vtex_c"] = auditTexture()
+	put(t, d, "maps/de_mirage.vpk", mapVPK(files))
 	b, err := os.ReadFile(exe)
 	if err != nil {
 		t.Fatal(err)
@@ -284,13 +287,142 @@ func TestMapAuditCLI(t *testing.T) {
 	}
 	data, err := os.ReadFile(paths[0])
 	var r mapAuditReport
-	if err != nil || json.Unmarshal(data, &r) != nil || r.Schema != "aqviro.map-resources.v1" || len(r.Maps) != 1 || r.Maps[0].Indexed["entity_lump"] != 1 {
+	if err != nil || json.Unmarshal(data, &r) != nil || r.Schema != "aqviro.map-resources.v2" || r.ExporterVersion != "unknown_not_run" || len(r.Maps) != 1 || r.Maps[0].Indexed["entity_lump"] != 1 {
 		t.Fatal(r, err)
+	}
+	if !bytes.Contains(data, []byte(`"FormatCode": 4`)) || bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("/")) || r.Maps[0].Lighting != unknownLighting() {
+		t.Fatal("missing texture metadata or leaked source")
 	}
 	if items, err := os.ReadDir(o); err != nil || len(items) != 2 {
 		t.Fatal("unexpected collection", items, err)
 	}
 	if items, err := os.ReadDir(filepath.Dir(paths[0])); err != nil || len(items) != 1 {
 		t.Fatal("unexpected export", items, err)
+	}
+}
+
+// A compiled VTEX has a resource envelope followed by opaque image bytes.
+// No real texture or KV3 document is needed to exercise header inspection.
+func auditTexture() []byte {
+	b := make([]byte, 28+40)
+	le.PutUint32(b, uint32(len(b)))
+	le.PutUint16(b[4:], 12)
+	le.PutUint32(b[8:], 8)
+	le.PutUint32(b[12:], 1)
+	copy(b[16:], "DATA")
+	le.PutUint32(b[20:], 8)
+	le.PutUint32(b[24:], 40)
+	data := b[28:]
+	le.PutUint16(data, 1)
+	le.PutUint16(data[20:], 128)
+	le.PutUint16(data[22:], 64)
+	le.PutUint16(data[24:], 1)
+	data[26], data[27] = 4, 1
+	return append(b, "private_texture_bytes"...)
+}
+
+func TestLightingReferences(t *testing.T) {
+	for _, level := range []string{"de_mirage", "de_private_level"} {
+		d := t.TempDir()
+		files := testLevel(level)
+		world := "maps/" + level + "/world.vwrld_c"
+		mat := "materials/private.vmat_c"
+		tex := "textures/private.vtex_c"
+		files[world] = testResource("", resourceRef{41, mat}, resourceRef{42, tex}, resourceRef{43, "textures/private_external.vtex_c"})
+		files[mat] = testResource("", resourceRef{42, tex})
+		files[tex] = auditTexture()
+		files["textures/lightmap.vtex_c"] = auditTexture() // misleading basename, no reference
+		put(t, d, "test.vpk", mapVPK(files))
+		m := auditMap(root(t, d), "test.vpk", level, "local-001")
+		if m.Indexed["texture"] != 2 || m.Indexed["material"] != 1 {
+			t.Fatal("material and texture index entries lost", m.Indexed)
+		}
+		var material, texture, worldID int
+		for _, h := range m.Resources {
+			switch h.Kind {
+			case "world":
+				worldID = h.Ordinal
+			case "material":
+				material = h.Ordinal
+			case "texture":
+				if texture != 0 || h.Status != "header_checked" || h.Bytes != int64(len(files[tex])) {
+					t.Fatal(h)
+				}
+				if h.Texture == nil || h.Data != "vtex_v1" || h.DataBytes != 40 || *h.Texture != (textureHeader{Version: 1, Width: 128, Height: 64, Depth: 1, FormatCode: 4, MipLevels: 1}) {
+					t.Fatal(h)
+				}
+				texture = h.Ordinal
+			}
+		}
+		if material == 0 || texture == 0 || worldID == 0 {
+			t.Fatal(m.Resources)
+		}
+		var links int
+		for _, e := range m.References {
+			if e.Conflict {
+				t.Fatal(e)
+			}
+			if e.From == worldID && (e.To == material || e.To == texture || e.Kind == "texture" && e.To == 0) || e.From == material && e.To == texture {
+				links++
+			}
+		}
+		if m.Lighting != unknownLighting() {
+			t.Fatal(m.Lighting)
+		}
+		if links != 4 {
+			t.Fatal(m.References)
+		}
+		b, err := json.Marshal(m)
+		if err != nil || bytes.Contains(b, []byte("private")) || bytes.Contains(b, []byte("/")) || bytes.Contains(b, []byte("func_breakable")) {
+			t.Fatal("resource leaked")
+		}
+	}
+}
+
+func TestLightingHeaderBounds(t *testing.T) {
+	for _, edit := range []func([]byte){
+		func(b []byte) { le.PutUint16(b[28:], 2) },
+		func(b []byte) { le.PutUint16(b[48:], 0) },
+		func(b []byte) { le.PutUint32(b[24:], 39) },
+		func(b []byte) { le.PutUint32(b[64:], 0xffffffff) },
+		func(b []byte) { b[55] = 0 },
+	} {
+		b := auditTexture()
+		edit(b)
+		h := resourceHeader{Kind: "texture"}
+		if _, err := describeResource(b, &h); err != nil || h.Texture != nil || h.Data != "unknown_texture_header" {
+			t.Fatal(h, err)
+		}
+	}
+	b := auditTexture()
+	if _, err := describeResource(b, &resourceHeader{Kind: "material"}); err == nil {
+		t.Fatal("accepted image tail on material")
+	}
+	le.PutUint32(b[24:], 41)
+	if _, err := describeResource(b, &resourceHeader{Kind: "texture"}); err == nil {
+		t.Fatal("block in image tail")
+	}
+	b = auditTexture()
+	v := entry{stamp: stamp{Size: int64(len(b)), CRC: crc32.ChecksumIEEE(b)}, pre: b, Part: 32767}
+	b[len(b)-1] ^= 1
+	left := v.Size
+	h := resourceHeader{Kind: "texture"}
+	if _, status := probeResource(nil, v, &left, &h); status != "crc_mismatch" || left != 0 || h.Texture != nil {
+		t.Fatal(status, left, h)
+	}
+}
+
+func TestLightingConflictsAndBudget(t *testing.T) {
+	d := t.TempDir()
+	tex := "materials/private.vtex_c"
+	files := map[string][]byte{"maps/de_test.vmap_c": testResource("", resourceRef{1, tex}, resourceRef{1, "other.vmat_c"}), tex: auditTexture()}
+	for i := range maxHeaders {
+		files[fmt.Sprintf("maps/de_test/%d.vwnod_c", i)] = testResource("")
+	}
+	put(t, d, "test.vpk", mapVPK(files))
+	m := auditMap(root(t, d), "test.vpk", "de_test", "local-001")
+	if len(m.Resources) != maxHeaders || m.Resources[1].Texture == nil || m.Problems["header_limit"] != 1 ||
+		m.Problems["conflicting_reference"] != 2 || m.Lighting != unknownLighting() {
+		t.Fatal(len(m.Resources), m.Problems, m.Lighting)
 	}
 }

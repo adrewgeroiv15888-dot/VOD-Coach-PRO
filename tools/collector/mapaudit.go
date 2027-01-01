@@ -27,11 +27,21 @@ const (
 )
 
 type mapAuditReport struct {
-	Schema string
-	Maps   []mapEvidence
+	Schema          string
+	ExporterVersion string // No exporter is invoked by this mode.
+	Maps            []mapEvidence
+}
+
+type lightingEvidence struct {
+	Atlas, Probes, UVBinding, MaterialBinding, InstanceBinding string
+}
+
+func unknownLighting() lightingEvidence {
+	return lightingEvidence{Atlas: "unknown", Probes: "unknown", UVBinding: "unknown", MaterialBinding: "unknown", InstanceBinding: "unknown"}
 }
 
 type mapEvidence struct {
+	Lighting           lightingEvidence
 	Map, Status        string
 	VPKSHA256          string `json:",omitempty"`
 	CollectorReference string `json:",omitempty"`
@@ -50,8 +60,10 @@ type resourceHeader struct {
 	Ordinal             int
 	Kind, Status, CRC32 string
 	Bytes               int64
-	ResourceVersion     *uint16 `json:",omitempty"`
-	Data                string  `json:",omitempty"`
+	ResourceVersion     *uint16        `json:",omitempty"`
+	DataBytes           int            `json:",omitempty"`
+	Texture             *textureHeader `json:",omitempty"`
+	Data                string         `json:",omitempty"`
 	NTRO, PHYS, VBIB    bool
 }
 type resourceEdge struct {
@@ -69,6 +81,10 @@ func resourceKind(name, level string) string {
 		return "world_physics"
 	}
 	switch path.Ext(name) {
+	case ".vmat_c":
+		return "material"
+	case ".vtex_c":
+		return "texture"
 	case ".vwrld_c":
 		return "world"
 	case ".vents_c":
@@ -85,12 +101,44 @@ func resourceKind(name, level string) string {
 	return ""
 }
 
+// VRF Texture.Read: the fixed prefix of VTEX DATA v1. These are
+// storage dimensions and raw format/flag codes, not decoded pixels,
+// display dimensions, cubemap usage or a lightmap classification.
+type textureHeader struct {
+	Version, Flags, Width, Height, Depth uint16
+	FormatCode, MipLevels                uint8
+}
+
+func textureV1(data []byte) *textureHeader {
+	if len(data) < 40 || le.Uint16(data) != 1 {
+		return nil
+	}
+	// Skip the four reflectivity floats. Don't follow any extra-data offsets.
+	t := textureHeader{Version: 1, Flags: le.Uint16(data[2:]), Width: le.Uint16(data[20:]),
+		Height: le.Uint16(data[22:]), Depth: le.Uint16(data[24:]), FormatCode: data[26], MipLevels: data[27]}
+	if t.Width == 0 || t.Height == 0 || t.Depth == 0 || t.FormatCode == 0 || t.MipLevels == 0 || t.MipLevels > 16 {
+		return nil
+	}
+	offset, count := uint64(le.Uint32(data[32:])), uint64(le.Uint32(data[36:]))
+	if count > 0 && (offset < 8 || 32+offset+count*12 > uint64(len(data))) {
+		return nil
+	}
+	return &t
+}
+
 // Check the compiled resource envelope before trusting any block or RERL ID.
 // A KV3 signature describes encoding, not entity class or instance counts.
 func describeResource(b []byte, h *resourceHeader) ([]resourceRef, error) {
-	if len(b) < 16 || int(le.Uint32(b)) != len(b) || le.Uint16(b[4:]) != 12 {
+	if len(b) < 16 || le.Uint16(b[4:]) != 12 {
 		return nil, invalid
 	}
+	// VTEX image data can follow the resource. CRC covers the whole
+	// member, but no block or RERL may address the trailing image.
+	declared := int(le.Uint32(b))
+	if declared < 16 || declared > len(b) || (declared != len(b) && h.Kind != "texture") {
+		return nil, invalid
+	}
+	b = b[:declared]
 	table, n := 8+int(le.Uint32(b[8:])), int(le.Uint32(b[12:]))
 	if table < 16 || n < 1 || n > 2048 || table+12*n > len(b) {
 		return nil, invalid
@@ -121,6 +169,15 @@ func describeResource(b []byte, h *resourceHeader) ([]resourceRef, error) {
 		case "DATA":
 			if out.Data != "absent" || size < 4 {
 				return nil, invalid
+			}
+			out.DataBytes = size
+			if h.Kind == "texture" {
+				out.Data = "unknown_texture_header"
+				out.Texture = textureV1(b[begin : begin+size])
+				if out.Texture != nil {
+					out.Data = "vtex_v1"
+				}
+				continue
 			}
 			out.Data = "opaque"
 			magic := le.Uint32(b[begin:])
@@ -181,7 +238,7 @@ func probeResource(f *os.File, v entry, remaining *int64, h *resourceHeader) ([]
 
 func (m *mapEvidence) probe(f *os.File, x index, level string) {
 	ids := map[string]int{}
-	var queue, secondary []string
+	var queue, direct, secondary, lighting []string
 	for _, name := range keys(x) {
 		kind := resourceKind(name, level)
 		if kind == "" {
@@ -218,11 +275,17 @@ func (m *mapEvidence) probe(f *os.File, x index, level string) {
 	conflicts := map[string]bool{}
 	var names []string
 	remaining := int64(256 << 20)
-	for len(queue) > 0 || len(secondary) > 0 {
+	for len(queue)+len(direct)+len(secondary)+len(lighting) > 0 {
 		// Inspect entity dependencies before the potentially much larger
 		// world-node list consumes the per-map byte or reference budget.
 		if len(queue) == 0 {
-			queue, secondary = secondary, nil
+			if len(direct) > 0 {
+				queue, direct = direct, nil
+			} else if len(secondary) > 0 {
+				queue, secondary = secondary, nil
+			} else {
+				queue, lighting = lighting, nil
+			}
 		}
 		name := queue[0]
 		queue = queue[1:]
@@ -270,6 +333,14 @@ func (m *mapEvidence) probe(f *os.File, x index, level string) {
 			m.References = append(m.References, resourceEdge{From: h.Ordinal, Kind: kind, RERL64: fmt.Sprintf("%016x", ref.id), To: ids[ref.name]})
 			if ids[ref.name] == 0 {
 				m.Problems["reference_outside_map_index"]++
+			} else if kind == "material" || kind == "texture" {
+				// Only follow explicit links inside this VPK. Never sample
+				// arbitrary indexed textures or infer their role from names.
+				if h.Kind == "world" || h.Kind == "map" {
+					direct = append(direct, ref.name)
+				} else {
+					lighting = append(lighting, ref.name)
+				}
 			} else if (h.Kind == "entity_lump" || h.Kind == "model") && (kind == "model" || kind == "mesh" || kind == "physics") {
 				queue = append(queue, ref.name)
 			}
@@ -288,7 +359,7 @@ func (m *mapEvidence) probe(f *os.File, x index, level string) {
 }
 
 func auditMap(src *os.Root, file, level, label string) mapEvidence {
-	unavailable := mapEvidence{Map: label, Status: "unsafe_or_unreadable", DEMRevision: "no_dem_comparison",
+	unavailable := mapEvidence{Lighting: unknownLighting(), Map: label, Status: "unsafe_or_unreadable", DEMRevision: "no_dem_comparison",
 		Breakables: "map_unverified", Doors: "map_unverified", VisualInstance: "no_placed_object_to_gltf_link",
 		ColliderInstance: "no_placed_object_to_shape_link"}
 	f, err := regular(src, file)
@@ -334,7 +405,7 @@ func auditMap(src *os.Root, file, level, label string) mapEvidence {
 // Inspect direct children only. Split VPK volumes are not standalone levels.
 // Reject ambiguous case aliases, including on case-sensitive test hosts.
 func auditMaps(src *os.Root) (mapAuditReport, error) {
-	r := mapAuditReport{Schema: "aqviro.map-resources.v1", Maps: []mapEvidence{}}
+	r := mapAuditReport{Schema: "aqviro.map-resources.v2", ExporterVersion: "unknown_not_run", Maps: []mapEvidence{}}
 	st, err := inspect(src, "maps")
 	if err != nil || !st.IsDir() {
 		return r, invalid
@@ -381,7 +452,7 @@ func auditMaps(src *os.Root) (mapAuditReport, error) {
 			label = fmt.Sprintf("local-%03d", len(r.Maps)+1)
 		}
 		if name == "" {
-			r.Maps = append(r.Maps, mapEvidence{Map: label, Status: "ambiguous_filename"})
+			r.Maps = append(r.Maps, mapEvidence{Lighting: unknownLighting(), Map: label, Status: "ambiguous_filename"})
 			continue
 		}
 		m := auditMap(src, "maps/"+name, level, label)
@@ -400,7 +471,7 @@ func auditMaps(src *os.Root) (mapAuditReport, error) {
 }
 
 func writeMapAudit(src, dst *os.Root) error {
-	fmt.Println("Проверка VPK карт и заголовков ресурсов. Игра и записи матчей не изменяются.")
+	fmt.Println("Проверка VPK карт, ссылок материалов и заголовков текстур. Игра и записи матчей не изменяются.")
 	r, err := auditMaps(src)
 	if err != nil {
 		return fmt.Errorf("каталог maps недоступен, содержит ссылку или превышен лимит проверки")
