@@ -1,6 +1,6 @@
 import {weapons} from './local-gear.mjs';
 import {digest} from '../share/windows.mjs';
-const roles=new Set(['map','ct','t',...weapons.slice(1).flatMap(n=>[n,n+'_arms',n+'_idle'])]);
+const roles=new Set(['map','ct','t','step_pcm_v1',...weapons.slice(1).flatMap(n=>[n,n+'_arms',n+'_idle'])]);
 const MiB=1048576;
 const check=ok=>{if(!ok)throw Error('Проверьте карту, версию и целостность локального пакета.')};
 const uint=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
@@ -16,7 +16,7 @@ export async function plan(file,map){
   for(const tuple of parts){
     const [role,size,sha]=tuple;
     check(tuple.length===3&&roles.has(role)&&!seen.has(role)&&
-      uint(size,role.endsWith('_idle')?131072:(role==='map'?256:64)*MiB)&&size>32&&typeof sha==='string'&&/^[a-f0-9]{64}$/.test(sha));
+      uint(size,role==='step_pcm_v1'?384044:role.endsWith('_idle')?131072:(role==='map'?256:64)*MiB)&&size>32&&typeof sha==='string'&&/^[a-f0-9]{64}$/.test(sha));
     seen.add(role);
     result.push({role,sha,blob:file.slice(offset,offset+size)});
     offset+=size;
@@ -32,6 +32,15 @@ export async function plan(file,map){
 export async function validated({role,sha,blob}){
   const bytes=new Uint8Array(await blob.arrayBuffer());
   check(await digest(bytes)===sha);
+  if(role==='step_pcm_v1'){
+    const v=new DataView(bytes.buffer),u=i=>v.getUint32(i,true),h=i=>v.getUint16(i,true);
+    const rate=u(24),channels=h(22),width=2*channels;
+    check(u(0)===0x46464952&&u(4)===bytes.length-8&&u(8)===0x45564157&&u(12)===0x20746d66&&
+      u(16)===16&&h(20)===1&&(channels===1||channels===2)&&rate>=8000&&rate<=96000&&
+      u(28)===rate*width&&h(32)===width&&h(34)===16&&u(36)===0x61746164&&
+      u(40)===bytes.length-44&&u(40)>0&&u(40)%width===0&&u(40)<=rate*width);
+    return {rate,channels,pcm:new DataView(bytes.buffer,44)};
+  }
   if(role.endsWith('_idle')){
     const pose=JSON.parse(decoder.decode(bytes));
     const name=role.slice(0,-5),extended=weapons.indexOf(name)>=3;

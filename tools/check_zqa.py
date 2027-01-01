@@ -115,6 +115,30 @@ def pov_fixture(data):
     return leaf / "arms.glb"
 
 
+def step_fixture(data):
+    import io
+    import wave
+
+    cache = data / "3d_agents" / KEY
+    cache.mkdir(parents=True, exist_ok=True)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setparams((1, 2, 48000, 0, "NONE", ""))
+        # Deterministic non-musical test noise at a known peak.
+        import random
+        rng = random.Random(7)
+        wav.writeframes(struct.pack("<24000h", *rng.choices([-8192, 8192], k=24000)))
+    raw = out.getvalue()
+    (cache / "step.wav").write_bytes(raw)
+    record = dict(version=1, key="step", revision=KEY,
+                  member="sounds/player/footsteps/concrete1.vsnd_c",
+                  wav_sha256=hashlib.sha256(raw).hexdigest())
+    record["checksum"] = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    proof = cache / "step.wav.source.json"
+    proof.write_bytes(json.dumps(record, sort_keys=True).encode())
+    return proof
+
+
 def browser(out, root):
     from playwright.sync_api import sync_playwright
 
@@ -189,7 +213,7 @@ def browser(out, root):
                 pose[i/20*8+4]=64;pose[i/20*8+5]=1;i+=20
               }
               this.onmessage({data:{meta:{Map:'de_demo',Rate:64,Players:[{Name:'A'},{Name:'B'}],Rounds:rounds,
-                SmokeV1:[[205,206,90,30,55]]},
+                StepsV1:[[207,2],[209,1]],SmokeV1:[[205,206,90,30,55]]},
                 frames,pose,gear}})
             }}""")
             page.goto(origin + "/")
@@ -236,6 +260,38 @@ def browser(out, root):
                 has_text="текстура и UV у 1 из 1"
             ).wait_for()
             page.click("#resource summary")
+            assert page.get_attribute("#stepToggle", "aria-pressed") == "false"
+            page.click("#stepToggle")
+            page.locator('#stepToggle[aria-pressed="true"]').wait_for(timeout=5000)
+            page.click("#stepToggle")
+            # Render the actual gain graph off the speakers. Supply only a
+            # controlled animation frame and an offline Web Audio destination.
+            peaks = page.evaluate("""async()=>{
+              const Native=window.AudioContext, raf=window.requestAnimationFrame;
+              let ctx, frame;
+              window.AudioContext=class extends OfflineAudioContext{
+                constructor(){super(1,1024,48000);ctx=this}
+                get state(){return 'running'}
+                async resume(){}
+                async close(){}
+              };
+              const peaks=[];
+              try{
+                for(const value of [0,50,100]){
+                  stepVolume.value=value;stepVolume.dispatchEvent(new Event('input'));
+                  await stepToggle.onclick();
+                  window.requestAnimationFrame=fn=>{frame=fn;return -1};
+                  play.click();frame(performance.now()+35);
+                  window.requestAnimationFrame=raf;
+                  const signal=await ctx.startRendering();
+                  peaks.push(Math.max(...signal.getChannelData(0).map(Math.abs)));
+                  seek.value=205;seek.dispatchEvent(new Event('input'));
+                  stepToggle.click();
+                }
+              }finally{window.AudioContext=Native;window.requestAnimationFrame=raf}
+              return peaks
+            }""")
+            assert peaks == [0, .125, .25], peaks
             page.select_option("#speed", "2")
             page.select_option("#camera", "pov")
             toggle = page.locator("#expandReplay")
@@ -381,10 +437,18 @@ def check(root, archive):
     run(1)  # a published revision cannot borrow another leaf's arms
     assert not out.exists()
     arms.write_bytes(good_arms)
+    proof = step_fixture(data)
+    valid = proof.read_bytes()
+    proof.write_bytes(valid.replace(b"concrete1", b"concrete2"))
+    run(0)
+    assert len(json.loads(out.read_bytes()[:4096])[2]) == 13
+    proof.write_bytes(valid)
+    out = root / "Steps.zqa"
     run(0)
     contents = out.read_bytes()
     version, name, parts = json.loads(contents[:4096])
-    assert (version, name, len(parts)) == (1, MAP, 13)
+    assert (version, name, len(parts)) == (1, MAP, 14)
+    assert parts[-1][0] == "step_pcm_v1"
     offset = 4096
     for role, size, sha in parts:
         assert hashlib.sha256(contents[offset:offset+size]).hexdigest() == sha

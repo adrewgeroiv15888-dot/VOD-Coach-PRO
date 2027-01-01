@@ -1,3 +1,4 @@
+import {stepIndex,mountSteps} from './steps.mjs';
 import {labels} from './local-gear.mjs';
 import {smokeIndex,activeCenters} from './smoke-centers.mjs';
 import {mountRadar} from './radar.mjs';
@@ -60,7 +61,8 @@ el('save').onclick=()=>{
 const originLabel=el('origin').textContent;
 const isCopy=()=>/\.zq2$/i.test(file.files[0]?.name);
 let job,model,rate,current,samples;
-const pause=mountPlayback({play,seek,speed,draw,round:()=>current,rate:()=>rate});
+const steps=mountSteps(el);
+const pause=mountPlayback({steps,play,seek,speed,draw,round:()=>current,rate:()=>rate});
 const radar=mountRadar(el,pause,draw);
 const statusLine=el('status'),initialHint=statusLine.textContent;
 function importStatus(message){
@@ -124,6 +126,7 @@ start.onclick=()=>{
 let pack,request;
 const assetState=el('assetState'),camera=el('camera');
 function detach(){
+  steps.bind(null);
   request?.abort();request=null;
   scene?.reset();pack?.dispose();pack=null;
   camera.hidden=el('removePack').hidden=true;
@@ -140,6 +143,7 @@ el('pack').onchange=async e=>{
   const selected=e.target.files[0];e.target.value='';
   if(!selected||!model?.pose||request)return;
   pause();
+  steps.bind(null);
   const controller=request=new AbortController();
   el('removePack').hidden=false;
   try{
@@ -148,6 +152,7 @@ el('pack').onchange=async e=>{
     },model.gear);
     if(request!==controller){next.dispose();return}
     scene?.reset();pack?.dispose();pack=next;
+    steps.bind(pack.items.get('step_pcm_v1'));
     assetState.textContent=pack.status;
     camera.hidden=false;draw();
   }catch{
@@ -162,6 +167,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   next.direct=!reopened;
+  next.steps=stepIndex(next.direct?meta.StepsV1:null,meta.Players.length);
   next.smokes=smokeIndex(next.rounds,next.direct?meta.SmokeV1:null);
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
@@ -201,6 +207,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
 rounds.onchange=()=>openRound();
 function openRound(tick){
   pause();updateOverview();current=model.rounds[+rounds.value];samples=model.samples(current);
+  steps.select(model.steps.get(+who.value));
   paintRoster=prepareRoster();
   const score=current.scoreBefore;
   el('ctScore').textContent=score?.ct??'—';
@@ -254,6 +261,7 @@ function unavailable(){
 }
 space.addEventListener('webglcontextlost',()=>{unavailable();draw()});
 mode.onclick=()=>{
+  steps.cut();
   if(space.hidden&&!scene){
     try{scene=diagram(space)}catch{unavailable();draw();return}
   }
@@ -261,7 +269,7 @@ mode.onclick=()=>{
   mode.textContent=space.hidden?'3D':'2D';draw();
 };
 camera.onchange=orbit.oninput=draw;
-who.onchange=()=>{updateOverview?.();draw()};
+who.onchange=()=>{steps.select(model?.steps.get(+who.value));updateOverview?.();draw()};
 // The stage also resizes on pause when opening details or the event list.
 new ResizeObserver(()=>{
   const canvas=space.hidden?flat:space;
@@ -270,4 +278,4 @@ new ResizeObserver(()=>{
     (canvas.width!==Math.round(canvas.clientWidth*scale)||canvas.height!==Math.round(canvas.clientHeight*scale)))draw();
 }).observe(el('stage'));
 window.onresize=draw;
-window.onpagehide=()=>{pause();stop.onclick()};
+window.onpagehide=()=>{steps.disable();pause();stop.onclick()};

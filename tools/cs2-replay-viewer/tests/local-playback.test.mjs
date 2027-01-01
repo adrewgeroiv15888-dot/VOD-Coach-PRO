@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountPlayback} from '../local-import/playback.mjs';
 
-function fixture(rate=64,Live){
+function fixture(rate=64,Live,steps){
   const play={},seek={value:1000},speed={value:'1'},pending=new Map(),draws=[];
   let now=0,id=0;
   const clock={
@@ -10,7 +10,7 @@ function fixture(rate=64,Live){
     requestAnimationFrame(fn){pending.set(id,fn);return id++},
     cancelAnimationFrame(key){pending.delete(key)}
   };
-  const stop=mountPlayback({play,seek,speed,draw:()=>draws.push(+seek.value),
+  const stop=mountPlayback({steps,play,seek,speed,draw:()=>draws.push(+seek.value),
     round:()=>({Start:800,End:3000,Live}),rate:()=>rate},clock);
   return {play,seek,stop,pending,draws,
     change(value){speed.value=String(value);speed.onchange()},
@@ -82,4 +82,12 @@ test('repeat starts at the recorded end of buy, unknown boundaries retain the re
     c.frame(250);c.change(2);c.frame(250);
     assert.equal(c.seek.value,start+48);
   }
+});
+
+test('audio advances only in fresh playback intervals and never catches up after a stall',()=>{
+  const calls=[];
+  const c=fixture(64,900,{play:(a,b)=>calls.push([a,b]),cut:()=>calls.push('cut')});
+  c.play.onclick();c.frame(16);c.frame(500);c.frame(16);c.change(2);c.frame(16);c.play.onclick();
+  c.seek.value=1200;c.seek.oninput();c.play.onclick();c.frame(16);
+  assert.deepEqual(calls,[[1000,1001],'cut',[1033,1034],'cut',[1034,1036],'cut','cut',[1200,1202]]);
 });

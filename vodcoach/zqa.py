@@ -1,13 +1,15 @@
 """Local, opt-in export of one committed desktop map revision. No server."""
 
 import ctypes
+import io
 import os
 import re
 import struct
 import sys
+import wave
 from pathlib import Path
 
-from . import paths, replay_cache
+from . import paths, replay_cache, viewmodel
 
 if getattr(sys, "frozen", False):
     import pack_assets as pack  # collected from local-import by vodcoach.spec
@@ -88,13 +90,41 @@ def local(path):
                 pack.require(not path.is_relative_to(Path(os.environ[key])))
 
 
+def verified_step(cache):
+    """Only the selected desktop revision. Never export paths or ancillary chunks."""
+    try:
+        if not cache or not re.fullmatch(r"v4-[0-9a-f]{20}", cache.name):
+            return None
+        pack.plain(cache / "step.wav.source.json")
+        raw = pack.read(cache / "step.wav", 4 * pack.MIB)
+        if viewmodel.effect_source(cache, "step", raw) != "representative":
+            return None
+        with wave.open(io.BytesIO(raw), "rb") as wav:
+            rate, channels, frames = wav.getframerate(), wav.getnchannels(), wav.getnframes()
+            if (channels not in (1, 2) or wav.getsampwidth() != 2
+                    or not 8000 <= rate <= 96000 or not 0 < frames <= rate):
+                return None
+            samples = wav.readframes(frames)
+            if len(samples) != frames * 2 * channels:
+                return None
+        out = io.BytesIO()
+        with wave.open(out, "wb") as clean:
+            clean.setparams((channels, 2, rate, frames, "NONE", ""))
+            clean.writeframes(samples)
+        return out.getvalue()
+    except INVALID + (wave.Error, EOFError, RuntimeError):
+        return None
+
+
 def save(data, name, key, agent, output):
     local(data)
     local(output)
     pack.require(not output.is_relative_to(data.parent))
     prepared(data, name, key)
     pack.require(not agent or re.fullmatch(pack.KEY, agent))
-    return pack.export(data, name, output, key, agent, strict_markers=True)
+    cache = pack.choose(pack.agent_candidates(data, agent), agent)
+    return pack.export(data, name, output, key, cache.name if cache else agent, strict_markers=True,
+                       step=verified_step(cache))
 
 
 def ask(message):
@@ -126,8 +156,8 @@ def interactive(data):
         return 1
     name, key = choose("Карта и версия из локального кэша", rows)
     agents = pack.agent_candidates(data)
-    agent = choose("Версия моделей", [(p.name,) for p in agents])[0] if agents else None
-    print("Только для личного просмотра на этом ПК. Не отправляйте пакет другим людям.")
+    agent = choose("Версия моделей и звука", [(p.name,) for p in agents])[0] if agents else None
+    print("При наличии добавится типовой звук шага из выбранной версии. Только для личного просмотра на этом ПК. Не отправляйте пакет другим людям.")
     print("Укажите полный путь к новому файлу .zqa вне профиля и облачных папок.")
     out = ask("Например D:\\Replay\\" + name + ".zqa (Enter — отмена): ").strip('"')
     if (

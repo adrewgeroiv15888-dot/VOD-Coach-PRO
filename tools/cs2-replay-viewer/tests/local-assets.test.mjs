@@ -55,3 +55,18 @@ test('four complete POV roles coexist, reject missing parts, aliases and role-sw
   await validate('pist_glock18_idle','pist_glock18');
   await assert.rejects(validate('pist_glock18_idle','pist_usp_silencer'));
 });
+
+import {stepIndex,crossing} from '../local-import/steps.mjs';
+test('steps use local slot and open-left playback interval, never motion',()=>{
+  const index=stepIndex([[20,2],[16,1],[16,1],[10,1]],2);
+  assert.deepEqual(index.get(1),[10,16]);
+  assert.equal(crossing(index.get(1),9,10),10);
+  assert.equal(crossing(index.get(1),10,15),undefined);
+  assert.equal(crossing(index.get(1),10,20),16);
+  assert.equal(crossing(index.get(2),15,20),20);
+  for(const rows of [null,[[10,0]],[[10,3]],[[10.5,1]],Array(8193).fill([10,1])])
+    assert.equal(stepIndex(rows,2).size,0);
+});
+test('reject arbitrary audio even with matching digest',async()=>{
+  await assert.rejects(validated({role:'step_pcm_v1',sha:await digest(bytes),blob:new Blob([bytes])}));
+});

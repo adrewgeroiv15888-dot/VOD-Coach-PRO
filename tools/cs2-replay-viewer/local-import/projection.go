@@ -171,6 +171,7 @@ func smokeCenters(r *parser.ReplayData) [][5]float64 {
 }
 
 type report struct {
+	StepsV1 [][2]int       `json:",omitempty"`
 	SmokeV1 [][5]float64   `json:",omitempty"`
 	Utility *utilityReport `json:",omitempty"`
 	Weapons *weaponReport  `json:",omitempty"`
@@ -384,7 +385,12 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 		}
 	}
 	m.SmokeV1 = smokeCenters(r)
+	m.StepsV1 = localSteps(r, ids)
 	meta, err := json.Marshal(m)
+	if len(meta) > 128<<10 && m.StepsV1 != nil {
+		m.StepsV1 = nil
+		meta, err = json.Marshal(m)
+	}
 	// Do not displace any existing statistics to fit optional markers.
 	if len(meta) > 128<<10 && m.SmokeV1 != nil {
 		m.SmokeV1 = nil
@@ -433,4 +439,24 @@ func localPoses(r *parser.ReplayData) []byte {
 		}
 	}
 	return poses
+}
+
+// Direct import only. The parser checks life at the footstep event itself.
+// Its synthetic noise duration and proximity radius are not audio evidence.
+func localSteps(r *parser.ReplayData, ids map[uint64]byte) [][2]int {
+	if len(ids) != len(r.Players) {
+		return nil
+	}
+	var steps [][2]int
+	for _, n := range r.Noises {
+		slot := ids[n.SteamID]
+		if n.NoiseType != "footstep" || n.SteamID == 0 || slot == 0 || n.Tick <= 0 || !recorded(r, n.Tick) {
+			continue
+		}
+		if len(steps) >= 8192 {
+			return nil
+		}
+		steps = append(steps, [2]int{n.Tick, int(slot)})
+	}
+	return steps
 }

@@ -303,3 +303,18 @@ func TestLocalPoseTagsExactActiveNames(t *testing.T) {
 		t.Fatal(tags)
 	}
 }
+
+func TestOnlyRecordedSteps(t *testing.T) {
+	r := &parser.ReplayData{Players: []parser.PlayerInfo{{SteamID: 42}}, Rounds: []parser.RoundData{{StartTick: 10, EndTick: 20}},
+		Noises: []parser.NoiseEvent{{Tick: 11, SteamID: 42, NoiseType: "running"}, {Tick: 12, SteamID: 42, NoiseType: "footstep"}, {Tick: 13, SteamID: 3, NoiseType: "footstep"}, {Tick: 21, SteamID: 42, NoiseType: "footstep"}}}
+	ids := map[uint64]byte{42: 1}
+	if got := localSteps(r, ids); len(got) != 1 || got[0] != [2]int{12, 1} {
+		t.Fatal(got)
+	}
+	for i := 0; i < 8192; i++ {
+		r.Noises = append(r.Noises, r.Noises[1])
+	}
+	if localSteps(r, ids) != nil {
+		t.Fatal("partial steps")
+	}
+}

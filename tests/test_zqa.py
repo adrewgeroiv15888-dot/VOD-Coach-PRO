@@ -74,3 +74,25 @@ def test_verify_before_publication(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         zqa.save(data, MAP, KEY, None, out)
     assert list(tmp_path.iterdir()) == [data.parent]
+
+
+def test_step_bound_to_cache(tmp_path):
+    from tools.check_zqa import step_fixture
+    from vodcoach import viewmodel
+
+    proof = step_fixture(tmp_path)
+    folder = proof.parent
+    wav = folder / "step.wav"
+    raw = wav.read_bytes()
+    assert zqa.verified_step(folder) == raw
+    wav.write_bytes(raw[:-1]+b"x")
+    assert zqa.verified_step(folder) is None
+    wav.write_bytes(raw)
+    for revision, member in [
+        ("v4-"+"b"*20, "sounds/player/footsteps/concrete1.vsnd_c"),
+        (KEY, "sounds/other.vsnd_c"),
+    ]:
+        proof.write_bytes(viewmodel._effect_record("step", revision, member, raw))
+        assert zqa.verified_step(folder) is None
+    proof.unlink()
+    assert zqa.verified_step(folder) is None

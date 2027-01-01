@@ -121,7 +121,10 @@
 <label>Мой пакет из кэша CS2 <input id="pack" type="file" accept=".zqa"></label>
 <button id="removePack" hidden>Отключить</button>
 <p id="assetState" role="status"></p>
-<small>Только собственные пакеты. Сетка и освещение приблизительны. Стены могут перекрывать камеру. В DEM возможна статичная поза рук для AWP, Desert Eagle, Glock-18 и USP-S вне прицела. В ZQ2 оружие неизвестно. Для дыма доступна только отметка центра в DEM. Звуков, огня и анимации смерти нет. Модели сторон типовые.</small></details>
+<small>Только собственные пакеты. Сетка и освещение приблизительны. Стены могут перекрывать камеру. В DEM возможна статичная поза рук для AWP, Desert Eagle, Glock-18 и USP-S вне прицела. В ZQ2 оружие неизвестно. Для дыма доступна только отметка центра в DEM. Шаги доступны только при прямом импорте DEM и наличии проверенного образца в ZQA. Огня и анимации смерти нет. Модели сторон типовые.</small></details>
+<div id="stepBar"><button id="stepToggle" type="button" disabled>Включить шаги</button>
+<label>Громкость <input id="stepVolume" type="range" min="0" max="100" value="50"></label>
+<output id="stepLevel" for="stepVolume">50%</output><small id="stepState"></small></div>
 <div id="controls"><select id="round" aria-label="Раунд"></select><button id="play">Пуск</button>
 <select id="who" aria-label="Игрок"></select>
 <select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
