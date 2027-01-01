@@ -465,9 +465,14 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
         if not re.fullmatch(r"[a-z0-9_]{2,48}", map_name):
             raise HTTPException(400, "Некорректное имя карты")
         try:
-            from .map_assets import MapAssetError, MapAssetUnavailable, get_map_asset
+            from .map_assets import (
+                MapAssetError,
+                MapAssetUnavailable,
+                get_map_asset,
+                read_radar_png,
+            )
             asset = get_map_asset(map_name, lower=lower, cache_dir=dirs["data"] / "map_assets")
-            encoded = base64.b64encode(asset["image_path"].read_bytes()).decode("ascii")
+            encoded = base64.b64encode(read_radar_png(asset)).decode("ascii")
             return {"map": asset["map"], "image": "data:image/png;base64," + encoded,
                     "lower": lower, "has_lower_level": asset["has_lower_level"],
                     "verticalsections": asset["verticalsections"],

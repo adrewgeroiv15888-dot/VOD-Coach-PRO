@@ -5,7 +5,9 @@ MurkyYT/cs2-map-icons. The cache keeps existing maps usable while offline.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import re
 import time
 import uuid
@@ -94,9 +96,20 @@ def load_manifest(cache_dir: str | Path | None = None, *, force_refresh: bool = 
         except Exception as exc:
             if not path.is_file():
                 raise MapAssetUnavailable(f"Не удалось получить каталог радаров CS2: {exc}") from exc
+    return _read_manifest(path)
+
+
+def _read_manifest(path: Path) -> dict:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        with path.open("rb") as stream:
+            body = stream.read(MAX_MANIFEST_BYTES + 1)
+        if len(body) > MAX_MANIFEST_BYTES:
+            raise ValueError("слишком большой каталог")
+        data = json.loads(body.decode("utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("maps"), dict):
+            raise TypeError("нет списка карт")
+        return data
+    except (OSError, ValueError, TypeError) as exc:
         raise MapAssetError(f"Кэш каталога радаров повреждён: {exc}") from exc
 
 
@@ -106,34 +119,22 @@ def get_map_asset(map_name: str, *, lower: bool = False,
     if not name or len(name) > 48 or not all(c.isalnum() or c == "_" for c in name):
         raise MapAssetError("Некорректное имя карты")
     root = _cache_root(cache_dir)
-    maps = (load_manifest(root).get("maps") or {})
-    item = maps.get(name)
-    if not isinstance(item, dict):
-        raise MapAssetError(f"Карта {name} отсутствует в каталоге CS2")
-    info = item.get("radar_info")
-    if not isinstance(info, dict):
-        raise MapAssetError(f"Для карты {name} нет параметров радара")
-    try:
-        transform = {key: float(info[key]) for key in ("pos_x", "pos_y", "scale")}
-        if transform["scale"] <= 0:
-            raise ValueError("scale must be positive")
-    except (KeyError, TypeError, ValueError) as exc:
-        raise MapAssetError(f"Некорректные координаты радара {name}: {exc}") from exc
-    transform.update({key: info[key] for key in ("rotate", "zoom") if key in info})
-    vertical = info.get("verticalsections") or {}
-    radar_paths = item.get("radar_paths") or []
-    candidates = [url for url in radar_paths if isinstance(url, str) and ("_lower_" in url.lower()) == bool(lower)]
-    if not candidates:
-        raise MapAssetError(f"{'Нижний уровень' if lower else 'Основной радар'} карты {name} отсутствует")
-    url = candidates[0]
-    suffix = ".png"
-    asset_hash = str(item.get("hash") or "latest")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", asset_hash):
-        raise MapAssetError("Некорректный идентификатор версии радарного ресурса")
-    target = root / f"{name}{'_lower' if lower else ''}-{asset_hash}{suffix}"
+    # An expired index and its revision-specific image still form a local pair.
+    # Only a miss needs the normal refresh/download path.
+    index = root / "available.json"
+    if index.is_file() and time.time() - index.stat().st_mtime >= CACHE_TTL:
+        try:
+            cached = _resolve(root, _read_manifest(index), name, lower)
+        except MapAssetError:
+            pass
+        else:
+            if cached["image_path"].is_file():
+                return cached
+    asset = _resolve(root, load_manifest(root), name, lower)
+    target = asset["image_path"]
     if not target.is_file():
         try:
-            payload = _read_url(url)
+            payload = _read_url(asset["url"])
             if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise ValueError("downloaded radar is not PNG")
             tmp = target.with_name(target.name + "." + uuid.uuid4().hex + ".tmp")
@@ -147,12 +148,62 @@ def get_map_asset(map_name: str, *, lower: bool = False,
                 tmp.unlink(missing_ok=True)
         except Exception as exc:
             raise MapAssetUnavailable(f"Не удалось загрузить радар {name}: {exc}") from exc
+    return asset
+
+
+def _resolve(root, manifest, name, lower):
+    item = manifest["maps"].get(name)
+    if not isinstance(item, dict):
+        raise MapAssetError(f"Карта {name} отсутствует в каталоге CS2")
+    info = item.get("radar_info")
+    if not isinstance(info, dict):
+        raise MapAssetError(f"Для карты {name} нет параметров радара")
+    try:
+        transform = {key: float(info[key]) for key in ("pos_x", "pos_y", "scale")}
+        if not all(map(math.isfinite, transform.values())) or transform["scale"] <= 0:
+            raise ValueError("scale must be positive")
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise MapAssetError(f"Некорректные координаты радара {name}: {exc}") from exc
+    transform.update({key: info[key] for key in ("rotate", "zoom") if key in info})
+    vertical = info.get("verticalsections") or {}
+    radar_paths = item.get("radar_paths") or []
+    if not isinstance(radar_paths, list):
+        raise MapAssetError("Неверный список радаров")
+    candidates = [url for url in radar_paths if isinstance(url, str) and ("_lower_" in url.lower()) == bool(lower)]
+    if not candidates:
+        raise MapAssetError(f"{'Нижний уровень' if lower else 'Основной радар'} карты {name} отсутствует")
+    url = candidates[0]
+    suffix = ".png"
+    asset_hash = str(item.get("hash") or "latest")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", asset_hash):
+        raise MapAssetError("Некорректный идентификатор версии радарного ресурса")
+    target = root / f"{name}{'_lower' if lower else ''}-{asset_hash}{suffix}"
     return {
         "map": name, "display_name": item.get("display_name", name),
-        "image_path": target, "transform": transform,
+        "image_path": target, "transform": transform, "url": url,
         "verticalsections": vertical, "has_lower_level": any(isinstance(u, str) and "_lower_" in u.lower() for u in radar_paths),
         "source": "cs2-map-icons",
     }
+
+
+def read_radar_png(asset: dict) -> bytes:
+    """Serve only the checked bytes from the matching local map entry."""
+    name, path = asset["map"], asset["image_path"]
+    url = _validate_asset_url(asset["url"])
+    if not urlparse(url).path.rsplit("/", 1)[-1].startswith(name + "_") or path.is_symlink():
+        raise MapAssetError("Источник радара не соответствует карте")
+    with path.open("rb") as stream:
+        body = stream.read(MAX_RADAR_BYTES + 1)
+    if (len(body) > MAX_RADAR_BYTES or not body.startswith(b"\x89PNG\r\n\x1a\n")
+            or body[12:16] != b"IHDR" or not body.endswith(b"IEND\xaeB\x60\x82")):
+        raise MapAssetError("Некорректный PNG радара")
+    # This specific cached revision is also pinned in the local report reader.
+    if path.name == "de_mirage-0440429f.png":
+        info = asset["transform"]
+        if (hashlib.sha256(body).hexdigest() != "5de1cc16362e538dc5f4561a24661cb1fb1c15c77ec289e32b44c0fc07bfb85b"
+                or (info["pos_x"], info["pos_y"], info["scale"]) != (-3230, 1713, 5)):
+            raise MapAssetError("Радар или его калибровка не соответствует версии")
+    return body
 
 
 def project_world_to_radar(info: dict, x: float, y: float) -> tuple[float, float]:

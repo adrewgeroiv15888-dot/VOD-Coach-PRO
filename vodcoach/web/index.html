@@ -1731,12 +1731,13 @@ function renderDeathReviews(){
    {round:button.dataset.round,tick:button.dataset.keyMomentTick});
  }));
 }
-let replayMapRequest=0;
+let replayMapRequest=0,radarPending=false;
 async function loadReplayLayers(mapName){
  const url="/api/maps/"+encodeURIComponent(mapName);
  const upper=await api(url).catch(()=>null);
  const lower=!upper||upper.has_lower_level?await api(url+"?lower=true").catch(()=>null):null;
- return {upper,lower};
+ const matches=(layer,below)=>layer?.map===mapName&&(layer.lower===undefined||layer.lower===below)?layer:null;
+ return {upper:matches(upper,false),lower:matches(lower,true)};
 }
 function renderReplayBuys(){
  const panel=$("#replayBuys");
@@ -1767,6 +1768,7 @@ renderReplayBuys();replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound
  frameTicks=[...snapshotsByTick.keys()].sort((a,b)=>a-b);configureReplayTimeline(roundNum);
  // The timeline belongs to the report. A delayed layer must never rewind a newer seek.
  if(Number.isFinite(targetTick))setReplayElapsed((targetTick-replayRoundStart)/replayTickRate,false);
+ radarPending=false;
  const request=++replayMapRequest,mapName=analysis.map_name,signal=reportIntent.signal;
  if(!mapInfoUpper||mapInfoUpper.map!==mapName||(mapInfoUpper.has_lower_level&&!mapInfoLower)){
   mapInfo=mapInfoUpper=mapInfoLower=null;
@@ -1780,9 +1782,11 @@ renderReplayBuys();replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound
   $("#replayMap").textContent=mapName;
   $("#mapDataNote").textContent="Загрузка радара…";
   $("#tickLabel").textContent="—";
+  radarPending=true;
+  showReplayCoordinates();
   const {upper,lower}=await loadReplayLayers(mapName);
   if(signal.aborted||request!==replayMapRequest||analysis?.map_name!==mapName)return;
-  mapInfoUpper=upper;mapInfoLower=lower;
+  radarPending=false;mapInfoUpper=upper;mapInfoLower=lower;
  }
  mapInfo=mapInfoUpper||mapInfoLower;
  $("#mapLowerPanel").hidden=!mapInfoLower;
@@ -1791,7 +1795,7 @@ renderReplayBuys();replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound
  $("#replayMap").textContent=mapName+(mapInfoLower&&mapInfoUpper?" · верхний + нижний уровни":"");
  if(!mapInfoUpper)$("#mapInner").textContent="Основной радар недоступен";
  if(mapInfoUpper?.has_lower_level&&!mapInfoLower)$("#replayMap").textContent+=" · нижний уровень недоступен";
- if(!mapInfo){$("#mapDataNote").textContent="Радар недоступен";$("#mapHud").replaceChildren();return}
+ if(!mapInfo){showReplayCoordinates();return}
  if(frameTicks.length){drawMap();return}
  $("#mapHud").replaceChildren();
  for(const [info,id] of [[mapInfoUpper,"#mapInner"],[mapInfoLower,"#mapInnerLower"]]){
@@ -1919,8 +1923,25 @@ function updateRosterEvidence(){
    rosterEvidence(currentFrame(),Object.keys(analysis?.players||{}),tick,replayTickRate,replaySelected);
 }
 $("#replayRoster").ontoggle=updateRosterEvidence;
+function showReplayCoordinates(){
+ const rd=analysis.rounds.find(r=>Number(r.round)===roundNum);
+ const snap=frameTicks[Math.floor(frameTick)],id=String(replaySelected??selected);
+ const rows=(snapshotsByTick.get(snap)||[]).filter(p=>String(p.steamid)===id);
+ const point=rows.length===1?rows[0]:null;
+ const xy=Number.isFinite(point?.x)&&Number.isFinite(point?.y)
+   ?"Выбранный игрок · последний снимок · X "+point.x+" · Y "+point.y
+   :"Нет координат выбранного игрока";
+ const status=radarPending?"Загрузка радара…":"Радар недоступен";
+ $("#mapInner").textContent=status;
+ $("#mapDataNote").textContent=xy;
+ if(rd&&frameTicks.length){
+  drawGlobalHud(currentFrame(),replayRoundStart+replaySeconds*replayTickRate,replayLiveTick(rd));
+  $("#mapDataNote").textContent=status+" · "+xy;
+ }
+}
 function drawMap(){
  updateRosterEvidence();
+ if(!mapInfoUpper&&!mapInfoLower&&!mapInfo&&analysis){showReplayCoordinates();return}
  const control=$("#floorMode");
  control.hidden=!(mapInfoUpper&&mapInfoLower);
  let mode=control.hidden?"both":control.value;
@@ -2375,10 +2396,10 @@ function drawLiveRadar(svg,frame,project,scale,width,height){
    links.append(element("line",{x1:x*unit,y1:y*unit,x2:(label.x+label.w/2)*unit,y2:(label.y+8)*unit,stroke:color,"stroke-width":unit}));
  }
 }
-function drawMapSingle(info,lowerFloor,innerId,floorKey){if(!info||!frameTicks.length)return;const roundData=(analysis.rounds||[]).find(r=>Number(r.round)===Number(roundNum))||{},freezeTick=replayLiveTick(roundData);const onFloor=p=>!mapInfoLower||(replayFloor(p.z)??"upper")===floorKey,fullFrame=currentFrame(),frame=fullFrame.filter(onFloor),tf=info.transform||{},scale=Number(tf.scale)||1,posX=Number(tf.pos_x)||0,posY=Number(tf.pos_y)||0,snap=replayRoundStart+replaySeconds*replayTickRate;const img=replayRadarImages[floorKey]||(replayRadarImages[floorKey]=new Image());img.alt="CS2 radar";img.onload=()=>{const width=img.naturalWidth||1024,height=img.naturalHeight||1024,viewport=$("#"+innerId).parentElement,fit=Math.max(0.1,Math.min((viewport.clientWidth-16)/width,(viewport.clientHeight-16)/height));$("#"+innerId).style.width=(width*fit)+"px";$("#"+innerId).style.height=(height*fit)+"px";$("#"+innerId).style.aspectRatio=width+"/"+height;const svg=replayRadarSvgs[floorKey]||(replayRadarSvgs[floorKey]=document.createElementNS("http://www.w3.org/2000/svg","svg"));svg.replaceChildren();svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("preserveAspectRatio","xMidYMid meet");svg.style.cssText="position:absolute;inset:0;width:100%;height:100%;overflow:visible";$("#"+innerId).style.position="relative";img.style.cssText="display:block;width:100%;height:100%;object-fit:contain";const project=p=>p.radar_x!=null&&p.radar_y!=null?{x:Number(p.radar_x)*width/1024,y:Number(p.radar_y)*height/1024}:{x:(Number(p.x)-posX)/scale,y:(posY-Number(p.y))/scale};drawSmoke(svg,roundNum,snap,project,scale,width,floorKey);
+function drawMapSingle(info,lowerFloor,innerId,floorKey){if(!info||!frameTicks.length)return;const roundData=(analysis.rounds||[]).find(r=>Number(r.round)===Number(roundNum))||{},freezeTick=replayLiveTick(roundData);const onFloor=p=>!mapInfoLower||(replayFloor(p.z)??"upper")===floorKey,fullFrame=currentFrame(),frame=fullFrame.filter(onFloor),tf=info.transform||{},scale=Number(tf.scale)||1,posX=Number(tf.pos_x)||0,posY=Number(tf.pos_y)||0,snap=replayRoundStart+replaySeconds*replayTickRate;const img=replayRadarImages[floorKey]||(replayRadarImages[floorKey]=new Image());img.alt="CS2 radar";img.onload=()=>{if(info!==(lowerFloor?mapInfoLower:mapInfoUpper))return;const width=img.naturalWidth||1024,height=img.naturalHeight||1024,viewport=$("#"+innerId).parentElement,fit=Math.max(0.1,Math.min((viewport.clientWidth-16)/width,(viewport.clientHeight-16)/height));$("#"+innerId).style.width=(width*fit)+"px";$("#"+innerId).style.height=(height*fit)+"px";$("#"+innerId).style.aspectRatio=width+"/"+height;const svg=replayRadarSvgs[floorKey]||(replayRadarSvgs[floorKey]=document.createElementNS("http://www.w3.org/2000/svg","svg"));svg.replaceChildren();svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("preserveAspectRatio","xMidYMid meet");svg.style.cssText="position:absolute;inset:0;width:100%;height:100%;overflow:visible";$("#"+innerId).style.position="relative";img.style.cssText="display:block;width:100%;height:100%;object-fit:contain";const project=p=>p.radar_x!=null&&p.radar_y!=null?{x:Number(p.radar_x)*width/1024,y:Number(p.radar_y)*height/1024}:{x:(Number(p.x)-posX)/scale,y:(posY-Number(p.y))/scale};drawSmoke(svg,roundNum,snap,project,scale,width,floorKey);
 for(const g of (analysis.grenade_trajectories||[])){if(Number(g.round)!==Number(roundNum)||Number(g.start_tick)>snap||Number(g.end_tick)<snap)continue;const pts=(g.points||[]).filter(p=>Number(p.tick)>=replayRoundStart&&Number(p.tick)<=snap&&onFloor(p));if(!pts.length)continue;const color=/smoke/i.test(g.type)?"#55d8c0":/flash/i.test(g.type)?"#f5d36a":/fire|molotov|incendiary/i.test(g.type)?"#ff855b":/he/i.test(g.type)?"#ff6c78":"#d4b8ff";const line=document.createElementNS("http://www.w3.org/2000/svg","polyline");line.setAttribute("points",pts.map(p=>{const q=project(p);return q.x+","+q.y}).join(" "));line.setAttribute("fill","none");line.setAttribute("stroke",color);line.setAttribute("stroke-width","3");line.setAttribute("stroke-linecap","round");line.setAttribute("stroke-linejoin","round");line.setAttribute("opacity","0.9");const title=document.createElementNS("http://www.w3.org/2000/svg","title");title.textContent=(g.type||"Utility")+" · "+(g.player||"неизвестный игрок");line.appendChild(title);svg.appendChild(line)}const deaths=(analysis.kills||[]).filter(k=>Number(k.round)===Number(roundNum)&&Number(k.tick)>=replayRoundStart&&Number(k.tick)<=snap&&k.victim);for(const k of deaths){const victim=String(k.victim),last=replayDeathPositions.get(k);if(!last||last.tick<replayRoundStart||last.x==null||last.y==null||!onFloor(last))continue;const q=project(last),g=document.createElementNS("http://www.w3.org/2000/svg","g"),halo=document.createElementNS("http://www.w3.org/2000/svg","circle"),skull=document.createElementNS("http://www.w3.org/2000/svg","text"),label=document.createElementNS("http://www.w3.org/2000/svg","title");halo.setAttribute("cx",q.x);halo.setAttribute("cy",q.y);halo.setAttribute("r",String(11/Math.max(0.01,fit*replayZoom)));halo.setAttribute("fill","#111820");halo.setAttribute("stroke","#e5e7eb");halo.setAttribute("stroke-width",String(2/Math.max(0.01,fit*replayZoom)));skull.setAttribute("x",q.x);skull.setAttribute("y",q.y+5/Math.max(0.01,fit*replayZoom));skull.setAttribute("text-anchor","middle");skull.setAttribute("font-size",String(15/Math.max(0.01,fit*replayZoom)));skull.setAttribute("fill","#fff");skull.textContent="☠";label.textContent=radarLabel(analysis.players?.[victim]?.name||last.name||victim)+" · погиб · "+(k.weapon||"оружие неизвестно");g.append(halo,skull,label);g.setAttribute("class","radar-death");svg.appendChild(g)}
 drawLiveRadar(svg,frame,project,fit*replayZoom,width,height);
-if(img.parentElement!==$("#"+innerId)||svg.parentElement!==$("#"+innerId))$("#"+innerId).replaceChildren(img,svg);};img.onerror=()=>{$("#"+innerId).textContent=lowerFloor?"Нижний радар недоступен":"Верхний радар недоступен"};if(replayRadarImageUrls[floorKey]!==info.image){replayRadarImageUrls[floorKey]=info.image;img.src=info.image}else if(img.complete&&img.naturalWidth)img.onload();if(!lowerFloor||!mapInfoUpper)drawGlobalHud(fullFrame,snap,freezeTick)}
+if(img.parentElement!==$("#"+innerId)||svg.parentElement!==$("#"+innerId))$("#"+innerId).replaceChildren(img,svg);};img.onerror=()=>{if(info!==(lowerFloor?mapInfoLower:mapInfoUpper))return;$("#"+innerId).textContent=lowerFloor?"Нижний радар недоступен":"Верхний радар недоступен"};if(replayRadarImageUrls[floorKey]!==info.image){replayRadarImageUrls[floorKey]=info.image;img.src=info.image}else if(img.complete&&img.naturalWidth)img.onload();if(!lowerFloor||!mapInfoUpper)drawGlobalHud(fullFrame,snap,freezeTick)}
 $("#resetReplayZoom").onclick=()=>{resetReplayZoom();drawMap()};$("#tickSlider").oninput=e=>{stopReplay2D();setReplayElapsed(Number(e.target.value))};let replay2dTimer=null,replay2dSpeed=1,replaySeconds=0;
 function stopReplay2D(){
  if(replay2dTimer!==null)cancelAnimationFrame(replay2dTimer);

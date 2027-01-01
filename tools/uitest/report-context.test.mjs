@@ -2206,3 +2206,27 @@ test('an exact 2D jump owns the timeline immediately and a late radar cannot und
   assert.equal(Number(slider.value),4);
   assert.equal(w.state().selected,'1');
 });
+
+test('a mismatched or late radar cannot replace the current map or manual seek',async t=>{
+  const {w,$}=await coach(t),a=w.state().analysis;
+  a.tick_rate=64;a.rounds[0].freeze_end_tick=40;
+  a.map_name='de_test';
+  const mock=w.mock;
+  w.mock=(url,opts)=>url.startsWith('/api/maps/')?
+    Promise.resolve({map:'de_other',image:'wrong'}):mock(url,opts);
+  const mismatched=await w.loadReplayLayers(a.map_name);
+  assert.equal(mismatched.upper,null);
+  assert.equal(mismatched.lower,null);
+  const delayed=Promise.withResolvers();
+  w.loadReplayLayers=()=>delayed.promise;
+  const old=w.jump2D({round:1,tick:104},'1',true);
+  a.map_name='de_second';
+  w.loadReplayLayers=async()=>({upper:null,lower:null});
+  await w.jump2D({round:1,tick:232},'1',true);
+  delayed.resolve({upper:{map:'de_test',image:'old'},lower:null});
+  await old;
+  assert.equal($('#replayMap').textContent,'de_second');
+  assert.match($('#mapInner').textContent,/недоступен/);
+  assert.match($('#mapDataNote').textContent,/Нет координат/);
+  assert.equal(Number($('#tickSlider').value),3);
+});
