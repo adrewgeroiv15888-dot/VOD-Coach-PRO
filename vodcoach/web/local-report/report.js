@@ -102,7 +102,34 @@ function button(label,action,cls){
   return el;
 }
 function stop(){cancelAnimationFrame(raf);raf=0}
+// 1024px overviews with matching calibration from the desktop catalog and
+// demoinfocs v5.3.0 examples/_assets/metadata. Never trust a filename or
+// calibration supplied by an imported report. No map bytes in this build.
+const radars={
+  de_mirage:[-3230,1713,5,[
+    "5de1cc16362e538dc5f4561a24661cb1fb1c15c77ec289e32b44c0fc07bfb85b",
+    "af139a92cf929214f7c0ac35e2d8c82bad385d83e71eeaf7b955dac96467a136"]],
+  de_dust2:[-2476,3239,4.4,["5b98bc494753bbe3414e829758fe40f5701e6dd3b6a271be8810c1fe1322542d"]],
+  de_ancient:[-2953,2164,5,["a2f7b0f4af985fdc4985589a55ec0dc424dfd6dea65cb4a1b42a966b891d6aa4"]]
+};
+function project([left,top,scale],x,y){
+  return [(x-left)/scale,(top-y)/scale];
+}
+async function readRadar(file,calibration){
+  check(calibration&&file.size>=24&&file.size<=1024*1024);
+  const bytes=await file.arrayBuffer(),header=new DataView(bytes);
+  check(header.getUint32(0)===0x89504e47&&header.getUint32(16)===1024&&header.getUint32(20)===1024);
+  const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+  check(calibration[3].includes(Array.from(hash,v=>v.toString(16).padStart(2,"0")).join("")));
+  // Decode the very bytes checked above, even if the local file changes.
+  const image=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
+  if(image.width!==1024||image.height!==1024){image.close();throw Error()}
+  return image;
+}
+let radar=null,focus=0,zoom=1,redraw=null;
+window.addEventListener("resize",()=>redraw?.());
 function clear(){
+  radar?.close();radar=null;focus=0;zoom=1;redraw=null;
   ++revision;
   stop();report=null;view.replaceChildren();view.hidden=true;
   $("clock-help").hidden=true;
@@ -229,7 +256,7 @@ function lessons(){
 }
 function show(i,n=1,t=null){
   if(!report)return;
-  stop();view.replaceChildren(node("h1",nav[i].textContent));
+  stop();redraw=null;view.replaceChildren(node("h1",nav[i].textContent));
   nav.forEach((b,k)=>b.setAttribute("aria-current",String(i===k)));
   const {players,rounds}=report,p=players[0];
   if(i===1){
@@ -276,11 +303,50 @@ function replay(n,anchor){
   rounds.forEach(r=>select.add(new Option("Раунд "+r[0],r[0])));
   select.value=n;select.onchange=()=>show(8,Number(select.value));
   slider.type="range";slider.min=start;slider.max=end;slider.step=1;
-  const status=node("span"),legend=node("p","Схема XY · без этажей и геометрии карты. CT — синие, T — оранжевые. №1 — ты. Крестик — погиб.","muted");
+  const status=node("span"),legend=node("p","При увеличении центр — выбранный игрок. CT — синие, T — оранжевые. №1 — ты. Крестик — погиб.","muted");
   // Number slots never reorder. Bring the chosen dot to the front without
   // moving it or changing the owner of the report.
   const controls=node("div",null,"line"),roster=node("div",null,"line");
-  let focus=0;
+  const calibration=radars[report.map];
+  const hint=report.map+"_radar_psd.png";
+  const panel=node("div",null,"line"),mode=node("span",null,"muted");
+  mode.setAttribute("role","status");
+  const file=node("input");file.type="file";file.accept=".png";file.hidden=true;
+  let request=0;
+  const choose=button("Подключить PNG",()=>file.click());
+  const detach=button("Убрать радар",()=>{++request;resetRadar()});
+  function describe(reason=""){
+    choose.disabled=!calibration;
+    detach.hidden=!radar;
+    mode.textContent=radar?"Локальный радар · "+report.map+" · ревизия DEM не сверена":
+      "Схема XY · "+(reason||(calibration?"Подходит "+hint+(report.map==="de_mirage"?" или de_mirage-0440429f.png":""):"Для этой карты нет проверенного радара."));
+  }
+  function resetRadar(reason){
+    radar?.close();radar=null;describe(reason);draw();
+  }
+  file.onchange=async()=>{
+    const selected=file.files[0];file.value="";
+    if(!selected||!file.isConnected)return;
+    const ticket=++request,current=()=>ticket===request&&file.isConnected;
+    pause();
+    mode.textContent="Проверяем PNG…";
+    try{
+      if(!report.frames.every(p=>project(calibration,p[3],p[4]).every(v=>v>=0&&v<=1024))){
+        resetRadar("Координаты отчёта выходят за границы радара.");return;
+      }
+      const image=await readRadar(selected,calibration);
+      if(!current()){image.close();return}
+      radar?.close();radar=image;describe();draw();
+    }catch{
+      if(current())resetRadar("Не подошёл файл. Нужна проверенная версия PNG 1024×1024 для "+report.map+".");
+    }
+  };
+  const magnification=node("output");
+  function magnify(value){zoom=value;magnification.textContent="×"+zoom;draw()}
+  magnification.textContent="×"+zoom;
+  panel.append(choose,file,detach,mode,button("−",()=>magnify(Math.max(1,zoom/2))),magnification,
+    button("+",()=>magnify(Math.min(4,zoom*2))),button("Сброс",()=>magnify(1)));
+  describe();
   roster.append(node("small","Подсветить"));
   const badges=report.players.map((_,i)=>{
     const badge=button("№"+(i+1),()=>{
@@ -302,7 +368,7 @@ function replay(n,anchor){
     draw();if(position>=end)pause();else raf=requestAnimationFrame(step);
   }
   slider.oninput=()=>{pause();position=Number(slider.value);draw()};
-  controls.append(select,play,time,slider);view.append(controls,roster,canvas,status,legend);
+  controls.append(select,play,time,slider);view.append(controls,roster,panel,canvas,status,legend);
   let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
   for(const tick of ticks)for(const [,,,x,y] of index.get(tick).values()){
     left=Math.min(left,x);right=Math.max(right,x);top=Math.max(top,y);bottom=Math.min(bottom,y);
@@ -320,16 +386,24 @@ function replay(n,anchor){
     c.fillStyle="#11151a";c.fillRect(0,0,w,h);
     status.textContent=!frame?"Нет свежего кадра":!frame.has(focus)?"Нет позиции игрока №"+(focus+1):
       tick===position?"Позиции в выбранный момент":"По ближайшему предыдущему кадру";
+    const target=frame?.get(focus);
+    const scale=zoom*(radar?Math.min(w-16,h-16)/1024:
+      Math.min((w-56)/Math.max(1,right-left),(h-56)/Math.max(1,top-bottom)));
+    const point=(x,y)=>radar?project(calibration,x,y):[x,-y];
+    const [cx,cy]=zoom>1&&target?point(target[3],target[4]):
+      radar?[512,512]:[(left+right)/2,-(top+bottom)/2];
+    const ox=w/2-cx*scale,oy=h/2-cy*scale;
+    if(radar)c.drawImage(radar,ox,oy,1024*scale,1024*scale);
     if(!frame)return;
-    const scale=Math.min((w-56)/Math.max(1,right-left),(h-56)/Math.max(1,top-bottom));
     c.textAlign="center";c.textBaseline="middle";c.font="bold 13px system-ui";
     for(const [,,id,x,y,side,alive] of [...frame.values()].sort((a,b)=>(a[2]===focus)-(b[2]===focus)||b[2]-a[2])){
-      const u=w/2+(x-(right+left)/2)*scale,v=h/2-(y-(top+bottom)/2)*scale;
+      const [px,py]=point(x,y);
+      const u=ox+px*scale,v=oy+py*scale;
       c.fillStyle=side===1?"#69adff":side===2?"#ff924f":"#b6bec9";
       c.beginPath();c.arc(u,v,13,0,Math.PI*2);c.fill();
       c.strokeStyle=id===focus?"white":"#11151a";c.lineWidth=id===focus?3:1;c.stroke();
       c.fillStyle="#11151a";c.fillText((alive===0?"×":alive==null?"?":"")+(id+1),u,v);
     }
   }
-  draw();
+  redraw=draw;draw();
 }

@@ -30,7 +30,7 @@ const server=createServer((req,res)=>{
 });
 function synthetic(){
   const body=Buffer.from(JSON.stringify({
-    map:'de_'+marker,rate:64,rounds:[[1,0,64,500,true,'CT'],[2,520,null,700,false,'T']],
+    map:'de_mirage',rate:64,rounds:[[1,0,64,500,true,'CT'],[2,520,null,700,false,'T']],
     lessons:[["flash",1,128,192,null,null,null]],methods:[200,198,0,2,2],players:[[2,1,0,0,100,100,1,0,1,0],[1,0,1,0,0,0,0,0,0,0]],
     frames:[63,128,192,256].flatMap(t=>[[1,t,0,t,0,1,1],[1,t,1,t,0,2,0]]),
     cards:[['kill',1,192,20,256,[marker],'','',[],false],['kill',1,55,20,90,['Buy'],'','',[],false]]
@@ -96,6 +96,11 @@ async function check(browser,origin,width){
   for(let i=1;i<=8;i++)await page.locator('nav button').nth(i).click();
   const slider=page.locator('input[type=range]');
   assert.equal(await slider.inputValue(),'64');
+  const pick=page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'Подключить PNG'}).click();
+  await (await pick).setFiles({name:marker+'.png',mimeType:'image/png',buffer:Buffer.from(marker)});
+  await page.getByText(/Не подошёл файл/).waitFor();
+  assert.equal(await slider.inputValue(),'64');
   await page.selectOption('#view select','2');
   assert.equal(await slider.inputValue(),'520');
   assert.equal(await slider.getAttribute('aria-valuetext'),'Время неизвестно');
@@ -108,8 +113,10 @@ async function check(browser,origin,width){
     if(pos===64)assert((await page.innerText('#view')).includes('Нет свежего кадра'));
     else{
       const image=()=>page.locator('canvas').evaluate(c=>c.toDataURL());
+      // Focus survives episode jumps. Exercise both directions on the shared point.
+      assert.equal(await page.getByRole('button',{name:i===0?'№1':'№2',exact:true}).getAttribute('aria-pressed'),'true');
       const first=await image();
-      await page.getByRole('button',{name:'№2',exact:true}).click();
+      await page.getByRole('button',{name:i===0?'№2':'№1',exact:true}).click();
       assert((await image())!==first);
       assert.equal(await slider.inputValue(),String(pos));
       await slider.press('Home');

@@ -1814,3 +1814,37 @@ test('selected-player comparison isolates trade credit and suppresses inconsiste
   assert.deepEqual(compare(report).values,[null,null,null,1,1]);
   assert.equal(compare({...report,kill_events:[]}),null);
 });
+
+test('private radar uses desktop coordinates and verifies file bytes before decode',async()=>{
+  const src=readFileSync(new URL('local-report/report.js',web),'utf8');
+  let decoded=0,closed=0;
+  const createImageBitmap=async blob=>{
+    decoded++;
+    assert.equal(blob.type,'image/png');
+    return {width:1024,height:decoded===1?1024:512,close(){closed++}};
+  };
+  const {project,readRadar,radars}=new Function('createImageBitmap','check',
+    src.slice(src.indexOf('const radars='),src.indexOf('let radar=null'))+
+    'return {project,readRadar,radars}')(createImageBitmap,assert.ok);
+  for(const [key,x,y,s] of [['de_mirage',-3230,1713,5],['de_ancient',-2953,2164,5],['de_dust2',-2476,3239,4.4]]){
+    assert.deepEqual(project(radars[key],x,y),[0,0]);
+    const [u,v]=project(radars[key],x+100*s,y-50*s);
+    assert(Math.abs(u-100)<1e-10&&Math.abs(v-50)<1e-10);
+  }
+  // Synthetic header and decoder only. Never ship the source textures.
+  const bytes=Buffer.alloc(32);
+  bytes.writeUInt32BE(0x89504e47);bytes.writeUInt32BE(1024,16);bytes.writeUInt32BE(1024,20);
+  const input=()=>new File([bytes],'de_mirage-0440429f.png');
+  const pin=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+  const fixture=[0,0,1,[pin]];
+  await assert.rejects(readRadar(input(),radars.de_mirage));
+  await assert.rejects(readRadar(input(),undefined));
+  await assert.rejects(readRadar({size:1024*1024+1},fixture));
+  bytes[31]=1;await assert.rejects(readRadar(input(),fixture));bytes[31]=0;
+  bytes.writeUInt32BE(2048,20);await assert.rejects(readRadar(input(),fixture));bytes.writeUInt32BE(1024,20);
+  assert.equal(decoded,0);
+  const bitmap=await readRadar(input(),fixture);
+  assert.equal(bitmap.height,1024);
+  await assert.rejects(readRadar(input(),fixture));
+  assert.equal(closed,1);
+});

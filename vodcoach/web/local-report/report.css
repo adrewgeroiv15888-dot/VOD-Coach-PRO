@@ -52,3 +52,5 @@ button[aria-pressed=true]{color:var(--orange);border-color:var(--orange)}
 .lesson p{color:#c4ced9}
 .lesson aside{margin:14px 0;padding:12px;background:#302219;border-left:3px solid var(--orange)}
 .lesson .line{flex-wrap:wrap}
+
+input[type=file][hidden]{display:none}
