@@ -36,6 +36,7 @@ async function viewer(t){
     window.coachSamples=rows=>{snapshotsByRound=Map.groupBy(rows,p=>p.round)};
     window.state=()=>({analysis,selected,faceitNames});
     window.localFocus=()=>page("3d","episode",new URLSearchParams({focus:"1",round:1,tick:100,speed:1}));
+    window.pinPractice=(a,r)=>reportRevisions.set(a,r);
     window.bindLocal=(report,id)=>{
       reportContexts.set(report,id);
       installReport(report,report.match_id,report.steamid);
@@ -704,27 +705,72 @@ test('Coach round switch isolates the timeline and rejects unknown actions',asyn
   assert.equal(card.querySelectorAll('button').length,2);
 });
 
-test('weekly checks require evidence and remain separate from completed drills',async t=>{
+function practiceReport(id){
+  const a=report(id);
+  a.role_used='rifler';
+  a.personal_stats.opening={wins:1,attempts:2};
+  a.rounds.push({...a.rounds[0],round:2,start_tick:901,end_tick:1300});
+  Object.assign(a.kills[0],{attacker_side:'CT',victim_side:'T'});
+  a.kills.push({round:2,tick:950,attacker:'9',victim:'1',attacker_side:'T',victim_side:'CT'});
+  a.local_coach={partial:false,duel_indices:[0,1],uncertain_rounds:[]};
+  return a;
+}
+
+test('weekly marks follow an exact saved report and require a click',async t=>{
   const {w,$,nav,click}=await coach(t);
-  const a=w.state().analysis;
-  a.personal_stats.opening={wins:2,attempts:1};
-  nav('training');
-  assert.equal($('[data-plan]'),null);
+  const show=(id,revision)=>{
+    const a=practiceReport(id);
+    w.bindLocal(a,revision);
+    w.pinPractice(a,revision.repeat(64));
+    nav('training');
+    return a;
+  };
+  const checked=()=>!!$('[data-plan]')?.checked;
+  const a=show('A','a');
+  assert.equal(checked(),false);
   assert.match($('#ti-training').textContent,/недоступна/);
-  a.personal_stats.utility={available:true,throws:3};
-  nav('training');
-  assert.doesNotMatch($('#trainingPlan').textContent,/0 раундах/);
-  assert.equal($('#trainingPlan button'),null);
+  assert.equal($('#trainingPlan button').dataset.trainingTick,'950');
   click('[data-plan]');
   assert.equal($('#trainingFocus .ti-ring').textContent,'14%');
   assert.equal($('[data-complete-drill]'),null);
   nav('goals');nav('training');
-  assert.ok($('[data-plan]').checked);
-  a.personal_stats={};nav('training');
-  assert.equal($('[data-plan]'),null);
-  assert.match($('#trainingFocus').textContent,/Эта неделя · 1/);
+  assert.ok(checked());
+  show('B','b');assert.equal(checked(),false);
+  show('A','c');assert.equal(checked(),false);
+  const back=show('A','a');assert.ok(checked());
+  click('[data-plan]');nav('training');assert.equal(checked(),false);
+  back.personal_stats.opening.wins=3;
+  back.personal_stats.utility={available:true,throws:3};
+  nav('training');assert.equal($('[data-plan]'),null);
+  assert.equal($('#trainingPlan button'),null);
+  back.personal_stats=a.personal_stats;
+  back.local_coach.uncertain_rounds=[1];
+  nav('training');assert.equal($('[data-plan]'),null);
+  back.local_coach.uncertain_rounds=[];
+  back.kills[1].victim='2';
+  nav('training');assert.equal($('[data-plan]'),null);
 });
 
+test('opening goal pools later same-side opportunities, never unknown results or other revisions',()=>{
+  const sample=new Function(tactical.slice(tactical.indexOf('  function openingSample('),tactical.indexOf('  function sessionTasks('))+'return openingSample;')();
+  const report=practiceReport('A'),revision='a'.repeat(64);
+  const row=(match_id,seen,wins,total)=>({match_id,steamid:'1',revision:match_id.toLowerCase().repeat(64),
+    seen,openings:wins+5,attempts:total+5,map_name:report.map_name,role_used:'rifler',first:{CT:[wins,total],T:[5,5]},opportunities:{CT:{opening_loss:total}}});
+  const data={steamid:'1',groups:[{map:report.map_name,role:'rifler'}],matches:{
+    A:row('A',2,1,2),B:row('B',3,0,1),C:row('C',4,3,3),D:row('D',1,0,2),
+    E:row('E',5,null,3),F:row('F',6,0,0)}};
+  const read=()=>sample(data,report,revision,'CT',1,2);
+  assert.deepEqual(read(),{matches:2,wins:3,total:4});
+  data.matches.B.attempts=null;
+  assert.deepEqual(read(),{matches:1,wins:3,total:3});
+  data.matches.B.attempts=6;
+  data.matches.B.steamid='2';data.matches.C.role_used='awper';
+  assert.deepEqual(read(),{matches:0,wins:0,total:0});
+  data.matches.C.role_used='rifler';data.matches.C.map_name='de_mirage';
+  assert.equal(read().matches,0);
+  data.matches.A.revision='b'.repeat(64);
+  assert.equal(read(),null);
+});
 test('owner catalogue combines map, type and evidence search and survives unavailable catalogue',async t=>{
   const {w,$,nav}=await coach(t);
   nav('knowledge');await flush();

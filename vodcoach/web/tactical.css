@@ -1908,3 +1908,17 @@
 #ti #compareResult .aq-pair i {grid-column:1;grid-row:2}
 #ti #compareResult .aq-pair i+i {grid-column:3}
 #ti #compareResult .aq-pair b {white-space:normal;overflow-wrap:anywhere}
+
+#ti :is(#trainingPlan,#goalContent) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+#ti :is(.aq-session,.aq-opening) {padding:18px;border-radius:14px;background:#11151a;border:1px solid #303944;overflow-wrap:anywhere}
+#ti .aq-session>b {font-size:19px;margin:10px 0}
+#ti .aq-session p {color:#c3ced9}
+#ti .aq-session .aq-action {border-left:3px solid #ff782e;padding-left:12px;color:#fff}
+#ti :is(.aq-session,.aq-opening) small,#ti .aq-opening strong {color:#ff934f;font-weight:700}
+#ti .aq-opening {margin-bottom:16px;background:linear-gradient(110deg,#ff782e11,transparent 62%),#11151a}
+#ti .aq-opening>div {display:flex;gap:12px;flex-wrap:wrap}
+#ti .aq-opening span {padding:12px 16px;border-radius:10px;background:#171c23;color:#b9c5d3}
+#ti .aq-opening b {margin-left:10px;color:#fff;font-size:21px}
+#ti #trainingFocus {margin-top:16px}
+#ti :is(#trainingPlan,#goalContent) .aq-session p {margin:8px 0;font-size:14px}
+#ti :is(#trainingPlan,#goalContent) .aq-session .ti-row {margin-top:12px}

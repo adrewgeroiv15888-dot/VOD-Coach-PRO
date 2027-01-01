@@ -3267,6 +3267,84 @@
     }
     q("#ti-found").textContent=rows.length?(count?"Показано · "+count+" из "+rows.length:"Нет совпадений"):"";
   }
+  // Only compare first imports in this player's exact map, role and side.
+  function openingSample(data,report,revision,side,wins,total){
+    if(!revision||data?.steamid!==report.steamid||!data.groups?.some(g=>
+       g.map===report.map_name&&g.role===report.role_used))return null;
+    const valid=r=>{
+      const pair=r?.first?.[side],other=r?.first?.[side==="CT"?"T":"CT"];
+      const counts=v=>Array.isArray(v)&&v.length===2&&v.every(Number.isSafeInteger)&&v[0]>=0&&v[0]<=v[1];
+      return r?.steamid===data.steamid&&r.map_name===report.map_name&&r.role_used===report.role_used&&
+        Number.isSafeInteger(r.seen)&&r.seen>0&&/^[a-f0-9]{64}$/.test(r.revision)&&
+        counts(pair)&&counts(other)&&pair[1]>0&&r.opportunities?.[side]?.opening_loss===pair[1]&&
+        pair[0]+other[0]===r.openings&&pair[1]+other[1]===r.attempts;
+    };
+    const base=data.matches?.[report.match_id];
+    if(!valid(base)||base.match_id!==report.match_id||base.revision!==revision||
+       base.first[side][0]!==wins||base.first[side][1]!==total)return null;
+    const result={wins:0,total:0,matches:0};
+    for(const [id,r] of Object.entries(data.matches)){
+      if(!valid(r)||r.match_id!==id||r.seen<=base.seen||r.revision===revision)continue;
+      result.wins+=r.first[side][0];
+      result.total+=r.first[side][1];
+      result.matches++;
+    }
+    return result;
+  }
+
+  function sessionTasks(){
+    const a=analysis,plan=a.local_coach,tasks=[];
+    if(a.analysis_version!==REPORT_VERSION||a.steamid!==selected||plan?.partial!==false||
+       !Array.isArray(a.rounds)||!Array.isArray(a.kills)||!Array.isArray(plan.duel_indices)||
+       !Array.isArray(plan.uncertain_rounds)||a.timeline?.unavailable||a.timeline?.status==="partial")return tasks;
+    const pick=coachPicks(coachMoments())[0];
+    if(pick){
+      const lesson=coachLesson(pick);
+      tasks.push({title:lesson.title,fact:lesson.fact,action:lesson.action,drill:lesson.drill,
+        round:pick.event.round,tick:lesson.links[0][1],side:pick.side});
+    }
+    const o=a.personal_stats?.opening;
+    if(!o||plan.uncertain_rounds.length)return tasks;
+    const {openings}=duelEvents(a.rounds);
+    const own=openings.filter(k=>k.attacker===selected||k.victim===selected);
+    if(!own.length||own.length!==o.attempts||count(own,k=>k.attacker===selected)!==o.wins||
+       own.some(k=>openings.filter(x=>x.round===k.round).length!==1||
+         a.rounds.find(r=>r.round===k.round)?.player_side!==(k.attacker===selected?k.attacker_side:k.victim_side)))return tasks;
+    const sides=["CT","T"].map(side=>{
+      const rows=own.filter(k=>(k.attacker===selected?k.attacker_side:k.victim_side)===side);
+      return {side,rows,total:rows.length,wins:count(rows,k=>k.attacker===selected)};
+    }).filter(x=>x.total>=2).sort((x,y)=>(y.total-y.wins)-(x.total-x.wins)||y.total-x.total);
+    if(!sides.length)return tasks;
+    const {side,rows,total,wins}=sides[0],event=rows.find(k=>k.victim===selected)||rows[0];
+    tasks.push({title:"Первые дуэли за "+side,side,total,wins,round:event.round,tick:event.tick,
+      fact:"Ты выиграл "+wins+" из "+total+" первых дуэлей за "+side+". В этом раунде "+(wins===total?"первый фраг твой.":"ты погиб первым."),
+      action:"С напарником повтори этот первый контакт на той же карте за "+side+". Сыграйте пять дуэлей с тех же позиций. Затем поменяйтесь сторонами и повторите серию.",
+      drill:"Запиши, сколько раз за "+side+" ты сделал первый фраг. В матчах учитываем только дуэли, в которых ты участвовал."});
+    return tasks;
+  }
+
+  function openingGoal(){
+    const host=q("#openingGoal");
+    host.replaceChildren();
+    if(!analysis||analysis.steamid!==selected)return;
+    const task=sessionTasks().find(t=>t.total);
+    if(!task)return;
+    const {side,total,wins}=task;
+    const next=openingSample(series,analysis,reportRevisions.get(analysis),side,wins,total);
+    const target=wins===total?"Сохрани долю побед":"Повысь долю побед";
+    const status=!next?"Нет сверенной базы в истории для этой версии отчёта.":
+      next.matches<2||next.total<total?"Выборка ещё не собрана.":
+      next.wins*total>wins*next.total?"Доля побед выросла.":
+      next.wins*total===wins*next.total?"Доля побед осталась прежней.":"Доля побед снизилась.";
+    host.innerHTML=`<article class="aq-opening"><small>${esc(analysis.map_name)} · ${esc(roleNames[analysis.role_used]||"роль не определена")} · ${side}</small>
+      <h2>${task.title}</h2>
+      <div><span>Выиграно в матче <b>${wins} / ${total}</b></span>
+      <span>В следующих матчах <b>${next?.matches?next.wins+" / "+next.total:"—"}</b></span></div>
+      <p>${target} за ${side} на той же карте и роли. Для сравнения нужно минимум два следующих матча и не меньше ${total} первых дуэлей суммарно.</p>
+      <strong>${status}</strong>
+      ${note("В текущей выборке учитываем порядок первого импорта, а не дату игры. Матчи без дуэлей за эту сторону пропускаем."+(next?" Учтено матчей · "+next.matches:""))}
+      ${go("training","К упражнению")}</article>`;
+  }
   function plan() {
     if (seriesError) return note(seriesError) + "<button data-reload-series>Повторить</button>";
     if (!series || series.steamid !== selected) return note("Читаю историю занятий…");
@@ -3276,7 +3354,7 @@
       const why = p.baseline.affected+" из "+p.baseline.matches+" сопоставимых матчей с событием. Отправная точка · "+rate(p.baseline);
       const links = p.proofs.map(e=>{
         const r = series.matches[e.match_id];
-        return row("<b>Анализ "+new Date(r.analyzed_at*1000).toLocaleString("ru")+" · R"+e.round+" · кадр "+e.tick+"</b>",proofButtons(r,e),"<output></output>");
+        return row("<b>Анализ "+new Date(r.analyzed_at*1000).toLocaleString("ru")+" · R"+e.round+"</b>",proofButtons(r,e),"<output></output>");
       }).join("");
       return box((i+1)+". "+p.goal+" · "+p.side+" · "+p.minutes+" мин",
         note(why)+links+"<p>"+esc(p.exercise)+"</p>"+note("Критерий · снизить долю «"+p.metric+"».")+
@@ -3315,8 +3393,18 @@
       button.parentElement.querySelector("output").textContent=e.message;
     }
   }
+  const sessionWeeks=new WeakMap();
+  function weekScope(){
+    if(!analysis||analysis.steamid!==selected)return null;
+    const revision=reportRevisions.get(analysis);
+    if(!sessionWeeks.has(analysis))sessionWeeks.set(analysis,new Map());
+    return {key:"aq-week-v2-"+JSON.stringify([revision,analysis.role_used]),
+      memory:revision?null:sessionWeeks.get(analysis)};
+  }
   function weeklyPlan() {
-    const key = "vod-week-" + selected;
+    const scope=weekScope();
+    if(!scope)return "";
+    const {key,memory}=scope;
     const tasks = all("#trainingPlan .priority-item")
       .map((x) => x.querySelector("b")?.textContent)
       .filter(Boolean);
@@ -3327,7 +3415,7 @@
     const id = key + "-" + monday.toDateString();
     function completed(storageKey) {
       try {
-        const entries = JSON.parse(localStorage.getItem(storageKey) || "[]");
+        const entries = memory?memory.get(storageKey):JSON.parse(localStorage.getItem(storageKey) || "[]");
         if (Array.isArray(entries))
           return [...new Set(entries.filter((x) => typeof x === "string" && /^[0-6]-.+/.test(x) && x.slice(2)!=="Сначала собрать базовую выборку"))];
       } catch {}
@@ -3352,7 +3440,7 @@
         (list.length?row(
           ring(list.filter((_, i) => done.includes(i + "-" + tasks[i % tasks.length])).length, 7),
           `<div class="ti-week">${list.join("")}</div>`,
-        ):note("Для недельного плана нужны упражнения из отчёта.")) + note("Самооценка по открытому отчёту. Отметки остаются на устройстве и не засчитываются в журнал по серии матчей."),
+        ):note("Для недельного плана нужны упражнения из отчёта.")) + note("Отметь дни, когда выполнил задание. Доля отмеченных дней не измеряет навык. "+(memory?"Отметки только до закрытия отчёта.":"Отметки хранятся на устройстве для этой версии отчёта.")),
       ),
       box(
         "Самооценка · отметки за 6 недель",
@@ -3363,7 +3451,7 @@
             )
           : "") +
           (weeks.length?bars(weeks, "blue"):note("Нет отметок за этот период.")) +
-          note("Последние шесть недель с учётом всех планов игрока. Показаны недели с отметками.") +
+          note("Последние шесть недель для этой версии отчёта. Показаны недели с отметками.") +
           (done.length
             ? `<details><summary>Эта неделя · ${done.length}</summary><ul>${done.map((v) => "<li>" + esc(v.slice(2)) + "</li>").join("")}</ul></details>`
             : "") +
@@ -3416,6 +3504,7 @@
       .map(key => `<button data-go="${key}" aria-pressed="${name===key}">${esc(labels[key])}</button>`).join("") : "";
     for (const b of all("#nav button"))
       b.setAttribute("aria-current", b.dataset.page === name ? "page" : "false");
+    if(name==="goals")openingGoal();
     if (name === "training" || name === "goals") {
       const intro = q("#page-" + name + " .intro");
       if (!intro.querySelector("[data-go]"))
@@ -3625,12 +3714,15 @@
     if (["ti-query","ti-library-kind","ti-library-map"].includes(e.target.id)) filterCatalog();
     if (e.target.dataset.plan) {
       try {
-        const values = JSON.parse(localStorage.getItem(e.target.dataset.plan) || "[]");
+        const scope=weekScope(),key=e.target.dataset.plan;
+        if(!scope||!q("#trainingFocus").contains(e.target)||!key.startsWith(scope.key+"-"))return;
+        const values = scope.memory?(scope.memory.get(key)||[]):JSON.parse(localStorage.getItem(key) || "[]");
         if (!Array.isArray(values)) throw new Error("Invalid weekly plan");
         const done = new Set(values);
         if (e.target.checked) done.add(e.target.value);
         else done.delete(e.target.value);
-        localStorage.setItem(e.target.dataset.plan, JSON.stringify([...done]));
+        if(scope.memory)scope.memory.set(key,[...done]);
+        else localStorage.setItem(key, JSON.stringify([...done]));
         q("#trainingFocus").innerHTML=weeklyPlan();
       } catch {
         e.target.checked = !e.target.checked;
@@ -3638,7 +3730,7 @@
       }
     }
   });
-  window.tactical = { roundTimeLabel, coachEvent, coachCard, coachReview, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
+  window.tactical = { sessionTasks, roundTimeLabel, coachEvent, coachCard, coachReview, coachMoments, coachPicks, coachLesson, weeklyPlan, awpMovement, loadout, radarInventory, roundRoles, weaponRoles, route, refresh, history, library, versus, preview, catalog };
   if (captainAllowed && location.pathname === "/knowledge") page("knowledge");
   else route("review");
 })();
