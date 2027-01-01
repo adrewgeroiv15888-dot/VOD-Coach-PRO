@@ -7,6 +7,7 @@ import errno
 import gzip
 import hashlib
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
@@ -30,6 +31,12 @@ def require_disk(folder: Path, incoming: int = 0) -> None:
             errno.ENOSPC,
             "Недостаточно места для обработки. Освободите место на диске и повторите.",
         )
+
+
+def source_stamp(path):
+    """Veto path replacement during a job. Never use metadata as positive proof."""
+    st = os.stat(path)
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
 def check_input(source: Path, limit: int | None = None) -> int:
@@ -74,16 +81,18 @@ def _snapshot_digest(digest, start, end):
     return digest.digest()
 
 
-def read_job_json(path: Path, *, snapshots: SnapshotSpan | None = None) -> dict:
+def read_job_json(path: Path, *, snapshots: SnapshotSpan | None = None, digest=None) -> dict:
     """Read one complete document produced by write_job_json, after the size gate."""
     check_json(path)
-    if snapshots is None and from_json is None:
+    if snapshots is None and from_json is None and digest is None:
         with path.open("r", encoding="utf-8") as stream:
             return json.load(stream)
     raw = path.read_bytes()
     if len(raw) > MAX_JOB_JSON:
         raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
     if snapshots is None:
+        if digest is not None:
+            digest.update(raw)
         return _decode_job_json(raw)
 
     # The array was validated in the worker before encoding. Verify the *whole*
@@ -130,12 +139,13 @@ def _job_chunks(data, encoder, mark_snapshots=None):
     yield "}"
 
 
-def write_job_json(path: Path, data: dict, *, track_snapshots: bool = False) -> SnapshotSpan | None:
+def write_job_json(path: Path, data: dict, *, track_snapshots: bool = False, digest=None) -> SnapshotSpan | None:
     # Batch small encoder tokens. Check actual UTF-8 bytes before each write.
     total = 0
     buf = bytearray()
     bounds = []
-    digest = hashlib.sha256() if track_snapshots else None
+    if track_snapshots and digest is None:
+        digest = hashlib.sha256()
 
     def mark():
         bounds.append(total)

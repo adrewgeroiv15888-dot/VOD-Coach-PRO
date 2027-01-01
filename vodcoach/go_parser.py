@@ -14,6 +14,7 @@ import time
 from bisect import bisect_left, bisect_right
 from pathlib import Path
 
+from . import demo_files
 from .demo_files import DemoSizeLimitError, check_json, prepare_demo_file, require_disk
 from .models import Econ, Kill, Match, Round
 
@@ -109,11 +110,13 @@ def _side(team):
     return "T" if value == 2 else "CT" if value == 3 else None
 
 
-def _sha1(path: Path) -> str:
+def _sha1(path: Path, source_hash=None) -> str:
     h = hashlib.sha1()
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             h.update(chunk)
+            if source_hash is not None:
+                source_hash.update(chunk)
     return h.hexdigest()[:16]
 
 
@@ -767,6 +770,30 @@ def _consume_frames(frames: list):
         yield frames.pop()
 
 
+def _parser_result(completed, demo, output):
+    # Older binaries have no receipt. They can still produce ordinary reports.
+    receipt = json.loads(completed.stdout or "{}")
+    if not isinstance(receipt, dict) or not {"format", "dem_sha256", "json_sha256"} & receipt.keys():
+        with output.open("r", encoding="utf-8") as stream:
+            return json.load(stream), _sha1(demo), None
+
+    source_hash = hashlib.sha256()
+    mid = _sha1(demo, source_hash)
+    with output.open("rb") as stream:
+        size = os.fstat(stream.fileno()).st_size
+        if size > demo_files.MAX_JOB_JSON:
+            raise DemoSizeLimitError("Временный результат превышает лимит 2 GiB.")
+        raw = stream.read(size + 1)
+    if (len(raw) != size or receipt.get("success") is not True or receipt.get("path") != str(output)
+            or receipt.get("format") != "analysis-json-1"
+            or receipt.get("dem_sha256") != source_hash.hexdigest()
+            or receipt.get("json_sha256") != hashlib.sha256(raw).hexdigest()):
+        raise GoParserError("Изменились данные демки или результат парсера.")
+    text = raw.decode("utf-8")
+    del raw
+    return json.loads(text), mid, source_hash.hexdigest()
+
+
 def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -> Match:
     source = Path(path).expanduser().resolve()
     if not source.is_file():
@@ -801,13 +828,15 @@ def load_demo_go(path: str | Path, workdir: Path | None = None, progress=None) -
             raise GoParserError("Go-парсер не создал JSON с результатами.")
         check_json(output)
         say("Нормализация игровых событий")
-        with output.open("r", encoding="utf-8") as stream:
-            parsed_replay = json.load(stream)
+        parsed_replay, mid, origin = _parser_result(completed, demo, output)
         # Only the decoder's private list is disposable. Callers of
         # _to_match with their own frame lists keep their original rows.
         if isinstance(parsed_replay.get("PlayerFrames"), list):
             parsed_replay["PlayerFrames"] = _consume_frames(parsed_replay["PlayerFrames"])
-        match = _to_match(parsed_replay, source, _sha1(demo))
+        match = _to_match(parsed_replay, source, mid)
+        if origin:
+            # Deliberately outside the dataclass, public perf and Match JSON.
+            match._analysis_source = origin
         match.perf.update({
             "decompress_s": round(decompress_seconds, 4),
             "go_parse_s": round(time.perf_counter() - parse_started, 4),

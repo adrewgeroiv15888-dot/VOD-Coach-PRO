@@ -51,7 +51,7 @@ def verify_origin(record, match_id, size, digest, expected_source=None):
                 and (expected_source is None or source == expected_source)
                 and (revision == "" or re.fullmatch("[a-f0-9]{64}", revision))
                 and record == origin_record(match_id, revision, source, size, digest)):
-            return revision
+            return revision, source
     except (AttributeError, TypeError, ValueError, RecursionError):
         pass
     raise ValueError("Не подтверждена целостность 3D Replay.")

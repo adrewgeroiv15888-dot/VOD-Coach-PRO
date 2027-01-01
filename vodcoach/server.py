@@ -556,7 +556,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             replay_cache.checked_stream(path, size, blocks), media_type="application/octet-stream",
             headers={"Cache-Control": "no-store", "Content-Length": str(size),
                      "X-VOD-Replay-Cache": cache, "X-VOD-Replay-Version": "v14",
-                     "X-VOD-Replay-Origin": "report-set" if linked else "source-only",
+                     "X-VOD-Replay-Origin": linked,
                      "X-VOD-Replay-Stale": "false", "X-VOD-Match-ID": match_id},
         )
 
@@ -570,10 +570,10 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                 raise HTTPException(413, "Сохранённый 3D Replay превышает 256 МиБ.")
             try:
                 digest, blocks = replay_cache.inspect_pb(bound, length)
-                revision = replay_cache.verify_origin(
+                revision, source = replay_cache.verify_origin(
                     store.replay_origin(match_id), match_id, length, digest, expected_source,
                 )
-                linked = revision and revision == store.replay_revision(match_id)
+                linked = store.replay_link(match_id, revision, source)
             except (ValueError, OSError, sqlite3.Error) as exc:
                 raise HTTPException(409, "Не подтверждена целостность 3D Replay.") from exc
             return bound_response(bound, match_id, length, blocks, linked, "HIT")
@@ -739,11 +739,12 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
 
             try:
                 store.publish_replay(match_id, revision, record, publish)
+                linked = store.replay_link(match_id, revision, source_digest.hexdigest())
             except FileExistsError as exc:
                 raise HTTPException(409, "Файл 3D Replay уже создан. Откройте матч повторно.") from exc
             except (sqlite3.Error, ValueError) as exc:
                 raise HTTPException(409, "Не удалось сохранить привязку 3D Replay к отчёту.") from exc
-            return bound_response(bound, match_id, size, blocks, revision, "MISS")
+            return bound_response(bound, match_id, size, blocks, linked, "MISS")
         except (asset_limits.ProcessDeadline, subprocess.TimeoutExpired) as e:
             raise HTTPException(504, "Разбор демки для 3D превысил лимит времени") from e
         except asset_limits.AssetLimit as e:

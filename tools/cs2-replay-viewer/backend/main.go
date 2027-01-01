@@ -17,13 +17,14 @@ type ParseRequest struct {
 }
 
 type ParseResponse struct {
-	Source  string `json:"dem_sha256,omitempty"`
-	Output  string `json:"pb_sha256,omitempty"`
-	Format  string `json:"format,omitempty"`
-	Success bool   `json:"success"`
-	Data    string `json:"data,omitempty"`
-	Path    string `json:"path,omitempty"`
-	Error   string `json:"error,omitempty"`
+	JSONDigest string `json:"json_sha256,omitempty"`
+	Source     string `json:"dem_sha256,omitempty"`
+	Output     string `json:"pb_sha256,omitempty"`
+	Format     string `json:"format,omitempty"`
+	Success    bool   `json:"success"`
+	Data       string `json:"data,omitempty"`
+	Path       string `json:"path,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // Keep the raw replay artifact within the Python job reader's limit.
@@ -89,7 +90,7 @@ func main() {
 	var replay *parser.ReplayData
 	var err error
 	var source string
-	if outputPath != "" {
+	if outputPath != "" || jsonOutputPath != "" {
 		replay, source, err = parser.ParseReplayFile(path)
 	} else {
 		replay, err = parser.ParseFile(path)
@@ -107,7 +108,8 @@ func main() {
 			outputError(fmt.Sprintf("Failed to open replay JSON output: %v", err))
 			return
 		}
-		encodeErr := json.NewEncoder(&replayWriter{file, 2 << 30}).Encode(replay)
+		encoded := sha256.New()
+		encodeErr := json.NewEncoder(&replayWriter{io.MultiWriter(file, encoded), 2 << 30}).Encode(replay)
 		closeErr := file.Close()
 		if encodeErr != nil {
 			os.Remove(jsonOutputPath)
@@ -119,7 +121,10 @@ func main() {
 			outputError(fmt.Sprintf("Failed to close replay JSON: %v", closeErr))
 			return
 		}
-		json.NewEncoder(os.Stdout).Encode(ParseResponse{Success: true, Path: jsonOutputPath})
+		json.NewEncoder(os.Stdout).Encode(ParseResponse{
+			Success: true, Path: jsonOutputPath, Format: "analysis-json-1",
+			Source: source, JSONDigest: fmt.Sprintf("%x", encoded.Sum(nil)),
+		})
 		return
 	}
 

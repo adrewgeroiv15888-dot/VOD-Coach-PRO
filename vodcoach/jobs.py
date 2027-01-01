@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import atexit
 import errno
+import hashlib
 import importlib
 import inspect
 import logging
@@ -31,6 +32,7 @@ from .demo_files import (
     check_json,
     read_job_json,
     require_disk,
+    source_stamp,
     write_job_json,
 )
 from .engine import ANALYSIS_VERSION, analyze
@@ -77,26 +79,30 @@ def _call_loader(loader, path, workdir, progress):
     return loader(path, **kw)
 
 
-def run_job_payload(kind: str, spec: dict, loader, cache_dir, workdir, progress):
+def run_job_payload(kind: str, spec: dict, loader, cache_dir, workdir, progress, *, origin=None):
     """Shared by the worker process and thread mode. progress(stage_text, stage_index)."""
     t0 = time.perf_counter()
     perf: dict = {}
     progress("Проверка кэша разобранных демок", 1)
     match, hit = None, False
     if cache_dir is not None:
-        match = match_cache.load(cache_dir, spec["path"])
+        match = match_cache.load(cache_dir, spec["path"], origin=origin)
         hit = match is not None
     if match is None:
         progress("Парсинг демки", 2)
         match = _call_loader(loader, spec["path"], workdir, lambda s: progress(s, 2))
+        if origin is not None:
+            origin["source"] = getattr(match, "_analysis_source", None)
         if cache_dir is not None:
             try:
                 progress("Сохранение кэша разбора", 2)
-                match_cache.save(cache_dir, spec["path"], match, workdir=workdir)
+                match_cache.save(cache_dir, spec["path"], match, workdir=workdir, origin=origin)
             except DemoSizeLimitError:
                 raise
             except (ValueError, TypeError) as e:  # optional cache encoding
                 log.warning("Не удалось сохранить кэш: %s", e)
+    if origin is not None:
+        origin["mid"] = match.match_id
     if hit:   # the stored timings belong to the ORIGINAL parse, not to this run: keep them separate
         perf["parse_perf_from_cache"] = match.perf or {}
         perf["rows"], perf["file_mb"] = (match.perf or {}).get("rows"), (match.perf or {}).get("file_mb")
@@ -136,18 +142,23 @@ def worker_main(q, kind, spec, loader_spec, workdir, cache_dir):
         if parent is not None:
             threading.Thread(target=_stop_if_orphaned, args=(parent,), daemon=True).start()
         loader = resolve(loader_spec)
+        # Private process message only. Never place provenance in result/perf.
+        origin = {"stamp": source_stamp(spec["path"])} if loader_spec == "vodcoach.parser:load_demo" else None
         result, perf = run_job_payload(kind, spec, loader, Path(cache_dir) if cache_dir else None, Path(workdir),
-                                       lambda name, idx: q.put(("stage", name, idx)))
+                                       lambda name, idx: q.put(("stage", name, idx)), origin=origin)
         if kind == "analyze":
             # On a cache hit these are already JSON-native values. Validate
             # the current job's frames before forwarding their encoding.
             frames = result.get("map_snapshots")
             track = bool(perf["cache_hit"] and frames and _valid_field("map_snapshots", frames))
             result_path = Path(workdir) / "analysis-result.json"
-            span = write_job_json(result_path, result, track_snapshots=track)
-            q.put(("done_file", span, perf))
+            digest = hashlib.sha256() if origin is not None else None
+            span = write_job_json(result_path, result, track_snapshots=track, digest=digest)
+            if origin is not None and span is None:
+                origin["ipc"] = digest.digest()
+            q.put(("done_file", span, perf, origin))
         else:
-            q.put(("done", result, perf))
+            q.put(("done", result, perf, origin))
     except BaseException as e:  # noqa: BLE001 - everything must be reported to the parent
         q.put(("error", describe_error(e), traceback.format_exc()))
 
@@ -317,10 +328,17 @@ class JobManager:
                     proc.join(timeout=5)  # release the worker's result object before parent deserialization
                     path = workdir / "analysis-result.json"
                     span = terminal[1]
-                    result = read_job_json(path, snapshots=span) if span else read_job_json(path)
+                    origin = terminal[3]
+                    if origin is not None and span is None:
+                        digest = hashlib.sha256()
+                        result = read_job_json(path, digest=digest)
+                        if digest.digest() != origin["ipc"]:
+                            raise ValueError("Повреждён временный результат анализа.")
+                    else:
+                        result = read_job_json(path, snapshots=span) if span else read_job_json(path)
                     if result["steamid"] != job.spec["steamid"] or result["analysis_version"] != ANALYSIS_VERSION:
                         raise ValueError("Результат не соответствует игроку или версии анализа.")
-                    terminal = ("done", result, terminal[2])
+                    terminal = ("done", result, terminal[2], origin)
         except BaseException as e:  # noqa: BLE001
             terminal = ("error", describe_error(e), traceback.format_exc())
         finally:
@@ -438,13 +456,21 @@ class JobManager:
         status, error = "error", None
         if kind == "done":
             result = terminal[1]
+            origin = terminal[3] if len(terminal) > 3 else None
             try:
+                if origin and origin["mid"] != result["match_id"]:
+                    raise ValueError("Результат не соответствует матчу.")
+                if origin and job.kind == "scan":
+                    self.store.record_scan(origin, job.spec["path"])
                 if job.kind == "analyze":
                     result["perf"] = job.perf
                     job.stage, job.stage_idx = "Сохранение результата", 4
                     save_started = time.monotonic()
                     require_disk(self.store.telemetry_dir)
-                    job.report_revision = self.store.save(result, job.spec["path"])
+                    if origin:
+                        job.report_revision = self.store.save_analysis(result, job.spec["path"], origin)
+                    else:
+                        job.report_revision = self.store.save(result, job.spec["path"])
                     job.perf["store_save_s"] = round(time.monotonic() - save_started, 3)
                     # The compressed telemetry sidecar is authoritative. Do not retain
                     # hundreds of thousands of map snapshots in each completed Job.

@@ -96,15 +96,18 @@ def _damage_checksum(payload: dict) -> str:
     return digest.hexdigest()
 
 
-def load(cache_dir: Path, path: str) -> Match | None:
+def load(cache_dir: Path, path: str, *, origin=None) -> Match | None:
     try:
         f = Path(cache_dir) / f"{_key(path)}.json"
+        if origin is not None:
+            origin["key"] = f.stem
     except OSError:
         return None
     if not f.exists():
         return None
     try:
-        data = read_job_json(f)
+        digest = hashlib.sha256() if origin is not None else None
+        data = read_job_json(f, digest=digest)
         if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
         if data.get("damage_checksum") != _damage_checksum(data["match"]):
@@ -113,6 +116,8 @@ def load(cache_dir: Path, path: str) -> Match | None:
         if (match.perf or {}).get("parser") == "demoinfocs-golang-v5":
             from .go_parser import finalize_go_roster
             finalize_go_roster(match, cached=True)
+        if origin is not None:
+            origin["cache"] = digest.hexdigest()
         return match
     except DemoSizeLimitError:
         raise  # Keep oversized entries distinct from corrupt cache misses.
@@ -122,17 +127,22 @@ def load(cache_dir: Path, path: str) -> Match | None:
         return None
 
 
-def save(cache_dir: Path, path: str, match: Match, *, workdir: Path | None = None) -> None:
+def save(cache_dir: Path, path: str, match: Match, *, workdir: Path | None = None, origin=None) -> None:
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     f = cache_dir / f"{_key(path)}.json"
+    if origin is not None and origin.get("key") != f.stem:
+        raise OSError("Исходный файл изменился во время разбора.")
     tmp = (workdir or cache_dir) / f"{f.stem}.{uuid.uuid4().hex}.tmp"
     data = {"header": {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()},
             "match": _encode(match)}
     data["damage_checksum"] = _damage_checksum(data["match"])
     try:
-        write_job_json(tmp, data)
+        digest = hashlib.sha256() if origin is not None else None
+        write_job_json(tmp, data, digest=digest)
         os.replace(tmp, f)
+        if origin is not None:
+            origin["cache"] = digest.hexdigest()
     finally:
         tmp.unlink(missing_ok=True)
     for old_pickle in cache_dir.glob("*.pkl"):

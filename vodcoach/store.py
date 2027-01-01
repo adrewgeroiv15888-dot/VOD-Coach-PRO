@@ -16,7 +16,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
-from .demo_files import CHUNK_SIZE, EncodedSnapshots, from_json
+from .demo_files import CHUNK_SIZE, EncodedSnapshots, from_json, source_stamp
 
 
 def default_db_path() -> Path:
@@ -25,6 +25,10 @@ def default_db_path() -> Path:
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS parsed_origins(
+  cache_key TEXT PRIMARY KEY, source TEXT NOT NULL, binding TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS analysis_origins(
+  match_id TEXT, steamid TEXT, binding TEXT NOT NULL, PRIMARY KEY(match_id, steamid));
 CREATE TABLE IF NOT EXISTS replay_origins(
   match_id TEXT PRIMARY KEY, record TEXT NOT NULL CHECK(length(record) <= 512));
 CREATE TABLE IF NOT EXISTS analyses(
@@ -273,6 +277,46 @@ class Store:
         with self._lock:
             return self._save(result, source_path)
 
+    @staticmethod
+    def _binding(*values):
+        return hashlib.sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()
+
+    def _parsed_source(self, origin, path):
+        if source_stamp(path) != origin["stamp"]:
+            raise ValueError("Исходный файл изменился до сохранения результата.")
+        key, cache = origin.get("key"), origin.get("cache")
+        source = origin.get("source")
+        if source is not None and not re.fullmatch("[0-9a-f]{64}", source):
+            raise ValueError("Неверная запись источника разбора.")
+        if not cache:
+            return source
+        if not re.fullmatch("[0-9a-f]{32}", key) or not re.fullmatch("[0-9a-f]{64}", cache):
+            raise ValueError("Неверная запись кэша разбора.")
+        if "source" in origin:  # Only a fresh native receipt can mint this binding.
+            self.db.execute("DELETE FROM parsed_origins WHERE cache_key=?", (key,))
+            if source:
+                binding = self._binding("parse-1", key, origin["mid"], cache, source)
+                self.db.execute("INSERT INTO parsed_origins VALUES(?,?,?)", (key, source, binding))
+                self.db.execute("DELETE FROM parsed_origins WHERE rowid NOT IN "
+                                "(SELECT rowid FROM parsed_origins ORDER BY rowid DESC LIMIT 32)")
+            return source
+        row = self.db.execute("SELECT source, binding FROM parsed_origins WHERE cache_key=?", (key,)).fetchone()
+        if not row:
+            return None
+        if row["binding"] != self._binding("parse-1", key, origin["mid"], cache, row["source"]):
+            raise ValueError("Кэш разбора изменился. Повторите разбор демки.")
+        return row["source"]
+
+    def record_scan(self, origin, path):
+        with self._lock, self.db:
+            self._parsed_source(origin, path)
+
+    def save_analysis(self, result, source_path, origin):
+        with self._lock:
+            if result["match_id"] != origin["mid"]:
+                raise ValueError("Неверный матч анализа.")
+            return self._save(result, source_path, origin=origin)
+
     def _telemetry_path(self, match_id: str, steamid: str, token: str | None = None) -> Path:
         key = hashlib.sha256(f"{match_id}|{steamid}".encode()).hexdigest()
         suffix = f"-{token}" if token else ""
@@ -286,7 +330,7 @@ class Store:
         except OSError:
             log.warning("Не удалось удалить файл телеметрии %s", filename, exc_info=True)
 
-    def _save(self, result: dict, source_path: str = "", *, open_telemetry=None) -> str:
+    def _save(self, result: dict, source_path: str = "", *, open_telemetry=None, origin=None) -> str:
         mid, sid = result["match_id"], result["steamid"]
         existing = self.db.execute(
             "SELECT payload FROM analyses WHERE match_id=? AND steamid=?", (mid, sid)
@@ -324,6 +368,10 @@ class Store:
             analyzed_at = time.time()
             revision = self._report_revision({"analyzed_at": analyzed_at, "payload": payload})
             with self.db:
+                self.db.execute("DELETE FROM analysis_origins WHERE match_id=? AND steamid=?", (mid, sid))
+                if origin and (source := self._parsed_source(origin, source_path)):
+                    binding = self._binding("analysis-1", mid, sid, revision, source)
+                    self.db.execute("INSERT INTO analysis_origins VALUES(?,?,?)", (mid, sid, binding))
                 self.db.execute("DELETE FROM findings WHERE match_id=? AND steamid=?", (mid, sid))
                 self.db.execute("INSERT OR REPLACE INTO analyses VALUES(?,?,?,?,?,?,?,?,?)",
                                 (mid, sid, analyzed_at, result["map_name"], result["player_name"], result["role_used"],
@@ -444,20 +492,35 @@ class Store:
         return result
 
     def replay_revision(self, match_id: str) -> str:
+        return self._replay_set(match_id, None)[0]
+
+    def replay_link(self, match_id, revision, source):
+        current, verified = self._replay_set(match_id, source)
+        if not revision or revision != current:
+            return "source-only"
+        return "analysis-set" if verified else "report-set"
+
+    def _replay_set(self, match_id, source):
         """The PB is match-wide. Bind the exact local report set, never guess a player."""
         with self._lock:
             rows = self.db.execute("""
-                SELECT steamid, analyzed_at, payload FROM analyses
+                SELECT steamid, analyzed_at, payload, binding FROM analyses
+                LEFT JOIN analysis_origins USING(match_id,steamid)
                 WHERE match_id=? ORDER BY steamid LIMIT 33
             """, (match_id,))
             tokens = []
+            verified = bool(source)
             for row in rows:
                 if len(tokens) == 32:
-                    return ""  # No claim about a partial selection.
-                tokens.append((row["steamid"], self._report_revision(row)))
+                    return "", False  # No claim about a partial selection.
+                revision = self._report_revision(row)
+                tokens.append((row["steamid"], revision))
+                verified = verified and row["binding"] == self._binding(
+                    "analysis-1", match_id, row["steamid"], revision, source
+                )
             if not tokens:
-                return ""
-            return hashlib.sha256(json.dumps([match_id, tokens]).encode()).hexdigest()
+                return "", False
+            return hashlib.sha256(json.dumps([match_id, tokens]).encode()).hexdigest(), verified
 
     def replay_origin(self, match_id: str):
         with self._lock:
@@ -738,6 +801,7 @@ class Store:
             except (TypeError, ValueError):
                 pass
         with self.db:
+            self.db.execute("DELETE FROM analysis_origins WHERE match_id=? AND steamid=?", (match_id, steamid))
             self.db.execute("DELETE FROM analyses WHERE match_id=? AND steamid=?", (match_id, steamid))
             self.db.execute("DELETE FROM findings WHERE match_id=? AND steamid=?", (match_id, steamid))
         self._remove_telemetry_file(filename)
