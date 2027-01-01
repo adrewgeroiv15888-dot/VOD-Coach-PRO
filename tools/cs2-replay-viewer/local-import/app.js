@@ -1,7 +1,7 @@
 import {mountRadar} from './radar.mjs';
 import {mountCoach} from './coach.mjs';
 import {mountScheme} from './scheme.mjs';
-import {roundRoster,mountRoster} from './roster.mjs';
+import {roundRoster,mountRoster,indexDeaths} from './roster.mjs';
 import {mountTraining} from './training.mjs';
 import {mountHistory} from './history.mjs';
 import {mountComparison} from './comparison.mjs';
@@ -12,7 +12,7 @@ import {mountUtility,utilityView} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
 import {validateOverview,overview,mountOverview} from './overview.mjs';
-import {roundHud,paintHud} from './hud.mjs';
+import {roundHud,paintHud,mountDeath} from './hud.mjs';
 import {mountPlayback} from './playback.mjs';
 import {prepare} from './world.js';
 import {diagram} from './scene.js';
@@ -136,16 +136,18 @@ el('pack').onchange=async e=>{
   }
 };
 const updateHistory=mountHistory(el,who);
-let updateOverview,prepareRoster,paintRoster;
+let updateOverview,prepareRoster,paintRoster,paintDeath;
 function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
-  next.hud=roundHud(next.rounds,meta.Players,hud,meta.Rate);next.direct=!reopened;
+  next.direct=!reopened;
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();scheme.reset();model=next;radar.bind(model);rate=meta.Rate;assetState.textContent=plan();
   const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,by:e.By,victim:e.Victim}))??[];
-  prepareRoster=()=>mountRoster(el,who,roundRoster(current,samples,meta.Players,deaths,rate,model.direct));
+  const deathIndex=indexDeaths(next.rounds,meta.Players,deaths);
+  next.hud=roundHud(next.rounds,meta.Players,{...hud,kills:deaths},meta.Rate);
+  prepareRoster=()=>mountRoster(el,who,roundRoster(current,samples,meta.Players,deaths,rate,model.direct,deathIndex));
   const data=overview(meta,model);
   const summary=mountOverview(data,who,rounds);
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
@@ -156,6 +158,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
     rounds.value=String(index);openRound(tick);
   };
   const jump2D=(index,tick)=>jump(index,tick,true);
+  paintDeath=mountDeath(el('deathJump'),next,meta.Players,jump2D);
   const weapons=mountWeapons(data,model,meta.Weapons,who,rounds,jump);
   const views=new Map(data.players.map(p=>[p.id,utilityView(p,model,meta.Utility)]));
   model.timeline=indexTimeline(model.rounds,data.players,deaths,hud?.bombs,views);
@@ -188,21 +191,24 @@ function draw(){
   if(!current)return;
   const tick=+seek.value;
   timeline.update(tick);
-  const alive=space.hidden?paintRoster(tick):null;
-  let hp=alive?.get(+who.value);
+  const {alive,selectedState,death}=paintRoster(tick);
   const points=[];
   for(const [id,list] of samples){
-    if(alive&&!alive.has(id))continue;
+    if(!alive.has(id))continue;
     const pair=frameAt(list,tick,rate,playbackStart(current),current.End);
     if(!pair?.[0].isAlive)continue;
     const [a,b,t]=pair;
-    if(!alive&&model.direct&&id===+who.value&&tick-a.tick<=rate/4)hp=a.health;
     const eye=a.eye&&a.eye.map((v,i)=>b.eye?v+(b.eye[i]-v)*t:v);
     points.push({id,eye,gear:a.gear,yaw:lerpAngleDegrees(a.yaw,b.yaw,t),pitch:lerpAngleDegrees(a.pitch,b.pitch,t),
       duck:a.duck,vx:a.vx,vy:a.vy,team:a.team,selected:id===+who.value,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
   }
-  paintHud(el('time'),el('selectedHud'),el('feed'),model.hud(current,tick,+who.value,hp));
-  el('notice').textContent=(points.some(p=>p.selected)?'':'Нет активной позиции выбранного игрока. ')+
+  const hud=model.hud(current,tick,+who.value,selectedState?.hp);
+  if(!selectedState)hud.selected='Статус неизвестен · '+hud.selected;
+  else if(!selectedState.alive)hud.selected='Погиб · '+hud.selected;
+  else if(!selectedState.hp)hud.selected+=' · Жив';
+  paintHud(el('time'),el('selectedHud'),el('feed'),hud);
+  const cross=paintDeath(death,+rounds.value,radar.layer);
+  el('notice').textContent=death?'Выбранный игрок погиб. Время и переход к событию — над повтором.':(points.some(p=>p.selected)?'':'Нет активной позиции выбранного игрока. ')+
     (space.hidden?'Выбор по маркеру или в составе. При наложении используйте состав.':'Белый маркер — выбранный игрок. Сетка координат не показывает геометрию карты.');
   el('stage').classList.toggle('radar',!space.hidden);
   flat.hidden=false;
@@ -213,7 +219,7 @@ function draw(){
     }
     catch{unavailable();return draw()}
   }
-  scheme.paint(model,points,space.hidden,radar.layer);
+  scheme.paint(model,points,space.hidden,radar.layer,cross);
 }
 function unavailable(){
   space.hidden=el('turn').hidden=true;flat.hidden=false;

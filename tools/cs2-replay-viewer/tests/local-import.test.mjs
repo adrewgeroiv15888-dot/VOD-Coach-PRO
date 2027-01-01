@@ -175,12 +175,15 @@ test('only the direct DEM view exposes the local assist slot for the player brea
     header:{mapName:'de_example',tickRate:64,totalTicks:200},
     players:[1n,2n,3n].map(steamId=>({steamId})),
     rounds:[{roundNumber:1,startTick:10,endTick:190,winnerTeam:2}],
-    kills:[{tick:20,killerSteamId:1n,victimSteamId:2n,assisterSteamId:3n}],
+    kills:[{tick:20,killerSteamId:1n,victimSteamId:2n,assisterSteamId:3n},
+      {tick:40,killerSteamId:2n,victimSteamId:1n,victimX:38,victimY:-21}],
     frames:[{steamId:1n,tick:10,team:2,isAlive:true}]
   })));
   const direct=await replay(clean,1);
   assert.equal(direct.hud.kills[0].assist,3);
   const copy=await reopen(direct.archive.blob);
-  assert.deepEqual(copy.hud.kills,[{tick:20,by:1,victim:2}]);
+  assert.deepEqual(copy.hud.kills,[{tick:20,by:1,victim:2},
+    {tick:40,by:2,victim:1,victimX:38,victimY:-21}]);
+  assert.equal(direct.hud.kills[1].victimY,-21);
   assert.ok(copy.meta.Players.every(p=>p.Played===undefined&&p.Available===undefined));
 });

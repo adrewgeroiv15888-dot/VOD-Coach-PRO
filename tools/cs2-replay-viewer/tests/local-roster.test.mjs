@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {roundRoster} from '../local-import/roster.mjs';
+import {indexDeaths,roundRoster} from '../local-import/roster.mjs';
 
 const frame=(tick,isAlive=true,health=81,team=3)=>({tick,team,isAlive,health});
 const round={Start:80,Live:95,End:140,roster:new Map([[2,2],[1,3]]),conflicts:new Set()};
@@ -62,4 +62,23 @@ test('do not hold a buy frame or borrow future HP at the live boundary',()=>{
   const [row]=rows([frame(94),frame(97,true,73)]);
   assert.equal(row.at(95),null);
   assert.deepEqual(row.at(97),{alive:true,hp:73});
+});
+
+test('death notice follows the selected round and exact event across gaps and reverse seek',()=>{
+  const r={...round,End:800};
+  const frames=[frame(100),frame(104,false),frame(700)];
+  const [row]=rows(frames,[102],true,r);
+  for(const tick of [101,102,103,600,699,700,600,101,801]){
+    assert.equal(row.deathAt(tick)?.tick??null,tick>=102&&tick<700?102:null);
+  }
+  assert.equal(rows(frames,[],false,r)[0].deathAt(104),null);
+  assert.equal(rows(frames,[102,102],true,r)[0].deathAt(104),null);
+  assert.equal(rows(frames,[102,103],true,r)[0].deathAt(104),null);
+  assert.equal(rows(frames,[90],true,r)[0].deathAt(104),null);
+  assert.equal(rows([frame(100),frame(115,false)],[102])[0].deathAt(102),null);
+  assert.equal(rows([frame(102),frame(102,false)],[102])[0].deathAt(102),null);
+  assert.equal(rows([frame(99,false),frame(104,false)],[102])[0].deathAt(104),null);
+  const kills=[{tick:140,victim:1,by:2}];
+  const index=indexDeaths([round,{Start:140,End:200}],players,kills);
+  assert.equal(roundRoster(round,new Map([[1,[frame(140,false)]]]),players,kills,64,true,index)[0].deathAt(140),null);
 });

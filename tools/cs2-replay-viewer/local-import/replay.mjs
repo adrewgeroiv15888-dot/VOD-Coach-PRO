@@ -26,6 +26,8 @@ async function decode(manifest,stats,read,direct=false){
     const data=fromBinary(ReplayDataSchema,raw,{readUnknownFields:false});
     if(!i){
       hud={kills:data.kills.map(k=>({tick:k.tick,by:Number(k.killerSteamId),victim:Number(k.victimSteamId),
+        ...((k.victimX||k.victimY)&&Number.isFinite(k.victimX)&&Number.isFinite(k.victimY)?
+          {victimX:k.victimX,victimY:k.victimY}:{}),
         ...(direct?{assist:Number(k.assisterSteamId)}:{})})),
         bombs:data.bombs.map(({tick,eventType})=>({tick,eventType}))};
       events={kills:data.kills.length,bombs:data.bombs.length,rounds:data.rounds.length};

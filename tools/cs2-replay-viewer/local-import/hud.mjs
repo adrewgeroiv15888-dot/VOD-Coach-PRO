@@ -1,4 +1,5 @@
-import {playbackStart} from './timeline.mjs';
+import {deathPoint} from '../frontend/src/death-timing.ts';
+import {anchorLabel,playbackStart} from './timeline.mjs';
 import {hudTimeline} from '../src/lib/replay/hud-clock.ts';
 
 function remaining(ticks,rate){
@@ -53,4 +54,34 @@ export function paintHud(time,player,list,state){
     }
     return row;
   }));
+}
+
+export function mountDeath(button,model,players,jump){
+  const names=players.map(p=>p.Name?.trim());
+  const name=id=>{
+    const value=names[id-1];
+    if(!value)return '№'+id;
+    return names.indexOf(value)===names.lastIndexOf(value)?value:value+' (№'+id+')';
+  };
+  let previous,layer,cross;
+  return (event,index,radar)=>{
+    if(previous===event&&layer===radar)return cross;
+    previous=event;layer=radar;cross=null;
+    button.hidden=!event;
+    button.onclick=null;
+    button.textContent='';
+    delete button.dataset.tick;
+    if(!event)return null;
+    const bounds=radar?.bounds;
+    if(bounds&&deathPoint(event,{pos_x:bounds.left,pos_y:bounds.top,scale:(bounds.right-bounds.left)/1024})){
+      cross={x:event.victimX,y:event.victimY};
+    }
+    const {by,victim,tick}=event;
+    const actor=Number.isSafeInteger(by)&&by>0&&by<=players.length&&by!==victim?
+      'Убил '+name(by):'Соперник не указан';
+    const clock=anchorLabel(button,model,index,tick,jump);
+    button.textContent='R'+model.rounds[index].Number+' · '+clock+' · '+name(victim)+' погиб · '+actor+
+      (cross?' · × на радаре':' · Без отметки места')+' · К моменту гибели в 2D';
+    return cross;
+  };
 }

@@ -22,6 +22,9 @@ button:disabled{opacity:.5}
 #feed bdi,#selectedHud{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #selectedHud{bottom:8px;max-width:55%}
 #centerView{min-width:0}
+#deathJump{display:block;width:100%;min-width:0;margin:5px 0;padding:7px 10px;border-left:3px solid #ff782e;
+  background:#302018;color:#ffd8c2;text-align:left;overflow-wrap:anywhere;font:600 13px/1.45 system-ui}
+#deathJump:hover,#deathJump:focus-visible{background:#502c1b;color:white}
 #roundHud{text-align:center;font-variant-numeric:tabular-nums;margin-bottom:6px}
 #centerView:has(#space[hidden]) #roundHud{
   display:grid;grid-template-columns:max(58px,12%) minmax(0,1fr) max(58px,12%);align-items:center;

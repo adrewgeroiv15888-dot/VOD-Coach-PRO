@@ -45,7 +45,7 @@ function setup(dpr){
     setPointerCapture(){},getBoundingClientRect:()=>({left:0,top:0,width:480,height:368})
   };
   const who={value:'2',dispatchEvent(){this.changed=true}};
-  const paint=(data=points,active=true,radar)=>scheme.paint(bounds,data,active,radar);
+  const paint=(data=points,active=true,radar,cross)=>scheme.paint(bounds,data,active,radar,cross);
   const points=[{x:200,y:100,id:1,team:3}];
   const scheme=mountScheme(canvas,el,who,()=>paint());
   const press=(type,x=240,y=184)=>canvas['onpointer'+type]({clientX:x,clientY:y,isPrimary:true,pointerId:1,button:0});
@@ -133,6 +133,15 @@ test('the radar and selected hit target share one transform at both zoom levels'
     press('down',px,py);press('up',px,py);
     assert.equal(who.value,'1');
     who.value='2';
+    const strokes=[];
+    ctx.moveTo=(x,y)=>strokes.push([x,y]);ctx.lineTo=()=>{};
+    paint([],true,layer,points[0]);
+    assert.equal(strokes.length,2);
+    assert.ok(Math.hypot(strokes[0][0]+7-px,strokes[0][1]+7-py)<1e-9);
+    press('down',px,py);press('up',px,py);
+    assert.equal(who.value,'2');
+    paint([],true,null,points[0]);
+    assert.equal(strokes.length,2);
   }
   box=null;paint();
   assert.equal(box,null);

@@ -93,7 +93,7 @@ export function mountScheme(canvas,el,who,redraw){
     who.value=String(id);who.dispatchEvent(new Event('change'));
   };
 
-  function paint(model,points,active,radar){
+  function paint(model,points,active,radar,cross){
     const width=canvas.clientWidth,height=canvas.clientHeight;
     const dpr=active?canvas.ownerDocument.defaultView.devicePixelRatio||1:1;
     const w=Math.round(width*dpr),h=Math.round(height*dpr);
@@ -129,6 +129,14 @@ export function mountScheme(canvas,el,who,redraw){
       const origin=frame.project({x:bounds.left,y:bounds.top});
       const size=(bounds.right-bounds.left)*frame.scale;
       ctx.drawImage(radar.image,origin.x,origin.y,size,size);
+    }
+    // An event XY is not a player hit target or a sampled pose.
+    if(radar&&cross){
+      const {x,y}=frame.project(cross);
+      ctx.beginPath();ctx.moveTo(x-7,y-7);ctx.lineTo(x+7,y+7);
+      ctx.moveTo(x-7,y+7);ctx.lineTo(x+7,y-7);
+      ctx.strokeStyle='#11151a';ctx.lineWidth=6;ctx.stroke();
+      ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
     }
     // Only draw confirmed points provided by the roster. Paint selection last.
     for(const p of points){

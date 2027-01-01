@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {roundHud} from '../local-import/hud.mjs';
+import {mountDeath,roundHud} from '../local-import/hud.mjs';
 
 const a={Start:10,Live:30,End:830},b={Start:831,Live:0,End:900};
 const players=[{Name:'Игрок 1'},{Name:'Игрок 2'}];
@@ -52,4 +52,26 @@ test('pre-live events do not reappear in the HUD at the start of play',()=>{
   assert.equal(hud(a,30,1).feed.length,1);
   assert.equal(hud(a,30,1).time,'До конца фрагмента · 1:20');
   assert.equal(hud(b,832,1).feed.length,1);
+});
+
+test('only event coordinates support a cross and the exact 2D action clears with selection',()=>{
+  const button={dataset:{}},jumps=[];
+  const show=mountDeath(button,{rate:64,rounds:[{...a,Number:7},{...b,Number:8}]},players,(...x)=>jumps.push(x));
+  const k={by:2,victim:1,tick:95,victimX:120,victimY:-100};
+  const layer={bounds:{left:-512,right:512,top:512,bottom:-512}};
+  assert.equal(show(k,0,null),null);
+  assert.match(button.textContent,/R7 · 0:01,016 · Игрок 1 погиб · Убил Игрок 2/);
+  assert.deepEqual(show(k,0,layer),{x:120,y:-100});
+  button.onclick();
+  assert.deepEqual(jumps,[[0,95]]);
+  for(const [victimX,victimY] of [[0,0],[NaN,1],[1,Infinity],[2,-600],[undefined,undefined]])
+    assert.equal(show({...k,victimX,victimY},0,layer),null);
+  show({...k,tick:850,by:0},1,null);
+  assert.match(button.textContent,/От начала записи раунда/);
+  assert.doesNotMatch(button.textContent,/Убил|тик/);
+  show(null,1,null);
+  assert.equal(button.hidden,true);
+  assert.equal(button.onclick,null);
+  assert.equal(button.textContent,'');
+  assert.equal(button.dataset.tick,undefined);
 });
