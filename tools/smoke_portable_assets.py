@@ -99,7 +99,11 @@ def smoke(url, root):
         assert post("effect", weapon=key, **job)["status"] == "ready", key
     post("effect", 400, weapon="smoke", **job)
     cached = post("effects/cache", keys=[*SAMPLES, "smoke"])
-    assert cached["smoke"] == "unsupported" and all(cached[k] == cached["step"] for k in SAMPLES)
+    # Identical PCM across all nine members, distinct extractor selections.
+    tags = {"glock": "glock_02", "usp": "usp_unsilenced_02", "usps": "usp_03"}
+    assert set(cached) == {*SAMPLES, "smoke"} and cached["smoke"] == "unsupported"
+    for key in SAMPLES:
+        assert cached[key] == {"pcm": cached["step"]["pcm"], "source": tags.get(key, "representative")}, key
     with wave.open(io.BytesIO(base64.b64decode(cached["step"]["pcm"], validate=True))) as wav:
         assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()) == (44100, 1, 2, 4410)
         assert wav.readframes(4410) == pcm
