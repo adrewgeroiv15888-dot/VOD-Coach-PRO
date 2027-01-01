@@ -1942,10 +1942,15 @@
 #ti #hudFacts strong {font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #ti #hudFacts [aria-hidden] {color:#ff782e}
 
-#ti .aq-utility-owner {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px;padding:14px 18px;border-left:3px solid #ff782e;background:#11151a;color:#bcc7d5}
-#ti .aq-utility-owner strong {color:#ff914d;font-size:20px;overflow-wrap:anywhere}
+#ti :is(.aq-utility-owner,.aq-weapon-owner) {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px;padding:14px 18px;border-left:3px solid #ff782e;background:#11151a;color:#bcc7d5}
+#ti :is(.aq-utility-owner,.aq-weapon-owner) strong {color:#ff914d;font-size:20px;overflow-wrap:anywhere}
 #ti #ti-utility .aq-throws {display:block;max-height:245px;margin-bottom:12px}
 #ti .aq-throws > div {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:7px 5px;border-bottom:1px solid #29313c;font-size:13px}
 #ti .aq-throws b {font-variant-numeric:tabular-nums;color:#ff914d;min-width:90px}
 #ti .aq-throws span {flex:1}
 #ti .aq-throws output:empty {display:none}
+
+#ti #ti-weapons .ti-grid:has(table) {grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+#ti #ti-weapons .ti-bar span {overflow-wrap:anywhere}
+#ti #ti-weapons .weapon-stage em {white-space:normal;text-align:center}
+@media(max-width:1100px){#ti #ti-weapons .ti-grid:has(table){grid-template-columns:minmax(0,1fr)}}

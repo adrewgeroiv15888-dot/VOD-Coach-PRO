@@ -1843,6 +1843,42 @@ test('plant comparison needs the actual plant and the exact complete sample',asy
   evidence.near_allies=0;a.bomb_events[0].tick=102;assert.equal(show(rows),null);
 });
 
+test('weapons separate enemy deaths, unavailable counts and an isolated recorded AWP shot',async t=>{
+  const {w,$,nav}=await coach(t),a=w.state().analysis;
+  a.tick_rate=10;a.rounds[0].freeze_end_tick=20;
+  a.kills=[{round:1,tick:100,attacker:'9',victim:'1',attacker_side:'T',victim_side:'CT',weapon:'mp9'}];
+  const fire={round:1,tick:60,event:'weapon_fire',fields:{weapon:'awp',steamid:'1'}};
+  a.shot_events=[fire,{...fire,tick:80,fields:{weapon:'mp9',steamid:'9'}},
+    {...fire,tick:70,fields:{weapon:'mp9',steamid:'1',player_steamid:'9'}},
+    {...fire,tick:1000},{...fire,event:'other'}];
+  a.damage_events=[{event:'player_hurt',round:1,tick:61,fields:{
+    weapon:'awp',attacker_steamid:'1',victim_steamid:'9',attacker_side:'CT',victim_side:'T'}}];
+  a.observations=[{kind:'awp_shot',round:1,tick:60,player:'1'}];
+  const show=()=>{nav('profile');nav('weapons')};
+  show();
+  const row=()=>Array.from($('#ti-weapons tbody tr').cells,c=>c.textContent.trim());
+  assert.deepEqual(row().slice(1),['1','—','—']);
+  assert.doesNotMatch($('#ti-weapons tbody').textContent,/mp9/i);
+  assert.match($('#ti-weapons .ti-bar').textContent,/mp9.*1/i);
+  assert.match($('#ti-weapons .review-event').textContent,/не хватает данных/);
+  for(const mode of ['2D','3D']){
+    const d=$('#ti-weapons header [data-proof="'+mode+'"]').dataset;
+    assert.deepEqual([d.round,d.tick,d.focus],['1','60','1']);
+  }
+  a.damage_events[0].fields.dmg_health_taken=0;
+  a.shot_events=[];
+  show();
+  assert.deepEqual(row().slice(1),['—','—','0']);
+  assert.equal($('#ti-weapons [data-proof]'),null);
+  assert.match($('#ti-weapons').textContent,/пропуски/);
+  a.kills[0].weapon='m4a1';
+  a.kills.push({...a.kills[0],tick:110,weapon:'m4a4',attacker:'1',victim:'9',
+    attacker_side:'CT',victim_side:'T'});
+  show();
+  assert.match(row()[0],/m4a4/);
+  assert.equal(row()[2],'1');
+});
+
 test('a later AWP frag needs the selected shooter and a distinct intervening shot',async t=>{
   const {w,$,nav}=await coach(t),a=w.state().analysis;
   a.tick_rate=10;a.rounds[0].freeze_end_tick=20;

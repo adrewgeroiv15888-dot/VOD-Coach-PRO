@@ -269,24 +269,31 @@
     const stats = new Map();
     function add(name, key, value = 1) {
       const k = aliases[normalize(name)] || normalize(name);
-      if (!k) return;
-      if (!stats.has(k)) stats.set(k, { name, k: 0, d: 0, shots: 0, hp: 0 });
-      stats.get(k)[key] += value;
+      if (!k || typeof name!=="string") return;
+      if (!stats.has(k)) stats.set(k, { name, k: 0, d: 0, shots: 0, hp: null });
+      const row=stats.get(k);
+      row[key]=(row[key]??0)+value;
     }
-    for (const k of mine(id)) add(k.weapon, "k");
-    for (const k of analysis.kills || []) if (k.victim === id) add(k.weapon, "d");
-    for (const e of analysis.shot_events || [])
-      if (e.round && e.fields?.steamid === id) add(e.fields.weapon, "shots");
+    // Use the same report and round bounds for both sides of the event list.
+    const valid=e=>reviewRound({player:id,round:e.round,tick:e.tick});
+    const opposed=(a,b)=>["CT","T"].includes(a)&&["CT","T"].includes(b)&&a!==b;
+    // Preserve the selected player's weapon label when an opponent used an alias first.
+    const duels=(analysis.kills||[]).filter(k=>k && (k.attacker===id || k.victim===id) &&
+      k.attacker!==k.victim && k.is_duel!==false && !k.teamkill &&
+      opposed(k.attacker_side,k.victim_side) && valid(k));
+    for (const k of duels) if(k.attacker===id) add(k.weapon,"k");
+    for (const k of duels) if(k.victim===id) add(k.weapon,"d");
+    for (const e of analysis.shot_events || []) {
+      const f=e?.fields;
+      if (e?.event==="weapon_fire" && f && (f.steamid||f.player_steamid)===id &&
+          (!f.player_steamid||f.player_steamid===id) && valid(e)) add(f.weapon,"shots");
+    }
     for (const e of analysis.damage_events || []) {
-      const f = e.fields || {};
-      if (
-        e.round &&
-        f.attacker_steamid === id &&
-        f.attacker_side &&
-        f.victim_side &&
-        f.attacker_side !== f.victim_side
-      )
-        add(f.weapon, "hp", f.dmg_health_taken ?? f.dmg_health ?? 0);
+      const f=e?.fields;
+      if (e?.event!=="player_hurt" || f?.attacker_steamid!==id || !f.victim_steamid ||
+          f.victim_steamid===id || !opposed(f.attacker_side,f.victim_side) || !valid(e)) continue;
+      const hp=f.dmg_health_taken??f.dmg_health;
+      if(Number.isSafeInteger(hp)&&hp>=0) add(f.weapon,"hp",hp);
     }
     return [...stats.values()].sort((a, b) => b.k - a.k || b.hp - a.hp);
   }
@@ -929,7 +936,7 @@
     }
     return {facts,meaning,action};
   }
-  function reviewData(e,r) {
+  function reviewData(e,r,weaponTab=false) {
     const rate=analysis.tick_rate, timed=Number.isFinite(rate)&&rate>=1&&rate<=1024;
     const bounds=timed?episodeWindow(e):{start:e.tick,end:e.tick};
     const start=Math.ceil(bounds.start),end=Math.floor(bounds.end);
@@ -940,13 +947,18 @@
     const story=reviewStory(e,r,end,partial||!timed||r.time_known===false);
     if(!story)return "";
     if((e.kind==="awp"||e.kind==="awp_shot")&&!story.facts.length&&
-       frames?.displacement==null&&!partial)return "";
+       frames?.displacement==null&&!partial&&!weaponTab)return "";
+    if(weaponTab&&!story.facts.length){
+      story.facts.push(frames?.displacement==null?"Записан выстрел. Для сравнения позиций не хватает данных.":
+        frames.displacement===0?"При сравнении двух кадров позиция совпала в пределах округления.":
+        "После выстрела ты оказался в другой точке карты.");
+    }
     if(e.source==="kills"&&!story.facts.length)return "";
     const stats=frames?.facts.filter((_,i)=>i||frames.hasBefore||frames.hasAfter)||[];
     return {start,end,clock,story,stats,partial};
   }
-  function reviewFacts(e,r,title,tacticIndex=null,context="") {
-    const data=reviewData(e,r);
+  function reviewFacts(e,r,title,tacticIndex=null,context="",weaponTab=false) {
+    const data=reviewData(e,r,weaponTab);
     if(!data)return "";
     const {start,end,clock,story,stats,partial}=data;
     const live=replayLiveTick(r);
@@ -1194,7 +1206,7 @@
         box(
           "Оружие · фраги",
           bars(
-            arsenal(selected)
+            arsenal(selected).filter(x=>x.k)
               .slice(0, 5)
               .map((x) => [x.name, x.k]),
           ) + go("weapons"),
@@ -1234,68 +1246,39 @@
     return weaponClasses.find(([, ,keys])=>keys.includes(aliases[key]||key))?.[0] || "other";
   }
   function weaponView() {
+    const player=analysis.players?.[selected];
+    if (!player || selected!==analysis.steamid)
+      return box("Оружие",note("Не удалось подтвердить игрока в этом отчёте."));
     const rows = arsenal(selected).filter(x=>!weaponScope || weaponClass(x.name)===weaponScope);
+    const own = rows.filter(x=>x.k || x.shots || x.hp!=null);
+    const against = rows.filter(x=>x.d).sort((a,b)=>b.d-a.d);
+    const kills = own.reduce((n,x)=>n+x.k,0);
     const tabs = filters("Класс оружия","weapons", [["","Все"],...weaponClasses,["other","Другое"]],weaponScope);
-    if (!rows.length) return tabs + box("Оружие",note("Для этого класса нет событий в отчёте."));
     const awp = !weaponScope || weaponScope==="sniper" ? evidenceRows(["awp_shot"]) : "";
-    return (
-      tabs + grid(
-        box(
-          "Распределение фрагов",
-          distribution(
-            rows.map((x) => [x.name, x.k]),
-            "фрагов",
-          ),
-        ),
-        box(
-          "Урон по оружию · HP",
-          analysis.damage_events?.length
-            ? bars(
-                rows
-                  .filter((x) => x.hp > 0)
-                  .sort((a, b) => b.hp - a.hp)
-                  .slice(0, 6)
-                  .map((x) => [x.name, x.hp]),
-                "blue",
-              )
-            : note("Нет событий урона"),
-        ),
-      ) +
+    const sources=analysis.timeline?.diagnostics?.sources;
+    const gaps=[["kills","фраги и смерти"],["shot_events","выстрелы"],["damage_events","урон"]]
+      .filter(([key])=>!Array.isArray(analysis[key])||!analysis[key].length||sources?.[key]?.skipped)
+      .map(([,label])=>label);
+    const title='<div class="aq-weapon-owner"><span>Оружие игрока</span><strong>'+
+      esc(player.name||"Выбранный игрок")+'</strong><span>'+esc(analysis.map_name||"")+'</span></div>';
+    const scope=weaponScope?"в этом классе":"по всему оружию";
+    const leaders=own.filter(x=>x.k).slice(0,3);
+    return title + tabs +
+      note("Учитываются только события DEM в границах раундов. Прочерк означает отсутствие подтверждённой записи. По этим данным нельзя определить точность стрельбы.") +
+      (gaps.length?note("В ленте матча есть пропуски или нет записей по категориям «"+gaps.join("», «")+"»."):"") +
+      (leaders.length?grid(...leaders.map(x=>box(x.name,
+        `<div class="weapon-stage">${gun(x.name)}<em>${x.k} из ${kills} фрагов ${scope}</em></div>` +
+        metrics({"Записи выстрелов":x.shots||null,"Урон соперникам, HP":x.hp})))):"") +
       grid(
-        ...rows
-          .filter((x) => x.k)
-          .slice(0, 3)
-          .map((x) =>
-            box(
-              x.name,
-              `<div class="weapon-stage">${gun(x.name)}<em>${Math.round(
-                pct(
-                  x.k,
-                  rows.reduce((n, r) => n + r.k, 0),
-                ),
-              )}% фрагов</em></div>` +
-                metrics({
-                  Фраги: x.k,
-                  "Записано выстрелов": analysis.shot_events?.length ? x.shots : null,
-                  Урон: analysis.damage_events?.length ? x.hp : null,
-                }),
-            ),
-          ),
+        box("Твои события",own.length?
+          `<div class="table-wrap"><table><thead><tr><th>Оружие</th><th>Выстрелы</th><th>Фраги</th><th>Урон, HP</th></tr></thead><tbody>${own.map(x=>
+            `<tr><td>${gun(x.name)} ${esc(x.name)}</td><td>${x.shots||"—"}</td><td>${x.k||"—"}</td><td>${x.hp??"—"}</td></tr>`).join("")}</tbody></table></div>` +
+          note("Выстрелы и урон соперникам записаны отдельно. Урон не показывает число попаданий.") :
+          note("Нет подтверждённых действий игрока в этой выборке.")),
+        box("От чего ты погибал",note("Оружие соперников · число твоих смертей") +
+          bars(against.map(x=>[x.name,x.d]),"blue"))
       ) +
-      (awp
-        ? box(
-            "После выстрела AWP",
-            '<div class="review-grid">' + awp + '</div>',
-          )
-        : "") +
-      box(
-        "Сравнение оружия",
-        note(
-          "Смерти указаны по оружию противника. Счётчик включает записанные выстрелы. Часть очереди или выстрел в момент гибели могут отсутствовать. Число попавших выстрелов и точность недоступны.",
-        ) +
-          `<div class="table-wrap"><table><thead><tr><th>Оружие</th><th>Записано выстрелов</th><th>Убийства</th><th>Смерти</th><th>Урон HP</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${gun(x.name)} ${esc(x.name)}</td><td>${analysis.shot_events?.length ? x.shots : "—"}</td><td>${x.k}</td><td>${x.d}</td><td>${analysis.damage_events?.length ? x.hp : "—"}</td></tr>`).join("")}</tbody></table></div>`,
-      )
-    );
+      (awp ? box("После выстрела AWP",'<div class="review-grid">'+awp+'</div>') : "");
   }
   function awpMovement(d) {
     if(!Number.isFinite(d.distance_xy)||d.distance_xy<0||!Number.isFinite(d.elapsed)||d.elapsed<=0)
@@ -1320,8 +1303,8 @@
         if(d.kind==="awp_shot"){
           if(d.player!=null&&d.player!==selected)return "";
           const r=reviewRound(d);
-          if(!r||!recordedShot(d))return note("Недостаточно данных для привязки выстрела AWP к игроку.");
-          return reviewFacts(d,r,"Выстрел AWP");
+          if(!r||!recordedShot(d))return "";
+          return reviewFacts(d,r,"Выстрел AWP",null,"",true);
         }
         if(!reviewRound(d)||!Array.isArray(d.grenades))return "";
         const label=d.grenades.map(g=>equipmentIcon(g)).join(" ");
