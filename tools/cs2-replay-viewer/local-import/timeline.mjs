@@ -11,13 +11,40 @@ export function fragmentTime(ticks,rate){
   return Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+','+String(ms%1000).padStart(3,'0');
 }
 
+// Only a recorded boundary strictly inside the round can trim its start.
+export function liveBoundary(r){
+  return Number.isSafeInteger(r.Live)&&r.Live>r.Start&&r.Live<r.End?r.Live:null;
+}
+export const playbackStart=r=>liveBoundary(r)??r.Start;
+
+export function anchorLabel(button,model,index,tick,jump){
+  const r=model.rounds[index];
+  button.dataset.tick=tick;
+  if(!r||!Number.isSafeInteger(tick)||tick<r.Start||tick>r.End){
+    button.disabled=true;return 'Нет точного момента';
+  }
+  if(tick<playbackStart(r)){
+    button.disabled=true;return 'До конца закупки · повтор недоступен';
+  }
+  button.onclick=()=>jump(index,tick);
+  return (liveBoundary(r)===null?'От начала записи раунда · ':'')+fragmentTime(tick-playbackStart(r),model.rate);
+}
+
+// Keep the complete index for round ownership. Slice only the displayed rail.
+export function playbackRow(row){
+  if(row.live===null)return row;
+  const marks=row.marks.filter(m=>m.tick>=row.live);
+  const excluded=row.marks.filter(m=>m.kind!=='start'&&m.tick<row.live).length;
+  return {...row,start:row.live,marks,excluded};
+}
+
 // Index once per report. As in Go recordedRound, an event on a shared
 // boundary belongs to the later round. Never merge records by tick.
 export function indexTimeline(rounds,players,kills,bombs,views){
   const rows=rounds.map(r=>{
-    const live=Number.isSafeInteger(r.Live)&&r.Live>r.Start&&r.Live<r.End?r.Live:null;
+    const live=liveBoundary(r);
     const marks=[{tick:r.Start,kind:'start',text:'Начало фрагмента'}];
-    if(live!==null)marks.push({tick:live,kind:'live',text:'Конец заморозки'});
+    if(live!==null)marks.push({tick:live,kind:'live',text:'Конец закупки'});
     return {start:r.Start,end:r.End,live,marks};
   });
   function add(tick,kind,text){
@@ -55,7 +82,7 @@ export function groupsForWidth({marks,start,end},width){
   return groups;
 }
 
-// Whole-second guide labels are offsets from Start, never events or rules time.
+// Whole-second guide labels are offsets from the visible start, never events or rules time.
 export function guides({start,end},rate,width){
   const seconds=(end-start)/rate;
   const slots=Math.min(8,Math.floor((width-30)/76));
@@ -74,7 +101,7 @@ export function mountTimeline(el,seek){
   const rail=el('timeMarks'),panel=el('markPanel'),list=el('markList'),all=el('allMarks');
   let row,rate,opener,lastTick,width;
   const time=tick=>fragmentTime(tick-row.start,rate);
-  const describe=m=>time(m.tick)+' · тик '+m.tick+' · '+m.text;
+  const describe=m=>time(m.tick)+' · '+m.text;
   function close(){
     panel.hidden=true;
     opener?.setAttribute('aria-expanded','false');
@@ -141,11 +168,11 @@ export function mountTimeline(el,seek){
   }
   new ResizeObserver(layout).observe(rail);
   function open(next,tickRate){
-    close();row=next;rate=tickRate;lastTick=width=undefined;
+    close();row=playbackRow(next);rate=tickRate;lastTick=width=undefined;
     el('utilityKey').hidden=!row.marks.some(m=>m.kind==='utility');
     el('fragmentDuration').textContent=time(row.end);
-    el('freezeLabel').textContent=row.live===null?'Заморозка неизвестна':'Заморозка до '+time(row.live);
-    el('freezeBand').style.width=(row.live===null?0:100*(row.live-row.start)/(row.end-row.start))+'%';
+    el('freezeLabel').textContent=row.live===null?'От начала записи раунда · конец закупки неизвестен':
+      'От конца закупки'+(row.excluded?' · до конца закупки вне повтора: '+row.excluded:'');
     all.textContent='Все отметки · '+row.marks.length;
     layout();
   }
@@ -154,8 +181,7 @@ export function mountTimeline(el,seek){
     lastTick=tick;
     const now=time(tick);
     el('fragmentTime').textContent=now;
-    el('fragmentTick').textContent='тик '+tick;
-    seek.setAttribute('aria-valuetext',now+' от начала фрагмента, тик '+tick);
+    seek.setAttribute('aria-valuetext',now+(row.live===null?' от начала записи раунда':' от конца закупки'));
   }
   return {open,update};
 }

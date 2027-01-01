@@ -159,7 +159,15 @@ def browser(out, root):
             page.click("#start")
             page.select_option("#round", "1")
             page.select_option("#who", "2")
-            page.locator("#seek").press("ArrowRight")
+            slider = page.locator("#seek")
+            slider.press("End")
+            slider.press("Home")
+            assert slider.input_value() == slider.get_attribute("min") == "204"
+            assert page.inner_text("#fragmentTime") == "0:00,000"
+            page.click("#allMarks")
+            page.locator("#markList button").first.click()
+            assert slider.input_value() == "204"
+            slider.press("ArrowRight")
             page.click("#resource summary")
 
             def state():

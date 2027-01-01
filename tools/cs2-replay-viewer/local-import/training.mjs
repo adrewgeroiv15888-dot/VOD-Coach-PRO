@@ -1,3 +1,4 @@
+import {anchorLabel} from './timeline.mjs';
 import {episodeView} from './episodes.mjs';
 import {completeDeaths} from './tactics.mjs';
 
@@ -11,9 +12,9 @@ export function exercise(group,id){
   const weapons=new Set(kills.filter(e=>e.tick===tick).map(e=>e.weapon.toLowerCase().replace(/^weapon_/,'')));
   const weapon=weapons.size===1?[...weapons][0]:null;
   if(weapon==='awp')return ['AWP · отход после выстрела','5 мин',
-    'Тик '+tick+'. Наметь укрытие. Выполни 10 выходов с AWP и меняй угол после выстрела. Посчитай отходы в укрытие до следующего контакта.'];
+    'Наметь укрытие. Выполни 10 выходов с AWP и меняй угол после выстрела. Посчитай отходы в укрытие до следующего контакта.'];
   if(rifles.has(weapon))return ['Винтовка · два угла','5 мин',
-    'Тик '+tick+'. Повтори 10 выходов из укрытия против двух целей. Посчитай попытки, где первая поражена до открытия второй линии.'];
+    'Повтори 10 выходов из укрытия против двух целей. Посчитай попытки, где первая поражена до открытия второй линии.'];
   if(group.clutch)return ['1v'+group.clutch.opponents+' · выбор маршрута','3 мин',
     'Остановись на потере последнего союзника. Наметь два пути к укрытию и для каждого назови угол, который нужно проверить первым.'];
   if(group.multi.length)return [group.multi.length+'K · смена позиции','3 мин',
@@ -81,10 +82,9 @@ export function mountTraining(data,model,meta,who,round,jump){
         card.append(title,text);
         for(const e of g.events){
           const button=make('button');
-          button.dataset.tick=e.tick;button.dataset.victim=e.victim;
+          button.dataset.victim=e.victim;
           const kind=g.clutch?.losses.includes(e)?'Потеря союзника':e.by===player.id?'Фраг':'Смерть';
-          button.textContent='2D · '+e.tick+' · '+kind+' · №'+(e.by||'—')+' → №'+e.victim+' · '+e.weapon;
-          button.onclick=()=>jump(g.index,e.tick);
+          button.textContent='2D · '+anchorLabel(button,model,g.index,e.tick,jump)+' · '+kind+' · №'+(e.by||'—')+' → №'+e.victim+' · '+e.weapon;
           card.append(button);
         }
         box.type='checkbox';box.checked=state.done.has(g.index);

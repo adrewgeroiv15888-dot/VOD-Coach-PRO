@@ -45,3 +45,11 @@ test('aborts, missing plants, terminal events and rewind use only the recorded c
   const atEnd=roundHud([a],players,{bombs:[{tick:830,eventType:'defused'}]},10);
   assert.equal(atEnd(a,830,1).time,'Обезврежена');
 });
+
+test('pre-live events do not reappear in the HUD at the start of play',()=>{
+  const hud=roundHud([a,b],players,{kills:[29,30,832].map(tick=>({tick,by:1,victim:2})),
+    bombs:[{tick:29,eventType:'planted'}]},10);
+  assert.equal(hud(a,30,1).feed.length,1);
+  assert.equal(hud(a,30,1).time,'До конца фрагмента · 1:20');
+  assert.equal(hud(b,832,1).feed.length,1);
+});

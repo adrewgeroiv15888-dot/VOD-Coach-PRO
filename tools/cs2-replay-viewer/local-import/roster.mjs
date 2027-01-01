@@ -1,19 +1,21 @@
+import {playbackStart} from './timeline.mjs';
 import {deathDisplayFrames} from '../frontend/src/death-timing.ts';
 import {latestFrameIndex} from '../src/lib/replay/index.ts';
 
 // Keep the original samples for analysis and 3D. As in the desktop display,
 // only a unique death bracketed by close live/dead samples advances the marker.
 export function roundRoster(round,samples,players,kills,rate,direct){
+  const start=playbackStart(round);
   const deaths=new Map(),events=[];
   for(const k of kills){
-    if(!Number.isSafeInteger(k.tick)||k.tick<round.Start||k.tick>round.End||
+    if(!Number.isSafeInteger(k.tick)||k.tick<start||k.tick>round.End||
        !Number.isSafeInteger(k.victim)||!samples.has(k.victim))continue;
     if(!deaths.has(k.victim))deaths.set(k.victim,[]);
     deaths.get(k.victim).push(k.tick);
     events.push({tick:k.tick,victimSteamId:k.victim});
   }
   const frames=deathDisplayFrames({header:{tickRate:rate},kills:events,
-    rounds:[{startTick:round.Start,endTick:round.End}]},samples);
+    rounds:[{startTick:start,endTick:round.End}]},samples);
   // Numbered slots are stable across switches, deaths, seeks and selections.
   return players.map((p,i)=>{
     const id=i+1,team=round.roster.get(id);
@@ -22,9 +24,9 @@ export function roundRoster(round,samples,players,kills,rate,direct){
     const duplicates=new Set();
     for(let j=1;j<raw.length;j++)if(raw[j].tick===raw[j-1].tick)duplicates.add(raw[j].tick);
     function at(tick){
-      if(!side||tick<round.Start||tick>round.End)return null;
+      if(!side||tick<start||tick>round.End)return null;
       const f=list[latestFrameIndex(list,tick)];
-      if(!f||f.tick<round.Start||f.team!==side||duplicates.has(f.tick)||tick-f.tick>rate/4)return null;
+      if(!f||f.tick<start||f.team!==side||duplicates.has(f.tick)||tick-f.tick>rate/4)return null;
       if(f.isAlive===false)return {alive:false};
       // Do not carry HP across an unconfirmed death or borrow a future sample.
       if(!f.isAlive||deaths.get(id)?.some(t=>f.tick<=t&&t<=tick))return null;

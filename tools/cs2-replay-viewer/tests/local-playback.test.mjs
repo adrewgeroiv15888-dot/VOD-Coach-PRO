@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mountPlayback} from '../local-import/playback.mjs';
 
-function fixture(rate=64){
+function fixture(rate=64,Live){
   const play={},seek={value:1000},speed={value:'1'},pending=new Map(),draws=[];
   let now=0,id=0;
   const clock={
@@ -11,7 +11,7 @@ function fixture(rate=64){
     cancelAnimationFrame(key){pending.delete(key)}
   };
   const stop=mountPlayback({play,seek,speed,draw:()=>draws.push(+seek.value),
-    round:()=>({Start:800,End:3000}),rate:()=>rate},clock);
+    round:()=>({Start:800,End:3000,Live}),rate:()=>rate},clock);
   return {play,seek,stop,pending,draws,
     change(value){speed.value=String(value);speed.onchange()},
     wait(ms){now+=ms},
@@ -71,5 +71,15 @@ test('end clamps once, speed changes cannot restart playback, play restarts at r
     c.change(1);assert.equal(c.pending.size,0);
     c.play.onclick();c.frame(0);
     assert.equal(c.seek.value,800);
+  }
+});
+
+test('repeat starts at the recorded end of buy, unknown boundaries retain the recording',()=>{
+  for(const [live,start] of [[964,964],[0,800],[undefined,800],[800,800],[3000,800]]){
+    const c=fixture(64,live);
+    c.seek.value=3000;c.play.onclick();c.frame(0);
+    assert.equal(c.seek.value,start);
+    c.frame(250);c.change(2);c.frame(250);
+    assert.equal(c.seek.value,start+48);
   }
 });

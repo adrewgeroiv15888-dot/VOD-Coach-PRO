@@ -1,3 +1,4 @@
+import {anchorLabel} from './timeline.mjs';
 const throws=new Map(Object.entries({smoke:'Дым',hegrenade:'HE',molotov:'Молотов',incendiary:'Зажигательная',flashbang:'Флеш',decoy:'Ложная',unknown:'Тип неизвестен'}));
 const damage=new Map([['HE Grenade','HE'],['Molotov','Молотов'],['Incendiary Grenade','Зажигательная']]);
 const count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -83,8 +84,8 @@ export function mountUtility(data,model,views,who,round,jump){
       for(const e of view?.items||[]){
         const b=doc.createElement('button'),at=doc.createElement('small');
         b.dataset.round=e.index;
-        at.textContent='R'+data.rounds[e.index].number+' · '+e.tick;
-        b.append(at,e.text);b.onclick=()=>jump(e.index,e.tick);list.append(b);
+        at.textContent='R'+data.rounds[e.index].number+' · '+anchorLabel(b,model,e.index,e.tick,jump);
+        b.append(at,e.text);list.append(b);
       }
       el('utilityNote').textContent=!model.direct?'В ZQ2 личная статистика недоступна. Откройте DEM.':
         !view?'Недостаточно согласованных событий или данных о составе.':

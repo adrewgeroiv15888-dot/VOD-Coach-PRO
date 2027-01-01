@@ -30,7 +30,8 @@ test('drill depends on last personal enemy kill, never the killer or a teammate 
   const events=[frag(10,'AWP'),frag(20,'AK-47',1,4),death];
   const drill=exercise({events,multi:events.slice(0,2)},1);
   assert.match(drill[0],/Винтовка/);
-  assert.match(drill[2],/Тик 20/);
+  assert.doesNotMatch(drill[2],/Тик|20/);
+  assert.match(drill[2],/двух целей/);
 });
 
 test('same-tick mixed weapons stay situational regardless of order',()=>{

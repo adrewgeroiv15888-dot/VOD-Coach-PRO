@@ -1,3 +1,4 @@
+import {anchorLabel} from './timeline.mjs';
 import {playerRounds} from './player-stats.mjs';
 
 const label=s=>typeof s==='string'&&s.length<=80&&s.trim()||'—';
@@ -104,14 +105,14 @@ export function mountWeapons(data,model,source,who,round,jump){
         const b=doc.createElement('button');
         b.dataset.round=e.index;
         const at=doc.createElement('small');
-        at.textContent='R'+data.rounds[e.index].number+' · '+e.tick;
+        at.textContent='R'+data.rounds[e.index].number+' · '+anchorLabel(b,model,e.index,e.tick,jump);
         b.append(at,[e.kind,e.weapon,e.other?'№'+e.other:''].filter(Boolean).join(' · '));
-        b.onclick=()=>jump(e.index,e.tick);
+
         list.append(b);
       }
       doc.getElementById('weaponNote').textContent=!model.direct?'В ZQ2 названия оружия и статистика недоступны. Откройте DEM.':
         !view?'Нет согласованных данных о составе, участии и событиях.':
-        view.items.length?'Выберите событие для перехода к тику. Номер указывает на второго участника.':'У игрока нет подтверждённых событий K/D/A.';
+        view.items.length?'Выберите событие для перехода к моменту в повторе. Номер указывает на второго участника.':'У игрока нет подтверждённых событий K/D/A.';
     }
     for(const b of list.children)b.classList.toggle('in-round',b.dataset.round===round.value);
   };

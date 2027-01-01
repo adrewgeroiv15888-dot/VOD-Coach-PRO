@@ -1,3 +1,4 @@
+import {anchorLabel} from './timeline.mjs';
 // Desktop uses the last survivor against at least one live opponent.
 // Require both the recorded deaths and complete frames either side of that tick.
 function lastStanding(id,row,r,model,rate){
@@ -77,16 +78,15 @@ export function mountEpisodes(data,model,rate,who,round,jump){
       const first=g.events[0].tick,end=g.events.at(-1).tick;
       if(end>first){
         const interval=make('small');
-        interval.textContent='Тики '+first+'–'+end+' · '+((end-first)/rate).toFixed(2)+' с';
+        interval.textContent='Между событиями · '+((end-first)/rate).toFixed(2)+' с';
         card.append(interval);
       }
       for(const e of g.events){
         const button=make('button'),at=make('small');
-        button.dataset.tick=e.tick;button.dataset.victim=e.victim;
+        button.dataset.victim=e.victim;
         const kind=g.clutch?.losses.includes(e)?'Потеря союзника':e.by===last.id?'Фраг':'Смерть';
-        at.textContent='2D · '+e.tick;
+        at.textContent='2D · '+anchorLabel(button,model,g.index,e.tick,jump);
         button.append(at,kind+(g.opening.includes(e)?' в открытии':'')+' · '+name(e.by)+' → '+name(e.victim)+' · '+e.weapon+(e.hs?' · HS':''));
-        button.onclick=()=>jump(g.index,e.tick);
         card.append(button);
       }
       list.append(card);

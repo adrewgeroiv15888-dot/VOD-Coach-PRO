@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fragmentTime,guides,groupsForWidth,indexTimeline} from '../local-import/timeline.mjs';
+import {anchorLabel,fragmentTime,guides,groupsForWidth,indexTimeline,playbackRow} from '../local-import/timeline.mjs';
 
 const players=[{},{}];
 const round={Start:640,Live:768,End:7040};
@@ -70,4 +70,36 @@ test('elapsed guides are anchored to the fragment start and adapt to the availab
   assert.ok(guides(row,64,360).length<wide.length);
   assert.deepEqual(guides(row,0,930),[]);
   assert.deepEqual(guides(row,64,0),[]);
+});
+
+test('visible rail excludes buy without moving early events onto the first playable moment',()=>{
+  const [raw]=indexTimeline([round],players,[kill(767),kill(768)],[bomb(740)]);
+  const view=playbackRow(raw);
+  assert.equal(view.start,768);
+  assert.equal(view.excluded,2);
+  assert.deepEqual(view.marks.map(m=>m.tick),[768,768,7040]);
+  assert.deepEqual(raw.marks.map(m=>m.tick),[640,740,767,768,768,7040]);
+  assert.equal(groupsForWidth(view,550)[0].left,0);
+  assert.equal(fragmentTime(view.end-view.start,64),'1:38,000');
+  const [unknown]=indexTimeline([{...round,Live:0}],players,[kill(767)]);
+  assert.equal(playbackRow(unknown),unknown);
+});
+
+test('event links preserve exact payload, refuse pre-live and distinguish recording time',()=>{
+  const model={rate:64,rounds:[round,{...round,Live:0}]},calls=[];
+  function link(index,tick){
+    const button={dataset:{}};
+    const label=anchorLabel(button,model,index,tick,(...args)=>calls.push(args));
+    assert.equal(button.dataset.tick,tick);
+    assert.doesNotMatch(label,/тик/i);
+    button.onclick?.();
+    return [label,button.disabled];
+  }
+  assert.deepEqual(link(0,767),['До конца закупки · повтор недоступен',true]);
+  assert.equal(link(0,7041)[1],true);
+  assert.deepEqual(calls,[]);
+  assert.equal(link(0,768)[0],'0:00,000');
+  assert.equal(link(0,769)[0],'0:00,016');
+  assert.equal(link(1,704)[0],'От начала записи раунда · 0:01,000');
+  assert.deepEqual(calls,[[0,768],[0,769],[1,704]]);
 });

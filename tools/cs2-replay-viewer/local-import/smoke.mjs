@@ -101,7 +101,15 @@ try {
  await p.locator('#outcomes button').nth(7).click();
  assert.equal(await p.inputValue('#round'),'7');
  assert.equal(await p.inputValue('#who'),selected);
- assert.equal(+await p.inputValue('#seek'),native.Rounds[7].Live||native.Rounds[7].Start);
+ const {Start,Live,End}=native.Rounds[7];
+ const earliest=Live>Start&&Live<End?Live:Start;
+ assert.equal(+await p.inputValue('#seek'),earliest);
+ assert.equal(+await p.getAttribute('#seek','min'),earliest);
+ await p.locator('#seek').press('End');
+ await p.locator('#seek').press('Home');
+ assert.equal(+await p.inputValue('#seek'),earliest);
+ assert.equal(await p.textContent('#fragmentTime'),'0:00,000');
+ assert.doesNotMatch(await p.getAttribute('#seek','aria-valuetext'),/тик/i);
  await p.click('#showStats');
  assert.equal(await p.locator('#metrics b').count(),5);
  assert.equal(await p.inputValue('#who'),selected);
@@ -113,9 +121,9 @@ try {
    assert.equal(await p.inputValue('#who'),selected);
  }
  await p.click('#showWeapons');
- const firstEvent=p.locator('#weaponEvents button').first();
+ const firstEvent=p.locator('#weaponEvents button:enabled').first();
  if(await firstEvent.count()){
-   const tick=Number((await firstEvent.locator('small').textContent()).split(' · ')[1]);
+   const tick=Number(await firstEvent.getAttribute('data-tick'));
    const target=await firstEvent.getAttribute('data-round');
    await firstEvent.click();
    assert.equal(await p.inputValue('#round'),target);
@@ -124,9 +132,9 @@ try {
    await p.locator('#outcomes button').nth(7).click();
  }
  await p.click('#showUtility');
- const utility=p.locator('#utilityEvents button').first();
+ const utility=p.locator('#utilityEvents button:enabled').first();
  if(await utility.count()){
-   const tick=Number((await utility.locator('small').textContent()).split(' · ')[1]);
+   const tick=Number(await utility.getAttribute('data-tick'));
    const target=await utility.getAttribute('data-round');
    await utility.click();
    assert.equal(await p.inputValue('#round'),target);
@@ -136,7 +144,7 @@ try {
    await p.locator('#outcomes button').nth(7).click();
  }
  await p.click('#showTactics');
- const opening=p.locator('#tacticList button').first();
+ const opening=p.locator('#tacticList button:enabled').first();
  if(await opening.count()){
    const tick=Number(await opening.getAttribute('data-tick'));
    await opening.click();

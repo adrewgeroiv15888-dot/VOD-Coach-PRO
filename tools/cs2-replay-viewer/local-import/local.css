@@ -112,6 +112,9 @@ main{padding:0 2vw}
 #tacticSides strong{display:block;font-size:15px;margin-bottom:4px}
 #tacticRound,#tacticList b{color:#ffaa55;font-variant-numeric:tabular-nums}
 #tacticList{max-height:32vh;overflow:auto;position:relative}
+/* review.css positions the standalone message section as an overlay.
+   Replay links need normal flow inside their scrollable round lists. */
+:is(#tacticList,#episodeList)>section{position:static;width:auto;margin:0}
 #tacticList section{padding:8px;border-left:3px solid #283240;display:grid;gap:5px;margin-bottom:6px}
 #tacticList .current{border-color:#ff782e;background:#171c23}
 #tacticList button{font-size:12px;white-space:normal;overflow-wrap:anywhere;text-align:left;color:#edf2fa;background:#202630;padding:7px 10px}
@@ -221,7 +224,6 @@ main{padding:0 2vw}
 #timeMarks button[data-kind=bomb]{color:#ffd06b}
 #timeMarks button[data-kind=utility]{color:#8edbc3}
 #timeBand{margin:0 15px;height:3px;background:#39485c}
-#freezeBand{background:#74b8ff;height:100%}
 #seek{display:block;width:100%;min-width:0;margin:0;padding:0 7px;accent-color:#ff782e;cursor:pointer;height:20px}
 #timeGuides{position:relative;height:17px}
 #timeGuides:empty{display:none}

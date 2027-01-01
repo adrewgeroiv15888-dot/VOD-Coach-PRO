@@ -7,7 +7,7 @@ import {mountHistory} from './history.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountEpisodes} from './episodes.mjs';
 import {mountTactics} from './tactics.mjs';
-import {indexTimeline,mountTimeline} from './timeline.mjs';
+import {indexTimeline,mountTimeline,playbackStart} from './timeline.mjs';
 import {mountUtility,utilityView} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
@@ -141,7 +141,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   next.hud=roundHud(next.rounds,meta.Players,hud,meta.Rate);next.direct=!reopened;
-  next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
+  next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();scheme.reset();model=next;radar.bind(model);rate=meta.Rate;assetState.textContent=plan();
   const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,by:e.By,victim:e.Victim}))??[];
@@ -149,13 +149,14 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const data=overview(meta,model);
   const summary=mountOverview(data,who,rounds);
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
-  const weapons=mountWeapons(data,model,meta.Weapons,who,rounds,(index,tick)=>{
-    rounds.value=String(index);openRound(tick);
-  });
-  const jump2D=(index,tick)=>{
-    if(!space.hidden)mode.click();
+  const jump=(index,tick,flat=false)=>{
+    const target=next.rounds[index];
+    if(model!==next||!target||!Number.isSafeInteger(tick)||tick<playbackStart(target)||tick>target.End)return;
+    if(flat&&!space.hidden)mode.click();
     rounds.value=String(index);openRound(tick);
   };
+  const jump2D=(index,tick)=>jump(index,tick,true);
+  const weapons=mountWeapons(data,model,meta.Weapons,who,rounds,jump);
   const views=new Map(data.players.map(p=>[p.id,utilityView(p,model,meta.Utility)]));
   model.timeline=indexTimeline(model.rounds,data.players,deaths,hud?.bombs,views);
   const utility=mountUtility(data,model,views,who,rounds,jump2D);
@@ -181,7 +182,7 @@ function openRound(tick){
   el('beforeRound').textContent='Счёт перед раундом '+current.Number;
   el('scoreWarning').textContent=score?score.reason||'':model.scoreReason;
   timeline.open(model.timeline[+rounds.value],rate);
-  seek.min=current.Start;seek.max=current.End;seek.value=tick??(current.Live||current.Start);draw();
+  seek.min=playbackStart(current);seek.max=current.End;seek.value=tick??seek.min;draw();
 }
 function draw(){
   if(!current)return;
@@ -192,7 +193,7 @@ function draw(){
   const points=[];
   for(const [id,list] of samples){
     if(alive&&!alive.has(id))continue;
-    const pair=frameAt(list,tick,rate,current.Start,current.End);
+    const pair=frameAt(list,tick,rate,playbackStart(current),current.End);
     if(!pair?.[0].isAlive)continue;
     const [a,b,t]=pair;
     if(!alive&&model.direct&&id===+who.value&&tick-a.tick<=rate/4)hp=a.health;

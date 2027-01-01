@@ -1,3 +1,4 @@
+import {playbackStart} from './timeline.mjs';
 import {hudTimeline} from '../src/lib/replay/hud-clock.ts';
 
 function remaining(ticks,rate){
@@ -29,7 +30,7 @@ export function roundHud(rounds,players,events,rate){
     const feed=[];
     for(let i=lo-1;i>=0&&feed.length<5;i--){
       const k=kills[i];
-      if(k.tick<round.Start||tick-k.tick>=rate*6)break;
+      if(k.tick<playbackStart(round)||tick-k.tick>=rate*6)break;
       feed.push([name(k.by),name(k.victim)]);
     }
     const selected=name(slot)+(Number.isInteger(hp)&&hp>0&&hp<=100?' · '+hp+' HP':'');

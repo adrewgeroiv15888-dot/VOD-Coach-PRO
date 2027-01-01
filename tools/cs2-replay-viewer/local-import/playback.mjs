@@ -1,3 +1,4 @@
+import {playbackStart} from './timeline.mjs';
 import {advance} from './frame-work.mjs';
 
 // Time between animation frames belongs to the speed active during that
@@ -38,7 +39,7 @@ export function mountPlayback({play,seek,speed,draw,round,rate},clock=window){
       if(display(tick))fraction=tick-Math.floor(tick);
       return;
     }
-    anchor=+seek.value>=round().End?round().Start:+seek.value+fraction;
+    anchor=+seek.value>=round().End?playbackStart(round()):+seek.value+fraction;
     started=now;
     multiplier=Number(speed.value);
     play.textContent='Пауза';

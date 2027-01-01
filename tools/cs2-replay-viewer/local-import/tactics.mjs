@@ -1,3 +1,4 @@
+import {anchorLabel} from './timeline.mjs';
 import {weaponEvents} from './weapons.mjs';
 import {playerRounds} from './player-stats.mjs';
 import {utilityView} from './utility.mjs';
@@ -105,11 +106,11 @@ function openingConversion(rows,rounds,players){
   return groups;
 }
 
-function paintConversion(el,groups,jump){
+function paintConversion(el,groups,jump,model){
   const grid=el('conversion'),doc=grid.ownerDocument;
   grid.replaceChildren();
   el('conversionNote').textContent=groups?
-    'Победы / раунды с известным исходом. Смешанная дуэль — обе стороны сделали фраги на первом тике. Нажмите номер раунда для повтора.':
+    'Победы / раунды с известным исходом. Смешанная дуэль — обе стороны сделали фраги одновременно в первой дуэли. Нажмите номер раунда для повтора.':
     '— Нет полной сверки смертей, фрагов или составов по раундам.';
   if(!groups)return;
   const labels={won:'Выиграна',lost:'Проиграна',mixed:'Смешанная',none:'Без дуэли'};
@@ -132,10 +133,8 @@ function paintConversion(el,groups,jump){
         tag.textContent='R'+item.number+(item.won===null?' ?':'');
         tag.title='R'+item.number+' · '+result;
         if(item.tick!==undefined){
-          tag.title+=' · Первая дуэль · тик '+item.tick;
+          tag.title+=' · Первая дуэль · '+anchorLabel(tag,model,item.index,item.tick,jump);
           tag.type='button';
-          tag.dataset.tick=item.tick;
-          tag.onclick=()=>jump(item.index,item.tick);
         }
         tag.setAttribute('aria-label',tag.title);
         rounds.append(tag);
@@ -162,7 +161,7 @@ export function mountTactics(data,model,meta,who,round,jump){
     if(player!==last){
       last=player;view=tacticsView(player,model,meta,data.players);
       sides.replaceChildren();list.replaceChildren();
-      paintConversion(el,view?.conversion,jump);
+      paintConversion(el,view?.conversion,jump,model);
       el('tacticLimits').hidden=!view;
       el('tacticNote').textContent=!model.direct?'Тактика недоступна в ZQ2. Откройте исходную DEM.':
         !view?'Не хватает согласованных данных о смертях всех игроков, фрагах, участии или сторонах.':
@@ -181,12 +180,10 @@ export function mountTactics(data,model,meta,who,round,jump){
         group.append(title);
         function link(e,kind){
           const button=doc.createElement('button'),at=doc.createElement('small');
-          button.dataset.tick=e.tick;
           button.dataset.by=e.by;button.dataset.victim=e.victim;
-          at.textContent=kind+' · '+e.tick;
+          at.textContent=kind+' · '+anchorLabel(button,model,i,e.tick,jump);
           button.append(at,name(e.by)+' → '+name(e.victim)+' · '+e.weapon);
           button.classList.toggle('personal',e.by===player.id||e.victim===player.id);
-          button.onclick=()=>jump(i,e.tick);
           group.append(button);
         }
         if(!row.openings.length)group.append('Нет подтверждённой первой дуэли');

@@ -57,3 +57,9 @@ test('unsupported death events cannot turn a missing sample into a confirmed dea
   assert.equal(rows([frame(100)],[102])[0].at(103),null);
   assert.equal(rows([frame(100)],[79,141])[0].at(103).hp,81);
 });
+
+test('do not hold a buy frame or borrow future HP at the live boundary',()=>{
+  const [row]=rows([frame(94),frame(97,true,73)]);
+  assert.equal(row.at(95),null);
+  assert.deepEqual(row.at(97),{alive:true,hp:73});
+});
