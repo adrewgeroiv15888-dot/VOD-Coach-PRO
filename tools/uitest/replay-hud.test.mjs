@@ -82,7 +82,7 @@ test('measurement text is opt-in and selectable without clipboard permissions',a
   assert.equal(note.textContent,'Скопировано');
 });
 
-test('2D slider can seek the tick before, at and after a death without moving the event', t=>{
+test('2D slider rejects buy time and seeks consecutive live ticks exactly', t=>{
   const html=readFileSync(new URL('../../vodcoach/web/index.html',import.meta.url),'utf8');
   const dom=new JSDOM('<input type="range" id="tickSlider">');
   t.after(()=>dom.window.close());
@@ -97,11 +97,11 @@ test('2D slider can seek the tick before, at and after a death without moving th
   `);
   for(const rate of [64,128]){
     const jump=seek(()=>slider,{rounds:[{round:1,start_tick:100,freeze_end_tick:105,end_tick:108}],tick_rate:rate});
-    assert.equal(100+Number(slider.value)*rate,105);
-    for(const tick of [100,102,103,104,102,103]){
+    assert.equal(105+Number(slider.value)*rate,105);
+    for(const tick of [100,104,105,106,107,108,105]){
       jump(tick);
       assert.equal(Number(slider.step)*rate,1);
-      assert.equal(100+Number(slider.value)*rate,tick);
+      assert.equal(105+Number(slider.value)*rate,Math.max(105,tick));
     }
   }
 });
@@ -130,9 +130,11 @@ test('2D starts and restarts at the recorded live tick, respecting explicit seek
   const rd={round:1,start_tick:100,freeze_end_tick:111,end_tick:220};
   const a={tick_rate:64,rounds:[rd,{...rd,round:2,freeze_end_tick:140}]};
   const v=make($,a);
-  v.open(1);assert.deepEqual(v.state(),[111,1.375,false]);
+  v.open(1);assert.deepEqual(v.state(),[111,-1,false]);
   v.play();v.step(1000);v.pause();assert.deepEqual(v.state(),[175,3.4375,false]);
-  v.seek(100);v.play();v.step(125);v.pause();assert.deepEqual(v.state(),[108,1,false]);
+  v.seek(100);assert.deepEqual(v.state(),[111,-1,false]);
+  v.seek(116);assert.deepEqual(v.state(),[116,2,false]);
+  v.seek(100);v.play();v.step(125);v.pause();assert.deepEqual(v.state(),[119,2.125,false]);
   v.open(2);assert.deepEqual(v.state(),[140,3,false]);
   v.play();v.step(2000);assert.deepEqual(v.state(),[220,4,false]);
   v.play();assert.deepEqual(v.state(),[140,3,true]);

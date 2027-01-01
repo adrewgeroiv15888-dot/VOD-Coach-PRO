@@ -14,9 +14,9 @@ LOGO = "Aqviro-logo.png"
 # Review all four inputs together before changing these pins.
 PINS = {
     LOGO: "f8cd5dfd009ae7ff0e750ccd52752d7d7798b378aee7e02d15bca3af1d1f4014",
-    INDEX: "55fb3d1cc146c75d5fb7b5be1693f52c28ad8544787be30b86600224f4759672",
-    "local-report/report.css": "f439618e5a3cd94e615dea859cce7f8b51de7da8a4dadf067dfc1a796686cc96",
-    "local-report/report.js": "1425c8c43ff98bd50a06a827f8fb69f4b38e12240112cf900a74002474d54a8e",
+    INDEX: "3091578b8c868651201bce31c16bdd344502309baf7aae8463ced48bff4a715b",
+    "local-report/report.css": "6dbdb7d12710bc8bbbc8efa1201647beaa4f17986502ba55e760c67394758a16",
+    "local-report/report.js": "21d4d0a904f300e0c31fd1ffedd8293366d0cd1da49fdebc2404b520ffc309a0",
 }
 
 

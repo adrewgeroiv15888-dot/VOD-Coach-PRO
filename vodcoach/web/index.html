@@ -1232,19 +1232,29 @@ function replayLiveTick(rd){
 function configureReplayTimeline(n){
  const rd=(analysis?.rounds||[]).find(x=>Number(x.round)===Number(n))||{};
  replayTickRate=Math.max(1,Number(analysis?.tick_rate)||64);
- replayRoundStart=Number(rd.start_tick??frameTicks[0]??0);
+ replayRoundStart=replayLiveTick(rd)??Number(rd.start_tick??frameTicks[0]??0);
  replayRoundEnd=Number(rd.end_tick??frameTicks[frameTicks.length-1]??replayRoundStart);
  if(replayRoundEnd<=replayRoundStart)replayRoundEnd=Number(frameTicks[frameTicks.length-1]||replayRoundStart);
- const duration=Math.max(0.1,(replayRoundEnd-replayRoundStart)/replayTickRate);
+ const duration=Math.max(0,(replayRoundEnd-replayRoundStart)/replayTickRate);
  const slider=$("#tickSlider");
  slider.min="0";slider.max=String(duration);slider.step=String(1/replayTickRate);
- // Start on the live tick, keeping the entire recorded interval seekable.
- const tick=replayLiveTick(rd)??replayRoundStart;
- replaySeconds=(tick-replayRoundStart)/replayTickRate;
- slider.value=String(replaySeconds);
- frameTick=frameIndexAtTick(tick);
+ replaySeconds=0;
+ slider.value="0";
+ frameTick=frameIndexAtTick(replayRoundStart);
 }
-function frameIndexAtTick(targetTick){if(!frameTicks.length)return 0;let lo=0,hi=frameTicks.length-1;while(lo<=hi){const mid=(lo+hi)>>1;if(frameTicks[mid]<targetTick)lo=mid+1;else hi=mid-1}if(lo<=0)return 0;if(lo>=frameTicks.length)return frameTicks.length-1;const a=frameTicks[lo-1],b=frameTicks[lo];return lo-1+(b>a?(targetTick-a)/(b-a):0)}
+function frameIndexAtTick(targetTick){
+ // Only interpolate between playable samples. No buy frame or future
+ // position stands in for a missing sample at the start of live play.
+ let lo=0,hi=frameTicks.length;
+ while(lo<hi){
+   const mid=(lo+hi)>>1;
+   if(frameTicks[mid]<=targetTick)lo=mid+1;else hi=mid;
+ }
+ if(!lo||frameTicks[lo-1]<replayRoundStart)return -1;
+ if(lo===frameTicks.length)return lo-1;
+ const a=frameTicks[lo-1],b=frameTicks[lo];
+ return lo-1+(targetTick-a)/(b-a);
+}
 function setReplayElapsed(seconds){const slider=$("#tickSlider"),duration=Number(slider.max)||0;const elapsed=Math.max(0,Math.min(duration,seconds));replaySeconds=elapsed;slider.value=String(elapsed);frameTick=frameIndexAtTick(replayRoundStart+elapsed*replayTickRate);drawMap()}
 for(const mapViewport of [$("#mapInner")?.parentElement,$("#mapInnerLower")?.parentElement])if(mapViewport){mapViewport.addEventListener("wheel",e=>{if(!document.getElementById("page-replay")||document.getElementById("page-replay").classList.contains("hidden"))return;e.preventDefault();zoomReplay2D(e.deltaY<0?1.18:1/1.18)},{passive:false});mapViewport.addEventListener("pointerdown",e=>{if(e.button!==0||replayZoom<=1||e.target.closest?.(".map-dot"))return;replayDrag={x:e.clientX-replayPanX,y:e.clientY-replayPanY};mapViewport.setPointerCapture?.(e.pointerId)});mapViewport.addEventListener("pointermove",e=>{if(!replayDrag)return;replayPanX=e.clientX-replayDrag.x;replayPanY=e.clientY-replayDrag.y;applyReplayZoom()});mapViewport.addEventListener("pointerup",()=>{replayDrag=null});mapViewport.addEventListener("pointercancel",()=>{replayDrag=null})}
 $("#zoomIn2d").onclick=()=>zoomReplay2D(1.25);$("#zoomOut2d").onclick=()=>zoomReplay2D(0.8);
@@ -1378,6 +1388,12 @@ function coach3D(round,tick){
  page("3d","episode",q);
 }
 async function jump2D(item,focus=selected,exact=false){
+ const rd=analysis?.rounds.find(r=>Number(r.round)===Number(item.round));
+ const live=rd&&replayLiveTick(rd);
+ if(live!=null&&Number(item.tick)<live){
+   window.alert("Эпизод произошёл во время закупки. Повтор 2D начинается после неё.");
+   return;
+ }
  const current=analysis;
  stopReplay2D();roundNum=Number(item.round);replaySelected=String(focus);page("replay","seek");const signal=reportIntent.signal;await setupReplay();
  if(signal.aborted||current!==analysis||roundNum!==Number(item.round)||$("#page-replay").classList.contains("hidden"))return;
@@ -1578,7 +1594,7 @@ renderReplayBuys();replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound
  $("#mapDataNote").textContent="Радар загружен, позиционные снимки отсутствуют.";
 }
 let roundDeaths=new Map();
-function currentFrame(){if(!frameTicks.length)return[];const idx=Math.max(0,Math.min(frameTick,frameTicks.length-1)),lo=Math.floor(idx),hi=Math.min(frameTicks.length-1,lo+1),t0=frameTicks[lo],t1=frameTicks[hi],alpha=idx-lo,a=snapshotsByTick.get(t0)||[],b=new Map((snapshotsByTick.get(t1)||[]).map(x=>[String(x.steamid),x]));return a.map(x=>{const y=b.get(String(x.steamid));const death=roundDeaths.get(String(x.steamid));
+function currentFrame(){if(frameTick<0||!frameTicks.length)return[];const idx=Math.max(0,Math.min(frameTick,frameTicks.length-1)),lo=Math.floor(idx),hi=Math.min(frameTicks.length-1,lo+1),t0=frameTicks[lo],t1=frameTicks[hi],alpha=idx-lo,a=snapshotsByTick.get(t0)||[],b=new Map((snapshotsByTick.get(t1)||[]).map(x=>[String(x.steamid),x]));return a.map(x=>{const y=b.get(String(x.steamid));const death=roundDeaths.get(String(x.steamid));
  if(death!=null&&death<=t0+(t1-t0)*alpha)return {...x,is_alive:false,health:0};
  if(!y||!alpha||t1-t0>replayTickRate*.5||x.side!==y.side||
     Math.hypot(y.x-x.x,y.y-x.y)>64+400*(t1-t0)/replayTickRate)return x;const row={...x};if(!snapshotAlive(x)||!snapshotAlive(y))return row;for(const k of ["x","y","z","radar_x","radar_y"])if(x[k]!=null&&y[k]!=null&&Number.isFinite(Number(x[k]))&&Number.isFinite(Number(y[k])))row[k]=Number(x[k])+(Number(y[k])-Number(x[k]))*alpha;if(x.yaw!=null&&y.yaw!=null&&Number.isFinite(Number(x.yaw))&&Number.isFinite(Number(y.yaw)))row.yaw=Number(x.yaw)+(((Number(y.yaw)-Number(x.yaw)+540)%360)-180)*alpha;return row})}
@@ -1620,7 +1636,7 @@ window.addEventListener("message",async event=>{
 });
 function jumpEvent(direction){
  const tick=replayRoundStart+replaySeconds*replayTickRate;
- const events=(analysis?.timeline?.events||[]).filter(e=>e.round_id===roundNum&&["kill","grenade","bomb"].includes(e.kind));
+ const events=(analysis?.timeline?.events||[]).filter(e=>e.round_id===roundNum&&e.tick>=replayRoundStart&&["kill","grenade","bomb"].includes(e.kind));
  const target=direction>0?events.find(e=>e.tick>tick+.001):events.reverse().find(e=>e.tick<tick-.001);
  stopReplay2D();
  setReplayElapsed(target?(target.tick-replayRoundStart)/replayTickRate:direction>0?Number($("#tickSlider").max):0);
@@ -1850,11 +1866,11 @@ function drawGlobalHud(fullFrame,snap,freezeTick){
  return `<button class="map-hud-roster-player ${snapshotAlive(p)?"":"dead"}" data-sid="${esc(p.steamid)}" aria-pressed="${p===focus}" title="${esc(p.name+" · "+equipment)}"><i class="life" style="--hp:${snapshotAlive(p)?Math.min(100,Math.max(0,Number(p.health)||0)):0}%"></i><b>${esc(p.name||p.steamid)}</b><small>${snapshotAlive(p)?esc(p.health??"—")+" HP":p.missing?"Нет кадра":"Погиб"} · <span title="${esc(gear.armor)}">${gear.badge}${p.armor===0?"Без брони":p.armor==null?"Броня ?":esc(p.armor)+(gear.badge?"":" · шлем ?")}</span></small><small>${flashAt(analysis,roundNum,snap,p.steamid)?"Флешка по DEM · ":p.flash_active===true&&p.tick===snap?"Флешка на снимке · ":""}${gear.icons}</small></button>`
  }).join("");
  $("#mapHud").onpointerdown=$("#mapHud").onclick=e=>{if(e.type==="click"&&e.detail>0)return;const btn=e.target.closest("[data-sid]");if(btn&&replaySelected!==btn.dataset.sid){replaySelected=btn.dataset.sid;drawMap()}};
- $("#mapHud").innerHTML='<div class="map-hud-top"><span class="map-hud-round">ROUND '+esc(roundNum??"—")+'</span><b class="map-hud-clock'+(bombClock?' c4':'')+'">'+(snap<freezeTick?"BUY · ":"")+clock+'</b></div><div class="map-hud-score"><b class="team-ct">CT '+score.ct+'</b><span>—</span><b class="team-t">T '+score.t+'</b></div><div class="map-hud-alive"><b class="team-t">T '+aliveT+'</b> ALIVE · <b class="team-ct">CT '+aliveCT+'</b> ALIVE</div><div class="map-hud-rosters"><section><b class="team-ct">CT SIDE</b>'+roster("ct")+'</section><section><b class="team-t">T SIDE</b>'+roster("t")+'</section></div><div class="map-hud-player"><b>'+esc(focus?.name||"Выбери игрока")+'</b><span>'+(focus?!snapshotAlive(focus)?"Погиб":esc(focus.health??"—")+" HP · "+esc(focus.armor??"—")+" ARM · "+esc(focus.active_weapon||"оружие неизвестно"):"")+'</span></div>';
- {const feed=$("#replayKillFeed");if(feed){const recent=(analysis.kills||[]).filter(k=>Number(k.round)===Number(roundNum)&&Number(k.tick)<=snap&&snap-Number(k.tick)<(Number(analysis.tick_rate)||64)*6).sort((a,b)=>Number(b.tick)-Number(a.tick)).slice(0,5);
+ $("#mapHud").innerHTML='<div class="map-hud-top"><span class="map-hud-round">ROUND '+esc(roundNum??"—")+'</span><b class="map-hud-clock'+(bombClock?' c4':'')+'">'+(snap<freezeTick?"BUY · ":"")+clock+'</b></div><div class="map-hud-score"><b class="team-ct">CT '+score.ct+'</b><span>—</span><b class="team-t">T '+score.t+'</b></div><div class="map-hud-alive"><b class="team-t">T '+(fullFrame.length?aliveT:'—')+'</b> ALIVE · <b class="team-ct">CT '+(fullFrame.length?aliveCT:'—')+'</b> ALIVE</div><div class="map-hud-rosters"><section><b class="team-ct">CT SIDE</b>'+roster("ct")+'</section><section><b class="team-t">T SIDE</b>'+roster("t")+'</section></div><div class="map-hud-player"><b>'+esc(focus?.name||"Выбери игрока")+'</b><span>'+(focus?!snapshotAlive(focus)?"Погиб":esc(focus.health??"—")+" HP · "+esc(focus.armor??"—")+" ARM · "+esc(focus.active_weapon||"оружие неизвестно"):"")+'</span></div>';
+ {const feed=$("#replayKillFeed");if(feed){const recent=(analysis.kills||[]).filter(k=>Number(k.round)===Number(roundNum)&&Number(k.tick)>=replayRoundStart&&Number(k.tick)<=snap&&snap-Number(k.tick)<(Number(analysis.tick_rate)||64)*6).sort((a,b)=>Number(b.tick)-Number(a.tick)).slice(0,5);
  const name=id=>analysis.players?.[String(id)]?.name||replaySnapshots.find(p=>String(p.steamid)===String(id))?.name||String(id||"Мир");feed.innerHTML=recent.map(k=>'<div class="replay-feed-row"><b>'+esc(name(k.attacker))+'</b><span>'+esc(k.weapon||"→")+(k.headshot?" · HS":"")+(k.thrusmoke?" · через дым (DEM)":"")+'</span><b>'+esc(name(k.victim))+'</b></div>').join("")}}$("#tickLabel").textContent=(snap<freezeTick?"BUY · ":"")+clock;
  $("#mapDataNote").textContent="Раунд "+roundNum+" · "+clock+(bombClock?"":freezeTick==null?" · конец заморозки неизвестен":" · время раунда")+
-  (activeSmoke(analysis,roundNum,snap).length?" · Дым показан приблизительно":" · Видимость по дыму неизвестна")
+  (fullFrame.length?"":" · Нет позиций на этот момент")+(activeSmoke(analysis,roundNum,snap).length?" · Дым показан приблизительно":" · Видимость по дыму неизвестна")
 }
 function radarLabel(name){const chars=Array.from(String(name));return chars.length>16?chars.slice(0,15).join("")+"…":String(name)}
 // Labels occupy screen pixels. The projected coordinates are never adjusted.
@@ -1863,7 +1879,7 @@ function radarPlacements(rows,width,height,anchors=null){
  const busy=rows.map(({x,y})=>({x:x-radius,y:y-radius,w:2*radius,h:2*radius}));
  const ordered=[...rows].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
  const labelWidth=row=>Math.min(86,12+Array.from(row.name).length*7);
- const placed=new Map(),bases=new Map();
+ const placed=new Map(),bases=new Map(),owners=new Map();
  // Zooming in expands the space occupied by the old box. First reserve a
  // fixed-size label inside that space, then reclaim its old offset if free.
  function zoomOffset(d,length,ratio){
@@ -1874,7 +1890,7 @@ function radarPlacements(rows,width,height,anchors=null){
  }
  function reserve(row,label){
    busy.push(label);
-   placed.set(row.id,label);
+   placed.set(row.id,label);owners.set(label,row);
  }
  function restoreZoomOffset(label,x,y){
    const dx=label.x-x,dy=label.y-y,distance=Math.hypot(dx,dy);
@@ -1970,6 +1986,23 @@ function radarPlacements(rows,width,height,anchors=null){
          if(d<distance&&available(x,y,w,label)){best={x,y,w,h};distance=d}
        }
      }
+     // If the nearest slot would flip this name, try sharing the movement
+     // with one adjacent name. Never move a dot or cascade through a group.
+     if(!stationary&&!label&&width===old.width&&(!best||Math.hypot(best.x-x0,best.y-y0)>h/2)){
+       const box=busy.find(b=>x0<b.x+b.w&&x0+w>b.x&&y0<b.y+b.h&&y0+h>b.y);
+       const other=owners.get(box);
+       if(other&&x0>=0&&y0>=0&&x0+w<=width&&y0+h<=height&&available(x0,y0,w,box)){
+         const shifts=[[x0+w+1-box.x,0],[x0-box.w-1-box.x,0],[0,y0+h+1-box.y],[0,y0-h-1-box.y]];
+         for(const [dx,dy] of shifts.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b))){
+           if(Math.hypot(dx,dy)>h/2)break;
+           const x=box.x+dx,y=box.y+dy,pin=anchors.get(other.id);
+           if(!pin||Math.hypot(x-other.x-pin.dx,y-other.y-pin.dy)>h/2)continue;
+           if(Math.max(x-other.x,other.x-x-box.w)>preferredX+h||Math.abs(y+h/2-other.y)>preferredY+h)continue;
+           if(x<0||y<0||x+box.w>width||y+h>height||!available(x,y,box.w,box))continue;
+           box.x=x;box.y=y;best={x:x0,y:y0,w,h};break;
+         }
+       }
+     }
      if(best&&label)Object.assign(label,best);
      else if(best)reserve(row,best);
    }
@@ -2038,7 +2071,7 @@ function drawLiveRadar(svg,frame,project,scale,width,height){
  }
 }
 function drawMapSingle(info,lowerFloor,innerId,floorKey){if(!info||!frameTicks.length)return;const roundData=(analysis.rounds||[]).find(r=>Number(r.round)===Number(roundNum))||{},freezeTick=replayLiveTick(roundData);const onFloor=p=>!mapInfoLower||(replayFloor(p.z)??"upper")===floorKey,fullFrame=currentFrame(),frame=fullFrame.filter(onFloor),tf=info.transform||{},scale=Number(tf.scale)||1,posX=Number(tf.pos_x)||0,posY=Number(tf.pos_y)||0,snap=replayRoundStart+replaySeconds*replayTickRate;const img=replayRadarImages[floorKey]||(replayRadarImages[floorKey]=new Image());img.alt="CS2 radar";img.onload=()=>{const width=img.naturalWidth||1024,height=img.naturalHeight||1024,viewport=$("#"+innerId).parentElement,fit=Math.max(0.1,Math.min((viewport.clientWidth-16)/width,(viewport.clientHeight-16)/height));$("#"+innerId).style.width=(width*fit)+"px";$("#"+innerId).style.height=(height*fit)+"px";$("#"+innerId).style.aspectRatio=width+"/"+height;const svg=replayRadarSvgs[floorKey]||(replayRadarSvgs[floorKey]=document.createElementNS("http://www.w3.org/2000/svg","svg"));svg.replaceChildren();svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("preserveAspectRatio","xMidYMid meet");svg.style.cssText="position:absolute;inset:0;width:100%;height:100%;overflow:visible";$("#"+innerId).style.position="relative";img.style.cssText="display:block;width:100%;height:100%;object-fit:contain";const project=p=>p.radar_x!=null&&p.radar_y!=null?{x:Number(p.radar_x)*width/1024,y:Number(p.radar_y)*height/1024}:{x:(Number(p.x)-posX)/scale,y:(posY-Number(p.y))/scale};drawSmoke(svg,roundNum,snap,project,scale,width,floorKey);
-for(const g of (analysis.grenade_trajectories||[])){if(Number(g.round)!==Number(roundNum)||Number(g.start_tick)>snap||Number(g.end_tick)<snap)continue;const pts=(g.points||[]).filter(p=>Number(p.tick)<=snap&&onFloor(p));if(!pts.length)continue;const color=/smoke/i.test(g.type)?"#55d8c0":/flash/i.test(g.type)?"#f5d36a":/fire|molotov|incendiary/i.test(g.type)?"#ff855b":/he/i.test(g.type)?"#ff6c78":"#d4b8ff";const line=document.createElementNS("http://www.w3.org/2000/svg","polyline");line.setAttribute("points",pts.map(p=>{const q=project(p);return q.x+","+q.y}).join(" "));line.setAttribute("fill","none");line.setAttribute("stroke",color);line.setAttribute("stroke-width","3");line.setAttribute("stroke-linecap","round");line.setAttribute("stroke-linejoin","round");line.setAttribute("opacity","0.9");const title=document.createElementNS("http://www.w3.org/2000/svg","title");title.textContent=(g.type||"Utility")+" · "+(g.player||"неизвестный игрок");line.appendChild(title);svg.appendChild(line)}const deaths=(analysis.kills||[]).filter(k=>Number(k.round)===Number(roundNum)&&Number(k.tick)<=snap&&k.victim);for(const k of deaths){const victim=String(k.victim),last=replayDeathPositions.get(k);if(!last||last.x==null||last.y==null||!onFloor(last))continue;const q=project(last),g=document.createElementNS("http://www.w3.org/2000/svg","g"),halo=document.createElementNS("http://www.w3.org/2000/svg","circle"),skull=document.createElementNS("http://www.w3.org/2000/svg","text"),label=document.createElementNS("http://www.w3.org/2000/svg","title");halo.setAttribute("cx",q.x);halo.setAttribute("cy",q.y);halo.setAttribute("r",String(11/Math.max(0.01,fit*replayZoom)));halo.setAttribute("fill","#111820");halo.setAttribute("stroke","#e5e7eb");halo.setAttribute("stroke-width",String(2/Math.max(0.01,fit*replayZoom)));skull.setAttribute("x",q.x);skull.setAttribute("y",q.y+5/Math.max(0.01,fit*replayZoom));skull.setAttribute("text-anchor","middle");skull.setAttribute("font-size",String(15/Math.max(0.01,fit*replayZoom)));skull.setAttribute("fill","#fff");skull.textContent="☠";label.textContent=radarLabel(analysis.players?.[victim]?.name||last.name||victim)+" · погиб · "+(k.weapon||"оружие неизвестно");g.append(halo,skull,label);g.setAttribute("class","radar-death");svg.appendChild(g)}
+for(const g of (analysis.grenade_trajectories||[])){if(Number(g.round)!==Number(roundNum)||Number(g.start_tick)>snap||Number(g.end_tick)<snap)continue;const pts=(g.points||[]).filter(p=>Number(p.tick)>=replayRoundStart&&Number(p.tick)<=snap&&onFloor(p));if(!pts.length)continue;const color=/smoke/i.test(g.type)?"#55d8c0":/flash/i.test(g.type)?"#f5d36a":/fire|molotov|incendiary/i.test(g.type)?"#ff855b":/he/i.test(g.type)?"#ff6c78":"#d4b8ff";const line=document.createElementNS("http://www.w3.org/2000/svg","polyline");line.setAttribute("points",pts.map(p=>{const q=project(p);return q.x+","+q.y}).join(" "));line.setAttribute("fill","none");line.setAttribute("stroke",color);line.setAttribute("stroke-width","3");line.setAttribute("stroke-linecap","round");line.setAttribute("stroke-linejoin","round");line.setAttribute("opacity","0.9");const title=document.createElementNS("http://www.w3.org/2000/svg","title");title.textContent=(g.type||"Utility")+" · "+(g.player||"неизвестный игрок");line.appendChild(title);svg.appendChild(line)}const deaths=(analysis.kills||[]).filter(k=>Number(k.round)===Number(roundNum)&&Number(k.tick)>=replayRoundStart&&Number(k.tick)<=snap&&k.victim);for(const k of deaths){const victim=String(k.victim),last=replayDeathPositions.get(k);if(!last||last.tick<replayRoundStart||last.x==null||last.y==null||!onFloor(last))continue;const q=project(last),g=document.createElementNS("http://www.w3.org/2000/svg","g"),halo=document.createElementNS("http://www.w3.org/2000/svg","circle"),skull=document.createElementNS("http://www.w3.org/2000/svg","text"),label=document.createElementNS("http://www.w3.org/2000/svg","title");halo.setAttribute("cx",q.x);halo.setAttribute("cy",q.y);halo.setAttribute("r",String(11/Math.max(0.01,fit*replayZoom)));halo.setAttribute("fill","#111820");halo.setAttribute("stroke","#e5e7eb");halo.setAttribute("stroke-width",String(2/Math.max(0.01,fit*replayZoom)));skull.setAttribute("x",q.x);skull.setAttribute("y",q.y+5/Math.max(0.01,fit*replayZoom));skull.setAttribute("text-anchor","middle");skull.setAttribute("font-size",String(15/Math.max(0.01,fit*replayZoom)));skull.setAttribute("fill","#fff");skull.textContent="☠";label.textContent=radarLabel(analysis.players?.[victim]?.name||last.name||victim)+" · погиб · "+(k.weapon||"оружие неизвестно");g.append(halo,skull,label);g.setAttribute("class","radar-death");svg.appendChild(g)}
 drawLiveRadar(svg,frame,project,fit*replayZoom,width,height);
 if(img.parentElement!==$("#"+innerId)||svg.parentElement!==$("#"+innerId))$("#"+innerId).replaceChildren(img,svg);};img.onerror=()=>{$("#"+innerId).textContent=lowerFloor?"Нижний радар недоступен":"Верхний радар недоступен"};if(replayRadarImageUrls[floorKey]!==info.image){replayRadarImageUrls[floorKey]=info.image;img.src=info.image}else if(img.complete&&img.naturalWidth)img.onload();if(!lowerFloor||!mapInfoUpper)drawGlobalHud(fullFrame,snap,freezeTick)}
 $("#resetReplayZoom").onclick=()=>{resetReplayZoom();drawMap()};$("#tickSlider").oninput=e=>{stopReplay2D();setReplayElapsed(Number(e.target.value))};let replay2dTimer=null,replay2dSpeed=1,replaySeconds=0;

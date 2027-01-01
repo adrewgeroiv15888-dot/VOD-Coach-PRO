@@ -30,10 +30,10 @@ const server=createServer((req,res)=>{
 });
 function synthetic(){
   const body=Buffer.from(JSON.stringify({
-    map:'de_'+marker,rate:64,rounds:[[1,0,64,500,true,'CT']],
+    map:'de_'+marker,rate:64,rounds:[[1,0,64,500,true,'CT'],[2,520,null,700,false,'T']],
     players:[[1,1,0,0,100,100,1,0,1,0],[1,0,1,0,0,0,0,0,0,0]],
-    frames:[128,192,256].flatMap(t=>[[1,t,0,t,0,1,1],[1,t,1,100,50,2,0]]),
-    cards:[['kill',1,192,128,256,[marker],'','',[],false]]
+    frames:[63,128,192,256].flatMap(t=>[[1,t,0,t,0,1,1],[1,t,1,t,0,2,0]]),
+    cards:[['kill',1,192,20,256,[marker],'','',[],false],['kill',1,55,20,90,['Buy'],'','',[],false]]
   }));
   return {name:marker+'.aqreport',mimeType:'application/octet-stream',
     buffer:Buffer.concat([Buffer.from('AQREPORT1\n'),createHash('sha256').update(body).digest(),body])};
@@ -86,10 +86,27 @@ async function check(browser,origin,width){
   assert((await page.innerText('#view')).includes(marker));
   assert.equal(await page.locator('nav button:enabled').count(),9);
   for(let i=1;i<=8;i++)await page.locator('nav button').nth(i).click();
-  for(const [i,pos] of [192,128,256].entries()){
+  const slider=page.locator('input[type=range]');
+  assert.equal(await slider.inputValue(),'64');
+  await page.selectOption('#view select','2');
+  assert.equal(await slider.inputValue(),'520');
+  assert.equal(await slider.getAttribute('aria-valuetext'),'Время неизвестно');
+  for(const [i,pos] of [192,64,256].entries()){
     await page.locator('nav button').nth(1).click();
+    assert.equal(await page.locator('article').filter({hasText:'Buy'}).locator('button').count(),0);
     await page.locator('article button').nth(i).click();
-    assert.equal(await page.locator('input[type=range]').inputValue(),String(pos));
+    assert.equal(await slider.inputValue(),String(pos));
+    assert.equal(await slider.getAttribute('min'),'64');
+    if(pos===64)assert((await page.innerText('#view')).includes('Нет свежего кадра'));
+    else{
+      const image=()=>page.locator('canvas').evaluate(c=>c.toDataURL());
+      const first=await image();
+      await page.getByRole('button',{name:'№2',exact:true}).click();
+      assert((await image())!==first);
+      assert.equal(await slider.inputValue(),String(pos));
+      await slider.press('Home');
+      assert.equal(await slider.inputValue(),'64');
+    }
   }
   await clean(page,url);
   await page.click('#close');

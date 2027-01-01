@@ -101,8 +101,9 @@ $("file").onchange=async e=>{
 function clock(n,t){
   const live=report.rounds[n-1][2];
   if(live==null)return "Время неизвестно";
-  const s=Math.floor(Math.abs(t-live)/report.rate);
-  return (t<live?"Закупка −":"")+[Math.floor(s/60),s%60].map(v=>String(v).padStart(2,"0")).join(":");
+  if(t<live)return "Закупка";
+  const s=Math.floor((t-live)/report.rate);
+  return [Math.floor(s/60),s%60].map(v=>String(v).padStart(2,"0")).join(":");
 }
 const fmt=v=>v==null?"—":v.toLocaleString("ru",{maximumFractionDigits:1});
 function metric(label,value){
@@ -129,8 +130,12 @@ function stories(filter){
     if(action)el.append(node("aside",action));
     if(stats.length)el.append(node("p",stats.join(" · "),"muted"));
     if(partial)el.append(node("p","Неполная запись"));
+    if(rd[2]!=null&&t<rd[2]){
+      el.append(node("p","Эпизод закупки недоступен в 2D.","muted"));
+      grid.append(el);continue;
+    }
     const links=node("div",null,"line");
-    for(const [label,tick] of [["Событие · 2D",t],["Начало",start],["Конец",end]])
+    for(const [label,tick] of [["Событие · 2D",t],["Начало",Math.max(start,rd[2]??start)],["Конец",end]])
       links.append(button(label,()=>show(8,n,tick)));
     el.append(links);grid.append(el);
   }
@@ -175,18 +180,31 @@ nav.slice(1,9).forEach((b,i)=>b.onclick=()=>show(i+1));
 
 function replay(n,anchor){
   const {rounds,times,samples,rate}=report;
-  const [,start,live,end]=rounds[n-1],ticks=times[n-1],index=samples[n-1];
+  const [,recorded,live,end]=rounds[n-1],start=live??recorded,index=samples[n-1];
+  const ticks=times[n-1].filter(t=>t>=start);
   const select=node("select"),time=node("output"),slider=node("input"),canvas=node("canvas");
   select.setAttribute("aria-label","Раунд");slider.setAttribute("aria-label","Время раунда");
   rounds.forEach(r=>select.add(new Option("Раунд "+r[0],r[0])));
   select.value=n;select.onchange=()=>show(8,Number(select.value));
   slider.type="range";slider.min=start;slider.max=end;slider.step=1;
   const status=node("span"),legend=node("p","Схема XY · без этажей и геометрии карты. CT — синие, T — оранжевые. №1 — ты. Крестик — погиб.","muted");
-  const controls=node("div",null,"line");
-  let position=anchor??live??start,base,origin;
+  // Number slots never reorder. Bring the chosen dot to the front without
+  // moving it or changing the owner of the report.
+  const controls=node("div",null,"line"),roster=node("div",null,"line");
+  let focus=0;
+  roster.append(node("small","Подсветить"));
+  const badges=report.players.map((_,i)=>{
+    const badge=button("№"+(i+1),()=>{
+      badges[focus].setAttribute("aria-pressed","false");
+      focus=i;badge.setAttribute("aria-pressed","true");draw();
+    });
+    badge.setAttribute("aria-pressed",String(i===focus));
+    roster.append(badge);return badge;
+  });
+  let position=anchor??start,base,origin;
   const play=button("Играть",()=>{
     if(raf)return pause();
-    if(position>=end)position=live??start;
+    if(position>=end)position=start;
     origin=position;base=performance.now();play.textContent="Пауза";raf=requestAnimationFrame(step);
   },"primary");
   function pause(){stop();play.textContent="Играть"}
@@ -195,9 +213,9 @@ function replay(n,anchor){
     draw();if(position>=end)pause();else raf=requestAnimationFrame(step);
   }
   slider.oninput=()=>{pause();position=Number(slider.value);draw()};
-  controls.append(select,play,time,slider);view.append(controls,canvas,status,legend);
+  controls.append(select,play,time,slider);view.append(controls,roster,canvas,status,legend);
   let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
-  for(const frame of index.values())for(const [,,,x,y] of frame.values()){
+  for(const tick of ticks)for(const [,,,x,y] of index.get(tick).values()){
     left=Math.min(left,x);right=Math.max(right,x);top=Math.max(top,y);bottom=Math.min(bottom,y);
   }
   function draw(){
@@ -211,16 +229,16 @@ function replay(n,anchor){
     }
     const c=canvas.getContext("2d");c.setTransform(d,0,0,d,0,0);
     c.fillStyle="#11151a";c.fillRect(0,0,w,h);
-    status.textContent=!frame?"Нет свежего кадра":!frame.has(0)?"Нет позиции выбранного игрока":
+    status.textContent=!frame?"Нет свежего кадра":!frame.has(focus)?"Нет позиции игрока №"+(focus+1):
       tick===position?"Позиции в выбранный момент":"По ближайшему предыдущему кадру";
     if(!frame)return;
     const scale=Math.min((w-56)/Math.max(1,right-left),(h-56)/Math.max(1,top-bottom));
     c.textAlign="center";c.textBaseline="middle";c.font="bold 13px system-ui";
-    for(const [,,id,x,y,side,alive] of [...frame.values()].sort((a,b)=>b[2]-a[2])){
+    for(const [,,id,x,y,side,alive] of [...frame.values()].sort((a,b)=>(a[2]===focus)-(b[2]===focus)||b[2]-a[2])){
       const u=w/2+(x-(right+left)/2)*scale,v=h/2-(y-(top+bottom)/2)*scale;
       c.fillStyle=side===1?"#69adff":side===2?"#ff924f":"#b6bec9";
       c.beginPath();c.arc(u,v,13,0,Math.PI*2);c.fill();
-      c.strokeStyle=id?"#11151a":"white";c.lineWidth=id?1:3;c.stroke();
+      c.strokeStyle=id===focus?"white":"#11151a";c.lineWidth=id===focus?3:1;c.stroke();
       c.fillStyle="#11151a";c.fillText((alive===0?"×":alive==null?"?":"")+(id+1),u,v);
     }
   }

@@ -759,11 +759,11 @@ test('desktop review binds selected kills and separates exact event from clipped
   assert.doesNotMatch($(sel).textContent,/тик |тики|\?/);
   assert.match($(sel).textContent,/Одновременные фраги · 2/);
   assert.equal($(sel+" > small"),null);
-  assert.equal($(sel+' [data-review-start]').dataset.tick,'10');
+  assert.equal($(sel+' [data-review-start]').dataset.tick,'30');
   assert.equal($(sel+' [data-review-end]').dataset.tick,'420');
   click(sel+' [data-proof="2D"]');await flush();
   assert.equal($('#page-replay').hidden,false);
-  assert.equal(Number($('#tickSlider').value)*64+10,100);
+  assert.equal(Number($('#tickSlider').value)*64+30,100);
   nav('profile');click(sel+' [data-review-start]');await flush();
   assert.equal(Number($('#tickSlider').value),0);
   events[0].player='2';
@@ -1731,4 +1731,18 @@ test('private browser copy round trip, closed schema, corrupt bytes and late rea
   assert.match(get('status').textContent,/не открыт/);
   assert.equal(get('view').textContent,'');
   assert.equal(v.document.querySelectorAll('nav button:enabled').length,1);
+});
+
+test('a buy event cannot masquerade as an exact live 2D link',async t=>{
+  const {w,$,nav}=await coach(t),a=w.state().analysis;
+  a.tick_rate=64;a.rounds[0].freeze_end_tick=40;
+  nav('profile');
+  let message='';
+  w.alert=text=>{message=text};
+  await w.jump2D({round:1,tick:39},'1',true);
+  assert.match(message,/закупки/);
+  assert.equal($('#page-replay').hidden,true);
+  await w.jump2D({round:1,tick:41},'1',true);
+  assert.equal(Number($('#tickSlider').value)*64,1);
+  assert.equal(w.state().selected,'1');
 });

@@ -851,18 +851,23 @@
     const data=reviewData(e,r);
     if(!data)return "";
     const {start,end,clock,story,stats,partial}=data;
+    const live=replayLiveTick(r);
+    const from=Math.max(start,live??start);
     const button=(tick,label,attr="")=>`<button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}" data-round="${r.round}" data-tick="${tick}" ${attr}>${label}</button>`;
-    const links=tacticIndex==null?button(e.tick,"Событие · 2D")+
+    const buying=live!=null&&e.tick<live;
+    const flat=buying?"Эпизод закупки недоступен в 2D.":tacticIndex==null?
+      button(e.tick,"Событие · 2D"):`<button data-tactic="${tacticIndex}">Событие · 2D</button>`;
+    const spatial=tacticIndex==null?
       `<button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}" data-round="${r.round}" data-tick="${e.tick}">3D</button>`:
-      `<button data-tactic="${tacticIndex}">Событие · 2D</button><button data-tactic="${tacticIndex}" data-spatial="true">3D</button>`;
+      `<button data-tactic="${tacticIndex}" data-spatial="true">3D</button>`;
     return `<section data-review-facts>
-      <header><strong>Раунд ${r.round} · ${esc(clock)}</strong><span>${esc(reviewResult(r))}</span></header>
+      <header><strong>Раунд ${r.round} · ${buying?"Закупка":esc(clock)}</strong><span>${esc(reviewResult(r))}</span></header>
       <b>${esc(title)}</b>
       ${story.facts.map(f=>`<div class="review-event">${esc(f)}</div>`).join("")}
       ${story.meaning?`<p>${esc(story.meaning)}</p>`:""}
       ${story.action?`<p class="review-action">${esc(story.action)}</p>`:""}
       ${stats.length?`<small>${stats.map(esc).join(" · ")}</small>`:""}
-      <div class="ti-row">${links}${start<e.tick?button(start,"Начало · 2D","data-review-start"):""}${end>e.tick?button(end,"Конец · 2D","data-review-end"):""}<output></output></div>
+      <div class="ti-row">${flat}${spatial}${from<e.tick?button(from,"Начало · 2D","data-review-start"):""}${!buying&&end>e.tick?button(end,"Конец · 2D","data-review-end"):""}<output></output></div>
       ${partial?note("Запись неполная. Часть событий могла не попасть в отчёт."):""}
       <details><summary>Ограничения записи</summary>${analysis.timeline?.diagnostics?.skipped?"В индексе матча есть пропуски. ":""}HP относится к указанным кадрам. Прочерк означает, что нет надёжного значения. Отметки на карте не доказывают видимость. Близость событий по времени не устанавливает причину.</details>
     </section>`;

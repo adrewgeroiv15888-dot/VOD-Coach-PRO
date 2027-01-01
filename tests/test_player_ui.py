@@ -141,6 +141,7 @@ def test_player_symbol_weapon_displacement_and_trend_choices():
     assert 'data-trend="kd"' in HTML and 'data-trend="impact"' not in HTML
     assert 'class="profile-sight"' in JS
     run(section("function reviewRound", "function reviewParagraphs") +
+        section("function replayLiveTick", "function configureReplayTimeline", HTML) +
         section("function awpMovement", "function utility") +
         section("function episodeWindow", "function openReplayAtTick", HTML) + r"""
 const rd={round:1,start_tick:10,freeze_end_tick:30,end_tick:240,player_side:"CT",winner_side:"T",won:false,score:[0,1]};
@@ -158,7 +159,12 @@ assert.match(html,/90 HP → после 60 HP/);
 assert.match(html,/Смещение по прямой · 210 ед/);
 assert.match(html,/счёт после раунда 0:1/);
 assert.match(html,/data-focus="1" data-round="1" data-tick="55"/);
-assert.match(html,/data-tick="10" data-review-start.*data-tick="240" data-review-end/s);
+assert.match(html,/data-tick="30" data-review-start.*data-tick="240" data-review-end/s);
+rd.freeze_end_tick=60;
+assert.match(render(),/Эпизод закупки недоступен в 2D/);
+assert.doesNotMatch(render(),/data-proof="2D"/);
+assert.match(render(),/data-proof="3D".*data-tick="55"/);
+rd.freeze_end_tick=30;
 assert.match(awpMovement(obs),/другой точке/);
 analysis.timeline={status:"partial"};
 frames.push({...p,health:12});
@@ -347,4 +353,21 @@ for(let i=0;i<3;i++){
 }
 for(const level of [1.25,2,3,4,3,2,1.25])draw(level);
 assert.ok(distance(draw(1),initial)<=8);
+""")
+
+
+def test_converging_names_share_a_gap_without_moving_either_marker():
+    run(section("function radarPlacements", "function drawLiveRadar", HTML) + """
+const a={id:"a",x:80,y:100,name:"aaaaaa"},b={id:"b",x:206,y:100,name:"bbbbb"};
+const anchors=new Map([[a.id,{...a,dx:12,dy:-8,width:250,height:250}],
+                       [b.id,{...b,dx:-58,dy:-8,width:250,height:250}]]);
+const incoming={...b,x:202};
+const rows=radarPlacements([incoming,a],250,250,anchors);
+const [first,second]=rows;
+assert.deepEqual(rows.map(r=>[r.id,r.x,r.y,r.label.y]),[["a",80,100,92],["b",202,100,92]]);
+// The second label used to jump an entire line, despite three free pixels.
+assert.equal(first.label.x,89);
+assert.equal(second.label.x,144);
+assert.ok(first.label.x+first.label.w<second.label.x);
+assert.deepEqual(radarPlacements([a,incoming],250,250,anchors),rows);
 """)
