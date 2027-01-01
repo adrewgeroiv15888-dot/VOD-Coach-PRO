@@ -12,7 +12,8 @@ for(const [,path] of html.matchAll(/"(\/assets\/index-[\w-]+\.(?:js|css))"/g))
 assert.equal(files.size,3);
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium'});
 try{
-  for(const fault of ['guest','owner','delay.js','delay.css','404.js','404.css','mime.js']){
+  for(const fault of ['guest','owner','delay.js','delay.css','404.js','404.css','mime.js',
+    'mixed.js','mixed.css','404.both','fresh']){
     const page=await browser.newPage({serviceWorkers:'block'});
     const requests=[],errors=[];
     page.on('pageerror',()=>errors.push('error'));
@@ -26,10 +27,13 @@ try{
       const response=await worker.fetch(new Request(url),{ASSETS:{fetch:async()=>{
         const ext=path.split('.').pop();
         if(fault==='delay.'+ext){held=true;await gate.promise}
-        if(fault==='404.'+ext)return new Response(null,{status:404});
+        if(fault==='404.'+ext||(fault==='404.both'&&path!=='/'))return new Response(null,{status:404});
         const mime=ext==='css'?'text/css':ext==='js'&&fault!=='mime.js'?'text/javascript':'text/html';
-        return new Response(files.get(path),{headers:{'Content-Type':mime}});
+        // Still valid JS/CSS, including the v2 stylesheet marker, but different bytes.
+        const body=fault==='mixed.'+ext?Buffer.concat([files.get(path),Buffer.from('\n/* other build */')]):files.get(path);
+        return new Response(body,{headers:{'Content-Type':mime}});
       }}});
+      assert.match(response.headers.get('cache-control'),/no-store/);
       await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),
         body:Buffer.from(await response.arrayBuffer())});
     });
@@ -52,9 +56,14 @@ try{
     const s=await snapshot();
     console.log(fault,s);
     assert.deepEqual(requests.sort(),[...files.keys()].sort());
-    if(fault.startsWith('404')||fault.startsWith('mime')){
+    if(/^(404|mime|mixed)/.test(fault)){
       assert.ok(!s.nav&&s.visible&&!s.enabled);
       assert.equal(s.state,fault.endsWith('css')?'failed':'loading');
+      if(fault.endsWith('.js'))assert.ok(s.fragment);
+      if(fault==='404.both'){
+        assert.ok(s.fragment&&await page.locator('#pending').isHidden());
+        assert.match(await page.innerText('#boot'),/30 секунд/);
+      }
       if(fault==='404.js'){
         await page.locator('#timeout').waitFor({state:'visible',timeout:35000});
         const expired=await snapshot();

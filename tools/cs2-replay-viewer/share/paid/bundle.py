@@ -1,5 +1,6 @@
 """Run from tools/cs2-replay-viewer. A closed file list, never include working state or deployment config."""
 from pathlib import Path
+import base64
 import hashlib
 import json
 import re
@@ -32,6 +33,9 @@ if sorted(Path(a).suffix for a in assets) != ['.css', '.js']:
     raise ValueError('Unexpected public files')
 for name in assets:
     data = (paid / 'dist' / name).read_bytes()
+    digest = base64.b64encode(hashlib.sha384(data).digest()).decode('ascii')
+    if f'"/{name}" integrity="sha384-{digest}"' not in files[index].decode():
+        raise ValueError(f'Asset does not match v2 HTML: {name}')
     if name.endswith('.js') and not all(pin[k].encode() in data for k in ['root', 'file', 'scene']):
         raise ValueError('Build with ZEQUANT_SYNTHETIC=2')
     files['paid/dist/' + name] = data

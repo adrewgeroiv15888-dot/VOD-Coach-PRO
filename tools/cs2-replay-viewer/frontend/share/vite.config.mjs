@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {defineConfig} from 'vite';
 import {fileURLToPath} from 'node:url';
 import {readFileSync} from 'node:fs';
@@ -12,7 +13,7 @@ export default defineConfig({
     return html.replace('</head>','<link rel="stylesheet" href="./lattice.css"></head>')
       .replace('<body>',`<body data-boot="loading">
         <div id="boot" role="status"><strong>Aqviro</strong>
-          <p id="pending">Загружаем интерфейс…</p>
+          <p id="pending" hidden>Загружаем интерфейс…</p>
           <p id="timeout" hidden>Интерфейс не запустился за 30 секунд.</p>
           <p>Если за 30 секунд меню не появится, закройте вкладку и откройте исходную ссылку заново. Не пересылайте адрес.</p>
           <noscript>Для запуска нужен JavaScript.</noscript>
@@ -28,7 +29,21 @@ export default defineConfig({
         '24 синтетических раунда. Окна загружаются по мере просмотра.')
       .replace('accept=".zqr"','accept=".zq2"')
       .replace(/В desktop[^<]+/,'Только fixture.zq2 из комплекта стенда.');
-  }}}]:[],
+  }}},{
+    name:'lattice-integrity',
+    // Hash the emitted bytes, including Vite's final URL substitutions.
+    generateBundle:{order:'post',handler(_,bundle){
+      const page=bundle['index.html'];
+      const expected=new Set(['js','css']);
+      page.source=page.source.replace(/(?:src|href)="\/(assets\/index-[\w-]+\.(js|css))"/g,(attr,path,ext)=>{
+        const file=bundle[path];
+        if(!expected.delete(ext)||!file)throw Error('Unexpected v2 asset: '+path);
+        const bytes=file.type==='chunk'?file.code:file.source;
+        return attr+' integrity="sha384-'+createHash('sha384').update(bytes).digest('base64')+'"';
+      });
+      if(expected.size)throw Error('Missing v2 entry script or stylesheet');
+    }}
+  }]:[],
   root:here('.'),publicDir:false,
   resolve:{
     alias:{'$lib':here('../../src/lib')},
