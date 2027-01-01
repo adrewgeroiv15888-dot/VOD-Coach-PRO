@@ -212,8 +212,15 @@ def browser(out, root):
                 gear[i/20]=id===1?3:t===204?3:t===208?4:0
                 pose[i/20*8+4]=64;pose[i/20*8+5]=1;i+=20
               }
+              const events=new DataView(new ArrayBuffer(4*17));
+              [[207,2,0],[208,1,900],[209,1,900],[212,1,-900]].forEach(([t,id,y],j)=>{
+                const off=j*17;
+                events.setUint32(off,t,true);events.setUint8(off+4,id);
+                events.setFloat32(off+5,80,true);events.setFloat32(off+9,y,true);
+              });
+              const StepsV2=btoa(String.fromCharCode(...new Uint8Array(events.buffer)));
               this.onmessage({data:{meta:{Map:'de_demo',Rate:64,Players:[{Name:'A'},{Name:'B'}],Rounds:rounds,
-                StepsV1:[[207,2],[209,1]],SmokeV1:[[205,206,90,30,55]]},
+                StepsV2,SmokeV1:[[205,206,90,30,55]]},
                 frames,pose,gear}})
             }}""")
             page.goto(origin + "/")
@@ -270,28 +277,32 @@ def browser(out, root):
               const Native=window.AudioContext, raf=window.requestAnimationFrame;
               let ctx, frame;
               window.AudioContext=class extends OfflineAudioContext{
-                constructor(){super(1,1024,48000);ctx=this}
+                constructor(){super(2,1024,48000);ctx=this}
                 get state(){return 'running'}
                 async resume(){}
                 async close(){}
               };
               const peaks=[];
               try{
-                for(const value of [0,50,100]){
+                for(const [t,value] of [[207,0],[207,50],[207,100],[208,100],[209,100],[212,100]]){
+                  seek.value=t-1;seek.dispatchEvent(new Event('input'));
                   stepVolume.value=value;stepVolume.dispatchEvent(new Event('input'));
                   await stepToggle.onclick();
                   window.requestAnimationFrame=fn=>{frame=fn;return -1};
-                  play.click();frame(performance.now()+35);
+                  const start=performance.now();play.click();frame(start+21);
                   window.requestAnimationFrame=raf;
                   const signal=await ctx.startRendering();
-                  peaks.push(Math.max(...signal.getChannelData(0).map(Math.abs)));
+                  peaks.push([0,1].map(c=>Math.max(...signal.getChannelData(c).map(Math.abs))));
                   seek.value=205;seek.dispatchEvent(new Event('input'));
                   stepToggle.click();
                 }
               }finally{window.AudioContext=Native;window.requestAnimationFrame=raf}
               return peaks
             }""")
-            assert peaks == [0, .125, .25], peaks
+            assert peaks[:3] == [[0, 0], [.125, .125], [.25, .25]], peaks
+            assert abs(peaks[3][0]-.125) < .0001 and peaks[3][1] < .0001, peaks
+            assert peaks[4] == [0, 0], peaks  # no exact listener frame
+            assert abs(peaks[5][1]-.125) < .0001 and peaks[5][0] < .0001, peaks
             page.select_option("#speed", "2")
             page.select_option("#camera", "pov")
             toggle = page.locator("#expandReplay")

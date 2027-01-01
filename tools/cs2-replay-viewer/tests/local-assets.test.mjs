@@ -56,16 +56,37 @@ test('four complete POV roles coexist, reject missing parts, aliases and role-sw
   await assert.rejects(validate('pist_glock18_idle','pist_usp_silencer'));
 });
 
-import {stepIndex,crossing} from '../local-import/steps.mjs';
-test('steps use local slot and open-left playback interval, never motion',()=>{
-  const index=stepIndex([[20,2],[16,1],[16,1],[10,1]],2);
-  assert.deepEqual(index.get(1),[10,16]);
-  assert.equal(crossing(index.get(1),9,10),10);
-  assert.equal(crossing(index.get(1),10,15),undefined);
-  assert.equal(crossing(index.get(1),10,20),16);
-  assert.equal(crossing(index.get(2),15,20),20);
-  for(const rows of [null,[[10,0]],[[10,3]],[[10.5,1]],Array(8193).fill([10,1])])
-    assert.equal(stepIndex(rows,2).size,0);
+import {stepIndex,listenerSteps,crossing} from '../local-import/steps.mjs';
+function encode(rows){
+  const b=Buffer.alloc(rows.length*17);
+  rows.forEach(([t,id,x,y,z],i)=>{
+    b.writeUInt32LE(t,17*i);b[17*i+4]=id;
+    [x,y,z].forEach((v,j)=>b.writeFloatLE(v,17*i+5+4*j));
+  });
+  return b.toString('base64');
+}
+test('only exact, unambiguous event positions from direct import',()=>{
+  const e=[10,2,-1,2,3];
+  for(const raw of [null,[[10,2]],'!',encode([e,e]),encode([[10,3,1,2,3]]),
+    encode([[10,1,0,0,0]]),encode([[10,1,NaN,1,2]]),encode(Array(8193).fill(e))])
+    assert.deepEqual(stepIndex(raw,2),[]);
+});
+test('recorded POV, centred self, exact others, no dead or missing listener',()=>{
+  const events=stepIndex(encode([[10,2,1,900,0],[11,2,1,900,0],[11,1,1,0,0],[12,2,1,-900,900]]),2);
+  const rows=[1,2].map(()=>({side:2,at:()=>({alive:true})}));
+  const mix=(f={},kills=[])=>listenerSteps(events,{Start:1,End:20},
+    new Map([[1,[10,12].map(tick=>({tick,team:2,x:1,y:0,z:0,yaw:0,isAlive:true,...f}))]]),
+    rows,kills,1,64);
+  const a=mix();
+  assert.deepEqual(a.map(e=>[e.tick,e.pan]),[[10,-1],[11,0],[12,1]]);
+  assert.equal(a[0].attenuation,.5);
+  assert.ok(a[2].attenuation<.5);
+  assert.deepEqual(crossing(a,10,12),[a[1],a[2]]);
+  assert.deepEqual(crossing(a,12,13),[]);
+  assert.deepEqual(mix({yaw:undefined}).map(e=>e.tick),[11]);
+  for(const bad of [{isAlive:false},{team:0},{x:NaN},{tick:0}])assert.deepEqual(mix(bad),[]);
+  assert.deepEqual(mix({},[{tick:10,victim:1}]),[]);
+  assert.deepEqual(mix({},[{tick:10,victim:2}]).map(e=>e.tick),[11]);
 });
 test('reject arbitrary audio even with matching digest',async()=>{
   await assert.rejects(validated({role:'step_pcm_v1',sha:await digest(bytes),blob:new Blob([bytes])}));

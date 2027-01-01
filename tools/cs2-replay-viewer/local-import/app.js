@@ -1,4 +1,4 @@
-import {stepIndex,mountSteps} from './steps.mjs';
+import {stepIndex,listenerSteps,mountSteps} from './steps.mjs';
 import {labels} from './local-gear.mjs';
 import {smokeIndex,activeCenters} from './smoke-centers.mjs';
 import {mountRadar} from './radar.mjs';
@@ -162,12 +162,12 @@ el('pack').onchange=async e=>{
   }
 };
 const updateHistory=mountHistory(el,who);
-let updateOverview,prepareRoster,paintRoster,paintDeath;
+let selectSteps,updateOverview,prepareRoster,paintRoster,paintDeath;
 function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   next.direct=!reopened;
-  next.steps=stepIndex(next.direct?meta.StepsV1:null,meta.Players.length);
+  next.steps=stepIndex(next.direct?meta.StepsV2:null,meta.Players.length);
   next.smokes=smokeIndex(next.rounds,next.direct?meta.SmokeV1:null);
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
@@ -176,7 +176,12 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,by:e.By,victim:e.Victim}))??[];
   const deathIndex=indexDeaths(next.rounds,meta.Players,deaths);
   next.hud=roundHud(next.rounds,meta.Players,{...hud,kills:deaths},meta.Rate);
-  prepareRoster=()=>mountRoster(el,who,roundRoster(current,samples,meta.Players,deaths,rate,model.direct,deathIndex));
+  prepareRoster=()=>{
+    const rows=roundRoster(current,samples,meta.Players,deaths,rate,model.direct,deathIndex);
+    selectSteps=()=>steps.select(listenerSteps(model.steps,current,samples,rows,deaths,+who.value,rate));
+    selectSteps();
+    return mountRoster(el,who,rows);
+  };
   const data=overview(meta,model);
   const summary=mountOverview(data,who,rounds);
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
@@ -207,7 +212,6 @@ function render(meta,buffer,pose,gear,hud,reopened){
 rounds.onchange=()=>openRound();
 function openRound(tick){
   pause();updateOverview();current=model.rounds[+rounds.value];samples=model.samples(current);
-  steps.select(model.steps.get(+who.value));
   paintRoster=prepareRoster();
   const score=current.scoreBefore;
   el('ctScore').textContent=score?.ct??'—';
@@ -269,7 +273,7 @@ mode.onclick=()=>{
   mode.textContent=space.hidden?'3D':'2D';draw();
 };
 camera.onchange=orbit.oninput=draw;
-who.onchange=()=>{steps.select(model?.steps.get(+who.value));updateOverview?.();draw()};
+who.onchange=()=>{selectSteps?.();updateOverview?.();draw()};
 // The stage also resizes on pause when opening details or the event list.
 new ResizeObserver(()=>{
   const canvas=space.hidden?flat:space;

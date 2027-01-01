@@ -171,7 +171,7 @@ func smokeCenters(r *parser.ReplayData) [][5]float64 {
 }
 
 type report struct {
-	StepsV1 [][2]int       `json:",omitempty"`
+	StepsV2 []byte         `json:",omitempty"`
 	SmokeV1 [][5]float64   `json:",omitempty"`
 	Utility *utilityReport `json:",omitempty"`
 	Weapons *weaponReport  `json:",omitempty"`
@@ -385,10 +385,10 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 		}
 	}
 	m.SmokeV1 = smokeCenters(r)
-	m.StepsV1 = localSteps(r, ids)
+	m.StepsV2 = localSteps(r, ids)
 	meta, err := json.Marshal(m)
-	if len(meta) > 128<<10 && m.StepsV1 != nil {
-		m.StepsV1 = nil
+	if len(meta) > 128<<10 && m.StepsV2 != nil {
+		m.StepsV2 = nil
 		meta, err = json.Marshal(m)
 	}
 	// Do not displace any existing statistics to fit optional markers.
@@ -443,20 +443,29 @@ func localPoses(r *parser.ReplayData) []byte {
 
 // Direct import only. The parser checks life at the footstep event itself.
 // Its synthetic noise duration and proximity radius are not audio evidence.
-func localSteps(r *parser.ReplayData, ids map[uint64]byte) [][2]int {
+func localSteps(r *parser.ReplayData, ids map[uint64]byte) []byte {
 	if len(ids) != len(r.Players) {
 		return nil
 	}
-	var steps [][2]int
+	var steps []byte
 	for _, n := range r.Noises {
 		slot := ids[n.SteamID]
 		if n.NoiseType != "footstep" || n.SteamID == 0 || slot == 0 || n.Tick <= 0 || !recorded(r, n.Tick) {
 			continue
 		}
-		if len(steps) >= 8192 {
+		// Preserve event-time float32 coordinates, independent of sampled frames.
+		if n.Tick > 0x7fffffff || (n.X == 0 && n.Y == 0 && n.Z == 0) ||
+			!(math.Abs(float64(n.X)) <= 1e6 && math.Abs(float64(n.Y)) <= 1e6 && math.Abs(float64(n.Z)) <= 1e6) {
+			continue
+		}
+		if len(steps) >= 8192*17 {
 			return nil
 		}
-		steps = append(steps, [2]int{n.Tick, int(slot)})
+		steps = binary.LittleEndian.AppendUint32(steps, uint32(n.Tick))
+		steps = append(steps, slot)
+		for _, v := range [...]float32{n.X, n.Y, n.Z} {
+			steps = binary.LittleEndian.AppendUint32(steps, math.Float32bits(v))
+		}
 	}
 	return steps
 }
