@@ -303,7 +303,7 @@ test('primary preparation includes pistol POV after quick WAV preparation and re
   assert.match(panel.snapshot(),/Glock-18 В кэше · USP-S Частично/);
 });
 
-test('only a confirmed desktop frame may claim a replay once per installation across iframe replacements',()=>{
+test('only a confirmed desktop frame may claim a replay once per map and installation revision across iframe replacements',()=>{
   const frame={},parent={document:{getElementById:id=>id==='viewerFrame'?frame:null}};
   const view={parent,top:parent,frameElement:frame,location:{protocol:'http:',hostname:'127.0.0.1'}};
   const match='1234567890abcdef',identity='v4-'+'1'.repeat(20);
@@ -316,6 +316,9 @@ test('only a confirmed desktop frame may claim a replay once per installation ac
   assert.equal(start(view),true);
   assert.equal(start({...view},'1234567890abcde0'),true);
   assert.equal(start({...view}),false);
+  assert.equal(claimPreparation(view,match,'map-r1',identity),true);
+  assert.equal(claimPreparation(view,match,'map-r1',identity),false);
+  assert.equal(start(view),false);
   assert.equal(start(view,match,'v4-'+'2'.repeat(20)),true);
 });
 

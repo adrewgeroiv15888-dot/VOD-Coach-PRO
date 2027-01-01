@@ -1113,10 +1113,11 @@ function maybePrepare(){
   if(!pendingPreparation || !bridgeReady || !foreground || document.hidden || loadFailed)return;
   const match=pendingPreparation;
   pendingPreparation=null;
-  if(controls.disabled || planCheck || actions.signal.aborted ||
-     !claimPreparation(window,match,assetMapKey,plan.automaticIdentity()))return;
+  if(controls.disabled || planCheck || actions.signal.aborted)return;
   const models=scene.modelState();
+  // A warm inspection isn't an attempt. Files may be evicted before the next visit.
   if(models.ct && models.t && !plan.brief().remaining)return;
+  if(!claimPreparation(window,match,assetMapKey,plan.automaticIdentity()))return;
   void runAction('Автоподготовка CS2',prepareReplay(true,true));
   paintPreparation();
 }

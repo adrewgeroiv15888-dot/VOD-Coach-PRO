@@ -57,20 +57,20 @@ const hooks=`
  window.manualCount=()=>samples.size;
  window.snapshot=()=>[...cachedEffects.samples.keys()];
 `;
-async function bundle(){
+async function bundle(instrument=hooks){
  const result=await esbuild.build({bundle:true,write:false,format:'iife',target:'es2022',
-   stdin:{contents:read('frontend/src/main.ts')+hooks,loader:'ts',resolveDir:process.cwd()+'/frontend/src'},
+   stdin:{contents:read('frontend/src/main.ts')+instrument,loader:'ts',resolveDir:process.cwd()+'/frontend/src'},
    alias:{$lib:process.cwd()+'/src/lib'},loader:{'.css':'empty'},
    plugins:[{name:'fixture',setup(build){
      build.onLoad({filter:/ReplayScene\.ts$/},()=>({contents:scene,resolveDir:process.cwd()+'/frontend/src'}));
    }}]});
  return result.outputFiles[0].text;
 }
-function fixture(){
+function fixture(mapName='de_test'){
  const {create,toBinary}=require(process.cwd()+'/node_modules/@bufbuild/protobuf');
  const {ReplayDataSchema}=require('../src/lib/types/replay/replay_pb.ts');
  return Buffer.from(toBinary(ReplayDataSchema,create(ReplayDataSchema,{
-   header:{mapName:'de_test',tickRate:64,totalTicks:100},
+   header:{mapName,tickRate:64,totalTicks:100},
    players:[{steamId:1n,name:'Test'},{steamId:2n,name:'Listener'}],rounds:[{roundNumber:1,startTick:1,freezetimeEndTick:2,endTick:100}],
    frames:[{steamId:1n,tick:1,weapon:'Glock-18',isAlive:true},{steamId:1n,tick:5,weapon:'USP-S',isAlive:true,onGround:true},
      {steamId:1n,tick:24,weapon:'USP-S',isAlive:true,onGround:true},{steamId:2n,tick:1,y:900,isAlive:true}],
@@ -297,5 +297,6 @@ async function test(browser,js,width,height,partial=false){
  assert.deepEqual(unexpected,[]);
  await page.close();
 }
-(async()=>{const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',args:['--disable-gpu','--disable-webgl','--disable-background-networking','--mute-audio']});
+module.exports={html,bundle,fixture};
+if(require.main===module)(async()=>{const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',args:['--disable-gpu','--disable-webgl','--disable-background-networking','--mute-audio']});
 try{const js=await bundle();for(const size of [[1366,768],[1920,1080]]){await test(b,js,...size,true);await test(b,js,...size)}}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});

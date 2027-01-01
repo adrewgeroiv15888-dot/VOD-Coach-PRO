@@ -34,7 +34,7 @@ export function claimPreparation(view:Window, match:string, mapKey?:string, iden
      view.parent.document.getElementById('viewerFrame')!==view.frameElement)return false;
   const host=view.parent as Window & {aqviroAttempts?:Set<string>};
   const attempts=host.aqviroAttempts??=new Set<string>();
-  const key=match+':'+identity;
+  const key=JSON.stringify([match,mapKey,identity]);
   if(attempts.has(key))return false;
   attempts.add(key);
   return true;
