@@ -1323,48 +1323,80 @@
           if(!r||!recordedShot(d))return note("Недостаточно данных для привязки выстрела AWP к игроку.");
           return reviewFacts(d,r,"Выстрел AWP");
         }
+        if(!reviewRound(d)||!Array.isArray(d.grenades))return "";
         const label=d.grenades.map(g=>equipmentIcon(g)).join(" ");
         return `<div class="ti-row"><div><b>Раунд ${Number(d.round)} · ${roundTimeLabel(analysis,d.round,d.tick)}</b><p>${label}</p></div><button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">2D</button><button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-round="${d.round}" data-tick="${d.tick}">3D</button><output></output></div>`;
       })
       .join("");
   }
+  const grenadeTypes = new Map([
+    ["hegrenade","Осколочная"], ["smoke","Дымовая"], ["flashbang","Флешка"],
+    ["flash","Флешка"], ["incendiary","Зажигательная"], ["molotov","Молотов"], ["decoy","Ложная"]
+  ]);
   function utility() {
-    const u = analysis.personal_stats?.utility || {},
-      trajectories = (analysis.grenade_trajectories || []).filter(
-        (x) => x.thrower_steamid === selected && x.points?.length,
-      );
-    const kinds = [...new Set(trajectories.map(t=>t.type).filter(t=>typeof t==="string" && t))].sort();
-    const n = trajectories.filter(t=>!utilityScope || t.type===utilityScope);
-    return grid(
+    const player = analysis.players?.[selected];
+    if (!selected || analysis.steamid !== selected || !player)
+      return box("Гранаты", note("Не удалось подтвердить игрока в этом отчёте."));
+    const u = analysis.personal_stats?.utility || {};
+    const count = v => Number.isSafeInteger(v) && v >= 0;
+    // Some parsers store 0 alongside a false availability flag.
+    const known = key => u.available === true && u[key+"_known"] === true && count(u[key]) ? u[key] : null;
+    const total = u.available === true && ["parser_stats","trajectories","weapon_fire"].includes(u.throws_source)
+      && count(u.throws) ? u.throws : null;
+    const rows = [], counts = new Map();
+    let omitted = false;
+    for (const [i,t] of (analysis.grenade_trajectories || []).entries()) {
+      if (t?.thrower_steamid !== selected) continue;
+      const r = reviewRound({player:t.thrower_steamid,round:t.round,tick:t.start_tick});
+      if (!r) { omitted=true; continue; }
+      const kind = grenadeTypes.has(t.type) ? t.type : "unknown";
+      counts.set(kind,(counts.get(kind)||0)+1);
+      const points = Array.isArray(t.points) && t.points.every(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)) ? t.points : [];
+      const live = replayLiveTick(r);
+      rows.push({i,t,kind,points,playable:live==null || t.start_tick>=live});
+    }
+    const label = k => grenadeTypes.get(k) || "Тип неизвестен";
+    const visible = rows.filter(x=>!utilityScope || x.kind===utilityScope);
+    const paths = visible.filter(x=>x.points.length).map(x=>x.points);
+    const partial = omitted || analysis.timeline?.diagnostics?.sources?.grenade_trajectories?.skipped ||
+      (total!=null && total!==rows.length);
+    const entries = [...counts].sort((a,b)=>b[1]-a[1]);
+    // A report can retain attributed throw totals without any replay samples.
+    const summary = Object.entries(u.by_type || {});
+    const aggregateOnly = !rows.length && total>0 && summary.length && summary.every(([k,n])=>grenadeTypes.has(k)&&count(n)) &&
+      summary.reduce((sum,[,n])=>sum+n,0)===total;
+    const title = '<div class="aq-utility-owner"><span>Гранаты за матч</span><strong>'+
+      esc(player.name || "Выбранный игрок")+'</strong><span>'+esc(analysis.map_name || "")+'</span></div>';
+    const events = visible.map(({i,t,kind,playable})=>{
+      const time = roundTimeLabel(analysis,t.round,t.start_tick);
+      const links = ["2D","3D"].map(mode=>`<button data-proof="${mode}" ${mode==="2D"?'data-throw="'+i+'"':""}
+        data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}"
+        data-round="${t.round}" data-tick="${t.start_tick}">${mode}</button>`).join("");
+      return `<div><b>R${t.round} · ${time}</b><span>${label(kind)}</span>${playable?links:"До конца закупки"}<output></output></div>`;
+    }).join("");
+    return title + grid(
       "<div>" +
-        box("Использование", distribution(Object.entries(u.by_type || {}), "бросков")) +
-        box(
-          "Эффект гранат",
-          metrics({
-            "Урон HP": u.utility_damage,
-            "Флеш-ассисты": u.flash_assists,
-            Ослеплено: u.enemies_flashed,
-          }) + go("demo", "Подробный отчёт"),
-        ) +
+        box("Все гранаты игрока", metrics({
+          "Броски":total, "Нанесено урона, HP":known("utility_damage"),
+          "Флеш-ассисты":known("flash_assists"), "Ослепления соперников":known("enemies_flashed")
+        }) + note("Итоги за матч не зависят от фильтра. Прочерк означает, что данных нет.")) +
+        (aggregateOnly ? box("По типам · сводка игрока", bars(summary.map(([k,n])=>[label(k),n]))) :
+        box("По типам · записи с моментом броска",
+          bars(entries.map(([k,n])=>[label(k),n])) +
+          (partial ? note("Разбивка неполная или расходится с итогом. Здесь только броски с подтверждённым игроком и временем в раунде.") : ""))) +
         box(
           "Инвентарь перед смертью",
           note("Последний живой снимок за 0,25 с до события. Возможность броска не оценивалась.") +
             (evidenceRows(["inventory"]) || note("Нет подтверждённых снимков с гранатами.")),
         ) +
         "</div>",
-      box(
-        "Траектории и последние точки",
-        filters("Тип траектории","utility",[["","Все"],...kinds.map(k=>[k,k])],utilityScope) +
-        radar(n.map((x) => x.points)) +
-          note(
-            "Все раунды · " +
-              n.length +
-              " траекторий выбранного игрока. Для разделения этажей открой 2D Replay.",
-          ) +
-          go("replay") +
-          '<div class="aq-throws">' + n.filter(t=>Number.isInteger(t.round) && Number.isInteger(t.start_tick))
-            .map(t=>`<button data-throw="${trajectories.indexOf(t)}" title="Бросок в 2D · ${roundTimeLabel(analysis,t.round,t.start_tick)}">R${t.round} · ${esc(t.type)}</button>`).join("") + "</div>",
-      ),
+      box("Броски в повторе",
+        (rows.length ? filters("Тип траектории","utility",[["","Все"],...entries.map(([k])=>[k,label(k)])],utilityScope) +
+        note("Броски · "+visible.length+" из "+rows.length+"   /   Траектории · "+paths.length+
+          "   /   Время от конца закупки") : "") +
+        (paths.length ? radar(paths) : "") +
+        (events ? '<div class="aq-throws">'+events+'</div>' : note("Нет подтверждённых моментов броска.")) +
+        go("replay","Открыть 2D"))
     );
   }
 
@@ -3563,11 +3595,6 @@
       else return;
       route(active);
       all("#ti-"+active+" [data-choice]").find(x=>x.dataset.choice===b.dataset.choice)?.focus({preventScroll:true});
-      return;
-    }
-    if (b.dataset.throw !== undefined && active==="utility") {
-      const t=analysis.grenade_trajectories.filter(x=>x.thrower_steamid===selected && x.points?.length)[Number(b.dataset.throw)];
-      if (t) jump2D({round:t.round,tick:t.start_tick},selected,true);
       return;
     }
     if (b.dataset.pattern && active==="tactical") {

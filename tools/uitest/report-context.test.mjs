@@ -608,6 +608,34 @@ test('weapon and trajectory filters stay within the current report and player',a
   assert.match($('#ti-weapons').textContent,/AWP/);
 });
 
+test('utility separates unavailable effects, confirmed zeroes, summary and exact owner moments',async t=>{
+  const {open,latest,nav,$,w}=await viewer(t);
+  const a=report('A'),b=report('B','2');
+  a.tick_rate=64;
+  a.rounds[0].freeze_end_tick=50;
+  const path={thrower_steamid:'1',round:1,type:'smoke',start_tick:114,points:[{x:1,y:2}]};
+  a.grenade_trajectories=[path,{...path,start_tick:49},{...path,start_tick:901},
+    {...path,round:2},{...path,thrower_steamid:'2'},{...path,thrower_steamid:null}];
+  a.personal_stats.utility={available:true,throws:3,throws_source:'parser_stats',utility_damage:0,
+    utility_damage_known:true,flash_assists:0,flash_assists_known:false,enemies_flashed:0};
+  b.personal_stats.utility={available:true,throws:4,throws_source:'weapon_fire',by_type:{flashbang:4}};
+  open('A');latest('analyses/A').resolve(a);await flush();nav('utility');
+  const values=()=>Array.from(w.document.querySelectorAll('#ti-utility .ti-kpis strong'),n=>n.textContent);
+  assert.deepEqual(values(),['3','0','—','—']);
+  assert.match($('#ti-utility').textContent,/неполная/);
+  assert.equal($('#ti-utility .ti-bar b').textContent,'2');
+  assert.match($('.aq-throws').textContent,/00:01/);
+  assert.equal($('.aq-throws').querySelectorAll('button').length,2);
+  for(const el of $('.aq-throws').querySelectorAll('button')){
+    const d=el.dataset;
+    assert.deepEqual([d.reportId,d.focus,d.round,d.tick],['A','1','1','114']);
+  }
+  nav('history');await flush();open('B');latest('analyses/B').resolve(b);await flush();nav('utility');
+  assert.deepEqual(values(),['4','—','—','—']);
+  assert.equal($('#ti-utility .ti-bar b').textContent,'4');
+  assert.equal($('#ti-utility [data-proof]'),null);
+});
+
 test('playlist preserves one selected tick on return but resets on another report',async t=>{
   const {w,$,nav,click,open,latest}=await coach(t);
   const a=w.state().analysis;
