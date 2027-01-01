@@ -2274,3 +2274,28 @@ test('round details and contact cards use the same event clock, never a guessed 
   w.showRound(1);
   assert.match($('#roundDetails').textContent,/00:01/);
 });
+
+test('browser picker recovers a stale demo path only on user action without a native bridge',async t=>{
+  const {w,$,click}=await viewer(t);
+  assert.equal(w.pywebview,undefined);
+  const input=$('#demoPath'),calls=[],mock=w.mock;
+  input.value='/old/removed.dem';
+  w.mock=async(url,opts)=>{
+    if(!url.startsWith('/api/browse'))return mock(url,opts);
+    calls.push(url);
+    if(calls.length<3)throw Error('Missing <img>');
+    return {path:'/demos',entries:[{name:'match.dem',type:'file'}]};
+  };
+  click('#browseBtn');await flush();
+  assert.deepEqual(calls,['/api/browse?path=%2Fold%2Fremoved.dem']);
+  assert.equal($('.picker-list [role=alert]').textContent,'Missing <img>');
+  assert.equal($('.picker-list img'),null);
+  click('.picker-list button');await flush();
+  assert.equal($('.picker-list button').textContent,'Повторить');
+  click('.picker-list button');await flush();
+  assert.deepEqual(calls.slice(1),['/api/browse','/api/browse']);
+  assert.equal(input.value,'/old/removed.dem');
+  click('.picker-entry[data-type=file]');
+  assert.equal(input.value,'/demos/match.dem');
+  assert.equal($('.picker-backdrop'),null);
+});
