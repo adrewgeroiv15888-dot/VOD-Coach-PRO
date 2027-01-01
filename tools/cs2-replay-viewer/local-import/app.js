@@ -1,3 +1,4 @@
+import {mountCoach} from './coach.mjs';
 import {mountScheme} from './scheme.mjs';
 import {roundRoster,mountRoster} from './roster.mjs';
 import {mountTraining} from './training.mjs';
@@ -156,13 +157,14 @@ function render(meta,buffer,pose,gear,hud,reopened){
   model.timeline=indexTimeline(model.rounds,data.players,deaths,hud?.bombs,views);
   const utility=mountUtility(data,model,views,who,rounds,jump2D);
   const tactics=mountTactics(data,model,meta,who,rounds,jump2D);
+  const coach=mountCoach(model,meta,views,who,jump2D);
   const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump2D);
   const training=mountTraining(data,model,meta,who,rounds,jump2D);
   const compare=mountComparison(data,model,meta,who);
   updateOverview=()=>{
     summary();player();weapons();utility();
     const view=tactics();
-    episodes(view);training(view);compare();updateHistory(data,model);
+    coach(view);episodes(view);training(view);compare();updateHistory(data,model);
   };
   el('report').hidden=false;rounds.onchange();
 }
