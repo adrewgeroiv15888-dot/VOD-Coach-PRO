@@ -1,3 +1,4 @@
+import { FollowCollision } from './follow-collision';
 import {FrameProfile, renderRatio, type Quality} from './profile';
 import { isSmokeEffect, smokeActive, smokeEnvelope } from '$lib/replay/smoke';
 import { smokeSurface, softenSmoke } from './smoke-surface';
@@ -256,6 +257,7 @@ export class ReplayScene {
   private bombSecondaryText = '';
   private readonly deathTicks = new Map<bigint, number[]>();
   private readonly pressedKeys = new Set<string>();
+  private followCollision = new FollowCollision();
   private readonly raycaster = new Raycaster();
   private readonly raycastHits: ReturnType<Raycaster['intersectObjects']> = [];
   private readonly lookEuler = new Euler(0, 0, 0, 'YXZ');
@@ -1885,13 +1887,13 @@ export class ReplayScene {
       for (const {mesh, bounds} of nearby) {
         if (ray.ray.intersectsBox(bounds)) candidates.push(mesh);
       }
-      ray.intersectObjects(candidates, false, this.raycastHits);
-      const hit = this.raycastHits[0];
-      let free = hit?.distance ?? length;
+      this.followCollision.cast(candidates, ray, this.raycastHits);
+      let free = length;
+      for (const hit of this.raycastHits) free = Math.min(free, hit.distance);
       // A one-sided face can be visible only from the camera end.
       ray.set(visual.eye.clone().addScaledVector(offset, length), offset.clone().negate());
       this.raycastHits.length = 0;
-      ray.intersectObjects(candidates, false, this.raycastHits);
+      this.followCollision.cast(candidates, ray, this.raycastHits);
       for (const reverse of this.raycastHits) free = Math.min(free, length - reverse.distance);
       const available = free < length ? Math.max(0.05, free - 0.15) : length;
       if (available > clearance) {
@@ -2383,11 +2385,14 @@ export class ReplayScene {
   }
 
   private buildColliderIndex(): void {
+    this.followCollision = new FollowCollision();
+    for (const {mesh} of this.cameraFragments) this.followCollision.add(mesh);
     this.colliderGrid.clear();
     this.globalColliders.length = 0;
     // loadMap and loadPhysicsColliders have already resolved world matrices.
     const bounds = new Box3();
     for (const object of this.mapColliders) {
+      this.followCollision.add(object);
       if (!(object instanceof Mesh)) continue;
       if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
       if (!object.geometry.boundingBox) continue;

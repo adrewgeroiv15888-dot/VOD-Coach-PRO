@@ -5,6 +5,7 @@ import { Matrix4, Quaternion, Color, Box3, PlaneGeometry, BoxGeometry, Mesh, Per
 const vite = await createServer({ server: { middlewareMode: true, hmr: false } });
 try {
   const { ReplayScene } = await vite.ssrLoadModule('$lib/renderer/ReplayScene.ts');
+  const { FollowCollision } = await vite.ssrLoadModule('$lib/renderer/follow-collision.ts');
   const { ViewModel } = await vite.ssrLoadModule('$lib/renderer/viewmodel.ts');
   // Exercise the real selection/cache transitions without loading private assets.
   const detached = [], loads = [];
@@ -39,7 +40,7 @@ try {
   // Exercise camera geometry without constructing a WebGL context.
   const scene = Object.assign(Object.create(ReplayScene.prototype), {
     camera: new PerspectiveCamera(), raycaster: new Raycaster(), raycastHits: [],
-    cameraFragments: [], mapColliders: [], colliderGrid: new Map(), globalColliders: [],
+    followCollision: new FollowCollision(), cameraFragments: [], mapColliders: [], colliderGrid: new Map(), globalColliders: [],
     raycastCandidates: [], raycastCandidateSet: new Set(), visitedRayCells: new Set()
   });
   const layers = [];
@@ -113,6 +114,78 @@ try {
   scene.updateFollowCamera(player);
   assert.ok(scene.camera.position.z < 14 && scene.camera.position.z > 13);
   assert.equal(scene.raycastCandidatesFor(eye, player.direction).length, 0);
+  // Drive the same camera against a large, one-sided panel in both directions.
+  // Facing away from the eye, the panel must still block on the return ray.
+  scene.cameraFragments.length = 0;
+  scene.cameraRegion = undefined;
+  const dense = new Mesh(new PlaneGeometry(20, 6, 85, 61));
+  dense.position.copy(panel.position);
+  dense.updateMatrixWorld();
+  scene.mapColliders.push(dense);
+  scene.buildColliderIndex();
+  scene.updateFollowCamera(player);
+  assert.ok(scene.camera.position.z < 14 && scene.camera.position.z > 13);
+  const backed = scene.camera.position.clone();
+  scene.followCollision = new FollowCollision(); // native fallback without an index
+  scene.updateFollowCamera(player);
+  assert.deepEqual(scene.camera.position, backed);
+  for (const geometry of [dense.geometry, dense.geometry.toNonIndexed()]) {
+    const index = new FollowCollision();
+    const mesh = new Mesh(geometry);
+    mesh.position.set(4, -2, 1);
+    mesh.rotation.y = 0.47;
+    mesh.scale.set(1.2, 0.6, 1.5);
+    mesh.updateMatrixWorld();
+    index.add(mesh);
+    assert.equal(index.runs.size,1);
+    const neighbor = mesh.clone();
+    neighbor.position.z += 0.5;
+    neighbor.updateMatrixWorld();
+    index.add(neighbor);
+    assert.equal(index.runs.size,1);
+    const objects = [neighbor, mesh];
+    const originalRange = {...geometry.drawRange};
+    let tested = 0;
+    const nativeCast = index.proxy.raycast;
+    index.proxy.raycast = function(...args) {
+      tested += this.geometry.drawRange.count / 3;
+      return nativeCast.apply(this,args);
+    };
+    const ray = new Raycaster();
+    const compare = () => {
+      const expected = ray.intersectObjects(objects,false).map(hit=>hit.distance);
+      const hits = [];
+      index.cast(objects,ray,hits);
+      assert.deepEqual(hits.map(hit=>hit.distance).sort((a,b)=>a-b),expected);
+      return hits;
+    };
+    for(const x of [-10,-7.2,0,4.25,9.99,10,11]){
+      const a=mesh.localToWorld(new Vector3(x,0.23,2));
+      const b=mesh.localToWorld(new Vector3(x,0.23,-2));
+      ray.set(a,b.clone().sub(a).normalize());
+      ray.near=.02;ray.far=4.5;
+      tested=0;
+      const hits=compare();
+      if(x===0){
+        assert.equal(hits.length,2);
+        assert.ok(tested>0 && tested<2*85*61, 'both instances should skip most of the plane');
+        assert.ok(hits.every(hit=>hit.object!==mesh&&hit.object!==neighbor));
+      }
+      ray.far=1;compare();
+      ray.far=4.5;ray.set(b,a.clone().sub(b).normalize());compare();
+    }
+    assert.deepEqual(geometry.drawRange,originalRange);
+    ray.set(new Vector3(4,-2,4),new Vector3(0,0,-1));
+    mesh.layers.set(1);compare();mesh.layers.set(0);
+    geometry.setDrawRange(0,3);compare();
+    geometry.setDrawRange(0,Infinity);
+    const single=mesh.material;
+    mesh.material=[single];
+    compare();
+    mesh.material=single;
+    geometry.attributes.position.needsUpdate=true;
+    assert.ok(compare().every(hit=>objects.includes(hit.object)));
+  }
   const fx = Object.assign(Object.create(ReplayScene.prototype),{
     replay:{rounds:[{startTick:1,endTick:199},{startTick:200,endTick:400}],header:{tickRate:64},kills:[],bombs:[]},
     utilityEffectTexture:()=>null
