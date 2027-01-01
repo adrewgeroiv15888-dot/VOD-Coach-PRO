@@ -27,7 +27,12 @@ export class CompactMapBitmaps extends ImageBitmapLoader {
           release();
           return;
         }
+        // Chromium default sampling can miss a thin stripe entirely at 4x/8x.
+        // Limit mip filtering to exact levels to preserve non-aligned edge contrast.
+        const exactMip = (scale === 0.25 || scale === 0.125) &&
+          Number.isInteger(image.width * scale) && Number.isInteger(image.height * scale);
         createImageBitmap(image, {
+          ...(exactMip ? { resizeQuality: 'medium' as const } : {}),
           resizeWidth: Math.max(1, Math.round(image.width * scale)),
           resizeHeight: Math.max(1, Math.round(image.height * scale)),
           colorSpaceConversion: 'none', premultiplyAlpha: 'none'
