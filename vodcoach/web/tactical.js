@@ -2545,10 +2545,10 @@
       return `<article class="evidence"><b>R${step.round} · ${time} · ${action}${effect}</b>
         <button data-local-step="${i}">2D</button> <button data-local-step="${i}" data-spatial="true">3D</button></article>`;
     }).join("");
-    return box("События игрока",timelineWarning(analysis)+
+    return box("События игрока",
       (steps&&(plan?.uncertain_rounds?.length||plan?.partial||!Array.isArray(analysis.timeline?.events))?
         note("Недостаточно данных для полного разбора. Показаны только подтверждённые события."):"")+
-      (steps?grid(steps)+note("Для разбора командной игры выбери «Начать без AI»."):
+      (steps?grid(steps):
       note("Недостаточно данных для подтверждения эпизодов выбранного игрока.")));
   }
   document.addEventListener("change", (e) => {
@@ -2574,26 +2574,8 @@
     renderDeathReviews();
   });
   function coach() {
-    const p = analysis.personal_stats || {},
-      findings = analysis.findings || [];
-    const scored = analysis.rounds.filter((r) => typeof r.won === "boolean");
-    return (
-      `<div class="brief map-label ${coverClass(analysis.map_name)}">${ring(
-        count(scored, (r) => r.won),
-        scored.length,
-      )}<div><small>Доля выигранных раундов · ${esc(analysis.map_name)}</small><strong>${esc(analysis.player_name)}</strong>${go("episodes", "Ключевые эпизоды →")}</div></div>` +
-      localSteps() + grid(
-        box(
-          "Результат игрока",
-          metrics({ "K/D": p.kd, ADR: p.adr, "Первые дуэли": p.opening?.wins }) + go("profile"),
-        ),
-        box("Сильные стороны", note(q("#hudStrength").textContent) + go("episodes", "К доказательствам")),
-        box(
-          "Фокус тренировки",
-          note(findings.find((x) => x.is_issue)?.summary || q("#hudPlanText").textContent) + go("training"),
-        ),
-      )
-    );
+    return `<details class="coach-events"><summary>События игрока и повторы</summary>${localSteps()}</details>`+
+      `<div class="ti-row">${go("profile")}${go("episodes","Ключевые эпизоды")}${go("training")}</div>`;
   }
   function preview(item) {
     let w;
@@ -3413,6 +3395,17 @@
     }
     if (name === "knowledge")
       slot(name).innerHTML = go("history") + " <button data-library>Captain Knowledge · источники</button>";
+    if(name==="coach"){
+      q("#coachPlayer").parentElement.className="coach-free map-label "+coverClass(analysis?.map_name);
+      q("#coachPlayer").textContent=analysis?
+        [analysis.player_name,analysis.map_name?.replace(/^de_/,"").toUpperCase()].filter(Boolean).join(" · ") || "Разбор матча":"Разбор матча";
+      const incomplete=analysis&&(analysis.timeline?.status==="partial"||analysis.timeline?.diagnostics?.skipped||
+        analysis.timeline?.unavailable||analysis.local_coach?.uncertain_rounds?.length||analysis.local_coach?.partial);
+      const warning=incomplete?timelineWarning(analysis):"";
+      q("#coachCoverage").innerHTML=incomplete?
+        "Запись неполная. Учитываем только подтверждённые события."+
+        (warning?"<details><summary>Что пропущено</summary>"+warning+"</details>":""):"";
+    }
     if(name==="coach" || name==="settings")roleSettings.innerHTML=analysis?roleControls():"";
     if (!views[name]) return;
     const host = slot(name);
@@ -3429,7 +3422,7 @@
       loaded = analysis;
       roleSettings.replaceChildren();
       q("#coachQuery").value = "";
-      q("#coachOutput").textContent = "Выбери тип разбора для игрока " + (analysis.player_name || "из отчёта") + ". Запрос AI запускается только по кнопке.";
+      q("#coachOutput").replaceChildren();
       q("#coachState").textContent = "AI не запущен";
       mapScope = roleScope = weaponScope = utilityScope = "";
       loadSeries();

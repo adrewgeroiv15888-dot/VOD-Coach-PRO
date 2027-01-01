@@ -486,8 +486,8 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 <div class="intro"><div><div class="eyebrow">РАЗБОР ИГРОКА</div><h1>AI Coach</h1></div><span class="pill" role="status" id="coachState">Ожидает отчёта</span></div>
 <div class="card">
  <div class="row">
-  <div><h2>По записи матча</h2>
-   <p class="muted">Как вы сыграли в паре, когда сработала флешка и что изменил размен. Всё остаётся на этом компьютере.</p>
+  <div><h2 id="coachPlayer">Разбор матча</h2>
+   <p class="muted">Бесплатно на этом компьютере. Разберём до трёх ситуаций по записи матча.</p>
    <button class="btn primary" id="coachLocal">Начать без AI</button>
   </div>
   <div><h2>Подбор эпизодов с AI</h2>
@@ -496,8 +496,9 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
     <button class="btn" id="coachBtn" aria-describedby="coachProvider">Запросить AI</button></div>
   </div>
  </div>
+ <div id="coachCoverage" role="status"></div>
  <div id="coachOutput" class="ai-output" tabindex="-1">Сначала открой отчёт игрока.</div>
-</div><div class="card"><h2>Разборы с доказательствами</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
+</div><div class="card"><h2>Разборы из раздела «Эпизоды»</h2><div id="coachEpisodes" class="empty">После анализа появятся эпизоды с доступными доказательствами.</div></div>
 </section>
 <section id="page-training" class="hidden"><div class="intro"><div><div class="eyebrow">PERSONAL TRAINING</div><h1>Тренировка</h1><p>План по повторяющимся событиям и отдельные наблюдения текущего матча.</p></div></div><div id="trainingFocus"></div><div class="card"><h2>Упражнения текущего матча</h2><div id="trainingPlan">Сначала проанализируй демку.</div></div></section>
 <section id="page-goals" class="hidden"><div class="intro"><div><div class="eyebrow">PLAYER DEVELOPMENT</div><h1>Цели на следующий матч</h1><p>Измеримые цели по результатам матча.</p></div></div><div class="card"><h2>Исходные показатели и критерии · открытый матч</h2><div id="goalContent">После анализа появятся цели.</div></div></section>
@@ -1436,6 +1437,7 @@ function checkCoachAnswer(r){
 function renderCoachEpisodes(){
  const host=$("#coachEpisodes"),key=reviewKey(),results=episodeResults.get(key);
  if(!host)return;
+ host.parentElement.hidden=!results?.size;
  host.innerHTML=results?.size?[...results.values()].join(""):'Дополнительный разбор отдельных эпизодов доступен в «Ключевых моментах» по запросу.';
  host.querySelectorAll("[data-coach-episode-tick]").forEach(b=>b.onclick=()=>b.isConnected&&key===reviewKey()&&coach3D(b.dataset.round,b.dataset.coachEpisodeTick));
  host.querySelectorAll("[data-coach-flat]").forEach(b=>b.onclick=()=>b.isConnected&&key===reviewKey()&&jump2D({round:b.dataset.round,tick:b.dataset.coachFlat},selected,true));
@@ -2269,12 +2271,16 @@ function showCoachReview(r,offline=false){
  const picks=document.createElement("div");picks.className="ti-grid coach-picks";
  const seen=new Set();
  const {moments,priority}=offline?window.tactical.coachReview():{moments:[]};
- const picksToShow=window.tactical.coachPicks(moments);
+ const ranked=window.tactical.coachPicks(moments);
+ const picksToShow=ranked.slice(0,priority?2:3);
  function addMoments(host,t,links,focus=false){
    const {round,player}=t.event;
    for(const [caption,tick] of links){
      const line=document.createElement("div");line.className="ti-row";
-     const label=document.createElement("small");label.textContent=caption;line.append(label);
+     const label=document.createElement("small");
+     label.title="Время с окончания закупки";
+     label.textContent=caption+" · "+window.tactical.roundTimeLabel(current,round,tick);
+     line.append(label);
      for(const mode of ["2D","3D"]){
        const btn=document.createElement("button");btn.className="secondary";
        btn.textContent=mode;
@@ -2294,16 +2300,25 @@ function showCoachReview(r,offline=false){
      host.append(line);
    }
  }
+ // Move the original guarded controls, keeping one pair per recorded moment.
+ function exposeStart(card,side){
+   const line=card.querySelector("details .ti-row");
+   if(!line)return;
+   line.classList.add("coach-start");
+   line.dataset.side=side;
+   card.prepend(line);
+ }
  for(const t of picksToShow){
    const {title,fact,score,action,drill,links}=window.tactical.coachLesson(t);
    const card=document.createElement("section");card.className="evidence";
-   card.innerHTML=`<b>${esc(title)}</b>
+   card.innerHTML=`<b>Раунд ${t.event.round} · ${esc(t.side)} · ${esc(title)}</b>
      <p class="trade-fact">${esc(fact)}</p>
      <div class="trade-score">${esc(score)}</div>
-     <p class="trade-action">${esc(action)}</p>
+     <p class="trade-action"><strong>Как сыграть</strong> ${esc(action)}</p>
      ${drill?`<p class="trade-drill"><strong>На тренировке</strong> · ${esc(drill)}</p>`:""}
-     <details><summary>Повтор · раунд ${t.event.round} · ${t.side}</summary></details>`;
+     <details><summary>По моментам</summary></details>`;
    addMoments(card.querySelector("details"),t,links);
+   exposeStart(card,t.side);
    picks.append(card);
  }
  let kills=0;
@@ -2334,7 +2349,7 @@ function showCoachReview(r,offline=false){
    }
  }
  const intro=document.createElement("h3");
- intro.textContent=picksToShow.length?"Игра в паре":moments.length?"Эпизоды без оценки":picks.childElementCount?
+ intro.textContent=priority&&!picksToShow.length?"":picksToShow.length?(priority?"Другие решения":"Главное за матч"):moments.length?"Эпизоды без оценки":picks.childElementCount?
    (current.player_name?current.player_name+" · ":"")+(r.local?"События игрока":"Выбор AI")+
    " · фрагов "+kills+" · гибелей "+(seen.size-kills):
    "Недостаточно данных для подтверждения эпизодов игрока.";
@@ -2352,7 +2367,7 @@ function showCoachReview(r,offline=false){
    const card=document.createElement("section");card.className="evidence coach-priority";
    card.innerHTML=`<b>Приоритет тренировки · первый контакт за ${priority.side}</b>
      <p>${esc(priority.fact)}</p><p>${esc(priority.contrast)}</p>
-     <p class="trade-action">${esc(priority.action)}</p><p class="trade-drill">${esc(priority.drill)}</p>
+     <p class="trade-action"><strong>Как сыграть</strong> ${esc(priority.action)}</p><p class="trade-drill"><strong>На тренировке</strong> ${esc(priority.drill)}</p>
      <details><summary>Сравнение раундов · 5 в 5 до установки</summary>
        <p>Здесь только первые смерти в перестрелке при 5 в 5 с полной записью до конца окна размена. Для 4 в 4 напарник должен убить того же соперника следующим фрагом. Возможность выйти на размен по этим данным неизвестна.</p>
      </details>`;
@@ -2366,6 +2381,7 @@ function showCoachReview(r,offline=false){
      if(t.reply)links.push(["Размен в 4 в 4",t.reply]);
      addMoments(details,t,links,true);
    }
+   exposeStart(card,priority.side);
    output.prepend(card);
  }
  const others=moments.filter(t=>!picksToShow.includes(t));
@@ -2373,10 +2389,16 @@ function showCoachReview(r,offline=false){
    const more=document.createElement("details");more.className="coach-links";
    more.innerHTML="<summary>Ещё эпизоды в повторе · "+others.length+"</summary>";
    for(const t of others.sort((a,b)=>a.start-b.start)){
-     const {links,score}=window.tactical.coachLesson(t);
+     const {links,score,fact,action,drill}=window.tactical.coachLesson(t);
      const row=document.createElement("article"),caption=document.createElement("b");
      caption.textContent="Раунд "+t.event.round+" · "+t.side+" · "+score;
-     row.append(caption);addMoments(row,t,links);more.append(row);
+     row.append(caption);
+     if(ranked.includes(t)){
+       for(const text of [fact,action,drill].filter(Boolean)){
+         const p=document.createElement("p");p.textContent=text;row.append(p);
+       }
+     }
+     addMoments(row,t,links);more.append(row);
    }
    output.append(more);
  }
@@ -2384,7 +2406,7 @@ function showCoachReview(r,offline=false){
    const details=document.createElement("section"),summary=document.createElement("h3");
    details.className="aq-rounds";
    const choices=document.createElement("div");choices.className="ti-row";
-   summary.textContent="По раундам · "+r.round_reviews.length+" из "+current.rounds.length+" · время от конца заморозки";
+   summary.textContent="По раундам · "+r.round_reviews.length+" из "+current.rounds.length+" · время с окончания закупки";
    details.append(summary,choices);
    for(const c of r.round_reviews){
      const rd=current.rounds.find(x=>x.round===c.round);
@@ -2407,7 +2429,8 @@ function showCoachReview(r,offline=false){
        const event=window.tactical.coachEvent(e);
        if(!event||event.round!==rd.round)continue;
        const line=document.createElement("div");line.className="ti-row";
-       line.textContent=(c.timeline?.[i]||"Событие")+" · "+window.tactical.roundTimeLabel(current,e.round,e.tick)+" ";
+       const caption=String(c.timeline?.[i]||"Событие").replace(/^(?:\+\d+:\d{2}|время неизвестно) · /,"");
+       line.textContent=caption+" · "+window.tactical.roundTimeLabel(current,e.round,e.tick)+" ";
        addCoachLinks(line,event);
        row.append(line);
      }

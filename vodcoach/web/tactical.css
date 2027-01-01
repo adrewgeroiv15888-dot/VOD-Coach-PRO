@@ -1682,7 +1682,6 @@
 #ti .coach-links article {margin-top:12px;padding:10px;background:var(--sub)}
 #ti .coach-links small {margin-right:auto}
 #ti .coach-picks p:last-child {color:var(--dim);font-size:13px}
-#ti #page-coach:has(.coach-picks) #ti-coach .ti-box:has([data-local-step]) {display:none}
 #ti #coachOutput details,#ti #cap-editor,#ti :is(#ti-training,#ti-goals) details {border-top:1px solid var(--edge);padding:10px 0}
 #ti .aq-rounds h3 {color:var(--dim);font-size:13px;font-weight:500}
 #ti .aq-rounds>.ti-row {gap:5px}
@@ -1827,3 +1826,46 @@
 .aq-methods summary{color:#ff9b51;font-weight:700;cursor:pointer}
 .aq-methods div{margin-top:10px;font-weight:600}
 .aq-methods small{display:block;margin-top:4px;font-size:13px;color:#bdc6d1}
+
+/* Match review: the first replay pair stays with its decision. */
+#ti #coachOutput:empty,#ti #coachOutput>h3:empty {display:none}
+#ti #coachPlayer {overflow-wrap:anywhere}
+#ti #coachLocal {background:#ff782e!important;color:#0b0d10!important;font-weight:750}
+#ti #coachCoverage:not(:empty) {
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 18px;
+  color:#ffbd91;font-size:13px;margin-top:12px;
+}
+#ti #coachCoverage summary,#ti .coach-events summary {cursor:pointer}
+#ti .coach-events {padding:12px 0}
+#ti #coachOutput .coach-picks {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));
+  align-items:start;gap:12px;
+}
+#ti #coachOutput :is(.coach-priority,.coach-picks>.evidence) {
+  padding:16px;background:#11151a;border:1px solid #343c47;
+  border-radius:12px;line-height:1.45;min-width:0;
+}
+#ti #coachOutput :is(.coach-priority,.coach-picks>.evidence)>b {color:#fff;font-size:17px}
+#ti #coachOutput .coach-start {
+  margin:0 0 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;
+  font-variant-numeric:tabular-nums;
+}
+#ti .coach-start button {padding:6px 12px;font-weight:700}
+#ti .coach-start button:first-of-type {background:#ff782e!important;color:#0b0d10!important}
+#ti #coachOutput .trade-action {
+  background:#171c23;padding:9px 12px;color:#f5f7fb;border-radius:0 6px 6px 0;
+}
+#ti .trade-action strong,#ti .trade-drill strong {color:#ff985d;margin-right:6px}
+#ti #coachOutput .coach-priority p {margin:8px 0}
+#ti #coachOutput .coach-priority {border-top:2px solid #ff782e}
+
+
+#ti #page-coach .card:has(#coachBtn)>.row {align-items:center}
+#ti #page-coach .coach-free {
+  background-color:#11151a;box-shadow:inset 0 0 0 500px #0b0d1059;
+  border:1px solid #333c47;border-radius:10px;padding:16px;font-weight:400;
+}
+#ti #page-coach .coach-free p {color:#eef1f5;text-shadow:0 1px 3px #000;max-width:42ch}
+#ti #coachPlayer {font-size:19px;margin:0}
+#ti #coachOutput .coach-start small {font-weight:650;color:#ff995b!important}
+#ti #coachOutput .coach-start[data-side=CT] small {color:#83beff!important}

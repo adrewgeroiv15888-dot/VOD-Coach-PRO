@@ -689,7 +689,7 @@ test('Coach round switch isolates the timeline and rejects unknown actions',asyn
   const e={source:'kills',round:2,tick:950,index:1,player:'1',action:'death'};
   latest('explain-demo').resolve({local:true,text:'offline',facts:'summary',round_reviews:[
     {round:1,replies:[],events:[],timeline:[]},
-    {round:2,replies:[],events:[e,{...e,action:'missing'}],timeline:['confirmed','invalid']}
+    {round:2,replies:[],events:[e,{...e,action:'missing'}],timeline:['+0:07 · confirmed','invalid']}
   ]});
   await flush();
   const scope='#coachOutput .aq-rounds ';
@@ -698,7 +698,7 @@ test('Coach round switch isolates the timeline and rejects unknown actions',asyn
   const card=$(scope+'article:not([hidden])');
   assert.match(card.textContent,/Раунд 2.*confirmed.*—/s);
   assert.equal(card.querySelector('button').dataset.anchor,'950');
-  assert.doesNotMatch(card.textContent,/invalid/);
+  assert.doesNotMatch(card.textContent,/invalid|\+0:07/);
   assert.equal(card.querySelectorAll('button').length,2);
 });
 
@@ -944,7 +944,12 @@ test('Coach local choice supersedes pending AI and A B A clears question and old
   click('#coachBtn');const second=latest('explain-demo');
   for(const [id,sid] of [['B','2'],['A','1']]){
     nav('history');await flush();open(id);
-    latest('analyses/'+id).resolve(report(id,sid));await flush();nav('coach');
+    const data=report(id,sid);
+    data.player_name='player-'+sid;
+    data.timeline={status:id==='B'?'partial':'complete'};
+    latest('analyses/'+id).resolve(data);await flush();nav('coach');
+    assert.ok($('#coachPlayer').textContent.startsWith(data.player_name));
+    assert.equal($('#coachCoverage').textContent.includes('неполная'),id==='B');
     assert.equal($('#coachQuery').value,'');
     assert.equal($('.coach-picks'),null);
   }
@@ -1323,7 +1328,11 @@ test('Coach separates the timing of a flash from the result of the duel',async t
   const moves=[];
   w.jump2D=(e,id,exact)=>moves.push([e.round,e.tick,id,exact]);
   w.coach3D=(round,tick)=>moves.push([round,tick]);
-  const buttons=[...$('.coach-picks details').querySelectorAll('button')];
+  const start=$('.coach-picks .coach-start');
+  assert.equal(start.closest('details'),null);
+  assert.match(start.textContent,/00:07/);
+  assert.deepEqual([...start.querySelectorAll('button')].map(b=>b.textContent),['2D','3D']);
+  const buttons=[...$('.coach-picks').querySelectorAll('button')];
   buttons.forEach(b=>b.click());
   assert.deepEqual(moves,[97,100,110,116].flatMap(tick=>[[1,tick,'1',true],[1,tick]]));
   a.blind_events[0].fields.attacker_steamid='3';
@@ -1515,6 +1524,8 @@ test('one match priority compares opening losses on one side with an actual 4v4'
   assert.match(pair,/за CT.*2 из 3.*57 HP.*попасть по одной цели.*назови цель.*1 из 3/s);
   assert.doesNotMatch(pair,/100 HP|второй фраг|проверь|видел|мог разменять|секунд|ошибк/i);
   assert.ok($('.coach-links article')); // the previous individual trade survives
+  assert.equal($('.coach-priority .coach-start').closest('details'),null);
+  assert.ok($('#coachOutput').querySelectorAll('.coach-start').length<=3);
   const buttons=[...$('.coach-priority').querySelectorAll('button')];
   buttons.forEach(b=>b.click());
   assert.deepEqual(moves,[[1,196],[1,200],[2,400],[3,594],[3,600],[3,610]].flatMap(([n,k])=>[['2D',n,k,'1',true],['3D',n,k]]));
