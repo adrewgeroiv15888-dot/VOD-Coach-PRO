@@ -11,7 +11,7 @@ import { layout, paintPov, paintRadar } from './pov';
 import { updateMarkup, updateTeam } from '$lib/replay/hud';
 import { voiceSession } from '$lib/replay/voice-session';
 import { replayBody } from '$lib/replay/replay-body';
-import { matchClock, paintHudClock } from '$lib/replay/hud-clock';
+import { desktopBombClock, paintHudClock } from '$lib/replay/hud-clock';
 import { ReplayClock } from '$lib/replay/clock';
 import { deathDisplayFrames, localKillFeed } from './death-timing';
 import { hudFrameAt, radarFrameAt, indexFrames, latestFrameAt, rosterEvidence3D } from '$lib/replay';
@@ -41,6 +41,7 @@ window.addEventListener('pagehide', (event) => {
 });
 
 let replay: ReplayData | null = null;
+let desktopClock = desktopBombClock(null,[],[],0);
 let currentTick = 0;
 let maxTick = 0;
 let tickRate = 64;
@@ -88,6 +89,7 @@ window.addEventListener('message',e=>{
   let ok=false;
   try {
     const target=replayTarget(d.target,replay.rounds,framesByPlayer);
+    desktopClock=desktopBombClock(d.clocks,replay.rounds,replay.bombs,replay.header?.tickRate??0);
     pausePlayback();
     clip=target?.clip??null;
     span=null;
@@ -194,7 +196,7 @@ function updateBroadcastHud(force = false) {
   if (!replay) return;
   const rounds = sortedRounds;
   const {round,clock} = scene.hudAt(currentTick);
-  paintHudClock(hudClock,hudPhase,matchClock(clock));
+  paintHudClock(hudClock,hudPhase,desktopClock(clock,round,currentTick));
   if (!round) { $('pov-game').hidden=true; $('hud-killfeed').replaceChildren(); $('hud-round').textContent = 'ROUND —'; return; }
 
   const now = performance.now();
@@ -585,6 +587,7 @@ async function loadReplay(demoPath: string, matchId = '') {
   pendingPreparation=null;
   bridgeReady=false;
   scene.resetHudTimeline();
+  desktopClock=desktopBombClock(null,[],[],0);
   clip=null; span=null;
   paintHudClock(hudClock,hudPhase,scene.hudAt(0).clock);
   $('hud-round').textContent = 'ROUND —';

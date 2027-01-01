@@ -93,12 +93,14 @@ export function hudTimeline<R extends Round>(rounds:readonly R[], bombs:readonly
 }
 
 export function paintHudClock(clock:HTMLElement, label:HTMLElement, value:ReturnType<typeof display>){
-  if(clock.dataset.phase===value.phase && clock.textContent===value.time)return;
+  if(clock.dataset.phase===value.phase && clock.textContent===value.time && label.textContent===value.label)return;
   clock.dataset.phase=value.phase;
   clock.textContent=value.time;
   label.textContent=value.label;
   const since=value.phase==='planted'||value.phase==='defusing'?'после установки C4':'после окончания заморозки';
-  clock.setAttribute('aria-label',value.label+(value.time.startsWith('+')?' · '+value.time+' '+since:''));
+  const countdown=value.phase==='defusing'||value.phase==='planted';
+  const detail=value.time.startsWith('+')?value.time+' '+since:countdown?value.time:'';
+  clock.setAttribute('aria-label',detail?value.label+' · '+detail:value.label);
 }
 
 // No mp_roundtime_defuse provenance in this PB. Never infer round end.
@@ -106,4 +108,60 @@ export function matchClock(value:ReturnType<typeof display>){
   if(value.phase!=='play'||!/^\+\d\d:\d\d$/.test(value.time))return value;
   const left=115-60*Number(value.time.slice(1,3))-Number(value.time.slice(4));
   return left>0?{...value,label:'Оценка · 1:55',time:'≈'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')}:value;
+}
+
+// Desktop-only companion to the existing session-bound seek command.
+// The PB header itself cannot establish the C4 duration.
+type Attempt = {tick:number;type:string;player:string;kit:boolean;
+  clock?:{timer:number;duration:number;margin:number;rate:number}};
+type Evidence = {round:number;rate:number;events:Attempt[]};
+type NumberedRound = Round & {roundNumber:number};
+type ReplayBomb = Bomb & {playerSteamId:bigint;hasKit:boolean};
+export function desktopBombClock(data:unknown, rounds:readonly NumberedRound[], bombs:readonly ReplayBomb[], rate:number) {
+  const linked=new Map<number,{events:Attempt[];timer:number}>();
+  if(Array.isArray(data)&&data.length<=rounds.length&&Number.isSafeInteger(rate)&&rate>0&&rate<=1024){
+    for(const proof of data as Evidence[]){
+      const round=rounds.find(r=>r.roundNumber===proof?.round);
+      if(!round||rounds.filter(r=>r.roundNumber===proof.round).length!==1||proof.rate!==rate||!Array.isArray(proof.events)||data.filter(x=>x?.round===proof.round).length!==1)continue;
+      const events=bombs.filter(e=>e.tick>=round.startTick&&e.tick<=round.endTick&&
+        !['plant_begin','plant_aborted'].includes(e.eventType)).sort((a,b)=>a.tick-b.tick);
+      const first=events[0];
+      if(!first||first.eventType!=='planted'||first.tick<(round.freezetimeEndTick??round.startTick)||
+         events.length!==proof.events.length)continue;
+      let timer=0;
+      const valid=events.every((e,i)=>{
+        const ref=proof.events[i];
+        if(ref?.tick!==e.tick||ref.type!==e.eventType||ref.player!==String(e.playerSteamId)||
+           (i>0&&e.tick<=events[i-1].tick))return false;
+        if(e.eventType!=='defuse_start')return true;
+        const c=ref.clock;
+        if(!c||ref.kit!==e.hasKit||c.rate!==rate||![c.timer,c.duration,c.margin].every(Number.isSafeInteger)||
+           c.duration<=0||c.timer<=e.tick-first.tick||c.timer-c.duration-c.margin!==e.tick-first.tick||
+           (timer!==0&&timer!==c.timer))return false;
+        timer=c.timer;
+        return true;
+      });
+      if(valid&&timer)linked.set(round.roundNumber,{events:proof.events,timer});
+    }
+  }
+  return (clock:ReturnType<typeof display>,round:NumberedRound|undefined,tick:number)=>{
+    if(clock.phase!=='defusing'&&clock.phase!=='planted')return matchClock(clock);
+    if(!clock.time.startsWith('+'))return clock;
+    const fallback=clock.phase==='defusing'?{...clock,label:'От установки C4 · дефьюз'}:clock;
+    const proof=round&&linked.get(round.roundNumber);
+    if(!proof)return fallback;
+    const rows=proof.events;
+    const remaining=rows[0].tick+proof.timer-tick;
+    if(remaining<=0)return fallback;
+    const seconds=Math.ceil(remaining/rate);
+    const time=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+    let label='До взрыва C4';
+    if(clock.phase==='defusing'){
+      const attempt=rows[floorIndex(rows,tick)];
+      if(!attempt?.clock||attempt.type!=='defuse_start')return fallback;
+      const progress=(tick-attempt.tick)/attempt.clock.duration;
+      label='C4 · Дефьюз '+(progress>=0&&progress<1?Math.floor(progress*100)+'%':'—');
+    }
+    return {...clock,time,label};
+  };
 }

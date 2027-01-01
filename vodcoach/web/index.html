@@ -355,6 +355,7 @@ button[aria-busy=true]::before{content:"◷ ";color:inherit}
 #page-replay #mapHud,#page-replay #mapHud .map-hud-rosters{display:contents!important;pointer-events:auto!important}
 #mapHud :is(.map-hud-top,.map-hud-score,.map-hud-alive){grid-row:1!important;justify-self:center;white-space:nowrap;font-size:13px}
 #mapHud .map-hud-top{grid-column:2!important}
+#mapHud .map-hud-clock.c4{font-size:clamp(14px,1.2vw,22px)}
 #mapHud .map-hud-score{grid-column:1!important}
 #mapHud .map-hud-alive{grid-column:3!important}
 #mapUpperPanel{grid-area:2/2;min-width:0}
@@ -819,7 +820,7 @@ function sendViewerCommand(){
  if(!s?.ready || $("#page-3d").hidden || s.identity!==viewerIdentity() || s.sent===s.seq)return;
  s.sent=s.seq;
  $("#viewerFrame").contentWindow?.postMessage({type:"replay-seek",session:s.session,matchId:s.matchId,
-   seq:s.seq,target:s.target},location.origin);
+   seq:s.seq,target:s.target,clocks:desktopClocks(analysis)},location.origin);
 }
 function openViewer(query=null){
  const frame=$("#viewerFrame"),matchId=analysis?.match_id||"",identity=viewerIdentity();
@@ -1776,18 +1777,83 @@ function drawSmoke(svg,round,tick,project,scale,width,floor){
   cloud.append(title);svg.append(cloud);
  }
 }
+// A header may contain the parser default. Only a matched C4 entity sample
+// plus a consistent round timeline can supply a deadline to either HUD.
+function replayBombRound(report,rd){
+ const events=(Array.isArray(report.bomb_events)?report.bomb_events:[]).filter(e=>e?.round===rd.round).sort((a,b)=>a.tick-b.tick);
+ const plant=events.find(e=>e.event_type==="planted");
+ if(!plant)return null;
+ const rate=report.tick_rate,live=replayLiveTick(rd);
+ const rows=events.filter(e=>!["plant_begin","plant_aborted"].includes(e.event_type));
+ let timer=null,active=null,terminal=false;
+ let valid=live!=null&&Number.isSafeInteger(rate)&&rate>0&&rate<=1024&&rows[0]===plant&&
+   report.rounds.filter(r=>r.round===rd.round).length===1&&report.local_coach?.partial!==true&&
+   report.timeline?.unavailable!=="telemetry_sidecar"&&
+   (report.timeline?.status==null||["ok","ready","complete"].includes(report.timeline.status));
+ for(const [i,e] of rows.entries()){
+  if(!Number.isSafeInteger(e.tick)||e.tick<live||e.tick>rd.end_tick||terminal||i&&e.tick<=rows[i-1].tick)valid=false;
+  if(!i)continue;
+  if(e.event_type==="defuse_start"){
+   const c=e.defuse_clock;
+   if(active||!c||![c.timer,c.duration,c.margin].every(Number.isSafeInteger)||c.rate!==rate||
+      c.duration<=0||c.timer<=e.tick-plant.tick||c.timer-c.duration-c.margin!==e.tick-plant.tick||
+      (timer!==null&&timer!==c.timer)||typeof e.has_kit!=="boolean"||typeof e.player_steamid!=="string"||!/^[1-9]\d*$/.test(e.player_steamid))valid=false;
+   timer=c?.timer;
+   active=e;
+  }else if(e.event_type==="defuse_aborted"||e.event_type==="defused"){
+   if(!active||e.player_steamid!==active.player_steamid||
+      e.tick-active.tick>active.defuse_clock?.duration+1||
+      (e.event_type==="defused"&&Math.abs(e.tick-active.tick-active.defuse_clock?.duration)>1))valid=false;
+   active=null;
+   terminal=e.event_type==="defused";
+   if(terminal&&e.tick>=plant.tick+timer)valid=false;
+  }else if(e.event_type==="exploded"){
+   if(Math.abs(e.tick-plant.tick-timer)>1)valid=false;
+   terminal=true;
+  }
+  else valid=false;
+ }
+ return {rows,timer:valid&&(!active||terminal)?timer:null};
+}
+function desktopClocks(report){
+ if(!report?.match_id||!Array.isArray(report.rounds))return [];
+ return report.rounds.flatMap(rd=>{
+  const evidence=replayBombRound(report,rd);
+  if(!evidence?.timer)return [];
+  return [{round:rd.round,rate:report.tick_rate,events:evidence.rows.map(e=>({
+   tick:e.tick,type:e.event_type,player:e.player_steamid,kit:e.has_kit,clock:e.defuse_clock
+  }))}];
+ });
+}
+function replayBombHud(report,n,tick){
+ const rd=report.rounds.find(x=>x.round===n);
+ if(!rd||tick<rd.start_tick||tick>rd.end_tick)return;
+ const data=replayBombRound(report,rd);
+ if(!data)return;
+ const {rows,timer}=data,plant=rows.find(e=>e.event_type==="planted"),last=rows.findLast(e=>e.tick<=tick);
+ if(!last||!plant||tick<plant.tick)return;
+ if(last.event_type==="defused")return "C4 · DEFUSED";
+ if(last.event_type==="exploded")return "C4 · BOOM";
+ if(tick>=rd.end_tick)return "Конец раунда";
+ const elapsed=tick-plant.tick,rate=report.tick_rate,known=timer>elapsed;
+ const seconds=Number.isFinite(rate)&&rate>0?(known?Math.ceil((timer-elapsed)/rate):Math.floor(elapsed/rate)):NaN;
+ const time=Number.isSafeInteger(seconds)?(known?"":"+")+String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0"):"—";
+ const progress=known&&last.defuse_clock?(tick-last.tick)/last.defuse_clock.duration:NaN;
+ const attempt=last.event_type==="defuse_start"?" · Дефьюз "+(progress>=0&&progress<1?Math.floor(progress*100)+"%":"—"):"";
+ return (known?"C4 · ":"От установки · ")+time+attempt;
+}
 function drawGlobalHud(fullFrame,snap,freezeTick){
  fullFrame=frameRoster(fullFrame);
  const living=fullFrame.filter(snapshotAlive),focus=fullFrame.find(x=>String(x.steamid)===String(replaySelected??selected)),aliveT=living.filter(x=>normSideForTrend(x.side)==="t").length,aliveCT=living.filter(x=>normSideForTrend(x.side)==="ct").length;
- const score=replaySideScore(roundNum,snap,fullFrame),elapsed=Math.max(0,(snap-freezeTick)/(Number(analysis.tick_rate)||64)),remaining=Math.max(0,115-Math.floor(elapsed)),bombEvents=(analysis.bomb_events||[]).filter(e=>Number(e.round)===Number(roundNum)&&Number(e.tick)<=snap).sort((a,b)=>Number(a.tick)-Number(b.tick)),lastPlant=[...bombEvents].reverse().find(e=>String(e.event_type||"").toLowerCase()==="planted"),bombEnd=lastPlant?bombEvents.find(e=>Number(e.tick)>Number(lastPlant.tick)&&["defused","exploded"].includes(String(e.event_type||"").toLowerCase())):null,bombSeconds=Math.max(1,Number(analysis.bomb_time_seconds)||40),bombRemaining=lastPlant&&!bombEnd?Math.max(0,bombSeconds-Math.floor((snap-Number(lastPlant.tick))/(Number(analysis.tick_rate)||64))):null,bombStatus=bombEnd?String(bombEnd.event_type).toLowerCase():null,clock=bombRemaining!=null?String(Math.floor(bombRemaining/60)).padStart(2,"0")+":"+String(bombRemaining%60).padStart(2,"0"):bombStatus==="defused"?"DEFUSED":bombStatus==="exploded"?"BOOM":freezeTick==null?"—":String(Math.floor(remaining/60)).padStart(2,"0")+":"+String(remaining%60).padStart(2,"0"),roster=side=>fullFrame.filter(p=>normSideForTrend(p.side)===side).sort((a,b)=>String(a.steamid).localeCompare(String(b.steamid))).map(p=>{
+ const score=replaySideScore(roundNum,snap,fullFrame),elapsed=Math.max(0,(snap-freezeTick)/(Number(analysis.tick_rate)||64)),remaining=Math.max(0,115-Math.floor(elapsed)),bombClock=replayBombHud(analysis,Number(roundNum),snap),clock=bombClock??(freezeTick==null?"—":String(Math.floor(remaining/60)).padStart(2,"0")+":"+String(remaining%60).padStart(2,"0")),roster=side=>fullFrame.filter(p=>normSideForTrend(p.side)===side).sort((a,b)=>String(a.steamid).localeCompare(String(b.steamid))).map(p=>{
  const gear=window.tactical.radarInventory(p),equipment=gear.title;
  return `<button class="map-hud-roster-player ${snapshotAlive(p)?"":"dead"}" data-sid="${esc(p.steamid)}" aria-pressed="${p===focus}" title="${esc(p.name+" · "+equipment)}"><i class="life" style="--hp:${snapshotAlive(p)?Math.min(100,Math.max(0,Number(p.health)||0)):0}%"></i><b>${esc(p.name||p.steamid)}</b><small>${snapshotAlive(p)?esc(p.health??"—")+" HP":p.missing?"Нет кадра":"Погиб"} · <span title="${esc(gear.armor)}">${gear.badge}${p.armor===0?"Без брони":p.armor==null?"Броня ?":esc(p.armor)+(gear.badge?"":" · шлем ?")}</span></small><small>${flashAt(analysis,roundNum,snap,p.steamid)?"Флешка по DEM · ":p.flash_active===true&&p.tick===snap?"Флешка на снимке · ":""}${gear.icons}</small></button>`
  }).join("");
  $("#mapHud").onpointerdown=$("#mapHud").onclick=e=>{if(e.type==="click"&&e.detail>0)return;const btn=e.target.closest("[data-sid]");if(btn&&replaySelected!==btn.dataset.sid){replaySelected=btn.dataset.sid;drawMap()}};
- $("#mapHud").innerHTML='<div class="map-hud-top"><span class="map-hud-round">ROUND '+esc(roundNum??"—")+'</span><b class="map-hud-clock">'+(bombRemaining!=null?"C4 · ":bombStatus==="defused"?"C4 · ":bombStatus==="exploded"?"C4 · ":snap<freezeTick?"BUY · ":"")+clock+'</b></div><div class="map-hud-score"><b class="team-ct">CT '+score.ct+'</b><span>—</span><b class="team-t">T '+score.t+'</b></div><div class="map-hud-alive"><b class="team-t">T '+aliveT+'</b> ALIVE · <b class="team-ct">CT '+aliveCT+'</b> ALIVE</div><div class="map-hud-rosters"><section><b class="team-ct">CT SIDE</b>'+roster("ct")+'</section><section><b class="team-t">T SIDE</b>'+roster("t")+'</section></div><div class="map-hud-player"><b>'+esc(focus?.name||"Выбери игрока")+'</b><span>'+(focus?!snapshotAlive(focus)?"Погиб":esc(focus.health??"—")+" HP · "+esc(focus.armor??"—")+" ARM · "+esc(focus.active_weapon||"оружие неизвестно"):"")+'</span></div>';
+ $("#mapHud").innerHTML='<div class="map-hud-top"><span class="map-hud-round">ROUND '+esc(roundNum??"—")+'</span><b class="map-hud-clock'+(bombClock?' c4':'')+'">'+(snap<freezeTick?"BUY · ":"")+clock+'</b></div><div class="map-hud-score"><b class="team-ct">CT '+score.ct+'</b><span>—</span><b class="team-t">T '+score.t+'</b></div><div class="map-hud-alive"><b class="team-t">T '+aliveT+'</b> ALIVE · <b class="team-ct">CT '+aliveCT+'</b> ALIVE</div><div class="map-hud-rosters"><section><b class="team-ct">CT SIDE</b>'+roster("ct")+'</section><section><b class="team-t">T SIDE</b>'+roster("t")+'</section></div><div class="map-hud-player"><b>'+esc(focus?.name||"Выбери игрока")+'</b><span>'+(focus?!snapshotAlive(focus)?"Погиб":esc(focus.health??"—")+" HP · "+esc(focus.armor??"—")+" ARM · "+esc(focus.active_weapon||"оружие неизвестно"):"")+'</span></div>';
  {const feed=$("#replayKillFeed");if(feed){const recent=(analysis.kills||[]).filter(k=>Number(k.round)===Number(roundNum)&&Number(k.tick)<=snap&&snap-Number(k.tick)<(Number(analysis.tick_rate)||64)*6).sort((a,b)=>Number(b.tick)-Number(a.tick)).slice(0,5);
  const name=id=>analysis.players?.[String(id)]?.name||replaySnapshots.find(p=>String(p.steamid)===String(id))?.name||String(id||"Мир");feed.innerHTML=recent.map(k=>'<div class="replay-feed-row"><b>'+esc(name(k.attacker))+'</b><span>'+esc(k.weapon||"→")+(k.headshot?" · HS":"")+(k.thrusmoke?" · через дым (DEM)":"")+'</span><b>'+esc(name(k.victim))+'</b></div>').join("")}}$("#tickLabel").textContent=(snap<freezeTick?"BUY · ":"")+clock;
- $("#mapDataNote").textContent="Раунд "+roundNum+" · "+clock+(freezeTick==null?" · конец заморозки неизвестен":" · время раунда")+
+ $("#mapDataNote").textContent="Раунд "+roundNum+" · "+clock+(bombClock?"":freezeTick==null?" · конец заморозки неизвестен":" · время раунда")+
   (activeSmoke(analysis,roundNum,snap).length?" · Дым показан приблизительно":" · Видимость по дыму неизвестна")
 }
 function radarLabel(name){const chars=Array.from(String(name));return chars.length>16?chars.slice(0,15).join("")+"…":String(name)}

@@ -1,3 +1,4 @@
+import {desktopBombClock} from '../src/lib/replay/hud-clock.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -12,10 +13,10 @@ const target={round:'41',tick:'300',speed:'2',player:'42',start:'120',end:'480'}
 function viewer(){
   const events={},ack=[],controls={speed:{},play:{click(){ctx.playing=true}}};
   const parent={postMessage:d=>ack.push(d)};
-  const ctx={replayTarget,window:{parent,addEventListener:(k,fn)=>events[k]=fn},
+  const ctx={replayTarget,desktopBombClock,desktopClock:null,window:{parent,addEventListener:(k,fn)=>events[k]=fn},
     document:{hidden:false},location:{origin:'http://local'},session:'7',matchId:'A',lastCommand:0,
     bridgeReady:true,foreground:true,status:{},span:{},clip:null,audioCursor:0,speed:1,
-    framesByPlayer:new Map([[42n,[]],[43n,[]]]),replay:{rounds:[{roundNumber:41,startTick:100,endTick:900}]},
+    framesByPlayer:new Map([[42n,[]],[43n,[]]]),replay:{bombs:[],header:{tickRate:64},rounds:[{roundNumber:41,startTick:100,endTick:900}]},
     $:id=>controls[id],pausePlayback:()=>ctx.playing=false,setTick:t=>ctx.tick=t,
     selectPlayer:id=>ctx.player=id,updateBroadcastHud(){},setVisible:visible=>ctx.visible=visible};
   runInNewContext(handler,ctx);
@@ -27,6 +28,7 @@ function viewer(){
 test('loaded viewer seeks repeatedly without loading a replay, and normal mode releases clip',()=>{
   const {ctx,send,ack}=viewer();
   send(1);
+  assert.equal(typeof ctx.desktopClock,"function");
   assert.deepEqual([ctx.player,ctx.speed,ctx.tick,ctx.clip.event,ctx.playing],[42n,2,120,300,true]);
   send(2,{target:{...target,anchor:'1'}});
   assert.equal(ctx.tick,300);assert.equal(ctx.playing,false);

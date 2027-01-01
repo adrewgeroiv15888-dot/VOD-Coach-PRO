@@ -32,6 +32,7 @@ async function viewer(t){
     const realApi=api;
     api=(url,opts)=>opts?.overview?realApi(url,opts):window.mock(url,opts);
     renderAnalysis=()=>{window.rendered=analysis.match_id; window.tactical.refresh()};
+    window.drawClock=(n,t)=>{roundNum=n;drawGlobalHud([],t,20);return document.querySelector(".map-hud-clock").textContent};
     window.coachSamples=rows=>{snapshotsByRound=Map.groupBy(rows,p=>p.round)};
     window.state=()=>({analysis,selected,faceitNames});
     window.renderMatchCenter=renderMatchCenter;window.buildMatchTeamContext=buildMatchTeamContext;
@@ -1570,5 +1571,59 @@ test('Solo defuse distinguishes release before a duel from death before the next
   ]){
     load(change);
     assert.ok(!w.tactical.coachMoments().some(x=>x.role==='defuser'),String(change));
+  }
+});
+
+import {desktopBombClock,hudTimeline,paintHudClock} from '../cs2-replay-viewer/src/lib/replay/hud-clock.ts';
+import {ReplayClock} from '../cs2-replay-viewer/src/lib/replay/clock.ts';
+
+test('desktop C4 clock follows the same attempt on seek, pause and return from 3D',async t=>{
+  const {w,nav}=await coach(t),r=w.state().analysis;
+  r.tick_rate=10;r.bomb_time_seconds=40;
+  r.rounds[0].freeze_end_tick=20;
+  r.rounds.push({round:2,start_tick:901,freeze_end_tick:920,end_tick:1200});
+  const rounds=r.rounds.map(x=>({roundNumber:x.round,startTick:x.start_tick,endTick:x.end_tick,freezetimeEndTick:x.freeze_end_tick}));
+  r.bomb_events=['planted','defuse_start','defuse_aborted','defuse_start','defused'].map((event_type,i)=>({
+    event_type,round:1,tick:[30,60,84,100,150][i],player_steamid:i?'1':'2',has_kit:i===3,
+    ...(i===1||i===3?{defuse_clock:{timer:200,rate:10,duration:i===1?100:50,margin:i===1?70:80}}:{})
+  }));
+  const bombs=r.bomb_events.map(b=>({eventType:b.event_type,tick:b.tick,playerSteamId:BigInt(b.player_steamid),hasKit:b.has_kit}));
+  nav('3d');
+  const cmd=readyViewer(w,'A')[0];
+  const bind=(events=bombs)=>desktopBombClock(cmd.clocks,rounds,events,10);
+  const render=bind(),at=hudTimeline(rounds,bombs,10);
+  const time=w.document.createElement('b'),label=w.document.createElement('span');
+  for(const [tick,expected,progress] of [[60,'00:17',0],[83,'00:15',23],[84,'00:15'],[100,'00:13',0],
+    [101,'00:13',2],[101,'00:13',2],[149,'00:09',98],[82,'00:15',22],[100,'00:13',0]]){
+    const sample=at(tick);
+    paintHudClock(time,label,render(sample.clock,sample.round,tick));
+    assert.equal(time.textContent,expected);
+    assert.equal(label.textContent,progress==null?'До взрыва C4':'C4 · Дефьюз '+progress+'%');
+    assert.equal(w.drawClock(1,tick),'C4 · '+expected+(progress==null?'':' · Дефьюз '+progress+'%'));
+  }
+  for(const speed of [1,2]){
+    const playback=new ReplayClock();playback.reset(0);
+    const tick=playback.advance(1000/speed,100,10,speed,900);
+    assert.equal(tick,110);
+    assert.equal(w.drawClock(1,tick),'C4 · 00:12 · Дефьюз 20%');
+    assert.equal(render(at(tick).clock,rounds[0],tick).label,'C4 · Дефьюз 20%');
+  }
+  assert.equal(w.drawClock(1,150),'C4 · DEFUSED');
+  assert.equal(render(at(150).clock,rounds[0],150).phase,'defused');
+  assert.doesNotMatch(w.drawClock(2,930),/C4|Дефьюз/);
+  assert.equal(render(at(930).clock,rounds[1],930).phase,'play');
+  for(const delta of [{hasKit:false},{tick:101},{playerSteamId:2n}]){
+    const other=bombs.map((b,i)=>i===3?{...b,...delta}:b);
+    assert.equal(bind(other)(at(100).clock,rounds[0],100).time,'+00:07');
+  }
+  fromViewer(w,'A',{type:'replay-ack',seq:cmd.seq,ok:true});
+  fromViewer(w,'A',{type:'return-2d',round:1,tick:110,player:'1',speed:2,seq:cmd.seq});
+  await flush();
+  assert.equal(w.drawClock(1,110),'C4 · 00:12 · Дефьюз 20%');
+  const original=structuredClone(r.bomb_events);
+  for(const change of [b=>delete b[3].defuse_clock,b=>b[3].defuse_clock.margin++,b=>b[3].round=2,
+    b=>b[2].player_steamid='9',b=>b[3].has_kit=null,b=>b[4].event_type='exploded',b=>b[1].defuse_clock.rate=20,b=>b.push({...b[0]})]){
+    r.bomb_events=structuredClone(original);change(r.bomb_events);
+    assert.match(w.drawClock(1,110),/^От установки · \+00:08/);
   }
 });
