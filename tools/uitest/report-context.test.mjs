@@ -192,6 +192,33 @@ test('analysis starts after a history click, later history supersedes result wit
   assert.equal($('#scanBtn').disabled,false);
 });
 
+test('Captain labels only the exact revision clock and separates the note from the verified contact',async t=>{
+  const {w,$,nav,click}=await coach(t),report=w.state().analysis,original=w.mock;
+  const revision='a'.repeat(64);
+  w.pinPractice(report,revision);
+  report.tick_rate=10;report.rounds[0].freeze_end_tick=20;
+  const card={id:'card',title:'Учебный пример',note:'Личная трактовка',kind:'observation',
+    category:'position',source:'kills[0]',status:'check',revision,
+    contact:{match_id:'A',index:0,round:1,tick:100},
+    event:{round:1,tick:100,index:0,player:'1',action:'kill',source:'kills'}};
+  w.mock=(url,opts)=>url.startsWith('/api/captain?')?
+    Promise.resolve(url.includes('q=missing')?{total:0,items:[]}:{total:1,items:[card]}):original(url,opts);
+  const show=async()=>{nav('review');nav('knowledge');await flush();return $('#cap-results').textContent};
+  assert.match(await show(),/Личное наблюдение.*Позиция.*не подтверждает вывод автора.*Раунд 1 · 00:08/s);
+  assert.doesNotMatch($('#cap-results').textContent,/kills\[|кадр|тик /i);
+  $('#cap-filter [name=q]').value='missing';click('#cap-filter button');await flush();
+  assert.match($('#cap-results').textContent,/Нет совпадений/);
+  click('#cap-reset');await flush();assert.ok($('#cap-results [data-mode]'));
+  card.revision='b'.repeat(64);assert.match(await show(),/время неизвестно/);
+  card.revision=revision;card.event.player='2';assert.match(await show(),/время неизвестно/);
+  card.event.player='1';report.rounds[0].time_known=false;assert.match(await show(),/время неизвестно/);
+  card.kind='fact';card.status='stale';
+  const stale=await show();
+  assert.match(stale,/Контакт не подтверждён/);
+  assert.doesNotMatch(stale,/Личная трактовка|00:08/);
+  assert.equal($('#cap-results [data-mode]'),null);
+});
+
 test('Captain source cannot open after navigation or redirect to another report',async t=>{
   const {w,$,nav,click,latest}=await coach(t);
   const selector='[data-card="card"][data-mode="3D"]';

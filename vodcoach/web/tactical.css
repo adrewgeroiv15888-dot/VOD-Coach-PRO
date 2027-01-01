@@ -1959,3 +1959,8 @@
 #ti #aq-playlist button span {white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 #ti #aq-playlist button em {display:block;font:500 12px system-ui;color:#b8c4d4;margin-top:3px}
 #ti #aq-playlist button[aria-pressed=true] em {color:#ffac78}
+
+#ti #cap-results .cap-kind {display:inline-block;padding:4px 9px;border-radius:5px;background:#35251d;color:#ffad78;font-size:12px;font-weight:700}
+#ti #cap-results .cap-kind[data-fact=true] {background:#183049;color:#9bceff}
+#ti #cap-results .ti-box {overflow-wrap:anywhere}
+#ti #cap-results .ti-row b {font-variant-numeric:tabular-nums}

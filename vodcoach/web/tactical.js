@@ -3100,17 +3100,47 @@
   const kinds={general:"Общие знания",observation:"Личное наблюдение",hypothesis:"Гипотеза",fact:"Событие DEM"};
   let filterCaptain=false;
 
+  const catalogueCategory=k=>k==="contact"?"Контакт":k==="round_context"?"Контекст раунда":"Другая ситуация";
+  function captainClock(report,event) {
+    const rounds=report?.rounds?.filter(r=>r.round===event.round);
+    if(rounds?.length!==1 || !Number.isSafeInteger(event.tick) || replayLiveTick(rounds[0])==null)
+      return "время неизвестно";
+    const time=roundTimeLabel(report,event.round,event.tick);
+    return time==="—"?"время неизвестно":time;
+  }
+  function captainCard(c,current,sid) {
+    const e=c.event,anchor=c.contact,stale=c.status==="stale";
+    // Only use the open report's clock for the same revision, event and participant.
+    const linked=!stale && c.status==="check" && c.revision && current && current.steamid===sid &&
+      reportRevisions.get(current)===c.revision && current.match_id===anchor?.match_id &&
+      e?.player===sid && e.index===anchor.index && e.round===anchor.round && e.tick===anchor.tick &&
+      coachEvent(e);
+    const clock=linked?captainClock(current,e):"время неизвестно";
+    const fact=c.kind==="fact";
+    const title=stale&&fact?"Контакт не подтверждён":c.title;
+    const kind=stale&&fact?"Архивная запись":kinds[c.kind]||"Локальная запись";
+    const context=[topics[c.category],c.map_name,roleNames[c.role]||c.role,c.position,c.situation].filter(Boolean).join(" · ");
+    const source=anchor?"Событие в локальном отчёте DEM":c.id?.startsWith("method-")?"Встроенная методика":c.source||"Не указан";
+    const status=stale?note("Отчёт изменился. Связь с событием не подтверждена."):
+      e?row(`<b title="Время с конца закупки">Раунд ${esc(e.round)} · ${esc(clock)}</b>`,
+        ...["2D","3D"].map(mode=>`<button data-card="${esc(c.id)}" data-match-id="${esc(anchor.match_id)}" data-round="${Number(e.round)}" data-tick="${Number(e.tick)}" data-mode="${mode}">Проверить · ${mode}</button>`),"<output></output>"):
+      c.chunk_id?row(`<button data-card="${esc(c.id)}">Показать исходный фрагмент</button>`,"<output></output>"):
+      c.reference?row(`<button data-card="${esc(c.id)}">Сверить эпизод каталога</button>`,"<output></output>"):"";
+    return box(title,`<span class="cap-kind" data-fact="${fact&&!stale}">${esc(kind)}</span>`+note(context)+
+      (c.note&&!fact?"<p>"+esc(c.note)+"</p>":"")+note("Источник · "+source)+
+      (anchor&&!stale?note(fact?"При открытии событие проверяется заново.":"Привязка к событию не подтверждает вывод автора."):"")+status);
+  }
   function captainPanel(episodes) {
     const sid=String(analysis?.steamid||"");
     const options=obj=>Object.entries(obj).map(([v,n])=>`<option value="${v}">${n}</option>`).join("");
     const contacts=(analysis?.kills||[]).map((k,i)=>[k,i]).filter(([k])=>[String(k.attacker),String(k.victim)].includes(sid));
-    const filters = row('<input name="q" placeholder="Поиск по тексту и источнику" maxlength="160">',
+    const filters = row('<input name="q" aria-label="Поиск карточек" placeholder="Поиск по тексту и источнику" maxlength="160">',
       '<select name="kind"><option value="">Все виды</option>'+options(kinds)+'</select>',
       '<select name="category"><option value="">Все темы</option>'+options(topics)+'</select>')+
       row(...["Карта","Роль","Позиция","Ситуация"].map((n,i)=>`<input name="${["map_name","role","position","situation"][i]}" placeholder="${n}" maxlength="100">`),
-          '<button>Найти</button>');
-    const contactOptions=contacts.map(([k,i])=>`<option value="${i}">R${Number(k.round)} · кадр ${Number(k.tick)} · kills[${i}]</option>`).join("");
-    const sources=episodes.map(e=>`<option value="${esc(e.episode_id)}">${esc(e.map)} · R${Number(e.round)} · ${esc(e.kind)} · ${Number(e.start_tick)} · ${esc(e.episode_id)}</option>`).join("");
+          '<button>Найти</button><button type="button" id="cap-reset">Сбросить</button>');
+    const contactOptions=contacts.map(([k,i])=>`<option value="${i}">Раунд ${Number(k.round)} · ${captainClock(analysis,k)} · ${String(k.attacker)===sid?"Фраг":"Гибель"} · ${esc(k.weapon||"оружие неизвестно")} · №${i+1}</option>`).join("");
+    const sources=episodes.map((e,i)=>`<option value="${esc(e.episode_id)}">${esc(e.map)} · R${Number(e.round)} · ${catalogueCategory(e.kind)} · №${i+1}</option>`).join("");
     return box("Captain Knowledge · локальные карточки",
       note("Общие принципы хранятся на устройстве. Личные записи относятся к открытому игроку. Заметки не передаются AI. Проверка DEM подтверждает событие, но не тактическую интерпретацию.")+
       '<form id="cap-filter">'+filters+'</form><details id="cap-editor"><summary>Добавить карточку</summary><form id="cap-create">'+
@@ -3122,7 +3152,7 @@
           '<select name="episode_id"><option value="">Эпизод каталога</option>'+sources+'</select>')+
       row('<input id="cap-words" placeholder="Поиск по локальным транскриптам"><button type="button" id="cap-transcripts">Найти источник</button><select name="chunk_id"><option value="">Фрагмент методики</option></select>')+
       note("Выбери один источник. Для события DEM заголовок и факт берутся только из отчёта. Свои выводы сохраняй отдельной гипотезой.")+
-      '<textarea name="note" placeholder="Текст или рекомендация" maxlength="2000"></textarea><button>Сохранить локально</button><output></output></form></details><div id="cap-results"></div>');
+      '<textarea name="note" placeholder="Текст или рекомендация" maxlength="2000"></textarea><button>Сохранить локально</button><output></output></form></details><div id="cap-results" aria-live="polite"></div>');
   }
   function mountCaptain(){
     const filter=q("#cap-filter"),form=q("#cap-create"),out=q("#cap-results"),current=analysis,sid=String(current?.steamid||"");
@@ -3135,18 +3165,13 @@
       try {
         const {items,total}=await api("/api/captain?"+params);
         if(request!==seq||!out.isConnected)return;
-        out.innerHTML=note("Найдено · "+total)+grid(...items.map(c=>{
-          const e=c.event;
-          const source=c.status==="stale"?note("Отчёт изменился. Связь требует повторной проверки."):
-            e?row("<b>R"+e.round+" · кадр "+e.tick+"</b>",...["2D","3D"].map(mode=>`<button data-card="${esc(c.id)}" data-match-id="${esc(c.contact.match_id)}" data-round="${e.round}" data-tick="${e.tick}" data-mode="${mode}">Проверить · ${mode}</button>`),"<output></output>"):
-            c.chunk_id?row(`<button data-card="${esc(c.id)}">Показать исходный фрагмент</button>`,"<output></output>"):
-            c.reference?row(`<button data-card="${esc(c.id)}">Сверить эпизод каталога</button>`,"<output></output>"):"";
-          return box(c.title,note([c.status==="stale"&&c.kind==="fact"?"Контакт не подтверждён":kinds[c.kind],topics[c.category],c.map_name,c.role,c.position,c.situation].filter(Boolean).join(" · "))+
-            (c.note?"<p>"+esc(c.note)+"</p>":"")+note("Источник · "+c.source)+source);
-        }))+row(offset?'<button data-offset="'+(offset-40)+'">Назад</button>':"",offset+40<total?'<button data-offset="'+(offset+40)+'">Дальше</button>':"");
+        out.innerHTML=total?note("Найдено · "+total)+grid(...items.map(c=>captainCard(c,current,sid)))+
+          row(offset?'<button data-offset="'+(offset-40)+'">Назад</button>':"",offset+40<total?'<button data-offset="'+(offset+40)+'">Дальше</button>':""):
+          note("Нет совпадений. Измени запрос или сбрось фильтры.");
       }catch(err){if(request===seq)out.textContent=err.message}
     }
     filter.onsubmit=e=>{e.preventDefault();search()};
+    q("#cap-reset").onclick=()=>{filter.reset();search()};
     q("#cap-transcripts").onclick=async()=>{
       const sel=form.elements.chunk_id;
       sel.replaceChildren(new Option("Фрагмент методики",""));
@@ -3189,7 +3214,7 @@
         }
         if(data.reference){
           const ref=data.reference;
-          message.textContent=ref.map+" · R"+ref.round+" · кадр "+ref.tick+" · "+ref.source+" · "+(ref.sha256||"хеш неизвестен");return;
+          message.textContent=ref.map+" · Раунд "+ref.round+" · "+catalogueCategory(ref.type)+" · "+ref.source+" · время неизвестно";return;
         }
         const {report,event:e}=data;
         if(String(selected)!==sid||e.player!==sid)throw Error("Игрок изменился");
@@ -3217,7 +3242,7 @@
         .join("")}</select>
       <textarea maxlength="2000">${esc(notes[id]?.note || "")}</textarea>
       <button data-annotate="${esc(id)}">Сохранить</button><output></output></details>`;
-    const category=k=>k==="contact"?"Контакт":k==="round_context"?"Контекст раунда":k||"Без категории";
+    const category=catalogueCategory;
     const situation=r=>{
       const source=r.origin==="player_analysis"?"Личный анализ":r.origin==="library_import"?"Импорт библиотеки":"Источник не классифицирован";
       const evidence=r.kind==="contact"
@@ -3225,12 +3250,12 @@
         : [r.duration_seconds==null?null:r.duration_seconds+" с",r.kills==null?null:"Фраги · "+r.kills,r.grenades==null?null:"Гранаты · "+r.grenades];
       const label=r.provenance?.label||"Происхождение не подтверждено";
       const proof=r.provenance?.sha256?note("Права заявлены пользователем · профессиональный статус не проверен · "+
-        (r.provenance.quality==="limited"?"данные ограничены":"разобрано")+" · SHA-256 "+r.provenance.sha256):"";
+        (r.provenance.quality==="limited"?"данные ограничены":"разобрано")+" · Контрольная сумма сохранена"):"";
       return `<div class="evidence" data-map-name="${esc(r.map||"")}" data-topic="${esc(r.kind||"")}">
         <div class="map-label ${coverClass(r.map)}">${esc(r.map||"Карта неизвестна")} · R${esc(r.round??"—")}</div>
         <small>${source}</small><h2>${esc(category(r.kind))}</h2>
         ${esc([r.team,...evidence].filter(Boolean).join(" · "))}
-        ${note("Тик "+(r.start_tick??"—")+" · "+label)}${proof}${editor(r.episode_id)}</div>`;
+        ${note("Источник · "+label+" · Время раунда неизвестно")}${proof}${editor(r.episode_id)}</div>`;
     };
     q("#ti-knowledge").innerHTML = metrics({
       "Ситуации · до 100":catalog?rows.length:null,
