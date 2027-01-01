@@ -1793,10 +1793,11 @@ function drawGlobalHud(fullFrame,snap,freezeTick){
 function radarLabel(name){const chars=Array.from(String(name));return chars.length>16?chars.slice(0,15).join("")+"…":String(name)}
 // Labels occupy screen pixels. The projected coordinates are never adjusted.
 function radarPlacements(rows,width,height,anchors=null){
- const busy=rows.map(({x,y})=>({x:x-9,y:y-9,w:18,h:18}));
+ const radius=9,h=16,preferredX=18,preferredY=40,extraRoom=2*h;
+ const busy=rows.map(({x,y})=>({x:x-radius,y:y-radius,w:2*radius,h:2*radius}));
  const ordered=[...rows].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
- const h=16,labelWidth=row=>Math.min(86,12+Array.from(row.name).length*7);
- const placed=new Map();
+ const labelWidth=row=>Math.min(86,12+Array.from(row.name).length*7);
+ const placed=new Map(),bases=new Map();
  // Zooming in expands the space occupied by the old box. First reserve a
  // fixed-size label inside that space, then reclaim its old offset if free.
  function zoomOffset(d,length,ratio){
@@ -1824,31 +1825,74 @@ function radarPlacements(rows,width,height,anchors=null){
  }
  // Keep valid screen offsets first so a death or arrival cannot repack neighbours.
  if(anchors){
+   // Keep one base offset per id only while the whole group is stationary.
+   // Compare in current CSS pixels, allowing for zoom rounding. Motion,
+   // a death or a new player invalidates the group's old arrangement.
+   const stationary=anchors.size===ordered.length&&ordered.every(row=>{
+     const last=anchors.get(row.id);
+     return last&&Math.abs(last.x*width/last.width-row.x)<1e-6&&Math.abs(last.y*height/last.height-row.y)<1e-6;
+   });
    for(const row of ordered){
      const old=anchors.get(row.id);
      if(!old)continue;
      const w=labelWidth(row);
-     const x=Math.max(0,Math.min(width-w,row.x+zoomOffset(old.dx,w,width/old.width)));
-     const y=Math.max(0,Math.min(height-h,row.y+zoomOffset(old.dy,h,height/old.height)));
+     if(stationary){
+       const base=old.base??old;
+       if(width>base.width||(old.base&&width===base.width))bases.set(row.id,base);
+     }
+     // Reproject from the smallest scale, but always validate the result
+     // against the current dots, bounds and label widths.
+     const pin=width===old.width?old:(bases.get(row.id)??old);
+     const x=Math.max(0,Math.min(width-w,row.x+zoomOffset(pin.dx,w,width/pin.width)));
+     const y=Math.max(0,Math.min(height-h,row.y+zoomOffset(pin.dy,h,height/pin.height)));
      if(available(x,y,w))reserve(row,{x,y,w,h});
    }
    for(const row of ordered){
      const old=anchors.get(row.id),label=placed.get(row.id);
-     if(label&&width>old.width)restoreZoomOffset(label,row.x+old.dx,row.y+old.dy);
+     if(!label||width===old.width)continue;
+     const base=bases.get(row.id)??old;
+     restoreZoomOffset(label,row.x+base.dx,row.y+base.dy);
+     // A scaled box can land far beyond the ordinary search area at 4×.
+     // Release it for the same local search used for a blocked name.
+     const gapX=Math.max(0,label.x-row.x,row.x-label.x-label.w);
+     const gapY=Math.max(0,label.y-row.y,row.y-label.y-h);
+     if(Math.hypot(gapX,gapY)>Math.hypot(preferredX+extraRoom,preferredY+extraRoom)){
+       placed.delete(row.id);
+       busy.splice(busy.indexOf(label),1);
+       continue;
+     }
+     // Between zoom levels approach the old position until only a marker
+     // radius separates them, provided the path has a free slot. At reset
+     // allow at most half a line of residual offset, none for distant slots.
+     if(old.width>base.width){
+       const dx=row.x+old.dx-label.x,dy=row.y+old.dy-label.y,d=Math.hypot(dx,dy);
+       if(d>radius&&(width>base.width||d<=extraRoom)){
+         const fraction=(width>base.width?d-radius:Math.min(h/2,d-radius))/d;
+         restoreZoomOffset(label,label.x+dx*fraction,label.y+dy*fraction);
+       }
+     }
    }
    for(const row of ordered){
      const old=anchors.get(row.id);
-     if(!old||placed.has(row.id))continue;
-     // Allow two extra label rows when blocked. Otherwise even a one-pixel
-     // incursion at the old search boundary can flip the name across the dot.
-     const preferredX=18,preferredY=40,extraRoom=2*h;
-     const w=labelWidth(row),x0=row.x+old.dx,y0=row.y+old.dy;
+     if(!old)continue;
+     const label=placed.get(row.id);
+     if(label&&width<=old.width)continue;
+     const base=width===old.width?old:(bases.get(row.id)??old);
+     const origin=width>old.width&&old.width>base.width?old:base;
+     const w=labelWidth(row),x0=row.x+origin.dx,y0=row.y+origin.dy;
+     // A blocked straight return can still have a close slot to one side.
+     if(label&&Math.hypot(label.x-x0,label.y-y0)<=radius)continue;
+     const xb=row.x+base.dx,yb=row.y+base.dy;
      const xs=[x0,0,width-w],ys=[y0,0,height-h];
+     if(origin!==base){xs.push(xb);ys.push(yb)}
      for(const b of busy){
        xs.push(b.x-w-1,b.x+b.w+1);
        ys.push(b.y-h-1,b.y+b.h+1);
      }
-     let best=null,distance=Infinity;
+     // During consecutive enlargements favour the last position, with a
+     // weaker pull toward the base offset so the name cannot drift away.
+     const cost=(x,y)=>(x-x0)**2+(y-y0)**2+(origin===base?0:((x-xb)**2+(y-yb)**2)/2);
+     let best=null,distance=label?cost(label.x,label.y):Infinity;
      for(const x of xs){
        const extraX=Math.max(0,x-row.x-preferredX,row.x-x-w-preferredX);
        if(x<0||x+w>width||extraX>extraRoom)continue;
@@ -1856,11 +1900,12 @@ function radarPlacements(rows,width,height,anchors=null){
          const extraY=Math.max(0,Math.abs(y+h/2-row.y)-preferredY);
          if(y<0||y+h>height||extraY>extraRoom)continue;
          // Prefer the usual range, but let a small nudge outside it beat a flip.
-         const d=(x-x0)**2+(y-y0)**2+extraX**2+extraY**2;
-         if(d<distance&&available(x,y,w)){best={x,y,w,h};distance=d}
+         const d=cost(x,y)+extraX**2+extraY**2;
+         if(d<distance&&available(x,y,w,label)){best={x,y,w,h};distance=d}
        }
      }
-     if(best)reserve(row,best);
+     if(best&&label)Object.assign(label,best);
+     else if(best)reserve(row,best);
    }
    anchors.clear();
  }
@@ -1880,11 +1925,11 @@ function radarPlacements(rows,width,height,anchors=null){
    }
    const label=placed.get(row.id);
    if(!label)return row;
-   anchors?.set(row.id,{width,height,dx:label.x-row.x,dy:label.y-row.y});
+   anchors?.set(row.id,{width,height,x:row.x,y:row.y,dx:label.x-row.x,dy:label.y-row.y,base:bases.get(row.id)});
    return {...row,label};
  });
 }
-// Each round setup builds a new frame index. Keep only the preceding layout.
+// Each round setup builds a new frame index. Drop offsets on a new round, rewind or time jump.
 const radarLayouts=new WeakMap();
 function currentRadarAnchors(){
  if(mapInfoLower)return null;

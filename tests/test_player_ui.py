@@ -256,6 +256,94 @@ assert.equal(draw(1),48);
 const enlarged=draw(1.25);
 assert.ok(enlarged>=56.5 && enlarged<=57);
 assert.equal(draw(1.25),enlarged);
-assert.equal(draw(1),enlarged);
+assert.equal(draw(1),48);
 assert.equal(draw(1.25),enlarged);
+assert.equal(draw(1),48);
+""")
+
+
+def test_radar_reset_reclaims_a_narrow_slot_and_revalidates_it_after_motion():
+    run(section("function radarPlacements", "function drawLiveRadar", HTML) + """
+let snapshotsByTick=new Map(),replaySeconds=2,mapInfoLower=null;
+const anchors=currentRadarAnchors();
+anchors.set("a",{dx:-34,dy:-78});
+const points=[{id:"a",y:140},{id:"b",y:88},{id:"c",y:52}];
+function draw(scale){
+  const input=points.map(p=>({...p,name:"aaaaaaaa",x:120*scale,y:p.y*scale}));
+  const rows=radarPlacements([...input].reverse(),300*scale,300*scale,currentRadarAnchors());
+  const busy=input.map(p=>({x:p.x-9,y:p.y-9,w:18,h:18}));
+  for(const [i,p] of rows.entries()){
+    const {label,...player}=p;
+    assert.deepEqual(player,input[i]);
+    assert.ok(label);
+    for(const b of busy)assert.ok(label.x+label.w<=b.x || b.x+b.w<=label.x ||
+      label.y+label.h<=b.y || b.y+b.h<=label.y);
+    busy.push(label);
+  }
+  return rows[0].label.y-rows[0].y;
+}
+const start=draw(1),near=draw(1.25),reset=draw(1);
+assert.equal(start,-78);
+assert.ok(near<=-90 && Math.abs(reset-near)<=12 && Math.abs(reset-start)<=1);
+for(let i=0;i<4;i++){
+  assert.equal(draw(1.25),near);
+  assert.equal(draw(1.25),near);
+  assert.equal(draw(1),reset);
+  assert.equal(draw(1),reset);
+}
+draw(1.25);
+assert.equal(anchors.get("a").base.dy,start);
+assert.equal(anchors.get("a").base.base,undefined);
+replaySeconds+=.125;
+points[2].y=69; // A's original slot now contains C's marker.
+draw(1.25);
+assert.ok([...anchors.values()].every(anchor=>!anchor.base));
+assert.notEqual(draw(1),start);
+points.pop();
+draw(1);
+assert.ok(!anchors.has("c"));
+draw(2);
+replaySeconds=1;
+assert.equal(currentRadarAnchors().size,0);
+draw(2);
+draw(1);
+snapshotsByTick=new Map();
+assert.equal(currentRadarAnchors().size,0);
+""")
+
+
+def test_radar_deep_zoom_cannot_carry_an_enlarged_gap_back_to_normal_scale():
+    run(section("function radarPlacements", "function drawLiveRadar", HTML) + """
+const anchors=new Map([["a",{dx:48,dy:-8}]]);
+function draw(scale){
+  const rows=[100,138].map((x,i)=>({id:i?"b":"a",name:i?"bbbb":"aaaaaaaa",x:x*scale,y:120*scale}));
+  const [a,b]=radarPlacements(rows,300*scale,300*scale,anchors);
+  const box=a.label;
+  assert.equal(a.x,100*scale);
+  assert.equal(b.x,138*scale);
+  // The shortest free path can pass above or below the other dot.
+  for(const p of [a,b]){
+    assert.ok(box.x>=p.x+9 || box.x+box.w<=p.x-9 ||
+      box.y>=p.y+9 || box.y+box.h<=p.y-9);
+  }
+  assert.ok(box.x>=b.label.x+b.label.w || box.x+box.w<=b.label.x ||
+    box.y>=b.label.y+b.label.h || box.y+box.h<=b.label.y);
+  const dx=box.x-a.x,dy=box.y-a.y;
+  assert.ok(Math.hypot(Math.max(0,dx,-dx-box.w),Math.max(0,dy,-dy-box.h))<=88);
+  return [dx,dy];
+}
+const distance=([x,y],[x0,y0])=>Math.hypot(x-x0,y-y0);
+const initial=draw(1);
+assert.deepEqual(initial,[48,-8]);
+let previous;
+for(let i=0;i<3;i++){
+  const path=[1.25,2,3,4,4,1].map(draw);
+  assert.deepEqual(path[3],path[4]);
+  assert.ok(distance(path[4],path[5])<=12);
+  assert.ok(distance(path[5],initial)<=8);
+  if(previous)assert.deepEqual(path,previous);
+  previous=path;
+}
+for(const level of [1.25,2,3,4,3,2,1.25])draw(level);
+assert.ok(distance(draw(1),initial)<=8);
 """)
