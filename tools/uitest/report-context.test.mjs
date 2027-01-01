@@ -2189,3 +2189,20 @@ test('overview and rosters keep the selected team first and aggregate the same b
   assert.equal($('#matchSummary .aq-selected').cells[1].textContent,'—');
   assert.match($('#ti-review .aq-lineup').textContent,/— \/ — \/ —/);
 });
+
+test('an exact 2D jump owns the timeline immediately and a late radar cannot undo manual seek',async t=>{
+  const {w,$}=await coach(t),a=w.state().analysis;
+  a.tick_rate=64;a.rounds[0].freeze_end_tick=40;
+  const layers=Promise.withResolvers();
+  w.loadReplayLayers=()=>layers.promise;
+  $("#replayKillFeed").textContent="old event";
+  const pending=w.jump2D({round:1,tick:168},'1',true);
+  assert.equal($("#replayKillFeed").textContent,"");
+  const slider=$('#tickSlider');
+  assert.equal(Number(slider.value),2);
+  slider.value='4';slider.dispatchEvent(new w.Event('input'));
+  layers.resolve({upper:null,lower:null});
+  await pending;
+  assert.equal(Number(slider.value),4);
+  assert.equal(w.state().selected,'1');
+});

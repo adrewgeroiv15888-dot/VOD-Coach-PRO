@@ -1427,7 +1427,7 @@ function frameIndexAtTick(targetTick){
  const a=frameTicks[lo-1],b=frameTicks[lo];
  return lo-1+(targetTick-a)/(b-a);
 }
-function setReplayElapsed(seconds){const slider=$("#tickSlider"),duration=Number(slider.max)||0;const elapsed=Math.max(0,Math.min(duration,seconds));replaySeconds=elapsed;slider.value=String(elapsed);frameTick=frameIndexAtTick(replayRoundStart+elapsed*replayTickRate);drawMap()}
+function setReplayElapsed(seconds,paint=true){const slider=$("#tickSlider"),duration=Number(slider.max)||0;const elapsed=Math.max(0,Math.min(duration,seconds));replaySeconds=elapsed;slider.value=String(elapsed);frameTick=frameIndexAtTick(replayRoundStart+elapsed*replayTickRate);if(paint)drawMap()}
 for(const mapViewport of [$("#mapInner")?.parentElement,$("#mapInnerLower")?.parentElement])if(mapViewport){mapViewport.addEventListener("wheel",e=>{if(!document.getElementById("page-replay")||document.getElementById("page-replay").classList.contains("hidden"))return;e.preventDefault();zoomReplay2D(e.deltaY<0?1.18:1/1.18)},{passive:false});mapViewport.addEventListener("pointerdown",e=>{if(e.button!==0||replayZoom<=1||e.target.closest?.(".map-dot"))return;replayDrag={x:e.clientX-replayPanX,y:e.clientY-replayPanY};mapViewport.setPointerCapture?.(e.pointerId)});mapViewport.addEventListener("pointermove",e=>{if(!replayDrag)return;replayPanX=e.clientX-replayDrag.x;replayPanY=e.clientY-replayDrag.y;applyReplayZoom()});mapViewport.addEventListener("pointerup",()=>{replayDrag=null});mapViewport.addEventListener("pointercancel",()=>{replayDrag=null})}
 $("#zoomIn2d").onclick=()=>zoomReplay2D(1.25);$("#zoomOut2d").onclick=()=>zoomReplay2D(0.8);
 function openingRoster(snaps,freezeTick){
@@ -1567,10 +1567,8 @@ async function jump2D(item,focus=selected,exact=false){
    window.alert("Эпизод произошёл во время закупки. Повтор 2D начинается после неё.");
    return;
  }
- const current=analysis;
- stopReplay2D();roundNum=Number(item.round);replaySelected=String(focus);page("replay","seek");const signal=reportIntent.signal;await setupReplay();
- if(signal.aborted||current!==analysis||roundNum!==Number(item.round)||$("#page-replay").classList.contains("hidden"))return;
- setReplayElapsed(((exact?Number(item.tick):episodeWindow(item).start)-replayRoundStart)/replayTickRate);
+ stopReplay2D();roundNum=Number(item.round);replaySelected=String(focus);page("replay","seek");
+ await setupReplay(exact?Number(item.tick):episodeWindow(item).start);
 }
 function coachDuel(k,rd,index){
  const verified=analysis.local_coach?.duel_indices;
@@ -1751,7 +1749,7 @@ function renderReplayBuys(){
  }
  panel.innerHTML='<div class="round-buy-grid">'+["CT","T"].map(side=>'<div><b>R'+Number(roundNum)+' · '+side+'</b>'+(groups[side].join("")||" · Нет данных")+'</div>').join("")+'</div>';
 }
-async function setupReplay(){stopReplay2D();if(!analysis)return;$("#replayTitle").textContent=(analysis.map_name||"CS2")+" · 2D Replay";$("#replayMeta").textContent=allSnapshots.length+" позиционных снимков · "+(analysis.grenade_trajectories||[]).length+" траекторий utility";if(roundNum==null&&analysis.rounds?.length)roundNum=Number(analysis.rounds[0].round);for(const btn of $$("#replayRounds .round")){
+async function setupReplay(targetTick=null){stopReplay2D();if(!analysis)return;$("#replayTitle").textContent=(analysis.map_name||"CS2")+" · 2D Replay";$("#replayMeta").textContent=allSnapshots.length+" позиционных снимков · "+(analysis.grenade_trajectories||[]).length+" траекторий utility";if(roundNum==null&&analysis.rounds?.length)roundNum=Number(analysis.rounds[0].round);for(const btn of $$("#replayRounds .round")){
  const current=Number(btn.dataset.round)===roundNum;
  btn.setAttribute("aria-current",current?"step":"false");
  if(current&&btn.offsetWidth)btn.parentElement.scrollLeft=btn.offsetLeft-btn.parentElement.clientWidth/2+btn.offsetWidth/2;
@@ -1767,8 +1765,21 @@ renderReplayBuys();replaySnapshots=roundNum==null?allSnapshots:(snapshotsByRound
   snapshotsByTick.set(tick,[...unique.values()]);
  }
  frameTicks=[...snapshotsByTick.keys()].sort((a,b)=>a-b);configureReplayTimeline(roundNum);
+ // The timeline belongs to the report. A delayed layer must never rewind a newer seek.
+ if(Number.isFinite(targetTick))setReplayElapsed((targetTick-replayRoundStart)/replayTickRate,false);
  const request=++replayMapRequest,mapName=analysis.map_name,signal=reportIntent.signal;
  if(!mapInfoUpper||mapInfoUpper.map!==mapName||(mapInfoUpper.has_lower_level&&!mapInfoLower)){
+  mapInfo=mapInfoUpper=mapInfoLower=null;
+  $("#mapInner").textContent="Загрузка радара…";
+  $("#mapInnerLower").replaceChildren();
+  $("#replayKillFeed").replaceChildren();
+  $("#mapUpperPanel").hidden=false;
+  $("#mapLowerPanel").hidden=true;
+  $("#mapFloorPair").classList.remove("has-lower-floor");
+  $("#mapHud").replaceChildren();
+  $("#replayMap").textContent=mapName;
+  $("#mapDataNote").textContent="Загрузка радара…";
+  $("#tickLabel").textContent="—";
   const {upper,lower}=await loadReplayLayers(mapName);
   if(signal.aborted||request!==replayMapRequest||analysis?.map_name!==mapName)return;
   mapInfoUpper=upper;mapInfoLower=lower;
@@ -1840,10 +1851,7 @@ window.addEventListener("message",async event=>{
  roundNum=d.round;
  if(analysis.players[d.player])replaySelected=d.player;
  page("replay","seek");
- const signal=reportIntent.signal;
- await setupReplay();
- if(signal.aborted||$("#page-replay").hidden||analysis?.match_id!==d.matchId)return;
- setReplayElapsed((d.tick-replayRoundStart)/replayTickRate);
+ renderPageSafely("replay",()=>setupReplay(d.tick),"#mapInner");
  $$(".replay-speed").find(b=>Number(b.dataset.speed)===d.speed)?.click();
  if(d.playing)startReplay2D();
 });
