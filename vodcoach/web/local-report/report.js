@@ -72,6 +72,7 @@ function stop(){cancelAnimationFrame(raf);raf=0}
 function clear(){
   ++revision;
   stop();report=null;view.replaceChildren();view.hidden=true;
+  $("clock-help").hidden=true;
   $("file").value="";$("status").textContent="";$("start").hidden=false;
   $("context").textContent="Только в этой вкладке";$("close").hidden=true;
   nav.forEach((b,i)=>{b.disabled=i!==0;b.removeAttribute("aria-current")});
@@ -87,6 +88,7 @@ $("file").onchange=async e=>{
     if(version!==revision)return;
     report=parsed;
     $("start").hidden=true;$("close").hidden=false;view.hidden=false;
+    $("clock-help").hidden=false;
     $("status").textContent="";
     $("context").textContent=report.map+" · "+report.rounds.length+" раундов · ты играешь под №1";
     nav.slice(1,9).forEach(b=>b.disabled=false);
