@@ -1,3 +1,4 @@
+import {smokeIndex,activeCenters} from './smoke-centers.mjs';
 import {mountRadar} from './radar.mjs';
 import {mountCoach} from './coach.mjs';
 import {mountScheme} from './scheme.mjs';
@@ -160,6 +161,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   next.direct=!reopened;
+  next.smokes=smokeIndex(next.rounds,next.direct?meta.SmokeV1:null);
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
   pause();scheme.reset();model=next;radar.bind(model);rate=meta.Rate;assetState.textContent=plan();
@@ -211,6 +213,10 @@ function draw(){
   if(!current)return;
   const tick=+seek.value;
   timeline.update(tick);
+  const smokes=activeCenters(current,model.smokes.get(current),tick);
+  const smokeLabel=!smokes?'Дым · нет подтверждённых данных':smokes.length?
+    'Дым · '+smokes.length+' · только центр':'Дым · нет активных отметок';
+  if(el('smokeState').textContent!==smokeLabel)el('smokeState').textContent=smokeLabel;
   const {alive,selectedState,death}=paintRoster(tick);
   const points=[];
   for(const [id,list] of samples){
@@ -234,12 +240,12 @@ function draw(){
   flat.hidden=false;
   if(!space.hidden){
     try{
-      const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate);
+      const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate,smokes);
       if(pack)el('notice').textContent=label;
     }
     catch{unavailable();return draw()}
   }
-  scheme.paint(model,points,space.hidden,radar.layer,cross);
+  scheme.paint(model,points,space.hidden,radar.layer,cross,smokes);
 }
 function unavailable(){
   space.hidden=el('turn').hidden=true;flat.hidden=false;

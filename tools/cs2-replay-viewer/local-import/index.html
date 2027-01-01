@@ -121,7 +121,7 @@
 <label>Мой пакет из кэша CS2 <input id="pack" type="file" accept=".zqa"></label>
 <button id="removePack" hidden>Отключить</button>
 <p id="assetState" role="status"></p>
-<small>Только собственные пакеты. Сетка и освещение приблизительны. Стены могут перекрывать камеру. В DEM возможна статичная поза рук для AWP и Desert Eagle вне прицела. В ZQ2 оружие неизвестно. Звуков, дыма, огня и анимации смерти нет. Модели сторон типовые.</small></details>
+<small>Только собственные пакеты. Сетка и освещение приблизительны. Стены могут перекрывать камеру. В DEM возможна статичная поза рук для AWP и Desert Eagle вне прицела. В ZQ2 оружие неизвестно. Для дыма доступна только отметка центра в DEM. Звуков, огня и анимации смерти нет. Модели сторон типовые.</small></details>
 <div id="controls"><select id="round" aria-label="Раунд"></select><button id="play">Пуск</button>
 <select id="who" aria-label="Игрок"></select>
 <select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
@@ -161,7 +161,7 @@
 <button type="button" id="resetView" aria-label="Сбросить масштаб и положение">Сброс</button></div>
 <div id="stage"><canvas aria-label="Схема позиций в координатах DEM" aria-describedby="schemeHelp"></canvas>
 <canvas id="space" hidden aria-label="Координатная схема 3D"></canvas>
-<div id="feed" aria-label="Последние убийства за 6 секунд"></div><div id="selectedHud"></div></div></div>
+<small id="smokeState"></small><div id="feed" aria-label="Последние убийства за 6 секунд"></div><div id="selectedHud"></div></div></div>
 <div id="tRoster" class="roster t" role="group" aria-label="T в этом раунде"><b>T</b><div></div></div>
 <div id="unknownRoster" class="roster" role="group" aria-label="Сторона неизвестна" hidden><b>Сторона неизвестна</b><div></div></div>
 </div>

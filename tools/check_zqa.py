@@ -146,7 +146,8 @@ def browser(out, root):
                 view.setUint32(i,t,true);view.setFloat32(i+4,id*40,true)
                 view.setUint8(i+16,id);view.setUint8(i+17,id+1);view.setUint8(i+18,1);view.setUint8(i+19,100);i+=20
               }
-              this.onmessage({data:{meta:{Map:'de_demo',Rate:64,Players:[{Name:'A'},{Name:'B'}],Rounds:rounds},
+              this.onmessage({data:{meta:{Map:'de_demo',Rate:64,Players:[{Name:'A'},{Name:'B'}],Rounds:rounds,
+                SmokeV1:[[205,206,90,30,55]]},
                 frames,pose:new Float32Array(24*8)}})
             }}""")
             page.goto(origin + "/")
@@ -227,6 +228,11 @@ def browser(out, root):
                         .every(id => document.getElementById(id).offsetWidth > 0);
                 }""")
                 assert state() == ["1", "2", "205"]
+                assert "только центр" in page.inner_text("#smokeState")
+                slider.press("ArrowRight")
+                assert "нет активных" in page.inner_text("#smokeState")
+                slider.press("ArrowLeft")
+                assert "только центр" in page.inner_text("#smokeState")
                 page.click("#allMarks")
                 page.keyboard.press("Escape")
                 assert page.is_hidden("#markPanel")

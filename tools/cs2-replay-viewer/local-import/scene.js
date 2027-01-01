@@ -1,3 +1,6 @@
+import {smokeBadge,maxActive} from './smoke-centers.mjs';
+import {sourceToThree} from '../src/lib/renderer/coordinates.ts';
+import {BufferGeometry,BufferAttribute,Points,PointsMaterial,CanvasTexture,SRGBColorSpace,Vector3} from 'three';
 import {world} from './world.js';
 import {WebGLRenderer,Scene,OrthographicCamera,GridHelper,ConeGeometry,MeshBasicMaterial,Mesh} from 'three';
 
@@ -12,11 +15,40 @@ export function diagram(canvas){
   const colors=[0xffaa55,0x5eaaff,0xffffff].map(color=>new MeshBasicMaterial({color}));
   const markers=[];
   const level=world(scene);
-  const draw=(model,points,angle,pack,mode,seconds)=>{
+  // One reusable point batch, depth tested against the map. No cloud
+  // geometry, world-space radius or extra render pass.
+  let labels;
+  const position=new Vector3();
+  function showSmoke(rows,pack){
+    if(!rows?.length){
+      if(labels)labels.visible=false;
+      return;
+    }
+    if(!labels){
+      const texture=new CanvasTexture(smokeBadge());
+      texture.colorSpace=SRGBColorSpace;
+      const buffer=new BufferGeometry();
+      buffer.setAttribute('position',new BufferAttribute(new Float32Array(maxActive*3),3));
+      labels=new Points(buffer,new PointsMaterial({map:texture,size:40,sizeAttenuation:false,
+        transparent:true,depthWrite:false,toneMapped:false}));
+      labels.frustumCulled=false;scene.add(labels);
+    }
+    labels.visible=true;
+    const attr=labels.geometry.attributes.position;
+    rows.forEach(({x,y,z},i)=>{
+      if(pack)sourceToThree(x,y,z,position);
+      else position.set(x,z,-y);
+      attr.setXYZ(i,position.x,position.y,position.z);
+    });
+    attr.needsUpdate=true;
+    labels.geometry.setDrawRange(0,rows.length);
+  }
+  const draw=(model,points,angle,pack,mode,seconds,smokes)=>{
 
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     if(canvas.width!==w||canvas.height!==h)renderer.setSize(w,h,false);
+    showSmoke(smokes,pack);
     grid.visible=!pack;
     if(pack){
       for(const m of markers)m.visible=false;

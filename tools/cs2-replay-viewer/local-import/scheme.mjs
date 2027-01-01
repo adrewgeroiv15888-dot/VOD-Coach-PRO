@@ -1,3 +1,4 @@
+import {smokeBadge} from './smoke-centers.mjs';
 // View coordinates and marker sizes are in CSS pixels. Only the backing
 // bitmap depends on DPR. The camera centre stays in recorded world units.
 const levels=[1,1.5,2,3,4],radius=11;
@@ -93,7 +94,7 @@ export function mountScheme(canvas,el,who,redraw){
     who.value=String(id);who.dispatchEvent(new Event('change'));
   };
 
-  function paint(model,points,active,radar,cross){
+  function paint(model,points,active,radar,cross,smokes){
     const width=canvas.clientWidth,height=canvas.clientHeight;
     const dpr=active?canvas.ownerDocument.defaultView.devicePixelRatio||1:1;
     const w=Math.round(width*dpr),h=Math.round(height*dpr);
@@ -130,6 +131,30 @@ export function mountScheme(canvas,el,who,redraw){
       const size=(bounds.right-bounds.left)*frame.scale;
       ctx.drawImage(radar.image,origin.x,origin.y,size,size);
     }
+    // Only draw confirmed points provided by the roster. Paint selection last.
+    for(const p of points){
+      const {x,y}=frame.project(p);
+      if(!(x>=0&&x<=width&&y>=0&&y<=height))continue;
+      markers.push({id:p.id,team:p.team,selected:p.selected,x,y});
+    }
+    if(smokes?.length){
+      const size=active?40:32;
+      for(const point of smokes){
+        const {x,y}=frame.project(point);
+        // Only the caption can change sides. Keep the dot and all hit
+        // targets fixed, and give player numbers priority in a crowd.
+        const clearance=cy=>{
+          let gap=Math.min(radius,cy-size/5,height-cy-size/5);
+          for(const m of markers){
+            const dx=Math.abs(m.x-x)-size/2,dy=Math.abs(m.y-cy)-size/5;
+            gap=Math.min(gap,Math.max(dx,dy));
+          }
+          return gap;
+        };
+        const below=clearance(y+size*.28)>clearance(y-size*.28);
+        ctx.drawImage(smokeBadge(below),x-size/2,y-size/2,size,size);
+      }
+    }
     // An event XY is not a player hit target or a sampled pose.
     if(radar&&cross){
       const {x,y}=frame.project(cross);
@@ -137,12 +162,6 @@ export function mountScheme(canvas,el,who,redraw){
       ctx.moveTo(x-7,y+7);ctx.lineTo(x+7,y-7);
       ctx.strokeStyle='#11151a';ctx.lineWidth=6;ctx.stroke();
       ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
-    }
-    // Only draw confirmed points provided by the roster. Paint selection last.
-    for(const p of points){
-      const {x,y}=frame.project(p);
-      if(!(x>=0&&x<=width&&y>=0&&y<=height))continue;
-      markers.push({id:p.id,team:p.team,selected:p.selected,x,y});
     }
     if(active)markers.sort((a,b)=>Number(a.selected)-Number(b.selected));
     for(const {x,y,id,team,selected} of markers){

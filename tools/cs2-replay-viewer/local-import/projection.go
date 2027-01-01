@@ -135,7 +135,43 @@ type utilityReport struct {
 	Events []utilityEvent
 	Totals map[byte]utilityTotals
 }
+
+// SmokeV1 is private to the direct import. PB cannot distinguish a real
+// expiration from a timer estimate. EffectRadius is a parser constant.
+func smokeCenters(r *parser.ReplayData) [][5]float64 {
+	var centers [][5]float64
+	for i := range r.Nades {
+		n := &r.Nades[i]
+		if n.NadeType != "smoke" || n.SmokeEndSource != "expired" || n.Tick <= 0 ||
+			n.DetonationTick != n.Tick || n.FadeTick <= n.Tick ||
+			len(n.Trajectory) != 0 || len(n.Trajectory3D) != 0 {
+			continue
+		}
+		rd := recordedRound(r, n.Tick)
+		if rd == nil || n.FadeTick > rd.EndTick {
+			continue
+		}
+		row := [5]float64{float64(n.Tick), float64(n.FadeTick), float64(n.EndX), float64(n.EndY), float64(n.EndZ)}
+		// Missing event components also decode as zero. Omit ambiguous axes.
+		valid := true
+		for _, v := range row[2:] {
+			if v == 0 || math.IsNaN(v) || math.Abs(v) > 1e6 {
+				valid = false
+			}
+		}
+		if !valid {
+			continue
+		}
+		if len(centers) >= 256 {
+			return nil
+		}
+		centers = append(centers, row)
+	}
+	return centers
+}
+
 type report struct {
+	SmokeV1 [][5]float64   `json:",omitempty"`
 	Utility *utilityReport `json:",omitempty"`
 	Weapons *weaponReport  `json:",omitempty"`
 	Map     string
@@ -347,7 +383,13 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 			m.Players[i].Sides = sideTotals(r, p, h)
 		}
 	}
+	m.SmokeV1 = smokeCenters(r)
 	meta, err := json.Marshal(m)
+	// Do not displace any existing statistics to fit optional markers.
+	if len(meta) > 128<<10 && m.SmokeV1 != nil {
+		m.SmokeV1 = nil
+		meta, err = json.Marshal(m)
+	}
 	if len(meta) > 128<<10 {
 		for i := range m.Players {
 			m.Players[i].Sides = nil

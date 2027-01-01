@@ -255,3 +255,40 @@ func TestSideCoverageNeedsOutcomeAndBoard(t *testing.T) {
 		t.Fatal("missing outcome accepted")
 	}
 }
+
+func TestLocalSmokeNeedsAnObservedEnd(t *testing.T) {
+	const id = 76561198000000042
+	n := parser.NadeEvent{Tick: 20, DetonationTick: 20, FadeTick: 28, NadeType: "smoke", SmokeEndSource: "expired", ThrowerSteamID: id, EffectRadius: 200, EndX: -1, EndY: 2, EndZ: 3}
+	r := &parser.ReplayData{Header: parser.DemoHeader{TickRate: 64, MapName: "de_test"},
+		Players: []parser.PlayerInfo{{SteamID: id}}, PlayerFrames: []parser.PlayerFrame{{Tick: 20, SteamID: id, Team: 3, IsAlive: true}},
+		Rounds: []parser.RoundData{{RoundNumber: 1, StartTick: 10, EndTick: 30}}, Nades: []parser.NadeEvent{n}}
+	for _, change := range []func(*parser.NadeEvent){
+		func(v *parser.NadeEvent) { v.SmokeEndSource = "estimate" },
+		func(v *parser.NadeEvent) { v.SmokeEndSource = "round_reset" },
+		func(v *parser.NadeEvent) { v.SmokeEndSource = "" },
+		func(v *parser.NadeEvent) { v.EndZ = 0 },
+		func(v *parser.NadeEvent) { v.Tick-- },
+		func(v *parser.NadeEvent) { v.FadeTick = 31 },
+		func(v *parser.NadeEvent) { v.Trajectory = []parser.TrajectoryPoint{{Tick: 20}} },
+	} {
+		bad := n
+		change(&bad)
+		r.Nades = append(r.Nades, bad)
+	}
+	b, frames, err := project(r)
+	if err != nil || !bytes.Contains(b, []byte(`"SmokeV1":[[20,28,-1,2,3]]`)) || bytes.Contains(b, []byte("76561198000000042")) {
+		t.Fatal("unexpected smoke projection")
+	}
+	r.Nades = nil
+	base, original, err := project(r)
+	if err != nil || !bytes.Equal(original, frames) {
+		t.Fatal("frames changed")
+	}
+	for i := 0; i < 257; i++ {
+		r.Nades = append(r.Nades, n)
+	}
+	limited, _, err := project(r)
+	if err != nil || !bytes.Equal(limited, base) {
+		t.Fatal("optional layer displaced existing fields")
+	}
+}
