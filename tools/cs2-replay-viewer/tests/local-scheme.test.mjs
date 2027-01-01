@@ -45,7 +45,7 @@ function setup(dpr){
     setPointerCapture(){},getBoundingClientRect:()=>({left:0,top:0,width:480,height:368})
   };
   const who={value:'2',dispatchEvent(){this.changed=true}};
-  const paint=(data=points,active=true)=>scheme.paint(bounds,data,active);
+  const paint=(data=points,active=true,radar)=>scheme.paint(bounds,data,active,radar);
   const points=[{x:200,y:100,id:1,team:3}];
   const scheme=mountScheme(canvas,el,who,()=>paint());
   const press=(type,x=240,y=184)=>canvas['onpointer'+type]({clientX:x,clientY:y,isPrimary:true,pointerId:1,button:0});
@@ -116,4 +116,24 @@ test('zoom anchors the selected position without changing source coordinates or 
   assert.equal(who.changed,undefined);
   paint();
   assert.equal(arcs[0].x,192);
+});
+
+test('the radar and selected hit target share one transform at both zoom levels',()=>{
+  const {paint,el,ctx,arcs,press,who}=setup(2);
+  const image={},layer={image,bounds:{left:-3230,top:1713,right:1890,bottom:-3407}};
+  const points=[{id:1,x:-1230,y:-1287,selected:true,team:3}];
+  let box;
+  ctx.drawImage=(bitmap,...rect)=>{assert.equal(bitmap,image);box=rect};
+  for(let step=0;step<2;step++){
+    if(step)el('zoomIn').onclick();
+    paint(points,true,layer);
+    const [x,y,w,h]=box;
+    const px=x+400*w/1024,py=y+600*h/1024;
+    assert.ok(Math.hypot(arcs[0].x-px,arcs[0].y-py)<1e-9);
+    press('down',px,py);press('up',px,py);
+    assert.equal(who.value,'1');
+    who.value='2';
+  }
+  box=null;paint();
+  assert.equal(box,null);
 });

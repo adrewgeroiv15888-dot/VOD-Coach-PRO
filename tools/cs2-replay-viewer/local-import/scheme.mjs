@@ -93,7 +93,7 @@ export function mountScheme(canvas,el,who,redraw){
     who.value=String(id);who.dispatchEvent(new Event('change'));
   };
 
-  function paint(model,points,active){
+  function paint(model,points,active,radar){
     const width=canvas.clientWidth,height=canvas.clientHeight;
     const dpr=active?canvas.ownerDocument.defaultView.devicePixelRatio||1:1;
     const w=Math.round(width*dpr),h=Math.round(height*dpr);
@@ -102,7 +102,8 @@ export function mountScheme(canvas,el,who,redraw){
     markers=[];
     if(!active||!w||!h){drag=view=null;canvas.tabIndex=-1;canvas.classList.remove('zoomed')}
     if(!w||!h)return;
-    const frame=viewport(model,width,height,active?level:0,active?center:null);
+    const bounds=radar?.bounds??model;
+    const frame=viewport(bounds,width,height,active?level:0,active?center:null);
     if(active){
       const previous=canvas.ownerDocument.activeElement;
       if(view?.level!==level){
@@ -124,6 +125,11 @@ export function mountScheme(canvas,el,who,redraw){
     }
     ctx.setTransform(w/width,0,0,h/height,0,0);
     ctx.clearRect(0,0,width,height);
+    if(radar){
+      const origin=frame.project({x:bounds.left,y:bounds.top});
+      const size=(bounds.right-bounds.left)*frame.scale;
+      ctx.drawImage(radar.image,origin.x,origin.y,size,size);
+    }
     // Only draw confirmed points provided by the roster. Paint selection last.
     for(const p of points){
       const {x,y}=frame.project(p);

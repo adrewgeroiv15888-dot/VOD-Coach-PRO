@@ -1,3 +1,4 @@
+import {mountRadar} from './radar.mjs';
 import {mountCoach} from './coach.mjs';
 import {mountScheme} from './scheme.mjs';
 import {roundRoster,mountRoster} from './roster.mjs';
@@ -39,6 +40,7 @@ const originLabel=el('origin').textContent;
 const isCopy=()=>/\.zq2$/i.test(file.files[0]?.name);
 let job,model,rate,current,samples;
 const pause=mountPlayback({play,seek,speed,draw,round:()=>current,rate:()=>rate});
+const radar=mountRadar(el,pause,draw);
 const statusLine=el('status'),initialHint=statusLine.textContent;
 function importStatus(message){
   statusLine.textContent=message+(el('report').hidden?'':' Показан предыдущий отчёт.');
@@ -55,6 +57,7 @@ function finish(task,message,success=false){
 stop.onclick=()=>{if(job)finish(job,errors.cancel)};
 file.onchange=()=>{
   stop.onclick();pause();
+  if(model){radar.bind(model);draw()}
   start.textContent=isCopy()?"Открыть ZQ2":"Разобрать";
   if(!file.files.length&&document.activeElement===start)file.focus();
   start.disabled=!file.files.length;
@@ -140,7 +143,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.hud=roundHud(next.rounds,meta.Players,hud,meta.Rate);next.direct=!reopened;
   next.map=meta.Map;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
-  pause();scheme.reset();model=next;rate=meta.Rate;assetState.textContent=plan();
+  pause();scheme.reset();model=next;radar.bind(model);rate=meta.Rate;assetState.textContent=plan();
   const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,by:e.By,victim:e.Victim}))??[];
   prepareRoster=()=>mountRoster(el,who,roundRoster(current,samples,meta.Players,deaths,rate,model.direct));
   const data=overview(meta,model);
@@ -209,7 +212,7 @@ function draw(){
     }
     catch{unavailable();return draw()}
   }
-  scheme.paint(model,points,space.hidden);
+  scheme.paint(model,points,space.hidden,radar.layer);
 }
 function unavailable(){
   space.hidden=el('turn').hidden=true;flat.hidden=false;
