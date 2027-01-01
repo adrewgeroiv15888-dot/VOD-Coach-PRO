@@ -217,6 +217,13 @@ func run(in *bufio.Scanner, base string) error {
 	return nil
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--world-data" {
+		if err := worldCommand(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	console()
 	in := bufio.NewScanner(os.Stdin)
 	exe, e := os.Executable()
