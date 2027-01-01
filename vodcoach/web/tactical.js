@@ -1784,6 +1784,51 @@
     return {moments,priority:choices.sort((a,b)=>b.gaps-a.gaps||b.pool.length-a.pool.length)[0]};
   }
 
+  // A release, a duel, then a second start still open at the lethal hit.
+  // Abort can trail death by one tick. Neither the timer nor intent is known.
+  function soloDefuse(r,rows,damage,confirmed,sample) {
+    if(r.player_side!=="CT"||r.winner_side!=="T"||!Array.isArray(analysis.bomb_events)||rows.length<2)return;
+    const bombs=analysis.bomb_events.filter(b=>b?.round===r.round);
+    const plants=bombs.filter(b=>b.event_type==="planted");
+    if(plants.length!==1||!["A","B"].includes(plants[0].site)||
+       bombs.some(b=>!Number.isSafeInteger(b.tick)||b.tick<r.freeze_end_tick||b.tick>r.end_tick))return;
+    const plant=plants[0];
+    if(bombs.some(b=>b!==plant&&b.tick<=plant.tick&&
+       (b.tick===plant.tick||!["plant_begin","plant_aborted"].includes(b.event_type))))return;
+    const attempts=bombs.filter(b=>b.tick>plant.tick).sort((a,b)=>a.tick-b.tick);
+    if(attempts.length<4||attempts.length%2||attempts.some((b,i)=>
+      b.player_steamid!==selected||b.event_type!==(i%2?"defuse_aborted":"defuse_start")||
+      b.tick<=(i?attempts[i-1]:plant).tick))return;
+    const [tap,release,restart,abort]=attempts.slice(-4);
+    const planter=sample(plant.tick,true)?.get(plant.player_steamid);
+    if(!planter?.is_alive||planter.side!=="T"||
+       damage.some(({d})=>d.fields?.attacker_steamid===selected&&d.tick>=restart.tick&&d.tick<=abort.tick&&gunHit(d)))return;
+    const [frag,loss]=rows.slice(-2),a=frag.k,b=loss.k;
+    if(!(release.tick<a.tick&&a.tick<restart.tick&&restart.tick<b.tick&&abort.tick===b.tick+1)||
+       rows.at(-3)?.k.tick>=tap.tick||a.attacker!==selected||b.victim!==selected||
+       a.attacker_side!=="CT"||b.attacker_side!=="T"||a.victim===b.attacker||
+       !confirmed(a,frag.index)||!confirmed(b,loss.index))return;
+    for(const k of [a,b]){
+      const hits=damage.filter(({d})=>d.tick===k.tick&&d.fields?.victim_steamid===k.victim);
+      if(hits.length!==1||!gunHit(hits[0].d))return;
+      const f=hits[0].d.fields;
+      if(f.health_after!==0||f.attacker_steamid!==k.attacker||f.attacker_side!==k.attacker_side||f.victim_side!==k.victim_side)return;
+    }
+    const event=coachEvent({source:"kills",player:selected,round:r.round,index:loss.index,tick:b.tick,action:"death"});
+    if(!event)return;
+    const alone=(group,enemies,alive=true)=>{
+      const ids=[...enemies,...(alive?[selected]:[])];
+      return group&&group.get(selected)?.side==="CT"&&[...group.values()].filter(p=>p.is_alive).length===ids.length&&
+        ids.every(id=>group.get(id)?.is_alive&&group.get(id).health>0&&group.get(id).side===(id===selected?"CT":"T"));
+    };
+    const start=sample(tap.tick,true),last=sample(restart.tick,true);
+    if(!(last?.get(selected)?.tick>a.tick)||!alone(start,[a.victim,b.attacker])||!alone(sample(a.tick,true),[a.victim,b.attacker])||
+       !alone(last,[b.attacker])||!alone(sample(b.tick,true),[b.attacker])||
+       !alone(sample(b.tick,false),[b.attacker],false))return;
+    return {event,side:"CT",role:"defuser",start:tap.tick,release:release.tick,frag:a.tick,restart:restart.tick,
+      end:b.tick,plant:plant.site,plantTick:plant.tick,hp:last.get(selected).health,participants:[selected,a.victim,b.attacker]};
+  }
+
   function coachMoments(onlyRound,openings) {
     const {local_coach:plan,kills,kill_events:log,players,tick_rate:rate}=analysis;
     const windowTicks=plan?.trade_window_ticks;
@@ -1825,6 +1870,8 @@
           const opening=openingLoss(r,rows,damage,confirmed,sample,roster,windowTicks);
           if(opening)openings.push(opening);
         }
+        const defuse=soloDefuse(r,rows,damage,confirmed,sample);
+        if(defuse)trades.push(defuse);
         trades.push(...flashPlays(r,rows,damage,confirmed,sample,rate));
         for(const row of rows){
           if(!confirmed(row.k,row.index,"traded",false))continue;
@@ -2027,6 +2074,12 @@
   }
 
   function coachLesson(t) {
+    if(t.role==="defuser")return {theme:"plant",priority:11,title:"1 в 1 на бомбе · когда стоит держать до конца",
+      fact:"На "+t.plant+" ты остался один против двоих. Ты отпустил бомбу и выиграл дуэль. Когда снова сел на дефьюз, тебя убил последний.",
+      score:"1 в 2 → 1 в 1 · перед последней попыткой у тебя "+t.hp+" HP",
+      action:"После фрага не обязательно сразу садиться до конца. Если есть запас на тап и полный дефьюз, дай звук и встреть пик. Если времени впритык, держи до конца — при отмене придётся начинать заново. По записи неясно, был ли запас.",
+      links:[["Установка",t.plantTick],["Начало дефьюза",t.start],["Отпустил бомбу",t.release],["Выход в 1 в 1",t.frag],
+        ["Повторный дефьюз",t.restart],["Гибель",t.end]]};
     return t.flash?flashLesson(t):t.hitIndex!=null?contactLesson(t):tradeLesson(t);
   }
 

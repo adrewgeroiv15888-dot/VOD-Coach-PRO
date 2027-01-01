@@ -1499,3 +1499,57 @@ test('opening comparison rejects missing proof and never pools sides or counts a
     },
   ])reject(['gap','gap','shared'],change);
 });
+
+test('Solo defuse distinguishes release before a duel from death before the next abort',async t=>{
+  const {w,$,click}=await coach(t);
+  const a=w.state().analysis;
+  const kills=[{attacker:'1',victim:'2',tick:100,attacker_side:'CT',victim_side:'T'},
+    {attacker:'3',victim:'1',tick:150,attacker_side:'T',victim_side:'CT'}]
+    .map(k=>({...k,round:1,is_duel:true}));
+  const base={...report('A'),players:{1:{},2:{},3:{}},tick_rate:10,kills,
+    rounds:[{round:1,start_tick:10,freeze_end_tick:20,end_tick:180,player_side:'CT',winner_side:'T',time_known:true,kills}],
+    kill_events:kills.map(k=>({...k,phase:'round'})),
+    damage_events:kills.map(k=>({event:'player_hurt',round:1,tick:k.tick,fields:{
+      attacker_steamid:k.attacker,victim_steamid:k.victim,attacker_side:k.attacker_side,victim_side:k.victim_side,
+      weapon:'AWP',health_before:70,health_after:0,dmg_health_taken:70,dmg_health:70}})),
+    bomb_events:['planted','defuse_start','defuse_aborted','defuse_start','defuse_aborted'].map((event_type,i)=>({
+      event_type,round:1,tick:[40,70,77,120,151][i],site:i?'':'A',player_steamid:i?'1':'2'})),
+    local_coach:{steps:[],duel_indices:[0,1],uncertain_rounds:[],partial:false,trade_window_ticks:52},
+    map_snapshots:[39,69,99,119,149,151].flatMap(tick=>['1','2','3'].map(steamid=>{
+      const alive=!kills.some(k=>k.victim===steamid&&k.tick<=tick);
+      return {round:1,tick,steamid,side:steamid==='1'?'CT':'T',is_alive:alive,health:alive?70:0};
+    }))};
+  function load(change){
+    Object.assign(a,structuredClone(base));
+    change?.(a);
+    w.coachSamples(a.map_snapshots);
+    click('#coachLocal');
+  }
+  load();
+  const card=$('.trade-action').closest('section');
+  assert.match(card.textContent,/1 в 2 → 1 в 1.*70 HP.*начинать заново/s);
+  assert.doesNotMatch(card.textContent,/видел|мог разменять|проверь|секунд|ошибка/i);
+  const moves=[];
+  w.jump2D=(e,id,exact)=>moves.push([e.round,e.tick,id,exact]);
+  w.coach3D=(round,tick)=>moves.push([round,tick]);
+  const buttons=[...card.querySelectorAll('button')];
+  buttons.forEach(b=>b.click());
+  assert.deepEqual(moves,[40,70,77,100,120,150].flatMap(tick=>[[1,tick,'1',true],[1,tick]]));
+  a.bomb_events.pop();
+  buttons.forEach(b=>b.click());
+  assert.equal(moves.length,12);
+  for(const change of [
+    r=>r.bomb_events.splice(2,1),r=>r.bomb_events[3].player_steamid='3',
+    r=>r.bomb_events.push({...r.bomb_events[0]}),r=>r.bomb_events[4].tick=149,
+    r=>r.bomb_events[4].tick=150,r=>r.bomb_events[4].event_type='defused',
+    r=>r.bomb_events[2].tick=100,r=>r.rounds[0].winner_side='CT',
+    r=>r.kill_events[1].attacker='2',r=>r.damage_events.pop(),
+    r=>r.map_snapshots.pop(),r=>r.map_snapshots[9].health=null,
+    r=>r.bomb_events[0].player_steamid='1',r=>r.damage_events.push({...r.damage_events[0],tick:130}),
+    r=>r.local_coach.partial=true,r=>r.local_coach.uncertain_rounds=[1],
+    r=>r.players['4']={},r=>r.steamid='2'
+  ]){
+    load(change);
+    assert.ok(!w.tactical.coachMoments().some(x=>x.role==='defuser'),String(change));
+  }
+});
