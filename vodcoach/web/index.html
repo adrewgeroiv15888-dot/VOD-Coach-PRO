@@ -1797,12 +1797,30 @@ function radarPlacements(rows,width,height,anchors=null){
  const ordered=[...rows].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
  const h=16,labelWidth=row=>Math.min(86,12+Array.from(row.name).length*7);
  const placed=new Map();
- function available(x,y,w){
-   return !busy.some(b=>x<b.x+b.w&&x+w>b.x&&y<b.y+b.h&&y+h>b.y);
+ // Zooming in expands the space occupied by the old box. First reserve a
+ // fixed-size label inside that space, then reclaim its old offset if free.
+ function zoomOffset(d,length,ratio){
+   return ratio>1?Math.max(d*ratio,Math.min(d,(d+length)*ratio-length)):d;
+ }
+ function available(x,y,w,ignore=null){
+   return !busy.some(b=>b!==ignore&&x<b.x+b.w&&x+w>b.x&&y<b.y+b.h&&y+h>b.y);
  }
  function reserve(row,label){
    busy.push(label);
    placed.set(row.id,label);
+ }
+ function restoreZoomOffset(label,x,y){
+   const dx=label.x-x,dy=label.y-y,distance=Math.hypot(dx,dy);
+   if(!distance||x<0||x+label.w>width||y<0||y+h>height)return;
+   if(available(x,y,label.w,label)){label.x=x;label.y=y;return}
+   // Keep the free endpoint throughout the search, even in dense clusters.
+   let blocked=0,free=1;
+   for(let i=0;i<10&&(free-blocked)*distance>.5;i++){
+     const mid=(blocked+free)/2;
+     if(available(x+dx*mid,y+dy*mid,label.w,label))free=mid;
+     else blocked=mid;
+   }
+   if(free<1){label.x=x+dx*free;label.y=y+dy*free}
  }
  // Keep valid screen offsets first so a death or arrival cannot repack neighbours.
  if(anchors){
@@ -1810,15 +1828,20 @@ function radarPlacements(rows,width,height,anchors=null){
      const old=anchors.get(row.id);
      if(!old)continue;
      const w=labelWidth(row);
-     const x=Math.max(0,Math.min(width-w,row.x+old.dx));
-     const y=Math.max(0,Math.min(height-h,row.y+old.dy));
+     const x=Math.max(0,Math.min(width-w,row.x+zoomOffset(old.dx,w,width/old.width)));
+     const y=Math.max(0,Math.min(height-h,row.y+zoomOffset(old.dy,h,height/old.height)));
      if(available(x,y,w))reserve(row,{x,y,w,h});
+   }
+   for(const row of ordered){
+     const old=anchors.get(row.id),label=placed.get(row.id);
+     if(label&&width>old.width)restoreZoomOffset(label,row.x+old.dx,row.y+old.dy);
    }
    for(const row of ordered){
      const old=anchors.get(row.id);
      if(!old||placed.has(row.id))continue;
-     // A crossing marker blocks the old position. Try the nearest free edge
-     // of a marker or label before falling back to the normal layout.
+     // Allow two extra label rows when blocked. Otherwise even a one-pixel
+     // incursion at the old search boundary can flip the name across the dot.
+     const preferredX=18,preferredY=40,extraRoom=2*h;
      const w=labelWidth(row),x0=row.x+old.dx,y0=row.y+old.dy;
      const xs=[x0,0,width-w],ys=[y0,0,height-h];
      for(const b of busy){
@@ -1827,10 +1850,13 @@ function radarPlacements(rows,width,height,anchors=null){
      }
      let best=null,distance=Infinity;
      for(const x of xs){
-       if(x<0||x+w>width||x<row.x-w-18||x>row.x+18)continue;
+       const extraX=Math.max(0,x-row.x-preferredX,row.x-x-w-preferredX);
+       if(x<0||x+w>width||extraX>extraRoom)continue;
        for(const y of ys){
-         if(y<0||y+h>height||Math.abs(y+h/2-row.y)>40)continue;
-         const d=(x-x0)**2+(y-y0)**2;
+         const extraY=Math.max(0,Math.abs(y+h/2-row.y)-preferredY);
+         if(y<0||y+h>height||extraY>extraRoom)continue;
+         // Prefer the usual range, but let a small nudge outside it beat a flip.
+         const d=(x-x0)**2+(y-y0)**2+extraX**2+extraY**2;
          if(d<distance&&available(x,y,w)){best={x,y,w,h};distance=d}
        }
      }
@@ -1854,7 +1880,7 @@ function radarPlacements(rows,width,height,anchors=null){
    }
    const label=placed.get(row.id);
    if(!label)return row;
-   anchors?.set(row.id,{dx:label.x-row.x,dy:label.y-row.y});
+   anchors?.set(row.id,{width,height,dx:label.x-row.x,dy:label.y-row.y});
    return {...row,label};
  });
 }

@@ -213,3 +213,49 @@ assert.notEqual(currentRadarAnchors(),prior);
 mapInfoLower={};
 assert.equal(currentRadarAnchors(),null);
 """)
+
+
+def test_crowded_radar_can_slide_past_search_boundary_without_flipping():
+    run(section("function radarPlacements", "function drawLiveRadar", HTML) + """
+const anchors=new Map([["a",{dx:-34,dy:-48}]]);
+const a={id:"a",x:120,y:120,name:"aaaaaaaa"},b={id:"b",x:100,y:98,name:"bbbb"};
+function draw(y,x=120){
+  const [p,q]=radarPlacements([{...b,y},{...a,x}],240,240,anchors);
+  assert.deepEqual([p.id,p.x,p.y,q.id,q.x,q.y],["a",x,120,"b",100,y]);
+  const box=p.label;
+  assert.ok(box.y+box.h<=q.y-9 && box.y+box.h<=q.label.y);
+  return [box.x-p.x,box.y-p.y];
+}
+assert.deepEqual(draw(98),[-34,-48]);
+// A two-pixel movement used to shift the stationary player's name 24 px.
+assert.deepEqual(draw(96),[-34,-49]);
+assert.deepEqual(draw(95),[-34,-50]);
+assert.deepEqual(draw(95),[-34,-50]);
+assert.deepEqual(draw(109),[-34,-50]);
+// Once the neighbour moves away, keep the newly valid offset even if A moves.
+assert.deepEqual(draw(111,121),[-34,-50]);
+assert.deepEqual(draw(111,121),[-34,-50]);
+""")
+
+
+def test_radar_zoom_keeps_labels_clear_and_does_not_repeat_displacement():
+    run(section("function radarPlacements", "function drawLiveRadar", HTML) + """
+const anchors=new Map([["a",{dx:48,dy:-8}]]);
+const points=[{id:"a",x:100,y:120,name:"aaaaaaaa"},{id:"b",x:138,y:120,name:"bbbb"}];
+function draw(scale){
+  const rows=points.map(p=>({...p,x:p.x*scale,y:p.y*scale}));
+  const [a,b]=radarPlacements(rows,300*scale,300*scale,anchors);
+  assert.equal(a.x,100*scale);
+  assert.equal(b.x,138*scale);
+  assert.equal(a.label.w,68);
+  assert.equal(a.label.y-a.y,-8);
+  assert.ok(a.label.x>=b.x+9 && b.label.y+b.label.h<=a.label.y);
+  return a.label.x-a.x;
+}
+assert.equal(draw(1),48);
+const enlarged=draw(1.25);
+assert.ok(enlarged>=56.5 && enlarged<=57);
+assert.equal(draw(1.25),enlarged);
+assert.equal(draw(1),enlarged);
+assert.equal(draw(1.25),enlarged);
+""")
