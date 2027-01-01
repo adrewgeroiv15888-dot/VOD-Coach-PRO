@@ -2608,7 +2608,7 @@ function showCoachReview(r,offline=false){
  const note=document.createElement("p");note.className="muted";
  note.textContent=(r.local&&!offline?"AI не дал проверенного ответа. ":"")+
    (current.local_coach?.partial?"Запись неполная. ":"")+
-   (priority?"":moments.length&&!picksToShow.length?"В записи есть ответный контакт. Этого недостаточно, чтобы назвать решение ошибкой или советовать другой выход.":
+   (priority?"":moments.length&&!picksToShow.length?"По этим эпизодам нельзя уверенно сказать, что стоило сыграть иначе.":
     offline&&!picksToShow.length&&seen.size?"В этом разборе подтверждены только отдельные события. Для вывода о совместной игре данных недостаточно.":"");
  if(offline&&!picksToShow.length&&seen.size){
    const more=document.createElement("details");more.innerHTML="<summary>События и ссылки на повтор</summary>";
@@ -2638,8 +2638,16 @@ function showCoachReview(r,offline=false){
  }
  const others=moments.filter(t=>!picksToShow.includes(t));
  if(others.length){
-   const more=document.createElement("details");more.className="coach-links";
-   more.innerHTML="<summary>Ещё эпизоды в повторе · "+others.length+"</summary>";
+   const list=document.createElement("div");list.className="coach-links";
+   const more=document.createElement("details"),summary=document.createElement("summary");
+   const roles=new Set(),rounds=new Set();
+   const descriptions={
+     reply:"Ты разменял напарника",
+     answered:"Ты сделал фраг, но соперники разменяли своего",
+     covered:"Напарник тебя разменял",
+     hit:"Ты попал по сопернику, который убил напарника",
+     helped:"Напарник попал по сопернику, который тебя убил"
+   };
    for(const t of others.sort((a,b)=>a.start-b.start)){
      const {links,score,fact,action,drill}=window.tactical.coachLesson(t);
      const row=document.createElement("article"),caption=document.createElement("b");
@@ -2650,9 +2658,22 @@ function showCoachReview(r,offline=false){
          const p=document.createElement("p");p.textContent=text;row.append(p);
        }
      }
-     addMoments(row,t,links);more.append(row);
+     addMoments(row,t,links);
+     // Without a supported recommendation, surface one example per role.
+     // Move the original links with it, keeping the same replay guards.
+     if(offline&&!priority&&!picksToShow.length&&roles.size<3&&descriptions[t.role]&&
+        !roles.has(t.role)&&!rounds.has(t.event.round)){
+       roles.add(t.role);rounds.add(t.event.round);
+       caption.textContent="Раунд "+t.event.round+" · "+t.side+" · "+descriptions[t.role];
+       const detail=document.createElement("p");detail.textContent=score;caption.after(detail);
+       row.className="coach-fact";list.append(row);
+     }else more.append(row);
    }
-   output.append(more);
+   if(more.childElementCount){
+     summary.textContent="Ещё эпизоды в повторе · "+more.childElementCount;
+     more.prepend(summary);list.append(more);
+   }
+   output.append(list);
  }
  if(r.round_reviews?.length){
    const details=document.createElement("section"),summary=document.createElement("h3");

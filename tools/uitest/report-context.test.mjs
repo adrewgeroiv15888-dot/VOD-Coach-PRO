@@ -1205,6 +1205,11 @@ test('Offline trade needs the same opponent, verified live events and both roste
   };
   load();
   const initial=$('.coach-links').textContent;
+  const fact=$('.coach-links .coach-fact');
+  assert.equal(fact.closest('details'),null);
+  assert.match(fact.textContent,/Раунд 1 · CT · Ты разменял напарника.*00:08.*00:13/s);
+  assert.equal($('.coach-links details'),null);
+  assert.doesNotMatch($('#coachOutput').textContent,/Главное за матч|ответный контакт|Как сыграть/);
   assert.equal($('.trade-action'),null);
   assert.match(initial,/2 в 2 → 1 в 2 → 1 в 1.*Твой размен/s);
   assert.doesNotMatch(initial,/мог убить|видел|видимость|прострела|проверь|пауз|метк|\?/i);
@@ -1290,6 +1295,8 @@ test('A confirmed reply hit is distinct from a kill or a shot with no known targ
     return $('.coach-picks').textContent+($('.coach-links')?.textContent||'');
   };
   const initial=load();
+  assert.match($('.coach-fact').textContent,/Ты попал по сопернику, который убил напарника/);
+  assert.doesNotMatch($('.coach-fact').textContent,/Ты разменял|Как сыграть/);
   assert.match(initial,/85 → 58.*Гибель напарника.*Твоё попадание/s);
   assert.doesNotMatch(initial,/мог убить|видел|невозможно|прострела|проверь|пауз|метк|\?/i);
   const calls=[];
