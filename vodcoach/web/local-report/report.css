@@ -54,3 +54,24 @@ button[aria-pressed=true]{color:var(--orange);border-color:var(--orange)}
 .lesson .line{flex-wrap:wrap}
 
 input[type=file][hidden]{display:none}
+
+.stage{display:grid;grid-template-columns:clamp(130px,12vw,184px) minmax(0,1fr) clamp(130px,12vw,184px);gap:12px;margin:10px 0}
+.stage canvas{min-width:0;margin:0;height:clamp(285px,calc(100vh - 410px),650px)}
+.team{border-top:3px solid currentColor;border-radius:10px;background:var(--panel);padding:8px;align-self:start}
+.ct{color:#80bcff}
+.t{color:#ff9959}
+.team>div,.team button,.unknown button{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.team>div{font-weight:700;padding:0 10px 4px}
+.team strong{font-size:24px;font-variant-numeric:tabular-nums}
+.team button{width:100%;height:40px;margin:4px 0;color:#eef3fa}
+.team button[aria-pressed=true],.unknown button[aria-pressed=true]{border-color:var(--orange);background:#39291e}
+.team span,.unknown span{color:#9cdeb5;font-size:13px}
+.team .dead,.unknown .dead{color:#b2b8c4}
+.unknown:not([hidden]),.speeds,.ticker,.events,.events button{display:flex;align-items:center;gap:6px}
+.unknown:not([hidden]),.speeds{flex-wrap:wrap}
+.speeds button,.ticker{font-variant-numeric:tabular-nums}
+.ticker{gap:14px;margin:8px 0;min-height:48px}
+.events{min-width:0;overflow-x:auto;padding:3px;white-space:nowrap}
+.events time{color:#c0c9d6;margin-right:4px}
+.events button{padding:6px 10px}
+@media(max-width:780px){.stage{grid-template-columns:1fr 1fr}.stage canvas{grid-column:1/-1;grid-row:1}.team button{padding:4px}}

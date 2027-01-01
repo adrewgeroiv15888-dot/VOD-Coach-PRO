@@ -32,11 +32,12 @@ function synthetic(){
   const body=Buffer.from(JSON.stringify({
     map:'de_mirage',rate:64,rounds:[[1,0,64,500,true,'CT'],[2,520,null,700,false,'T']],
     lessons:[["flash",1,128,192,null,null,null]],methods:[200,198,0,2,2],players:[[2,1,0,0,100,100,1,0,1,0],[1,0,1,0,0,0,0,0,0,0]],
-    frames:[63,128,192,256].flatMap(t=>[[1,t,0,t,0,1,1],[1,t,1,t,0,2,0]]),
+    events:[[1,192,0,1]],
+    frames:[63,128,191,192,256].flatMap(t=>[[1,t,0,t,0,1,1],[1,t,1,t,0,2,t<192?1:0]]),
     cards:[['kill',1,192,20,256,[marker],'','',[],false],['kill',1,55,20,90,['Buy'],'','',[],false]]
   }));
   return {name:marker+'.aqreport',mimeType:'application/octet-stream',
-    buffer:Buffer.concat([Buffer.from('AQREPORT3\n'),createHash('sha256').update(body).digest(),body])};
+    buffer:Buffer.concat([Buffer.from('AQREPORT4\n'),createHash('sha256').update(body).digest(),body])};
 }
 async function clean(page,url){
   assert.equal(page.url(),url);
@@ -93,6 +94,13 @@ async function check(browser,origin,width){
     await page.locator('.lesson button').nth(i).click();
     assert.equal(await page.locator('input[type=range]').inputValue(),String(t));
   }
+  assert.equal(await page.locator('.team.t button span').innerText(),'Погиб');
+  assert.equal(await page.locator('.speeds button').count(),6);
+  await page.locator('.events button').click();
+  assert.equal(await page.locator('input[type=range]').inputValue(),'192');
+  await page.locator('input[type=range]').press('ArrowLeft');
+  assert.equal(await page.locator('.team.t button span').innerText(),'Жив');
+  assert.equal(await page.locator('.events button').count(),0);
   for(let i=1;i<=8;i++)await page.locator('nav button').nth(i).click();
   const slider=page.locator('input[type=range]');
   assert.equal(await slider.inputValue(),'64');

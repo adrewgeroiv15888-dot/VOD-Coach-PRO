@@ -6,8 +6,8 @@ const integer=Number.isSafeInteger;
 function check(ok){if(!ok)throw Error("Некорректная копия")}
 function tuple(a,n){return Array.isArray(a)&&a.length===n}
 function validate(data,version=1){
-  check([1,2,3].includes(version));
-  const keys=version===3?"cards,frames,lessons,map,methods,players,rate,rounds":version===2?"cards,frames,map,methods,players,rate,rounds":"cards,frames,map,players,rate,rounds";
+  check([1,2,3,4].includes(version));
+  const keys=version===4?"cards,events,frames,lessons,map,methods,players,rate,rounds":version===3?"cards,frames,lessons,map,methods,players,rate,rounds":version===2?"cards,frames,map,methods,players,rate,rounds":"cards,frames,map,players,rate,rounds";
   check(data&&Object.keys(data).length===5+version&&Object.keys(data).sort().join()===keys);
   const {players,rate,rounds,frames,cards,map}=data;
   check(typeof map==="string"&&/^de_[a-z0-9_]{2,48}$/.test(map)&&Number.isFinite(rate)&&rate>=1&&rate<=1024);
@@ -16,7 +16,7 @@ function validate(data,version=1){
   for(const p of players)check(tuple(p,10)&&p.every((v,i)=>v===null||
     (Number.isFinite(v)&&v>=0&&v<=1e6&&((i===4||i===5)||integer(v))))&&
     p[0]<=rounds.length&&p[5]<=100);
-  if(version===2||(version===3&&data.methods!==null)){
+  if(version===2||(version>=3&&data.methods!==null)){
     check(tuple(data.methods,5));
     const [board,reported,post,all,last]=data.methods,p=players[0],n=p[0];
     check(n===rounds.length&&(board!==null||all!==null));
@@ -34,6 +34,7 @@ function validate(data,version=1){
     return new Map();
   });
   const inside=(n,t)=>integer(n)&&integer(t)&&rounds[n-1]&&t>=rounds[n-1][1]&&t<=rounds[n-1][3];
+  const lineups=rounds.map(()=>new Map());
   let groups=0;
   for(const p of frames){
     check(tuple(p,7));
@@ -44,6 +45,16 @@ function validate(data,version=1){
     if(!round.has(t)){check(++groups<=100000);round.set(t,new Map())}
     check(!round.get(t).has(id));
     round.get(t).set(id,p);
+    const rd=rounds[n-1],team=lineups[n-1];
+    if(t<(rd[2]??rd[1]))continue;
+    if(!team.has(id))team.set(id,{side:null,last:-Infinity,dead:Infinity});
+    const entry=team.get(id);
+    if(side){
+      if(entry.side===null)entry.side=side;
+      if(entry.side!==side||(!id&&rd[5]&&side!==(rd[5]==="CT"?1:2)))entry.side=0;
+    }
+    if(alive===1)entry.last=Math.max(t,entry.last);
+    if(alive===0)entry.dead=Math.min(t,entry.dead);
   }
   const text=v=>typeof v==="string"&&v.length<=500&&!/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(v);
   const lines=v=>Array.isArray(v)&&v.length<=10&&v.every(text);
@@ -54,8 +65,8 @@ function validate(data,version=1){
       lines(facts)&&text(meaning)&&text(action)&&lines(stats)&&typeof partial==="boolean");
   }
   const times=samples.map(m=>Array.from(m.keys()).sort((a,b)=>a-b));
-  if(version===3){
-    check(Array.isArray(data.lessons)&&data.lessons.length>=1&&data.lessons.length<=3);
+  if(version>=3){
+    check(Array.isArray(data.lessons)&&data.lessons.length>=(version===4?0:1)&&data.lessons.length<=3);
     const seen=new Set();
     for(const lesson of data.lessons){
       check(tuple(lesson,7));
@@ -74,14 +85,30 @@ function validate(data,version=1){
       }
     }
   }
-  return {...data,samples,times};
+  const feeds=rounds.map(()=>[]);
+  if(version===4){
+    check(Array.isArray(data.events)&&data.events.length>0&&data.events.length<=rounds.length*players.length);
+    let previous=0;
+    for(const event of data.events){
+      check(tuple(event,4)&&event.every(integer));
+      const [n,t,a,v]=event;
+      check(inside(n,t)&&rounds[n-1][2]!==null&&t>=rounds[n-1][2]&&t>=previous);
+      const group=lineups[n-1],src=group.get(a),dst=group.get(v);
+      check(src?.side&&dst?.side&&src.side!==dst.side&&src.last<src.dead&&src.dead>t&&
+        dst.last<dst.dead&&dst.last<=t&&dst.dead>=t&&t-dst.last<=rate/4&&dst.dead-t<=rate/4&&
+        !feeds[n-1].some(row=>row[3]===v));
+      previous=t;
+      feeds[n-1].push(event);
+    }
+  }
+  return {...data,samples,times,lineups,feeds};
 }
 async function readFile(file){
   check(file.name.toLowerCase().endsWith(".aqreport")&&file.size>42&&file.size<=32*1024*1024+42);
   const bytes=new Uint8Array(await file.arrayBuffer()),body=bytes.subarray(42);
   const decode=new TextDecoder("utf-8",{fatal:true});
   const magic=decode.decode(bytes.subarray(0,10));
-  check(/^AQREPORT[123]\n$/.test(magic));
+  check(/^AQREPORT[1234]\n$/.test(magic));
   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",body));
   check(digest.every((v,i)=>v===bytes[i+10]));
   return validate(JSON.parse(decode.decode(body)),Number(magic[8]));
@@ -126,10 +153,10 @@ async function readRadar(file,calibration){
   if(image.width!==1024||image.height!==1024){image.close();throw Error()}
   return image;
 }
-let radar=null,focus=0,zoom=1,redraw=null;
+let speed=1,radar=null,focus=0,zoom=1,redraw=null;
 window.addEventListener("resize",()=>redraw?.());
 function clear(){
-  radar?.close();radar=null;focus=0;zoom=1;redraw=null;
+  radar?.close();radar=null;speed=1;focus=0;zoom=1;redraw=null;
   ++revision;
   stop();report=null;view.replaceChildren();view.hidden=true;
   $("clock-help").hidden=true;
@@ -152,11 +179,11 @@ $("file").onchange=async e=>{
     $("status").textContent="";
     $("context").textContent=report.map+" · "+report.rounds.length+" раундов · ты играешь под №1";
     nav.slice(1,9).forEach(b=>b.disabled=false);
-    nav[9].disabled=!report.lessons;
+    nav[9].disabled=!report.lessons?.length;
     show(1);
   }catch{
     if(version!==revision)return;
-    clear();$("status").textContent="Отчёт не открыт. Нужна целая копия .aqreport версии 1–3 до 32 МиБ.";
+    clear();$("status").textContent="Отчёт не открыт. Нужна целая копия .aqreport версии 1–4 до 32 МиБ.";
   }
 };
 function clock(n,t){
@@ -306,7 +333,7 @@ function replay(n,anchor){
   const status=node("span"),legend=node("p","При увеличении центр — выбранный игрок. CT — синие, T — оранжевые. №1 — ты. Крестик — погиб.","muted");
   // Number slots never reorder. Bring the chosen dot to the front without
   // moving it or changing the owner of the report.
-  const controls=node("div",null,"line"),roster=node("div",null,"line");
+  const controls=node("div",null,"line");
   const calibration=radars[report.map];
   const hint=report.map+"_radar_psd.png";
   const panel=node("div",null,"line"),mode=node("span",null,"muted");
@@ -347,28 +374,93 @@ function replay(n,anchor){
   panel.append(choose,file,detach,mode,button("−",()=>magnify(Math.max(1,zoom/2))),magnification,
     button("+",()=>magnify(Math.min(4,zoom*2))),button("Сброс",()=>magnify(1)));
   describe();
-  roster.append(node("small","Подсветить"));
+  const lineup=report.lineups[n-1],feed=report.feeds[n-1];
+  const stage=node("div",null,"stage"),unknown=node("div",null,"unknown");
+  const teams=[unknown,node("div",null,"team ct"),node("div",null,"team t")];
+  const scores=[null,node("strong"),node("strong")];
+  for(const side of [1,2]){
+    const header=node("div",side===1?"CT":"T");
+    header.append(scores[side]);teams[side].append(header);
+  }
+  stage.append(teams[1],canvas,teams[2]);
+  unknown.append(node("small","Сторона неизвестна"));
   const badges=report.players.map((_,i)=>{
-    const badge=button("№"+(i+1),()=>{
-      badges[focus].setAttribute("aria-pressed","false");
+    const state=node("span");
+    const badge=button("",()=>{
+      badges[focus].badge.setAttribute("aria-pressed","false");
       focus=i;badge.setAttribute("aria-pressed","true");draw();
     });
+    const number="№"+(i+1);
+    badge.setAttribute("aria-label",number);
     badge.setAttribute("aria-pressed",String(i===focus));
-    roster.append(badge);return badge;
+    badge.append(node("b",number+(i===0?" · ты":"")),state);
+    teams[lineup.get(i)?.side||0].append(badge);
+    return {badge,state};
   });
-  let position=anchor??start,base,origin;
+  unknown.hidden=unknown.childElementCount===1;
+  const prior=rounds.slice(0,n-1);
+  const scoreKnown=prior.every(r=>r[4]!==null)&&rounds[n-1][5]&&lineup.get(0)?.side;
+  const wins=prior.filter(r=>r[4]).length;
+  const ticker=node("div",null,"ticker"),events=node("div",null,"events");
+  const caption=node("small","Фраги");
+  ticker.append(caption,events);
+  const deaths=new Map(feed.map(([,t,,v])=>[v,t]));
+  let shown=-1,position=anchor??start,base,origin;
+  function updateHud(frame){
+    const done=position===end,won=rounds[n-1][4],ct=rounds[n-1][5]==="CT";
+    const ours=wins+Number(done&&won===true),theirs=prior.length-wins+Number(done&&won===false);
+    const score=scoreKnown&&(!done||won!==null);
+    scores[1].textContent=score?(ct?ours:theirs):"—";
+    scores[2].textContent=score?(ct?theirs:ours):"—";
+    badges.forEach(({state},id)=>{
+      const alive=life(id,frame?.get(id)?.[6]);
+      const label=alive===1?"Жив":alive===0?"Погиб":"—";
+      if(state.textContent!==label){state.textContent=label;state.className=alive===0?"dead":""}
+    });
+    const count=feed.filter(e=>e[1]<=position).length;
+    if(count===shown)return;
+    shown=count;
+    events.replaceChildren();
+    if(!count)events.append(node("span",report.events?"Нет подтверждённых фрагов к этому моменту":"В копии нет ленты фрагов","muted"));
+    for(const [,t,a,v] of feed.slice(0,count).reverse()){
+      const row=button("",()=>{pause();position=t;draw()});
+      row.append(node("time",clock(n,t)),node("b","№"+(a+1),lineup.get(a).side===1?"ct":"t"),
+        " → ",node("b","№"+(v+1),lineup.get(v).side===1?"ct":"t"));
+      events.append(row);
+    }
+    events.scrollLeft=0;
+  }
+  function life(id,alive){
+    const p=lineup.get(id);
+    if(!p||p.last>=p.dead)return null;
+    return deaths.get(id)<=position?0:alive;
+  }
   const play=button("Играть",()=>{
     if(raf)return pause();
     if(position>=end)position=start;
     origin=position;base=performance.now();play.textContent="Пауза";raf=requestAnimationFrame(step);
   },"primary");
   function pause(){stop();play.textContent="Играть"}
+  function at(now){return Math.min(end,origin+Math.max(0,now-base)*rate*speed/1000)}
   function step(now){
-    position=Math.min(end,origin+Math.floor(Math.max(0,now-base)*rate/1000));
+    position=Math.floor(at(now));
     draw();if(position>=end)pause();else raf=requestAnimationFrame(step);
   }
+  const speeds=node("div",null,"speeds");
+  for(const value of [0.5,1,1.5,2,4,8]){
+    const b=button(value+"×",()=>{
+      if(raf){
+        const now=performance.now();
+        origin=at(now);base=now;position=Math.floor(origin);draw();
+      }
+      speed=value;
+      for(const choice of speeds.children)choice.setAttribute("aria-pressed",String(choice===b));
+    });
+    b.setAttribute("aria-pressed",String(speed===value));speeds.append(b);
+  }
   slider.oninput=()=>{pause();position=Number(slider.value);draw()};
-  controls.append(select,play,time,slider);view.append(controls,roster,panel,canvas,status,legend);
+  controls.append(select,play,time,slider,speeds);
+  view.append(controls,panel,stage,unknown,ticker,status,legend);
   let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
   for(const tick of ticks)for(const [,,,x,y] of index.get(tick).values()){
     left=Math.min(left,x);right=Math.max(right,x);top=Math.max(top,y);bottom=Math.min(bottom,y);
@@ -386,6 +478,7 @@ function replay(n,anchor){
     c.fillStyle="#11151a";c.fillRect(0,0,w,h);
     status.textContent=!frame?"Нет свежего кадра":!frame.has(focus)?"Нет позиции игрока №"+(focus+1):
       tick===position?"Позиции в выбранный момент":"По ближайшему предыдущему кадру";
+    updateHud(frame);
     const target=frame?.get(focus);
     const scale=zoom*(radar?Math.min(w-16,h-16)/1024:
       Math.min((w-56)/Math.max(1,right-left),(h-56)/Math.max(1,top-bottom)));
@@ -396,7 +489,8 @@ function replay(n,anchor){
     if(radar)c.drawImage(radar,ox,oy,1024*scale,1024*scale);
     if(!frame)return;
     c.textAlign="center";c.textBaseline="middle";c.font="bold 13px system-ui";
-    for(const [,,id,x,y,side,alive] of [...frame.values()].sort((a,b)=>(a[2]===focus)-(b[2]===focus)||b[2]-a[2])){
+    for(const [,,id,x,y,side,rawLife] of [...frame.values()].sort((a,b)=>(a[2]===focus)-(b[2]===focus)||b[2]-a[2])){
+      const alive=life(id,rawLife);
       const [px,py]=point(x,y);
       const u=ox+px*scale,v=oy+py*scale;
       c.fillStyle=side===1?"#69adff":side===2?"#ff924f":"#b6bec9";

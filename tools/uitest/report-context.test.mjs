@@ -1824,7 +1824,7 @@ test('private radar uses desktop coordinates and verifies file bytes before deco
     return {width:1024,height:decoded===1?1024:512,close(){closed++}};
   };
   const {project,readRadar,radars}=new Function('createImageBitmap','check',
-    src.slice(src.indexOf('const radars='),src.indexOf('let radar=null'))+
+    src.slice(src.indexOf('const radars='),src.indexOf('let speed=1,radar=null'))+
     'return {project,readRadar,radars}')(createImageBitmap,assert.ok);
   for(const [key,x,y,s] of [['de_mirage',-3230,1713,5],['de_ancient',-2953,2164,5],['de_dust2',-2476,3239,4.4]]){
     assert.deepEqual(project(radars[key],x,y),[0,0]);
@@ -1847,4 +1847,37 @@ test('private radar uses desktop coordinates and verifies file bytes before deco
   assert.equal(bitmap.height,1024);
   await assert.rejects(readRadar(input(),fixture));
   assert.equal(closed,1);
+});
+
+test('local replay projects only corroborated pairs, including simultaneous victims, without private fields',()=>{
+  const project=new Function('coachDuel',tactical.slice(tactical.indexOf('  function browserKills'),tactical.indexOf('  function browserCopy()'))+
+    'return browserKills')((k,r,i)=>k.tick>=r.freeze_end_tick&&i<2);
+  const kills=['202','303'].map(victim=>({round:1,tick:100,attacker:'101',victim,attacker_side:'CT',victim_side:'T',
+    is_duel:true,private:'not exported'}));
+  const a={tick_rate:64,rounds:[{round:1,start_tick:1,freeze_end_tick:60,end_tick:200,player_side:'CT',time_known:true,kills}],
+    kills,kill_events:kills.map(k=>({...k,phase:'round'})).reverse(),
+    local_coach:{duel_indices:[0,1],uncertain_rounds:[],partial:false}};
+  const slots=new Map([['101',0],['202',1],['303',2]]);
+  const frames=[100,108].flatMap(t=>[0,1,2].map(i=>[1,t,i,0,0,i?2:1,Number(!i||t===100)]));
+  const result=project(a,slots,frames);
+  assert.deepEqual(result,[[1,100,0,1],[1,100,0,2]]);
+  for(const change of [r=>r.local_coach.partial=true,r=>r.local_coach.uncertain_rounds.push(1),
+    r=>r.rounds[0].time_known=false,r=>r.kill_events.pop(),r=>r.kill_events.reverse().forEach(k=>k.attacker='303')]){
+    const bad=structuredClone(a);change(bad);
+    assert.deepEqual(project(bad,slots,frames),[]);
+  }
+  assert.deepEqual(project(a,slots,frames.slice(0,3)),[]);
+  const src=readFileSync(new URL('local-report/report.js',web),'utf8');
+  const validate=new Function(src.slice(0,src.indexOf('async function readFile'))+'return validate')();
+  const data={map:'de_mirage',rounds:[[1,1,60,200,true,'CT']],players:[0,1,2].map(()=>Array(10).fill(null)),
+    frames,events:result,rate:64,cards:[],lessons:[],methods:null};
+  assert.deepEqual(validate(data,4).feeds,[result]);
+  assert.throws(()=>validate(data,3));
+  for(const events of [[],[result[0],result[0]],[[1,100,0,1,'private']],[[1,100,0,3]],[[1,100,2,1]],
+    [[1,100,1,1]],[[1,99,0,1]],[[1,59,0,1]],[[1,100,0,'1']],[[1,109,0,1]]])
+    assert.throws(()=>validate({...data,events},4));
+  for(const extra of [[1,101,1,0,0,1,1],[1,109,1,0,0,2,1]]){
+    const bad={...data,frames:[...frames,extra]};
+    assert.throws(()=>validate(bad,4));
+  }
 });

@@ -1027,6 +1027,54 @@
     return lessons;
   }
 
+  // One immutable slot per player. A snapshot at the event can still be
+  // pre-kill. Require an alive/dead transition bracketing the recorded kill.
+  function browserKills(a,slot,frames){
+    const plan=a.local_coach;
+    if(plan.partial!==false||!Array.isArray(plan.duel_indices)||!Array.isArray(plan.uncertain_rounds)||
+       !Array.isArray(a.kills)||!Array.isArray(a.kill_events))return [];
+    const events=[],groups=a.rounds.map(()=>new Map());
+    for(const [n,t,id,,,side,alive] of frames){
+      const group=groups[n-1],r=a.rounds[n-1];
+      if(!group||t<r.freeze_end_tick)continue;
+      if(!group.has(id))group.set(id,{side,last:-Infinity,dead:Infinity});
+      const p=group.get(id);
+      if(side!==p.side)p.side=0;
+      if(alive===1)p.last=Math.max(t,p.last);
+      if(alive===0)p.dead=Math.min(t,p.dead);
+    }
+    const sides={CT:1,T:2};
+    for(const [i,k] of a.kills.entries()){
+      const n=k?.round,r=a.rounds[n-1];
+      if(!r||r.round!==n||r.time_known!==true||!(r.freeze_end_tick>r.start_tick&&r.freeze_end_tick<r.end_tick)||
+         plan.uncertain_rounds.includes(n)||!Array.isArray(r.kills)||!coachDuel(k,r,i)||k.is_duel!==true)continue;
+      const same=x=>x?.tick===k.tick;
+      const log=a.kill_events.filter(x=>same(x)&&x.round===n&&x.phase==="round");
+      const derived=r.kills.filter(same);
+      const simultaneous=a.kills.filter(x=>same(x)&&x.round===n);
+      // Resolve simultaneous eliminations by participant pair, never by row order.
+      if(log.length!==simultaneous.length||derived.length!==simultaneous.length||
+         simultaneous.filter(x=>x.victim===k.victim).length!==1||
+         log.filter(x=>x.victim===k.victim).length!==1||
+         !log.some(x=>!x.teamkill&&["attacker","victim","attacker_side","victim_side","is_duel"].every(key=>x[key]===k[key]))||
+         !derived.some(x=>x.attacker_side===k.attacker_side&&x.victim_side===k.victim_side))continue;
+      const attacker=slot.get(k.attacker),victim=slot.get(k.victim),group=groups[n-1];
+      const src=group.get(attacker),dst=group.get(victim);
+      if(!src?.side||!dst?.side||src.side===dst.side||src.side!==sides[k.attacker_side]||dst.side!==sides[k.victim_side]||
+         (group.get(0)?.side&&group.get(0).side!==sides[r.player_side])||
+         dst.last>k.tick||dst.dead<k.tick||k.tick-dst.last>a.tick_rate/4||dst.dead-k.tick>a.tick_rate/4||
+         dst.last>=dst.dead||src.last>=src.dead||src.dead<=k.tick)continue;
+      events.push([n,k.tick,attacker,victim]);
+    }
+    const seen=new Set();
+    for(const [n,,,victim] of events){
+      const key=n+":"+victim;
+      if(seen.has(key))return [];
+      seen.add(key);
+    }
+    return events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  }
+
   function browserCopy(){
     const a=analysis;
     if(!a||a.analysis_version!==REPORT_VERSION||selected!==a.steamid||!a.local_coach||
@@ -1075,7 +1123,9 @@
     const methods=methodComparison(a);
     if(methods)copy.methods=methods.values;
     const lessons=browserLessons(a,frames);
-    if(lessons.length){copy.lessons=lessons;copy.methods??=null}
+    const events=browserKills(a,slot,frames);
+    if(lessons.length||events.length){copy.lessons=lessons;copy.methods??=null}
+    if(events.length)copy.events=events;
     return copy;
   }
   async function saveBrowserCopy(b){
@@ -1089,7 +1139,7 @@
       if(!b.isConnected||current!==analysis||id!==selected)return;
       const link=document.createElement("a");
       link.download="Aqviro.aqreport";
-      link.href=URL.createObjectURL(new Blob([copy.lessons?"AQREPORT3\n":copy.methods?"AQREPORT2\n":"AQREPORT1\n",digest,bytes],{type:"application/octet-stream"}));
+      link.href=URL.createObjectURL(new Blob([copy.events?"AQREPORT4\n":copy.lessons?"AQREPORT3\n":copy.methods?"AQREPORT2\n":"AQREPORT1\n",digest,bytes],{type:"application/octet-stream"}));
       try{link.click()}finally{setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
       out.textContent="Откройте сохранённый .aqreport в браузерном отчёте.";
     }catch{
