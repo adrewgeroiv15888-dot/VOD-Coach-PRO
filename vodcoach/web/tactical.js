@@ -831,7 +831,7 @@
     }
     return {facts,meaning,action};
   }
-  function reviewFacts(e,r,title,tacticIndex=null) {
+  function reviewData(e,r) {
     const rate=analysis.tick_rate, timed=Number.isFinite(rate)&&rate>=1&&rate<=1024;
     const bounds=timed?episodeWindow(e):{start:e.tick,end:e.tick};
     const start=Math.ceil(bounds.start),end=Math.floor(bounds.end);
@@ -845,6 +845,12 @@
        frames?.displacement==null&&!partial)return "";
     if(e.source==="kills"&&!story.facts.length)return "";
     const stats=frames?.facts.filter((_,i)=>i||frames.hasBefore||frames.hasAfter)||[];
+    return {start,end,clock,story,stats,partial};
+  }
+  function reviewFacts(e,r,title,tacticIndex=null) {
+    const data=reviewData(e,r);
+    if(!data)return "";
+    const {start,end,clock,story,stats,partial}=data;
     const button=(tick,label,attr="")=>`<button data-proof="2D" data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}" data-round="${r.round}" data-tick="${tick}" ${attr}>${label}</button>`;
     const links=tacticIndex==null?button(e.tick,"Событие · 2D")+
       `<button data-proof="3D" data-report-id="${esc(analysis.match_id)}" data-focus="${esc(selected)}" data-round="${r.round}" data-tick="${e.tick}">3D</button>`:
@@ -861,7 +867,7 @@
       <details><summary>Ограничения записи</summary>${analysis.timeline?.diagnostics?.skipped?"В индексе матча есть пропуски. ":""}HP относится к указанным кадрам. Прочерк означает, что нет надёжного значения. Отметки на карте не доказывают видимость. Близость событий по времени не устанавливает причину.</details>
     </section>`;
   }
-  function reviewParagraphs() {
+  function rankedReviews() {
     const cards=analysis.local_coach?.reviews||[];
     const ranked=cards.filter(c=>Array.isArray(c?.events)&&c.events.length&&c.events.every(e=>{
       const r=reviewRound(e),k=analysis.kills?.[e?.index];
@@ -869,6 +875,10 @@
         k.tick===e.tick&&coachDuel(k,r,e.index)&&
         ((e.action==="kill"&&k.attacker===selected)||(e.action==="death"&&k.victim===selected));
     })).sort((a,b)=>b.events.filter(e=>e.action==="kill").length-a.events.filter(e=>e.action==="kill").length);
+    return ranked;
+  }
+  function reviewParagraphs() {
+    const ranked=rankedReviews();
     if(ranked.length){
       const picks=[ranked[0],ranked.find(c=>c!==ranked[0]&&c.quick),
         ranked.find(c=>c!==ranked[0]&&!c.quick&&c.replies?.length)].filter(Boolean);
@@ -884,6 +894,72 @@
       }).join("")||note("Недостаточно подтверждённых эпизодов для вывода.");
     }
     return note("Недостаточно подтверждённых эпизодов для вывода.");
+  }
+  // Closed, local projection. No report object, filenames, roster strings or IDs
+  // cross this boundary. Slots are meaningful only inside this one document.
+  function browserCopy(){
+    const a=analysis;
+    if(!a||a.analysis_version!==REPORT_VERSION||selected!==a.steamid||!a.local_coach||
+       !a.map_snapshots?.length||a.timeline?.unavailable||!/^de_[a-z0-9_]{2,48}$/.test(a.map_name))throw Error();
+    const roster=[selected,...Object.keys(a.players).filter(id=>id!==selected)];
+    const slot=new Map(roster.map((id,i)=>[id,i]));
+    const players=roster.map(id=>{
+      const p=a.player_stats?.[id];
+      return ["rounds_played","kills","deaths","assists","adr","kast","utility_throws","utility_damage","enemies_flashed","flash_assists"]
+        .map(key=>Number.isFinite(p?.[key])?p[key]:null);
+    });
+    const rounds=a.rounds.map(r=>[r.round,r.start_tick,
+      r.time_known!==false&&r.freeze_end_tick>r.start_tick&&r.freeze_end_tick<r.end_tick?r.freeze_end_tick:null,r.end_tick,
+      knownResult(r)?r.won:null,["CT","T"].includes(r.player_side)?r.player_side:null]);
+    const frames=[];
+    for(const p of a.map_snapshots){
+      if(!slot.has(p.steamid)||!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
+      frames.push([p.round,p.tick,slot.get(p.steamid),p.x,p.y,p.side==="CT"?1:p.side==="T"?2:0,
+        p.is_alive===true?1:p.is_alive===false?0:null]);
+    }
+    const cards=[];
+    function add(e,kind){
+      const r=reviewRound(e);
+      if(!r)return;
+      const data=reviewData(e,r);
+      if(!data)return;
+      const {start,end,story,stats,partial}=data;
+      cards.push([kind,r.round,e.tick,start,end,story.facts,story.meaning,story.action||"",stats,!!partial]);
+    }
+    for(const c of rankedReviews()){
+      const e=c.events[0];
+      add(e,e.action);
+    }
+    for(const e of a.observations||[]){
+      if(e.kind==="awp_shot"&&reviewRound(e)&&recordedShot(e))add(e,"awp");
+    }
+    for(const e of a.tactical_episodes||[]){
+      if(e.kind==="site")add(e,"site");
+      if(e.kind==="opening"&&verifiedOpening(e)&&reviewRound(e)&&a.kills.filter((k,i)=>
+        k.tick===e.tick&&k.victim===e.evidence?.victim&&k.attacker===e.evidence?.killer&&
+        [k.victim,k.attacker].includes(selected)&&coachDuel(k,reviewRound(e),i)).length===1)
+        add(e,e.evidence.killer===selected?"opening":"lost");
+    }
+    if(!frames.length)throw Error();
+    return {map:a.map_name,rate:a.tick_rate,players,rounds,frames,cards};
+  }
+  async function saveBrowserCopy(b){
+    const current=analysis,id=selected,out=b.parentElement.querySelector("output");
+    b.disabled=true;
+    out.textContent="Готовим копию…";
+    try{
+      const bytes=new TextEncoder().encode(JSON.stringify(browserCopy()));
+      if(bytes.length>32*1024*1024)throw Error();
+      const digest=await crypto.subtle.digest("SHA-256",bytes);
+      if(!b.isConnected||current!==analysis||id!==selected)return;
+      const link=document.createElement("a");
+      link.download="Aqviro.aqreport";
+      link.href=URL.createObjectURL(new Blob(["AQREPORT1\n",digest,bytes],{type:"application/octet-stream"}));
+      try{link.click()}finally{setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
+      out.textContent="Откройте сохранённый .aqreport в браузерном отчёте.";
+    }catch{
+      out.textContent="Нет полной записи для экспорта или превышен лимит 32 МиБ.";
+    }finally{b.disabled=false}
   }
   function profile() {
     const a = analysis,
@@ -932,6 +1008,12 @@
         ),
         box(
           "Что пересмотреть",
+          `<div class="ti-row">${window.pywebview?
+            '<a href="/" target="_blank" rel="noopener noreferrer">Открыть приложение в браузере для экспорта</a>':
+            '<button data-browser-copy>Сохранить для браузера</button>'}
+          <a href="/local-report/" target="_blank" rel="noopener noreferrer">Открыть отчёт в браузере</a>
+          <small>Приватная копия без имён и Steam ID. Содержит статистику и позиции. Не публикуйте файл.</small>
+          <output role="status"></output></div>`+
           reviewParagraphs() +
             go("coach"),
         ),
@@ -3249,6 +3331,7 @@
       else jump2D(step,step.player,true);
       return;
     }
+    if (b.hasAttribute("data-browser-copy"))return saveBrowserCopy(b);
     if (b.dataset.tactic !== undefined) {
       const e = analysis.tactical_episodes[Number(b.dataset.tactic)];
       if (!e || String(e.player) !== String(selected)) return;

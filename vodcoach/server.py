@@ -1739,6 +1739,26 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
     def tactical_styles():
         return FileResponse(web_dir() / "tactical.css", media_type="text/css")
 
+    # No report upload, account state or API bridge. These three assets
+    # also work from a local file tree without the desktop process.
+    @app.get("/local-report/", include_in_schema=False)
+    def private_reader():
+        return FileResponse(web_dir() / "local-report" / "index.html", headers={
+            "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+                                       "connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
+        })
+
+    @app.get("/local-report/report.js", include_in_schema=False)
+    def private_reader_script():
+        return FileResponse(web_dir() / "local-report" / "report.js", media_type="application/javascript",
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/local-report/report.css", include_in_schema=False)
+    def private_reader_style():
+        return FileResponse(web_dir() / "local-report" / "report.css", media_type="text/css",
+                            headers={"Cache-Control": "no-store"})
+
     @app.get("/tactical.js")
     def tactical_components():
         return FileResponse(web_dir() / "tactical.js", media_type="application/javascript")

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Aqviro · Личный разбор</title>
+<link rel="stylesheet" href="report.css">
+<script defer src="report.js"></script>
+</head>
+<body>
+<nav aria-label="Разделы">
+<img src="../Aqviro-logo.png" alt="Aqviro">
+<small>Мой матч</small>
+<button id="choose">Открыть отчёт</button>
+<button disabled>Обзор матча</button><button disabled>Игроки</button><button disabled>Оружие</button>
+<button disabled>Гранаты</button><button disabled>Тактика</button><button disabled>Эпизоды</button>
+<button disabled>Сравнение</button><button disabled>2D Replay</button>
+<small>Вне локальной копии</small>
+<button disabled>3D Replay</button><button disabled>AI Coach</button>
+<button disabled>Тренировки и цели</button><button disabled>История</button>
+</nav>
+<main>
+<header><b>Личный разбор</b><span id="context">Только в этой вкладке</span><button id="close" hidden>Закрыть матч</button></header>
+<div id="status" role="status"></div>
+<section id="start">
+<small>Aqviro / Приватный отчёт</small>
+<h1>Открой свой матч</h1>
+<p>В приложении выбери игрока и открой «Игрок» → «Сохранить для браузера». Выбери полученный файл здесь.</p>
+<label>Локальная копия .aqreport <input id="file" type="file" accept=".aqreport"></label>
+<p>Файл остаётся на устройстве. Показаны номера игроков в пределах одного матча. Позиции и статистика приватны. Используй только свои копии.</p>
+</section>
+<section id="view" hidden></section>
+</main>
+</body></html>

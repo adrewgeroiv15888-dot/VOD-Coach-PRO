@@ -1,0 +1,226 @@
+"use strict";
+// The digest detects damaged files. It does not authenticate a match or an author.
+// Treat even a matching document as untrusted, including every card string.
+const labels={kill:"Твой фраг",death:"Гибель",opening:"Первый фраг",lost:"Первая потеря",awp:"Выстрел AWP",site:"У места установки"};
+const integer=Number.isSafeInteger;
+function check(ok){if(!ok)throw Error("Некорректная копия")}
+function tuple(a,n){return Array.isArray(a)&&a.length===n}
+function validate(data){
+  check(data&&Object.keys(data).length===6&&Object.keys(data).sort().join()==="cards,frames,map,players,rate,rounds");
+  const {players,rate,rounds,frames,cards,map}=data;
+  check(typeof map==="string"&&/^de_[a-z0-9_]{2,48}$/.test(map)&&Number.isFinite(rate)&&rate>=1&&rate<=1024);
+  for(const [rows,max] of [[players,64],[rounds,256],[frames,600000],[cards,2048]])
+    check(Array.isArray(rows)&&(rows===cards||rows.length)&&rows.length<=max);
+  for(const p of players)check(tuple(p,10)&&p.every((v,i)=>v===null||
+    (Number.isFinite(v)&&v>=0&&v<=1e6&&((i===4||i===5)||integer(v))))&&
+    p[0]<=rounds.length&&p[5]<=100);
+  const samples=rounds.map((row,i)=>{
+    check(tuple(row,6));
+    const [n,start,live,end,won,side]=row;
+    check(n===i+1&&integer(start)&&start>=0&&integer(end)&&end>start&&end<2**31&&
+      (!i||start>=rounds[i-1][3])&&(live===null||integer(live)&&live>start&&live<end)&&
+      [null,true,false].includes(won)&&[null,"T","CT"].includes(side));
+    return new Map();
+  });
+  const inside=(n,t)=>integer(n)&&integer(t)&&rounds[n-1]&&t>=rounds[n-1][1]&&t<=rounds[n-1][3];
+  let groups=0;
+  for(const p of frames){
+    check(tuple(p,7));
+    const [n,t,id,x,y,side,alive]=p;
+    check(inside(n,t)&&integer(id)&&id>=0&&id<players.length&&[x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6)&&
+      [0,1,2].includes(side)&&[null,0,1].includes(alive));
+    const round=samples[n-1];
+    if(!round.has(t)){check(++groups<=100000);round.set(t,new Map())}
+    check(!round.get(t).has(id));
+    round.get(t).set(id,p);
+  }
+  const text=v=>typeof v==="string"&&v.length<=500&&!/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(v);
+  const lines=v=>Array.isArray(v)&&v.length<=10&&v.every(text);
+  for(const row of cards){
+    check(tuple(row,10));
+    const [kind,n,t,start,end,facts,meaning,action,stats,partial]=row;
+    check(typeof kind==="string"&&Object.hasOwn(labels,kind)&&inside(n,t)&&inside(n,start)&&inside(n,end)&&start<=t&&t<=end&&
+      lines(facts)&&text(meaning)&&text(action)&&lines(stats)&&typeof partial==="boolean");
+  }
+  return {...data,samples,times:samples.map(m=>Array.from(m.keys()).sort((a,b)=>a-b))};
+}
+async function readFile(file){
+  check(file.name.toLowerCase().endsWith(".aqreport")&&file.size>42&&file.size<=32*1024*1024+42);
+  const bytes=new Uint8Array(await file.arrayBuffer()),body=bytes.subarray(42);
+  const decode=new TextDecoder("utf-8",{fatal:true});
+  check(decode.decode(bytes.subarray(0,10))==="AQREPORT1\n");
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",body));
+  check(digest.every((v,i)=>v===bytes[i+10]));
+  return validate(JSON.parse(decode.decode(body)));
+}
+
+const $=id=>document.getElementById(id),view=$("view"),nav=[...document.querySelectorAll("nav button")];
+let report=null,revision=0,raf=0;
+function node(tag,text,cls){
+  const el=document.createElement(tag);
+  if(text!=null)el.textContent=text;
+  if(cls)el.className=cls;
+  return el;
+}
+function button(label,action,cls){
+  const el=node("button",label,cls);
+  const version=revision;
+  el.onclick=()=>{if(el.isConnected&&revision===version)action()};
+  return el;
+}
+function stop(){cancelAnimationFrame(raf);raf=0}
+function clear(){
+  ++revision;
+  stop();report=null;view.replaceChildren();view.hidden=true;
+  $("file").value="";$("status").textContent="";$("start").hidden=false;
+  $("context").textContent="Только в этой вкладке";$("close").hidden=true;
+  nav.forEach((b,i)=>{b.disabled=i!==0;b.removeAttribute("aria-current")});
+}
+$("close").onclick=clear;
+$("choose").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  clear();const version=revision;
+  $("status").textContent="Читаем локальную копию…";
+  try{
+    const parsed=await readFile(file);
+    if(version!==revision)return;
+    report=parsed;
+    $("start").hidden=true;$("close").hidden=false;view.hidden=false;
+    $("status").textContent="";
+    $("context").textContent=report.map+" · "+report.rounds.length+" раундов · ты играешь под №1";
+    nav.slice(1,9).forEach(b=>b.disabled=false);
+    show(1);
+  }catch{
+    if(version!==revision)return;
+    clear();$("status").textContent="Отчёт не открыт. Нужна целая копия .aqreport версии 1 до 32 МиБ.";
+  }
+};
+function clock(n,t){
+  const live=report.rounds[n-1][2];
+  if(live==null)return "Время неизвестно";
+  const s=Math.floor(Math.abs(t-live)/report.rate);
+  return (t<live?"Закупка −":"")+[Math.floor(s/60),s%60].map(v=>String(v).padStart(2,"0")).join(":");
+}
+const fmt=v=>v==null?"—":v.toLocaleString("ru",{maximumFractionDigits:1});
+function metric(label,value){
+  const box=node("article");box.append(node("small",label),node("strong",value));return box;
+}
+function table(head,rows){
+  const wrap=node("div",null,"scroll"),table=node("table");
+  for(const [index,row] of [head,...rows].entries()){
+    const tr=node("tr");
+    for(const value of row)tr.append(node(index?"td":"th",value));
+    table.append(tr);
+  }
+  wrap.append(table);view.append(wrap);
+}
+function stories(filter){
+  const grid=node("div",null,"grid");
+  for(const [kind,n,t,start,end,facts,meaning,action,stats,partial] of report.cards){
+    if(!filter.includes(kind))continue;
+    const el=node("article"),rd=report.rounds[n-1];
+    el.append(node("b","Раунд "+n+" · "+clock(n,t)),node("h2",labels[kind]));
+    el.append(node("p",[rd[5],rd[4]==null?null:rd[4]?"Победа":"Поражение"].filter(Boolean).join(" · "),"muted"));
+    for(const line of facts)el.append(node("div",line));
+    if(meaning)el.append(node("p",meaning));
+    if(action)el.append(node("aside",action));
+    if(stats.length)el.append(node("p",stats.join(" · "),"muted"));
+    if(partial)el.append(node("p","Неполная запись"));
+    const links=node("div",null,"line");
+    for(const [label,tick] of [["Событие · 2D",t],["Начало",start],["Конец",end]])
+      links.append(button(label,()=>show(8,n,tick)));
+    el.append(links);grid.append(el);
+  }
+  view.append(grid.childElementCount?grid:node("p","В этой копии нет подтверждённых эпизодов раздела."));
+}
+function show(i,n=1,t=null){
+  if(!report)return;
+  stop();view.replaceChildren(node("h1",nav[i].textContent));
+  nav.forEach((b,k)=>b.setAttribute("aria-current",String(i===k)));
+  const {players,rounds}=report,p=players[0];
+  if(i===1){
+    const grid=node("div",null,"grid");
+    const wins=rounds.filter(r=>r[4]===true).length;
+    grid.append(metric("Твоя команда · счёт",rounds.some(r=>r[4]==null)?"—":wins+" : "+(rounds.length-wins)),
+      metric("K / D / A",p.slice(1,4).map(fmt).join(" / ")),metric("ADR  ·  KAST",fmt(p[4])+"  ·  "+fmt(p[5])+(p[5]==null?"":"%")));
+    view.append(grid,node("h2","Что пересмотреть"));stories(["kill","death"]);
+  }else if(i===2||i===4){
+    const utility=i===4;
+    table(utility?["Игрок","Броски","Урон","Ослеплено","Флеш-ассисты"]:["Игрок","Раунды","K","D","A","ADR","KAST %"],
+      players.map((row,j)=>[j?"№"+(j+1):"№1 · ты",...(utility?row.slice(6):row.slice(0,6)).map(fmt)]));
+  }else if(i===3){
+    view.append(node("p","После выстрела AWP · смещение измеряется по прямой между двумя кадрами.","muted"));stories(["awp"]);
+  }else if(i===5)stories(["opening","lost","site"]);
+  else if(i===6)stories(Object.keys(labels));
+  else if(i===7){
+    const select=node("select");select.setAttribute("aria-label","Сравнить с игроком");
+    players.slice(1).forEach((_,i)=>select.add(new Option("Игрок №"+(i+2),i+1)));
+    if(!select.length){view.append(node("p","Нет второго игрока"));return}
+    view.append(select);
+    select.onchange=()=>{
+      view.querySelector(".scroll")?.remove();
+      const other=players[select.value];
+      table(["Показатель","Ты",select.selectedOptions[0].text,"Разница"],
+        ["Раунды","K","D","A","ADR","KAST, п.п."].map((key,k)=>[key,fmt(p[k]),fmt(other[k]),
+          p[k]==null||other[k]==null?"—":fmt(p[k]-other[k])]));
+    };
+    select.onchange();
+  }else if(i===8)replay(n,t);
+  window.scrollTo(0,0);
+}
+nav.slice(1,9).forEach((b,i)=>b.onclick=()=>show(i+1));
+
+function replay(n,anchor){
+  const {rounds,times,samples,rate}=report;
+  const [,start,live,end]=rounds[n-1],ticks=times[n-1],index=samples[n-1];
+  const select=node("select"),time=node("output"),slider=node("input"),canvas=node("canvas");
+  select.setAttribute("aria-label","Раунд");slider.setAttribute("aria-label","Время раунда");
+  rounds.forEach(r=>select.add(new Option("Раунд "+r[0],r[0])));
+  select.value=n;select.onchange=()=>show(8,Number(select.value));
+  slider.type="range";slider.min=start;slider.max=end;slider.step=1;
+  const status=node("span"),legend=node("p","Схема XY · без этажей и геометрии карты. CT — синие, T — оранжевые. №1 — ты. Крестик — погиб.","muted");
+  const controls=node("div",null,"line");
+  let position=anchor??live??start,base,origin;
+  const play=button("Играть",()=>{
+    if(raf)return pause();
+    if(position>=end)position=live??start;
+    origin=position;base=performance.now();play.textContent="Пауза";raf=requestAnimationFrame(step);
+  },"primary");
+  function pause(){stop();play.textContent="Играть"}
+  function step(now){
+    position=Math.min(end,origin+Math.floor(Math.max(0,now-base)*rate/1000));
+    draw();if(position>=end)pause();else raf=requestAnimationFrame(step);
+  }
+  slider.oninput=()=>{pause();position=Number(slider.value);draw()};
+  controls.append(select,play,time,slider);view.append(controls,canvas,status,legend);
+  let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
+  for(const frame of index.values())for(const [,,,x,y] of frame.values()){
+    left=Math.min(left,x);right=Math.max(right,x);top=Math.max(top,y);bottom=Math.min(bottom,y);
+  }
+  function draw(){
+    slider.value=position;time.value=clock(n,position);slider.setAttribute("aria-valuetext",time.value);
+    let lo=0,hi=ticks.length;
+    while(lo<hi){const mid=(lo+hi)>>1;if(ticks[mid]<=position)lo=mid+1;else hi=mid}
+    const tick=ticks[lo-1],frame=position-tick<=rate/4?index.get(tick):null;
+    const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2);
+    if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
+      canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);
+    }
+    const c=canvas.getContext("2d");c.setTransform(d,0,0,d,0,0);
+    c.fillStyle="#11151a";c.fillRect(0,0,w,h);
+    status.textContent=!frame?"Нет свежего кадра":!frame.has(0)?"Нет позиции выбранного игрока":
+      tick===position?"Позиции в выбранный момент":"По ближайшему предыдущему кадру";
+    if(!frame)return;
+    const scale=Math.min((w-56)/Math.max(1,right-left),(h-56)/Math.max(1,top-bottom));
+    c.textAlign="center";c.textBaseline="middle";c.font="bold 13px system-ui";
+    for(const [,,id,x,y,side,alive] of [...frame.values()].sort((a,b)=>b[2]-a[2])){
+      const u=w/2+(x-(right+left)/2)*scale,v=h/2-(y-(top+bottom)/2)*scale;
+      c.fillStyle=side===1?"#69adff":side===2?"#ff924f":"#b6bec9";
+      c.beginPath();c.arc(u,v,13,0,Math.PI*2);c.fill();
+      c.strokeStyle=id?"#11151a":"white";c.lineWidth=id?1:3;c.stroke();
+      c.fillStyle="#11151a";c.fillText((alive===0?"×":alive==null?"?":"")+(id+1),u,v);
+    }
+  }
+  draw();
+}
