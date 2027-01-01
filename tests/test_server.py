@@ -695,3 +695,27 @@ def test_overview_falls_back_for_incomplete_or_oversized_projection():
                    {"map_snapshots": [{**sample, "round": r} for r in range(4097)]},
                    {"warnings": ["x" * 1024 * 1024]}):
         assert _overview_line({**report, **change}, "job") is None
+
+
+def test_verified_report_stream_roundtrip_and_strict_fallback(monkeypatch):
+    import json
+
+    import pytest
+
+    from vodcoach import server
+
+    report = {"player_name": "Игрок 🎮\n台", "frames": [
+        {"id": 2**100 + 5, "x": -0.0, "y": 1e-7, "z": 1.2345678901234567},
+        {"tick": 0, "active": False, "missing": None},
+    ]}
+    first = b'{"job_id":"one"}\n'
+    expected = server.JSONResponse({"result": report}).body
+    for encoder in (server._to_json, None):
+        monkeypatch.setattr(server, "_to_json", encoder)
+        header, full = server._report_stream(first, report)
+        assert header == first and b"\n" not in full
+        assert server.JSONResponse(json.loads(full)).body == expected
+        for value in (float("nan"), float("inf"), -float("inf")):
+            with pytest.raises(ValueError):
+                server._report_bytes({"frame": [value]})
+        assert json.loads(server._report_bytes({"name": "Infinity NaN"})) == {"result": {"name": "Infinity NaN"}}

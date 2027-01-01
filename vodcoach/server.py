@@ -77,6 +77,11 @@ from .store import Store
 from .sync import ImportBusy, export_bundle, import_bundle
 from .training import build_plan
 
+try:
+    from pydantic_core import to_json as _to_json
+except ImportError:
+    _to_json = None
+
 OVERVIEW_STREAM = "application/x-ndjson; profile=aqviro-overview-v1"
 
 
@@ -122,11 +127,28 @@ class _OverviewResponse(StreamingResponse):
         await GZipMiddleware(super().__call__, compresslevel=1)(scope, receive, send)
 
 
+def _report_bytes(report):
+    """Encode the verified JSON tree without a second, report-sized Unicode string."""
+    payload = {"result": report}
+    if _to_json is not None:
+        try:
+            body = _to_json(payload, inf_nan_mode="constants")
+        except (TypeError, ValueError, OverflowError):
+            pass  # Older core or unsupported input. Keep Starlette's strict encoder.
+        else:
+            # Never silently turn non-finite numbers into null. A string containing
+            # either token is harmless and only sends this report down the slow path.
+            if b"NaN" not in body and b"Infinity" not in body:
+                return body
+            del body
+    return JSONResponse(payload).body
+
+
 def _report_stream(first, report):
     # The second record is the ordinary full response, from the very same
     # verified read. StreamingResponse runs this iterator off the event loop.
     yield first
-    yield JSONResponse({"result": report}).body
+    yield _report_bytes(report)
 
 
 def web_dir() -> Path:
