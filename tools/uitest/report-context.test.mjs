@@ -2029,3 +2029,40 @@ test('local replay projects only corroborated pairs, including simultaneous vict
     assert.throws(()=>validate(bad,4));
   }
 });
+
+test('overview and rosters keep the selected team first and aggregate the same board rows',async t=>{
+  const {w,$,nav}=await coach(t);
+  const a=w.state().analysis;
+  a.players={};a.player_stats={};
+  for(let i=1;i<=10;i++){
+    const mine=i<=5;
+    a.players[i]={name:'player '+i,match_team:mine?'B':'A'};
+    const scoreboard={scoreboard_tick:899,kills:mine?2:1,deaths:1,assists:0,total_damage:80,adr:80};
+    a.player_stats[i]={...scoreboard,scoreboard,rounds_played:1,kast_rounds:1,kast:100};
+  }
+  Object.assign(a.rounds[0],{won:true,winner_side:'CT'});
+  a.map_snapshots=[{round:1,steamid:'6',side:'T'}];
+  Object.assign(a.kills[0],{attacker_side:'CT',victim_side:'T',is_duel:true});
+  const draw=()=>{w.renderMatchCenter();nav('review')};
+  draw();
+  const first=()=>$('#matchSummary .match-side-card');
+  assert.equal(first().querySelector('.match-side-score').textContent,'1');
+  assert.equal(first().querySelector('.match-side-kda').textContent,'K 10 · D 5 · A 0');
+  assert.ok($('#matchSummary tbody').querySelector('.aq-selected'));
+  assert.match($('#ti-review .result-line').textContent,/1\s*:\s*0.*Победа/s);
+  const line=$('#ti-review .aq-lineup').textContent;
+  assert.match(line,/2 \/ 1 \/ 0.*ADR80.*KAST %100.*Табло CS2/s);
+  nav('profile');
+  assert.equal($('#ti-profile .aq-lineup').textContent,line);
+  a.rounds[0].won=false;
+  draw();
+  assert.match($('#ti-review .result-line').textContent,/Неполные данные/);
+  assert.equal(first().querySelector('.match-side-score').textContent,'—');
+  a.rounds[0].won=null;
+  delete a.player_stats[1];
+  draw();
+  assert.equal(first().querySelector('.match-side-score').textContent,'—');
+  assert.equal(first().querySelector('.match-side-kda').textContent,'K — · D — · A —');
+  assert.equal($('#matchSummary .aq-selected').cells[1].textContent,'—');
+  assert.match($('#ti-review .aq-lineup').textContent,/— \/ — \/ —/);
+});

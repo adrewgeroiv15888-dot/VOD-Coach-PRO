@@ -401,7 +401,8 @@
     );
     return index >= 0 ? "panorama strip-" + index : map === "de_mirage" ? "mirage" : "";
   }
-  function scoreboard(a, teams, w, l, known) {
+  function scoreboard(a, teams) {
+    const {w,l,known,label}=matchOutcome(teams);
     const mine = teams.teamForPlayer[selected],
       other = mine === "A" ? "B" : "A";
     function side(key, tone) {
@@ -426,7 +427,7 @@
           .toUpperCase(),
       )} · ${a.rounds.length} РАУНДОВ</small>
       <strong>${known ? w + " <i>:</i> " + l : "—"}</strong>
-      <small>${known ? result(w, l) : "Неполные данные"}</small></div>${side(other, "blue")}</div>
+      <small>${label}</small></div>${side(other, "blue")}</div>
       ${row(go("demo"), go("episodes"), go("replay"), go("3d"))}</div>`;
   }
   function spider(x, y, tone) {
@@ -498,7 +499,7 @@
       const label=({events:"Оба расчёта",go_only:"Только попадания",hp_only:"Только потеря здоровья",partial:"Неполно"})[h.coverage] || "Без проверки";
       const coverage=!a.player_stats?.[id] ? "Нет статистики" : label+(Number.isInteger(h.observed_hits) ? " · "+h.observed_hits : "");
       const values=[a.players?.[id]?.name || "Без имени",p.rounds_played,b.assists,h.live_assists,
-        p.flash_assists,h.post_assists,b.total_damage,hpChecked?h.live_hp:null,h.coverage?h.post_hp:null,fmtOneDecimal(b.adr),
+        p.flash_assists,h.post_assists,b.total_damage,hpChecked?h.live_hp:null,h.coverage?h.post_hp:null,fmtOneDecimal(b.adr,b.total_damage,p.rounds_played),
         fmtOneDecimal(hpChecked?h.event_adr:null),raw,fmtOneDecimal(goADR),coverage,p.kast_rounds,fmtOneDecimal(p.kast)];
       return "<tr>"+values.map(x=>"<td>"+esc(fmt(x))+"</td>").join("")+"</tr>";
     }).join("");
@@ -540,7 +541,7 @@
       ". Изменение здоровья может отличаться от урона в записи попадания." : "";
     const audit = ps.adr_source === "scoreboard" ? note(
       "Табло CS2 · A " + fmt(ps.assists) + " · ADR = " + fmt(ps.damage_total) + " / " +
-      fmt(ps.rounds_played) + " = " + fmt(ps.adr) + ". По событиям парсера · A " +
+      fmt(ps.rounds_played) + " = " + selectedADR(a) + ". По событиям парсера · A " +
       fmt(ps.event_assists) + ", урон " + fmt(hp && !hp.coverage ? null : ps.event_damage_total) +
       "." + evidence + " Флеш-ассисты входят в ассисты по событиям."
     ) : "";
@@ -668,54 +669,40 @@
       '<small>Сравнение по DEM. Формула FACEIT не подтверждена.</small></details>';
   }
 
+  function playerLine(a){
+    const x=comparisonRows(a).find(r=>r.id===selected);
+    const line=["kills","deaths","assists"].map(k=>x?.[k]??"—").join(" / ");
+    return '<div class="aq-lineup">'+metrics({"K / D / A":line,ADR:x?.adr,"KAST %":x?.kast})+
+      note("K/D/A и ADR · "+(x?.source||"нет сводки")+"   /   KAST · события DEM")+'</div>';
+  }
   function overview() {
-    const a = analysis,
-      r = a.rounds || [],
-      p = a.personal_stats || {},
-      stats = a.player_stats || {},
-      w = count(r, (x) => x.won === true),
-      l = count(r, (x) => x.won === false);
-    const frags = mine();
-    const ranked = Object.entries(stats)
-      .filter(([, v]) => v.kills != null)
-      .sort((a, b) => b[1].kills - a[1].kills);
-    const known = w + l === r.length && r.length;
-    const teams = buildMatchTeamContext();
-    const totals = ["A", "B"]
-      .map((key) => {
-        const players = playerTableRows(key, teams);
-        if (!players.length) return "";
-        const sum = (k) => players.reduce((total, x) => total + Number(x[k]), 0);
-        return (
-          note(teams["label" + key]) +
-          metrics({ Убийства: sum("kills"), Смерти: sum("deaths"), Помощь: sum("assists") })
-        );
-      })
-      .join("");
+    const a=analysis,r=a.rounds||[],p=a.personal_stats||{};
+    const frags=mine();
+    const ranked=comparisonRows(a).filter(x=>x.kills!=null).sort((a,b)=>b.kills-a.kills);
+    const teams=buildMatchTeamContext();
+    const totals=matchOutcome(teams).order.map(key=>{
+      const line=teamLine(key,teams);
+      return note(teams["label"+key])+metrics({Убийства:line.kills,Смерти:line.deaths,Помощь:line.assists});
+    }).join("");
     return (
-      scoreboard(a, teams, w, l, known) + timelineWarning(a) + statSource(a, true) + methodCard(a) +
+      scoreboard(a, teams) + timelineWarning(a) + statSource(a, true) + methodCard(a) +
       '<div class="match-stats"><article class="ti-box">' +
-      metrics({
-        "K/D": p.kd,
-        ADR: p.adr,
-        "KAST %": stats[selected]?.kast,
-        Рейтинг: stats[selected]?.rating,
-        Вклад: p.impact_score,
-      }) +
-      note("Фраги по раундам") +
-      chart(r.map((x) => count(frags, (k) => k.round === x.round))) +
+      playerLine(a) +
+      metrics({"K/D":p.kd,Вклад:p.impact_score}) +
+      note("Фраги по раундам · события DEM") +
+      roundGraph(playerRounds(a),"kills",q("#ti-lang").value==="en") +
       "</article>" +
       box("История раундов", strip(r) + go("tactical")) +
       "</div>" +
       grid(
-        box("Команды", totals),
+        box("Команды · табло CS2", totals),
         box(
           "Лидеры по убийствам",
           ranked
             .slice(0, 4)
             .map(
-              ([id, v], i) =>
-                `<div class="leader"><small>0${i + 1}</small><span>${esc(a.players[id]?.name || id)}</span><i style="--fill:${pct(v.kills, ranked[0][1].kills)}%"></i><b>${esc(v.kills)}</b></div>`,
+              (v, i) =>
+                `<div class="leader"><small>0${i + 1}</small><span>${esc(v.name)}</span><i style="--fill:${pct(v.kills, ranked[0].kills)}%"></i><b>${esc(v.kills)}</b></div>`,
             )
             .join("") || note("Нет статистики"),
         ),
@@ -1192,12 +1179,7 @@
         box(
           "Профиль игрока",
           statSource(a, true) + `<div class="profile-name"><svg class="profile-sight" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3"><path d="M32 4 56 14v20L45 51 32 60 19 51 8 34V14Z" fill="#202630"/><circle cx="32" cy="30" r="13"/><path d="M32 12v10m0 16v10M14 30h10m16 0h10"/><circle cx="32" cy="30" r="2" fill="currentColor"/></svg><div><strong>${esc(a.player_name)}</strong><small>${esc(a.role_used || "—")} · ${esc(a.map_name)}</small></div></div>` +
-            metrics({
-              "K/D": p.kd,
-              ADR: p.adr,
-              "KAST %": a.player_stats?.[selected]?.kast,
-              "HS %": p.hs_pct,
-            }) +
+            playerLine(a) + metrics({"K/D":p.kd,"HS %":p.hs_pct}) +
             note("Убийства по раундам") +
             roundGraph(series,"kills",en) + sources(a),
         ),

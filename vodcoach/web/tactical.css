@@ -1922,3 +1922,15 @@
 #ti #trainingFocus {margin-top:16px}
 #ti :is(#trainingPlan,#goalContent) .aq-session p {margin:8px 0;font-size:14px}
 #ti :is(#trainingPlan,#goalContent) .aq-session .ti-row {margin-top:12px}
+
+#ti .aq-lineup .ti-kpis {display:grid;grid-template-columns:1.55fr 1fr 1fr;gap:7px;font-variant-numeric:tabular-nums}
+#ti .aq-lineup .ti-kpis>div {background:#171c23;border-radius:9px;padding:10px;min-width:0}
+#ti .aq-lineup .ti-kpis strong {font-size:clamp(17px,1.25vw,22px);overflow-wrap:anywhere}
+#ti .aq-lineup .ti-kpis>div:first-child strong {color:#ff8a48}
+#ti :is(#page-demo,#openingReport) .match-final-score {background:#11151a;border-color:#303842}
+#ti :is(#page-demo,#openingReport) .match-side-card {background:#171c23;min-width:0;overflow-wrap:anywhere}
+#ti :is(#page-demo,#openingReport) .match-side-card:first-child {border-color:#ff782e80;background:linear-gradient(120deg,#ff782e12,transparent),#171c23}
+#ti :is(#page-demo,#openingReport) .match-side-card:first-child .match-side-score {color:#ff8a48}
+#ti .match-team-tables .aq-selected {background:#ff782e18;box-shadow:inset 3px 0 #ff782e}
+#ti .match-team-tables :is(td,th) {padding:7px 5px;font-variant-numeric:tabular-nums}
+#ti .match-team-tables td:first-child {overflow-wrap:anywhere;white-space:normal}

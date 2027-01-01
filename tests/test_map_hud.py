@@ -186,10 +186,14 @@ assert.equal(frameRoster([...later,row(7,80)]).length,6);
 def test_dashboard_renders_for_report_owner_and_discards_late_history():
     html = (ROOT / "vodcoach/web/index.html").read_text(encoding="utf-8")
     helpers = html[html.index("function hudFmt"):html.index("const REPORT_VERSION")]
+    helpers += html[html.index("function comparisonRows"):html.index("function renderComparePage")]
     side = html[html.index("function normMatchSide"):html.index("function buildMatchTeamContext")]
     subprocess.run(["node", "-"], input=helpers + side + r"""
 const assert=require("node:assert/strict");
 const nodes=new Map(),esc=String,selected='other';
+assert.equal(fmtOneDecimal(1881/20,1881,20),'94.05');
+assert.equal(fmtOneDecimal(2043/22,2043,22),'92.9');
+assert.equal(fmtOneDecimal(null,0,20),'—');
 const $=s=>{
  if(!nodes.has(s))nodes.set(s,{style:{},querySelectorAll:()=>[],appendChild:()=>{}});
  return nodes.get(s);
