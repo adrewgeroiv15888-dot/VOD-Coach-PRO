@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("node") or not (ROOT / "tools/u
 
 
 def run(tmp_path, loader_spec, scenario):
-    if scenario == "transfer":
+    if scenario.startswith("transfer-"):
         demo = tmp_path / "transfer.json"
     else:
         demo = tmp_path / "x.dem"; demo.write_bytes(b"x")
@@ -64,7 +64,8 @@ def test_ui_scan_analyze_and_tabs_against_real_worker(tmp_path):
     assert len(out["checks"]) >= 8
 
 
-def test_profile_transfer_cancel_and_retry(tmp_path, monkeypatch):
+@pytest.mark.parametrize("cancel_at", [0, 1], ids=["before-report", "staged-report"])
+def test_profile_transfer_cancel_and_retry(tmp_path, monkeypatch, cancel_at):
     from test_development_periods import match
     from test_practice_transfer import legacy_v2
 
@@ -80,22 +81,34 @@ def test_profile_transfer_cancel_and_retry(tmp_path, monkeypatch):
     old.delete("deleted","p")
     path.write_text(json.dumps(legacy_v2(old)),encoding="utf-8")
     old.close()
+    destination = Store(tmp_path / "ui.sqlite")
+    destination.save(match("existing"))
+    destination.close()
     original = server.import_bundle
-    first = True
+    attempts = []
+    cancellations = []
 
     def controlled(*args, progress, cancelled, **kwargs):
+        # Bind the barrier at entry. Cancelling before the first staged row
+        # must never leave a pending eight-second pause for the next import.
+        index = len(attempts)
+        attempts.append(None)
+
         def pause(phase, done, size, total):
-            nonlocal first
             progress(phase, done, size, total)
-            if first and done:
-                first = False
+            if index == 0 and done == cancel_at:
                 deadline = time.monotonic() + 8
                 while not cancelled() and time.monotonic() < deadline:
                     time.sleep(.025)
-        return original(*args, progress=pause, cancelled=cancelled, **kwargs)
+                cancellations.append((done, cancelled()))
+        count = original(*args, progress=pause, cancelled=cancelled, **kwargs)
+        attempts[index] = count
+        return count
 
     monkeypatch.setattr(server, "import_bundle", controlled)
-    run(tmp_path, "fake_loaders:ok", "transfer")
+    run(tmp_path, "fake_loaders:ok", f"transfer-{cancel_at}")
+    assert cancellations == [(cancel_at, True)]
+    assert attempts == [None, 1]
 
 
 def test_report_context_with_deferred_responses():
