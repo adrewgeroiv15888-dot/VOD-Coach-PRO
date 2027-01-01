@@ -500,7 +500,7 @@
       const coverage=!a.player_stats?.[id] ? "Нет статистики" : label+(Number.isInteger(h.observed_hits) ? " · "+h.observed_hits : "");
       const values=[a.players?.[id]?.name || "Без имени",p.rounds_played,b.assists,h.live_assists,
         p.flash_assists,h.post_assists,b.total_damage,hpChecked?h.live_hp:null,h.coverage?h.post_hp:null,fmtOneDecimal(b.adr,b.total_damage,p.rounds_played),
-        fmtOneDecimal(hpChecked?h.event_adr:null),raw,fmtOneDecimal(goADR),coverage,p.kast_rounds,fmtOneDecimal(p.kast)];
+        fmtOneDecimal(hpChecked?h.event_adr:null,h.live_hp,p.rounds_played),raw,fmtOneDecimal(goADR,raw,p.rounds_played),coverage,p.kast_rounds,fmtOneDecimal(p.kast)];
       return "<tr>"+values.map(x=>"<td>"+esc(fmt(x))+"</td>").join("")+"</tr>";
     }).join("");
     return '<details class="ti-box"><summary>Сверить табло и события · все игроки</summary>'+
@@ -655,8 +655,7 @@
     const data=methodComparison(a);
     if(!data)return "";
     const {n,changed,values:[board,event,post,all,last]}=data;
-    // Keep exact half-tenths visible across toFixed and locale rounding.
-    const adrLabel=hp=>(hp/n).toFixed((hp*20)%n===0&&(hp*10)%n!==0?2:1);
+    const adrLabel=hp=>fmtOneDecimal(hp/n,hp,n);
     const rows=[];
     if(board!=null)rows.push('<div><b>ADR</b> · Табло CS2 '+board+'/'+n+' = '+adrLabel(board)+
       ' · По попаданиям до исхода '+event+'/'+n+' = '+adrLabel(event)+
@@ -688,7 +687,7 @@
       scoreboard(a, teams) + timelineWarning(a) + statSource(a, true) + methodCard(a) +
       '<div class="match-stats"><article class="ti-box">' +
       playerLine(a) +
-      metrics({"K/D":p.kd,Вклад:p.impact_score}) +
+      metrics({"K/D":p.kd,"Сыграно раундов":p.rounds_played}) +
       note("Фраги по раундам · события DEM") +
       roundGraph(playerRounds(a),"kills",q("#ti-lang").value==="en") +
       "</article>" +
@@ -1203,7 +1202,7 @@
         box(
           "ADR по матчам",
           bars(
-            maps.map((r) => [r.map_name, r.adr]),
+            maps.map((r) => [r.map_name, historyADR(r)]),
             "blue",
           ) + go("performance"),
         ),
@@ -2824,7 +2823,7 @@
       const dates = period.ids.map(id=>new Date(series.matches[id].analyzed_at*1000).toLocaleDateString("ru"));
       return box(title + " · " + count, !count ? note("Ранее сопоставимых анализов нет.") :
         note(dates.at(-1) + " — " + dates[0]) + metrics({
-          "ADR / матч":mean(m.adr), "K/D":fraction(m.kd,true),
+          "ADR / матч":m.adr?fmtOneDecimal(m.adr[0])+" · n="+m.adr[1]:"—", "K/D":fraction(m.kd,true),
           "Первые дуэли":fraction(m.opening), Клатчи:fraction(m.clutch),
           Выживаемость:fraction(m.survival), "Размены / матч":mean(m.trades),
           "Урон гранат / матч":mean(m.utility),
@@ -3067,7 +3066,7 @@
             <td><b>${verdict}</b>${status?`<small class="archive-warning">${status}</small>`:""}</td>
             <td>${day}</td><td>${r.incomplete?"—":value(r.rating)}</td>
             <td><details><summary>Статистика</summary>
-              <small>K/D ${value(r.kd)} · ADR ${value(r.adr)}${r.adr_status==="partial"?" (частично)":""}</small>
+              <small>K/D ${value(r.kd)} · ADR ${historyADR(r)}${r.adr_status==="partial"?" (частично)":""}</small>
               <small>Первые дуэли ${value(r.openings)}/${value(r.attempts)}</small>
               ${r.source_available?"<button data-repeat>Импорт заново</button>":"<small>DEM недоступна</small>"}
               <button data-delete-report>Удалить</button></details></td>

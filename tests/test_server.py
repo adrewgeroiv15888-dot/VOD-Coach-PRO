@@ -733,6 +733,21 @@ def test_verified_report_stream_roundtrip_and_strict_fallback(monkeypatch):
         assert json.loads(server._report_bytes({"name": "Infinity NaN"})) == {"result": {"name": "Infinity NaN"}}
 
 
+def test_history_keeps_exact_board_damage_separate_from_rounded_adr(tmp_path):
+    from vodcoach.engine import analyze
+
+    store = Store(tmp_path / "history.sqlite")
+    report = analyze(weak_opening_match(), "1").to_dict()
+    stats = report["personal_stats"]
+    stats.update(adr=94.0, adr_source="scoreboard", damage_total=1881, rounds_played=20)
+    store.save(report)
+    row, = store.list_analyses()
+    assert (row["adr"], row["adr_damage"], row["adr_rounds"]) == (94, 1881, 20)
+    stats["adr_source"] = "parser_stats"
+    store.save(report)
+    assert store.list_analyses()[0]["adr_damage"] is None
+
+
 def test_history_revision_pins_player_and_payload_even_same_timestamp(tmp_path, monkeypatch):
     from vodcoach.engine import analyze
 

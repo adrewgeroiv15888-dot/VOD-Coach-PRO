@@ -1934,3 +1934,10 @@
 #ti .match-team-tables .aq-selected {background:#ff782e18;box-shadow:inset 3px 0 #ff782e}
 #ti .match-team-tables :is(td,th) {padding:7px 5px;font-variant-numeric:tabular-nums}
 #ti .match-team-tables td:first-child {overflow-wrap:anywhere;white-space:normal}
+
+#ti #hudFacts {display:grid;gap:8px}
+#ti #hudFacts button {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:13px 12px;background:#171c23;border:1px solid #303944;text-align:left;color:#eef2f7;white-space:normal}
+#ti #hudFacts button:is(:hover,:focus-visible) {background:#222831;border-color:#ff782e}
+#ti #hudFacts small {display:block;margin-top:4px;color:#b8c4d2;font-size:12px;font-weight:400}
+#ti #hudFacts strong {font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#ti #hudFacts [aria-hidden] {color:#ff782e}

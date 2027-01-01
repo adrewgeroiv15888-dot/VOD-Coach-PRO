@@ -191,7 +191,16 @@ def test_dashboard_renders_for_report_owner_and_discards_late_history():
     subprocess.run(["node", "-"], input=helpers + side + r"""
 const assert=require("node:assert/strict");
 const nodes=new Map(),esc=String,selected='other';
-assert.equal(fmtOneDecimal(1881/20,1881,20),'94.05');
+assert.equal(fmtOneDecimal(1881/20,1881,20),'94.1');
+assert.equal(fmtOneDecimal(1841/20,1841,20),'92.1');
+assert.equal(fmtOneDecimal(94.05),'94.1');
+assert.equal(fmtOneDecimal(94.049),'94.0');
+assert.equal(fmtOneDecimal(100,2000,20),'100.0');
+assert.equal(fmtOneDecimal(0,0,20),'0.0');
+assert.equal(fmtOneDecimal(Infinity),'—');
+assert.equal(historyADR({adr:94,adr_damage:1881,adr_rounds:20}),'94.1');
+assert.equal(historyADR({adr:null,adr_damage:1881,adr_rounds:20}),'—');
+assert.equal(historyADR({adr:94,adr_damage:2000,adr_rounds:20}),'94.0');
 assert.equal(fmtOneDecimal(2043/22,2043,22),'92.9');
 assert.equal(fmtOneDecimal(null,0,20),'—');
 const $=s=>{
@@ -210,6 +219,28 @@ let analysis={steamid:'a',players:{a:{name:'Alpha'}},personal_stats:{kd:0.5,kill
  renderHud();
  await Promise.resolve();
  assert.match($('#hudTrend').innerHTML,/<circle/);
+ assert.match($('#hudFacts').innerHTML,/Нет подтверждённых/);
+ const sample={rounds:analysis.rounds,personal_stats:{rounds_played:3,opening:{wins:0,attempts:2},
+   situations:{traded_deaths:1,untraded_deaths:1,multikill_rounds:0},
+   utility:{available:true,rounds_with_throws:1}},
+   timeline:{diagnostics:{skipped:4,sources:{shot_events:{skipped:4},kills:{skipped:0}}}}};
+ const raw=JSON.stringify(sample);
+ renderHudFacts(sample);
+ assert.equal(JSON.stringify(sample),raw);
+ const facts=$('#hudFacts').innerHTML;
+ assert.doesNotMatch(facts,/svg|100|%/);
+ assert.match(facts,/Первые дуэли.*0 \/ 2/);
+ assert.match(facts,/Тебя разменяли.*1 \/ 2/);
+ assert.match(facts,/Два фрага.*0 \/ 3/);
+ assert.match(facts,/Броски гранат.*1 \/ 3/);
+ sample.timeline.diagnostics.sources.kills.skipped=1;
+ renderHudFacts(sample);
+ assert.doesNotMatch($('#hudFacts').innerHTML,/дуэли|разменяли|фрага/);
+ assert.match($('#hudFacts').innerHTML,/Броски/);
+ sample.timeline.diagnostics.sources.kills.skipped=0;
+ sample.personal_stats={opening:{wins:2,attempts:1},situations:{traded_deaths:0},utility:{available:false}};
+ renderHudFacts(sample);
+ assert.doesNotMatch($('#hudFacts').innerHTML,/button/);
  assert.equal($('#hudPlayerName').textContent,'Alpha');
  assert.equal($('#hudWinRate').textContent,'50.0%');
  assert.match($('#hudRounds').innerHTML,/unknown/);

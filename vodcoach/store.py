@@ -777,6 +777,9 @@ class Store:
                    report_revision(analyzed_at, payload) AS revision,
                    json_extract(payload,'$.analysis_version') AS version,
                    json_extract(payload,'$.personal_stats.adr') AS adr,
+                   CASE WHEN json_extract(payload,'$.personal_stats.adr_source')='scoreboard'
+                        THEN json_extract(payload,'$.personal_stats.damage_total') END AS adr_damage,
+                   json_extract(payload,'$.personal_stats.rounds_played') AS adr_rounds,
                    json_extract(payload,'$.personal_stats.adr_status') AS adr_status,
                    CASE WHEN json_extract(payload,'$.match_id') IS NOT match_id
                        OR json_extract(payload,'$.steamid') IS NOT steamid
