@@ -1847,7 +1847,7 @@
 }
 #ti #coachOutput :is(.coach-priority,.coach-picks>.evidence)>b {color:#fff;font-size:17px}
 #ti #coachOutput .coach-start {
-  margin:0 0 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;
+  margin:8px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center;
   font-variant-numeric:tabular-nums;
 }
 #ti .coach-start button {padding:6px 12px;font-weight:700}

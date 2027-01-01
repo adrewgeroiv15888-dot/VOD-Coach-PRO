@@ -2306,7 +2306,7 @@ function showCoachReview(r,offline=false){
    if(!line)return;
    line.classList.add("coach-start");
    line.dataset.side=side;
-   card.prepend(line);
+   card.querySelector("b").after(line);
  }
  for(const t of picksToShow){
    const {title,fact,score,action,drill,links}=window.tactical.coachLesson(t);

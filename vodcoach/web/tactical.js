@@ -3422,7 +3422,7 @@
       loaded = analysis;
       roleSettings.replaceChildren();
       q("#coachQuery").value = "";
-      q("#coachOutput").replaceChildren();
+      q("#coachOutput").textContent = "Выбери «Начать без AI», чтобы увидеть разбор и открыть нужный момент в 2D или 3D.";
       q("#coachState").textContent = "AI не запущен";
       mapScope = roleScope = weaponScope = utilityScope = "";
       loadSeries();
