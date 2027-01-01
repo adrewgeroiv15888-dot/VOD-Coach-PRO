@@ -633,7 +633,9 @@ test('comparison rejects identical players and clears stale selections and missi
   nav('compare');
   assert.equal($('#compareResult .trend-proof').querySelectorAll('[data-focus="1"][data-proof="2D"]').length,2);
   assert.equal($('#compareResult .duel-chart'),null);
-  assert.match($('.aq-ratios').textContent,/—Рейтинг—/);
+  assert.doesNotMatch($('.aq-ratios').textContent,/Рейтинг/);
+  assert.equal($('.aq-ratios .aq-pair i'),null);
+  assert.equal($('#compareResult .aq-rival:last-child .aq-kda').textContent,'— / — / —');
   $('#compareB').value=$('#compareA').value;$('#compareB').onchange();
   assert.match($('#compareResult').textContent,/двух разных/);
   delete a.players['9'];
