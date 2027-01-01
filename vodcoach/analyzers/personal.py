@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 
 from .coaching import build_coaching_summary, death_improvement, meta_lessons
@@ -55,45 +55,43 @@ def weapon_label(weapon: str | None) -> str:
     return clean.upper() if clean in {"awp", "ak47", "deagle", "p250", "glock", "tec9", "nova", "negev"} else raw
 
 
-def _position_context(match, sid: str, tick: int, round_num: int, killer: str | None) -> dict | None:
-    """Describe measured nearby positions at the closest snapshot before a death.
+def _snapshot_tick(row):
+    return int(row.get("tick") or 0)
 
-    Build one per-match index instead of rescanning every snapshot for every
-    death/role hint. Long demos can contain hundreds of thousands of frames.
-    """
+
+def _position_context(match, sid: str, tick: int, round_num: int, killer: str | None) -> dict | None:
+    """Find the player's last fresh sample and all players at that exact tick."""
+    snapshots = match.map_snapshots
     index = getattr(match, "_position_context_index", None)
-    if index is None:
-        by_player = defaultdict(list)
-        by_tick = defaultdict(list)
-        for row in match.map_snapshots:
-            round_id = row.get("round")
-            row_tick = int(row.get("tick") or 0)
-            player_id = str(row.get("steamid") or "")
-            if not player_id:
-                continue
-            by_player[(round_id, player_id)].append(row)
-            by_tick[(round_id, row_tick)].append(row)
-        players = {}
-        for key, rows in by_player.items():
-            rows.sort(key=lambda row: int(row.get("tick") or 0))
-            players[key] = ([int(row.get("tick") or 0) for row in rows], rows)
-        index = (players, by_tick)
-        match._position_context_index = index
-    players, by_tick = index
-    entry = players.get((round_num, str(sid)))
-    if not entry:
+    if index is None or index[0] is not snapshots or index[1] != len(snapshots):
+        # A report asks about a few contacts. Keep one list of references per
+        # round instead of grouping every tick and sorting every player's rows.
+        by_round = defaultdict(list)
+        for row in snapshots:
+            if row.get("steamid"):
+                by_round[row.get("round")].append(row)
+        for rows in by_round.values():
+            rows.sort(key=_snapshot_tick)  # stable, never reorder the source
+        index = match._position_context_index = (snapshots, len(snapshots), by_round)
+
+    rows = index[2].get(round_num)
+    if not rows:
         return None
-    ticks, player_rows = entry
-    row_index = bisect_right(ticks, tick) - 1
-    if row_index < 0:
+    end = bisect_right(rows, tick, key=_snapshot_tick)
+    oldest = tick - max(2, int(match.tick_rate * 1.25))
+    # A more recent tick can lack this player. Walk only the freshness window.
+    for i in range(end - 1, -1, -1):
+        player = rows[i]
+        snap_tick = _snapshot_tick(player)
+        if snap_tick < oldest:
+            return None
+        if str(player["steamid"]) == str(sid):
+            break
+    else:
         return None
-    player = player_rows[row_index]
-    snap_tick = ticks[row_index]
-    if abs(tick - snap_tick) > max(2, int(match.tick_rate * 1.25)):
-        return None
-    frame = by_tick.get((round_num, snap_tick), [])
-    if not frame:
-        return None
+    start = bisect_left(rows, snap_tick, 0, i, key=_snapshot_tick)
+    stop = bisect_right(rows, snap_tick, i, end, key=_snapshot_tick)
+    frame = rows[start:stop]
 
     def distance(a, b):
         return round(((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5)
