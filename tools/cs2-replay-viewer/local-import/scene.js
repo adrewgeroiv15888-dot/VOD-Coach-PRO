@@ -1,6 +1,7 @@
 import {smokeBadge,maxActive} from './smoke-centers.mjs';
 import {sourceToThree} from '../src/lib/renderer/coordinates.ts';
 import {BufferGeometry,BufferAttribute,Points,PointsMaterial,CanvasTexture,SRGBColorSpace,Vector3} from 'three';
+import {FireClusters} from '../src/lib/renderer/fire-surface.ts';
 import {world} from './world.js';
 import {WebGLRenderer,Scene,OrthographicCamera,GridHelper,ConeGeometry,MeshBasicMaterial,Mesh} from 'three';
 
@@ -43,7 +44,27 @@ export function diagram(canvas){
     attr.needsUpdate=true;
     labels.geometry.setDrawRange(0,rows.length);
   }
-  const draw=(model,points,angle,pack,mode,seconds,smokes)=>{
+  // Reuse the viewer's low translucent clusters as a center marker. No
+  // ground projection, terrain fit, light, damage radius or wall clock.
+  const flames=[];
+  function showFire(rows,pack,seconds,rate,scale){
+    const count=rows?.length??0;
+    for(let i=count;i<flames.length;i++)flames[i].visible=false;
+    for(let i=0;i<count;i++){
+      if(!flames[i]){
+        const mesh=new FireClusters(1);
+        mesh.rotation.x=-Math.PI/2;
+        scene.add(mesh);flames.push(mesh);
+      }
+      const mesh=flames[i],p=rows[i];
+      mesh.visible=true;
+      if(pack)sourceToThree(p.x,p.y,p.z,mesh.position);
+      else mesh.position.set(p.x,p.z,-p.y);
+      mesh.scale.setScalar(scale);
+      mesh.update(seconds-p.detonationTick/rate,Math.min(1,(p.fadeTick/rate-seconds)*5));
+    }
+  }
+  const draw=(model,points,angle,pack,mode,seconds,smokes,fires)=>{
 
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
@@ -52,6 +73,7 @@ export function diagram(canvas){
     grid.visible=!pack;
     if(pack){
       for(const m of markers)m.visible=false;
+      showFire(fires,true,seconds,model.rate,1);
       const view=level.show(pack,points,mode,angle,seconds,w/h);
       renderer.render(scene,view.camera);
       if(view.overlay){
@@ -71,6 +93,7 @@ export function diagram(canvas){
     camera.top=radius*Math.max(1,h/w);camera.bottom=-camera.top;
     camera.right=radius*Math.max(1,w/h);camera.left=-camera.right;
     camera.updateProjectionMatrix();
+    showFire(fires,false,seconds,model.rate,32*camera.top/h);
     for(const marker of markers)marker.visible=false;
     points.forEach((p,i)=>{
       if(!markers[i]){markers[i]=new Mesh(geometry,colors[0]);scene.add(markers[i])}

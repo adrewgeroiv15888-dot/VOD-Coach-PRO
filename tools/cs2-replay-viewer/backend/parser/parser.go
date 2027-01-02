@@ -205,6 +205,10 @@ type NadeEvent struct {
 	SmokeEndSource string `json:",omitempty"`
 	EffectRadius   float32
 	ThrowerTeam    int
+
+	// Private evidence for direct local review. Never serialized into JSON or PB.
+	fireStarted, fireInvalid bool
+	fireEnd                  int
 }
 
 type TrajectoryPoint struct {
@@ -390,6 +394,7 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 	var fires reviewFires
 	if mode == browserReview || mode == reviewReference {
 		fires = make(reviewFires)
+		recorder.reviewFire(p)
 		p.RegisterNetMessageHandler(func(m *msg.CMsgTEFireBullets) {
 			if fires != nil {
 				fires.observe(p.CurrentFrame(), p.GameState().Participants(), m)

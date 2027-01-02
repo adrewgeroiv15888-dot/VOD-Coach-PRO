@@ -457,3 +457,12 @@ func TestAwpTimes(t *testing.T) {
 		t.Fatal("cap")
 	}
 }
+
+func TestNoFireFromLegacyFade(t *testing.T) {
+	r := &parser.ReplayData{Rounds: []parser.RoundData{{StartTick: 1, EndTick: 2000}}, Nades: []parser.NadeEvent{
+		{Tick: 20, DetonationTick: 20, FadeTick: 1310, NadeType: "molotov", EndX: -2, EndY: 3, EndZ: 4, SmokeEndSource: "expired"},
+	}}
+	if effectCenters(r, "molotov") != nil {
+		t.Fatal("unverified fire")
+	}
+}

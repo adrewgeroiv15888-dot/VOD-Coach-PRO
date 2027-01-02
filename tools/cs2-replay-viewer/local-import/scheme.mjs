@@ -94,7 +94,7 @@ export function mountScheme(canvas,el,who,redraw){
     who.value=String(id);who.dispatchEvent(new Event('change'));
   };
 
-  function paint(model,points,active,radar,cross,smokes){
+  function paint(model,points,active,radar,cross,smokes,fires){
     const width=canvas.clientWidth,height=canvas.clientHeight;
     const dpr=active?canvas.ownerDocument.defaultView.devicePixelRatio||1:1;
     const w=Math.round(width*dpr),h=Math.round(height*dpr);
@@ -136,6 +136,22 @@ export function mountScheme(canvas,el,who,redraw){
       const {x,y}=frame.project(p);
       if(!(x>=0&&x<=width&&y>=0&&y<=height))continue;
       markers.push({id:p.id,team:p.team,selected:p.selected,x,y});
+    }
+    // A fixed-size flame pin, never an area of effect. Players draw last.
+    if(fires?.length){
+      ctx.save();
+      for(const point of fires){
+        const {x,y}=frame.project(point);
+        ctx.save();ctx.translate(x,y);if(!active)ctx.scale(.75,.75);
+        ctx.beginPath();ctx.moveTo(0,5);
+        ctx.bezierCurveTo(-10,4,-8,-5,-4,-9);
+        ctx.lineTo(-3,-5);ctx.quadraticCurveTo(1,-10,-1,-15);
+        ctx.bezierCurveTo(7,-10,11,4,0,5);
+        ctx.fillStyle='#ff782e';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#11151a';ctx.stroke();
+        ctx.beginPath();ctx.arc(0,0,3,0,Math.PI*2);ctx.fillStyle='#fff0ac';ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
     }
     if(smokes?.length){
       const size=active?40:32;

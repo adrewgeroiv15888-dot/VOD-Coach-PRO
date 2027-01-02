@@ -21,3 +21,14 @@ test('no throw, unbound data, conflict, invalid point, overlap or excessive laye
   const rows=Array.from({length:maxActive+1},(_,i)=>[30,47,1,-2,i+1]);
   assert.equal(activeCenters(a,smokeIndex([a],rows).get(a),35),null);
 });
+
+test('direct fire and smoke intervals stay independent at seek and round boundaries',async()=>{
+  const {effectIndex}=await import('../local-import/smoke-centers.mjs');
+  const fire=effectIndex([a,b],[row,[40,60,4,5,6],[97,101,1,2,3]]);
+  const smoke=smokeIndex([a,b],[[47,50,1,-2,3]]);
+  for(const [tick,n,m] of [[30,1,0],[46,2,0],[47,1,1],[60,0,0],[29,0,0],[40,2,0],[98,0,0]]){
+    assert.equal(activeCenters(a,fire.get(a),tick).length,n);
+    assert.equal(activeCenters(a,smoke.get(a),tick).length,m);
+  }
+  assert.equal(activeCenters(b,fire.get(b),100),null);
+});

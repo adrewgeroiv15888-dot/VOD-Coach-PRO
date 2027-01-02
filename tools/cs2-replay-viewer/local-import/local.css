@@ -301,7 +301,7 @@ main:has(.watch){overflow:hidden}
   .watch #timeline>:is(#timeMarks,#timeBand,#seek,#timeGuides,#markPanel){grid-column:1/-1}
   .watch #replayView{grid-template-columns:14vw minmax(0,1fr) 14vw;gap:10px}
 }
-#smokeState{position:absolute;bottom:8px;left:8px;max-width:40%;border-radius:5px;padding:4px 8px;background:#0b0d10ed;z-index:2;pointer-events:none}
+#smokeState{white-space:pre-line;position:absolute;bottom:8px;left:8px;max-width:40%;border-radius:5px;padding:4px 8px;background:#0b0d10ed;z-index:2;pointer-events:none}
 
 #stepBar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:14px}
 #stepVolume{vertical-align:middle;width:96px;padding:0;accent-color:#ff782e}

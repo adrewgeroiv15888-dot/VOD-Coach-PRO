@@ -178,19 +178,29 @@ type utilityReport struct {
 // SmokeV1 is private to the direct import. PB cannot distinguish a real
 // expiration from a timer estimate. EffectRadius is a parser constant.
 func smokeCenters(r *parser.ReplayData) [][5]float64 {
+	return effectCenters(r, "smoke")
+}
+
+func effectCenters(r *parser.ReplayData, kind string) [][5]float64 {
 	var centers [][5]float64
 	for i := range r.Nades {
 		n := &r.Nades[i]
-		if n.NadeType != "smoke" || n.SmokeEndSource != "expired" || n.Tick <= 0 ||
-			n.DetonationTick != n.Tick || n.FadeTick <= n.Tick ||
+		end := 0
+		if kind == "smoke" && n.SmokeEndSource == "expired" {
+			end = n.FadeTick
+		} else if kind == "molotov" {
+			end = n.ReviewFireEnd()
+		}
+		if n.NadeType != kind || n.Tick <= 0 ||
+			n.DetonationTick != n.Tick || end <= n.Tick ||
 			len(n.Trajectory) != 0 || len(n.Trajectory3D) != 0 {
 			continue
 		}
 		rd := recordedRound(r, n.Tick)
-		if rd == nil || n.FadeTick > rd.EndTick {
+		if rd == nil || end > rd.EndTick {
 			continue
 		}
-		row := [5]float64{float64(n.Tick), float64(n.FadeTick), float64(n.EndX), float64(n.EndY), float64(n.EndZ)}
+		row := [5]float64{float64(n.Tick), float64(end), float64(n.EndX), float64(n.EndY), float64(n.EndZ)}
 		// Missing event components also decode as zero. Omit ambiguous axes.
 		valid := true
 		for _, v := range row[2:] {
@@ -279,6 +289,7 @@ type report struct {
 	Facts   map[byte]roundFacts `json:",omitempty"`
 	Sources *sources            `json:",omitempty"`
 	StepsV2 []byte              `json:",omitempty"`
+	FireV1  [][5]float64        `json:",omitempty"`
 	SmokeV1 [][5]float64        `json:",omitempty"`
 	Utility *utilityReport      `json:",omitempty"`
 	Weapons *weaponReport       `json:",omitempty"`
@@ -517,10 +528,15 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 			m.Facts[byte(i+1)] = facts
 		}
 	}
+	m.FireV1 = effectCenters(r, "molotov")
 	m.SmokeV1 = smokeCenters(r)
 	m.StepsV2 = localSteps(r, ids)
 	m.Sources = comparisonSources(r, ids, m.Weapons)
 	meta, err := json.Marshal(m)
+	if len(meta) > 128<<10 && m.FireV1 != nil {
+		m.FireV1 = nil
+		meta, err = json.Marshal(m)
+	}
 	if len(meta) > 128<<10 && m.Weapons != nil && len(m.Weapons.AwpTimes) > 0 {
 		m.Weapons.AwpTimes = nil
 		meta, err = json.Marshal(m)

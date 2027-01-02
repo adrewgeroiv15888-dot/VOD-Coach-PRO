@@ -2,10 +2,11 @@ import {smokeActive} from '../src/lib/replay/smoke.ts';
 import {smokeSurface} from '../src/lib/renderer/smoke-surface.ts';
 import {playbackStart} from './timeline.mjs';
 
-// Only the direct Go projection retains the SmokeExpired provenance.
+// Only the direct Go projection retains confirmed smoke and fire endpoints.
 // The public copy, a throw, or a fade time alone cannot provide it.
 export const maxActive=16;
-export function smokeIndex(rounds,rows){
+export {effectIndex as smokeIndex};
+export function effectIndex(rounds,rows){
   const index=new Map();
   if(!Array.isArray(rows)||rows.length>256)return index;
   const unique=new Map();
