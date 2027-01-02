@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 NAME = "Replay-Local.html"
-SHA256 = "c96b3711287cd5ead5060bed1ced883b23878e654b95ff52393938e6ab049a1c"
-SIZE = 8326303
+SHA256 = "6325a7c0bf8e51de6ad0f49280d393de67c11fc4d6284c37388c15fb43752d89"
+SIZE = 8327601
 
 
 def checked_page(path: Path) -> bytes:

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canPersist,change,historyDifference,orderedHistory,retainSelection,summary,validEntry} from '../local-import/history.mjs';
+import {replayLabel,canPersist,change,historyDifference,orderedHistory,retainSelection,summary,validEntry} from '../local-import/history.mjs';
 
 const player={id:1,name:'private',played:1,stats:[1,0,0,'80.0','100.0%']};
 const data={map:'de_mirage',score:'1 : 0',players:[player,{...player,id:2}]};
@@ -100,4 +100,17 @@ test('a refreshed history keeps manual order and drops deleted or replaced picks
   assert.deepEqual(retainSelection(pair,removed),[b]);
   assert.deepEqual(retainSelection(pair,change(removed,next)),[b]);
   assert.deepEqual(retainSelection([],rows),[]);
+});
+
+test('portable names use only known maps and the selected moment, side and copy type',()=>{
+  const r={Start:1,Live:65,End:5000};
+  const mark={number:8,slot:3,side:3,tick:65+18*64+8};
+  const label=(map,round=r,current=mark)=>replayLabel(map,round,64,current);
+  assert.equal(label('de_mirage').name,'Aqviro-mirage-R8-P3-CT-00m18.125s-bookmark.aqreplay');
+  assert.equal(label('de_ancient',r,{...mark,stats:[1]}).name,'Aqviro-ancient-R8-P3-CT-00m18.125s-snapshot.aqreplay');
+  for(const map of ['de_mirage/../../private','C:\\private','de_mirage\nprivate','—',null]){
+    const copy=label(map,{...r,Live:0},{...mark,side:2});
+    assert.equal(copy.name,'Aqviro-unknown-R8-P3-T-record-00m19.125s-bookmark.aqreplay');
+    assert.match(copy.title,/Неизвестная карта .* от начала записи 0:19,125/);
+  }
 });

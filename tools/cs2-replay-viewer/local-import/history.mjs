@@ -1,7 +1,23 @@
+import {fragmentTime,playbackStart} from './timeline.mjs';
+
 // The storage boundary is a closed schema. No report, filenames, names,
 // timestamps from the filesystem, or references to a replay survive here.
 const maps=new Set(['de_mirage','de_nuke','de_dust2','de_inferno','de_ancient','de_anubis',
   'de_train','de_overpass','de_vertigo','de_cache','—']);
+// Only known map slugs may leave the page in a suggested download name.
+export function replayLabel(map,round,rate,{number,slot,side,tick,stats}){
+  const known=maps.has(map)&&map!=='—';
+  const start=playbackStart(round),live=start>round.Start;
+  const time=fragmentTime(tick-start,rate);
+  const clock=time.padStart(9,'0').replace(':','m').replace(',','.')+'s';
+  const team=side===3?'CT':'T';
+  const title=(known?map:'Неизвестная карта')+' · R'+number+' · №'+slot+' · '+team+
+    (live?' · после закупки ':' · от начала записи ')+time;
+  const name=['Aqviro',known?map.slice(3):'unknown','R'+number,'P'+slot,team,
+    (live?'':'record-')+clock,stats?'snapshot':'bookmark'].join('-')+'.aqreplay';
+  return {title,name};
+}
+
 const limit=100;
 const count=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
 const fields=['id','token','map','score','slot','played','rounds','stats'];

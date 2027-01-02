@@ -9,11 +9,11 @@ import {mountScheme} from './scheme.mjs';
 import {roundRoster,mountRoster,indexDeaths} from './roster.mjs';
 import {mountTraining} from './training.mjs';
 import {selection,saveReplay,verifySelection} from './resume.mjs';
-import {mountHistory} from './history.mjs';
+import {mountHistory,replayLabel} from './history.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountEpisodes} from './episodes.mjs';
 import {mountTactics} from './tactics.mjs';
-import {indexTimeline,mountTimeline,playbackStart,fragmentTime} from './timeline.mjs';
+import {indexTimeline,mountTimeline,playbackStart} from './timeline.mjs';
 import {mountUtility,utilityView} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
@@ -107,10 +107,8 @@ retry.onclick=()=>{
   if(!isBookmark(chosen)){resumeStatus.textContent=errors.bookmark;return}
   begin(chosen);
 };
-function momentLabel({number,slot,side,tick}){
-  return model.map+' · R'+number+' · №'+slot+' · '+(side===3?'CT':'T')+
-    (playbackStart(current)>current.Start?' · после закупки ':' · от начала записи ')+
-    fragmentTime(tick-playbackStart(current),rate);
+function momentLabel(mark){
+  return replayLabel(model.map,current,rate,mark).title;
 }
 saveMark.onclick=async()=>{
   if(job||!source||saveMark.disabled)return;
@@ -122,12 +120,14 @@ saveMark.onclick=async()=>{
   const moment=momentLabel(mark);
   const stats=model.snapshot(mark.slot);
   if(stats&&confirm(moment+'\nДобавить к повтору снимок прошлого разбора со счётом, раундами, K/D/A и доступными ADR и KAST? Отмена — оставить только закладку.'))mark.stats=stats;
-  if(!confirm(moment+'\nСохранить на этом устройстве обезличенный повтор, номер игрока, сторону и момент'+(mark.stats?' со снимком':'')+'? По движениям и событиям можно узнать участников. Не передавайте файл другим людям.'))return;
+  const warning=active.hasSnapshot?'Будет создана только закладка без статистики. Сохраните исходный файл со снимком прошлого разбора.\n':'';
+  const {name}=replayLabel(model.map,current,rate,mark);
+  if(!confirm(warning+moment+'\n'+name+'\nСохранить на этом устройстве обезличенный повтор, номер игрока, сторону и момент'+(mark.stats?' со снимком':'')+'? По движениям и событиям можно узнать участников. Не передавайте файл другим людям.'))return;
   saveMark.disabled=true;
   try{
     const blob=await saveReplay(active,mark);
     if(active!==source||job)return;
-    download(blob,'Aqviro-R'+mark.number+'-P'+mark.slot+'.aqreplay');
+    download(blob,name);
     resumeStatus.textContent=moment+' · Файл передан браузеру. Сохраните его, чтобы вернуться к этому моменту.';
   }catch{resumeStatus.textContent='Не удалось сохранить повтор. Откройте исходную запись снова.'}
   finally{saveMark.disabled=!!job||!source}
@@ -194,7 +194,7 @@ function begin(chosen){
     try{
       if(bookmark&&(!data.reopened||!data.mark))throw Error();
       render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened,data.mark);
-      source=data.archive??(data.reopened&&data.copy?{blob:data.copy,root:data.reopened}:null);
+      source=data.archive??(data.reopened&&data.copy?{blob:data.copy,root:data.reopened,hasSnapshot:!!data.mark?.stats}:null);
       archive=data.archive;
       el('save').hidden=!archive;
       el('definitions').hidden=!!data.reopened;

@@ -85,6 +85,21 @@ def verify(url, folder=None, *, restore=False):
                 page.click("#backToEvent")
                 page.select_option("#analysisPlayer", "2")
                 assert page.is_hidden("#snapshot") and "ADR 50.0" not in page.inner_text("#focusStats")
+                page.click("#toHistory")
+                messages, downloads = [], []
+                page.on("download", lambda item: downloads.append(item.suggested_filename))
+                page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.dismiss()))
+                page.click("#historySave")
+                assert not downloads and "только закладка" in messages[0] and "исходный файл" in messages[0]
+                page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.accept()))
+                with page.expect_download() as copy:
+                    page.click("#historySave")
+                name = "Aqviro-unknown-R2-P2-T-00m00.547s-bookmark.aqreplay"
+                assert copy.value.suggested_filename == name and downloads == [name]
+                assert name in messages[1] and "только закладка" in messages[1]
+                saved = folder / name
+                copy.value.save_as(saved)
+                assert saved.read_bytes().startswith(b'["AQR1",') and saved.read_bytes()[224:] == fixture
                 page.select_option("#analysisPlayer", "3")
                 assert page.is_visible("#snapshot")
                 print(width, "AQR2 selected snapshot and event restored after restart")
@@ -125,6 +140,7 @@ def verify(url, folder=None, *, restore=False):
                 with page.expect_download() as download:
                     page.click("#historySave")
                 path = folder / f"saved-{width}.aqreplay"
+                assert download.value.suggested_filename == "Aqviro-unknown-R2-P3-T-00m00.281s-bookmark.aqreplay"
                 download.value.save_as(path)
                 assert path.read_bytes()[224:] == fixture
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
