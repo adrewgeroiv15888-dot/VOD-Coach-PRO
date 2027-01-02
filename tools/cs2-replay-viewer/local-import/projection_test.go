@@ -365,3 +365,51 @@ func TestComparisonRequiresFinalBoardAndReconciledDamage(t *testing.T) {
 		t.Fatal("duplicate participant")
 	}
 }
+
+func TestRoundFactsIndependentAndOptional(t *testing.T) {
+	var p parser.PlayerInfo
+	if err := json.Unmarshal([]byte(`{"SteamID":1,"RoundsPlayed":2,"StatsAvailable":true,"KASTRounds":1,"ADR":10,"TotalDamage":20,"DamageAudit":{"Live":20,"Post":5},"Board":{"Tick":57,"Damage":25}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	hp := 100
+	r := &parser.ReplayData{Header: parser.DemoHeader{TickRate: 64}, DamageMeasured: true,
+		Players: []parser.PlayerInfo{p, {SteamID: 2}},
+		Rounds: []parser.RoundData{
+			{RoundNumber: 1, StartTick: 10, FreezetimeEndTick: 12, EndTick: 30, WinnerTeam: 3, Credits: map[uint64]parser.RoundCredit{1: {Side: 3, Contributed: true}, 2: {Side: 2}}},
+			{RoundNumber: 2, StartTick: 31, FreezetimeEndTick: 35, EndTick: 60, WinnerTeam: 2, Credits: map[uint64]parser.RoundCredit{1: {Side: 2}, 2: {Side: 3}}}},
+		PlayerFrames: []parser.PlayerFrame{{Tick: 15, SteamID: 1, Team: 3}, {Tick: 40, SteamID: 1, Team: 2}},
+		DamageEvents: []parser.DamageEvent{{Tick: 15, AttackerSteamID: 1, VictimSteamID: 2, AttackerTeam: 3, VictimTeam: 2, Weapon: "AK", HealthBefore: &hp, HealthAfter: 80, DamageHealthTaken: 20}}}
+	read := func() roundFacts {
+		b, _, err := project(r)
+		var got report
+		if err != nil || len(b) > 128<<10 || json.Unmarshal(b, &got) != nil {
+			t.Fatal("projection")
+		}
+		return got.Facts[1]
+	}
+	if a := read(); a.HP == nil || *a.HP != [2]int{0, 20} || len(a.KAST) != 2 || !a.KAST[0] || a.KAST[1] {
+		t.Fatal(a)
+	}
+	// Make only the new evidence exceed the limit. All prior fields survive.
+	raw, _, _ := project(r)
+	r.Players[0].Name = string(bytes.Repeat([]byte("x"), (128<<10)-len(raw)+1))
+	packed, _, err := project(r)
+	var prior report
+	if err != nil || len(packed) > 128<<10 || json.Unmarshal(packed, &prior) != nil || prior.Facts != nil || prior.Sources == nil || prior.Players[0].Sides == nil || prior.Weapons == nil {
+		t.Fatal("optional rounds displaced existing fields")
+	}
+	r.Players[0].Name = ""
+	p.Board.Damage++
+	if a := read(); a.HP != nil || len(a.KAST) != 2 {
+		t.Fatal(a)
+	}
+	p.Board.Damage--
+	r.Players[0].KASTRounds = 0
+	if a := read(); a.HP == nil || a.KAST != nil {
+		t.Fatal(a)
+	}
+	delete(r.Rounds[1].Credits, 1)
+	if read().Side != nil {
+		t.Fatal("partial credit accepted")
+	}
+}

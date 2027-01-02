@@ -1,3 +1,4 @@
+import {roundEvidence} from './player-stats.mjs';
 import {checkedLedger,sourceLines,ratio} from './sources.mjs';
 // Go projection only. A reopened ZQ2 has no per-player statistical evidence.
 const count=n=>Number.isSafeInteger(n)&&n>=0;
@@ -46,7 +47,7 @@ export function overview(meta,model,kills){
     stats.push(available&&count(p.Contributed)&&p.Contributed<=p.Played?
       ratio(100*p.Contributed,p.Played)+'%':'—');
     return {id,name:p.Name?.trim()||'№'+id,side:model.teams.get(id),stats,
-      played:available?p.Played:null,contributed:p.Contributed,sideMetrics:available?sideMetrics(p,id,model.rounds):null};
+      evidence:roundEvidence(meta,model,id),played:available?p.Played:null,contributed:p.Contributed,sideMetrics:available?sideMetrics(p,id,model.rounds):null};
   });
   const ledger=checkedLedger(meta,model,players,kills);
   for(const p of players)p.sources=sourceLines(p,meta,model,ledger);

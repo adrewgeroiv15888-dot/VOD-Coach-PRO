@@ -236,12 +236,20 @@ func comparisonSources(r *parser.ReplayData, ids map[uint64]byte, w *weaponRepor
 	return src
 }
 
+// Optional direct-import evidence, indexed by roster slot and round order.
+type roundFacts struct {
+	Side []int
+	KAST []bool  `json:",omitempty"`
+	HP   *[2]int `json:",omitempty"` // audited totals by side, independent of KAST
+}
+
 type report struct {
-	Sources *sources       `json:",omitempty"`
-	StepsV2 []byte         `json:",omitempty"`
-	SmokeV1 [][5]float64   `json:",omitempty"`
-	Utility *utilityReport `json:",omitempty"`
-	Weapons *weaponReport  `json:",omitempty"`
+	Facts   map[byte]roundFacts `json:",omitempty"`
+	Sources *sources            `json:",omitempty"`
+	StepsV2 []byte              `json:",omitempty"`
+	SmokeV1 [][5]float64        `json:",omitempty"`
+	Utility *utilityReport      `json:",omitempty"`
+	Weapons *weaponReport       `json:",omitempty"`
 	Map     string
 	Rate    int
 	Players []row
@@ -376,9 +384,6 @@ func sideTotals(r *parser.ReplayData, p parser.PlayerInfo, h *hurtReport) *[2]si
 			t.Contributed++
 		}
 	}
-	if totals[0].Contributed+totals[1].Contributed != p.KASTRounds {
-		return nil
-	}
 	// Require the scoring board and known post-score HP as an independent
 	// cross-check. Neither post-score damage nor the board supplies live HP.
 	a, b := p.DamageAudit, p.Board
@@ -448,13 +453,43 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 			if m.Weapons != nil {
 				h = m.Weapons.Damage[byte(i+1)]
 			}
-			m.Players[i].Sides = sideTotals(r, p, h)
+			totals := sideTotals(r, p, h)
+			if totals == nil {
+				continue
+			}
+			validKAST := totals[0].Contributed+totals[1].Contributed == p.KASTRounds
+			if validKAST {
+				m.Players[i].Sides = totals
+			}
+			facts := roundFacts{}
+			last := r.Rounds[len(r.Rounds)-1]
+			if totals[0].HP != nil && p.Board.Tick >= last.FreezetimeEndTick && p.DamageAudit.Post >= 0 && p.ADR == float64(p.TotalDamage)/float64(p.RoundsPlayed) {
+				facts.HP = &h.sideHP
+			}
+			if !validKAST && facts.HP == nil {
+				continue
+			}
+			for _, rd := range r.Rounds {
+				c := rd.Credits[p.SteamID]
+				facts.Side = append(facts.Side, c.Side)
+				if validKAST {
+					facts.KAST = append(facts.KAST, c.Contributed)
+				}
+			}
+			if m.Facts == nil {
+				m.Facts = map[byte]roundFacts{}
+			}
+			m.Facts[byte(i+1)] = facts
 		}
 	}
 	m.SmokeV1 = smokeCenters(r)
 	m.StepsV2 = localSteps(r, ids)
 	m.Sources = comparisonSources(r, ids, m.Weapons)
 	meta, err := json.Marshal(m)
+	if len(meta) > 128<<10 && m.Facts != nil {
+		m.Facts = nil
+		meta, err = json.Marshal(m)
+	}
 	if len(meta) > 128<<10 && m.Sources != nil {
 		m.Sources = nil
 		meta, err = json.Marshal(m)

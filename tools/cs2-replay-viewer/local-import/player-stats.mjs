@@ -81,17 +81,55 @@ export function mountPlayerStats(data,model,events,who,round){
         return node;
       };
       el('bySide').replaceChildren(...(split?split.sides.map(s=>card(s,doc.createElement('div'))):[]));
-      buttons=split?split.rows.map((r,i)=>{
+      const facts=player.evidence;
+      const cards=split?.rows??(facts?model.rounds.map(r=>({number:r.Number,side:r.roster.get(player.id),kills:'—',deaths:'—',assists:'—'})):[]);
+      buttons=cards.map((r,i)=>{
         const button=card(r,doc.createElement('button'));
+        const detail=doc.createElement('small'),flag=facts?.kast?.[i];
+        detail.textContent='Урон '+(facts?.hp?.[i]??'—')+' · KAST '+(flag==null?'—':flag?'да':'нет');
+        button.append(detail);
         button.onclick=()=>{round.value=String(i);round.onchange()};
         return button;
-      }):[];
+      });
       el('roundStats').replaceChildren(...buttons);
       el('splitNote').textContent=!model.direct?'В ZQ2 статистика игрока недоступна. Откройте исходную DEM.':
-        split?'K / D / A по сторонам и раундам. Выберите раунд для повтора.'+
+        cards.length?'Выберите раунд для повтора. K / D / A · Урон по соперникам до исхода · KAST — фраг, помощь, выживание или размен. Прочерк — нет подтверждения.'+
           sideLimits(!player.sideMetrics||player.sideMetrics.some(m=>m?.[0]==='—'),!player.sideMetrics):
         'Разбивка недоступна. Не хватает подтверждённых раундов, сторон или событий.';
     }
     buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===+round.value)));
   };
+}
+
+// Only the parser can grant a contribution. The event list is used for HP
+// alone, with the scoring board already reconciled by Go for both sides.
+export function roundEvidence(meta,model,id){
+  const p=meta.Players[id-1],facts=meta.Facts?.[id],rs=model.rounds,n=rs.length;
+  const pair=a=>Array.isArray(a)&&a.length===2;
+  const count=x=>Number.isSafeInteger(x)&&x>=0;
+  if(!model.direct||!facts||!n||p?.Available!==true||p.Played!==n||
+     !Array.isArray(facts.Side)||facts.Side.length!==n||!rs.every((r,i)=>
+       r.Number===i+1&&count(r.Start)&&count(r.End)&&count(r.Live)&&r.Start<r.Live&&r.Live<r.End&&(!i||r.Start>=rs[i-1].End)&&
+       [2,3].includes(r.Winner)&&!r.outcomeConflict&&[2,3].includes(facts.Side[i])&&
+       r.roster.get(id)===facts.Side[i]&&!r.conflicts.has(id)))return;
+  const result={},flags=facts.KAST;
+  if(Array.isArray(flags)&&flags.length===n&&flags.every(x=>typeof x==='boolean')&&
+     flags.filter(Boolean).length===p.Contributed&&pair(p.Sides)&&p.Sides.every((s,j)=>
+       s?.Played===facts.Side.filter(x=>x===j+2).length&&
+       s.Contributed===flags.filter((x,i)=>x&&facts.Side[i]===j+2).length))result.kast=flags;
+
+  const h=meta.Weapons?.Damage?.[id],hp=facts.HP;
+  if(pair(hp)&&hp.every(count)&&hp[0]+hp[1]===h?.Total&&h.Total/n===p.ADR&&
+     (!p.Sides||pair(p.Sides)&&p.Sides.every((s,i)=>s?.HP===hp[i]))&&
+     Array.isArray(h.Events)&&h.Events.length<=8192){
+    const values=Array(n).fill(0),sums=[0,0];
+    for(const e of h.Events){
+      if(!count(e?.Tick)||!count(e.HP)||!e.HP||e.HP>100||!count(e.Target)||!meta.Players[e.Target-1])return result.kast?result:undefined;
+      const i=rs.findIndex(r=>e.Tick>=r.Live&&e.Tick<=r.End),r=rs[i];
+      if(!r||e.Tick===rs[i+1]?.Start||r.conflicts.has(e.Target)||r.roster.get(e.Target)!==5-facts.Side[i])return result.kast?result:undefined;
+      values[i]+=e.HP;sums[facts.Side[i]-2]+=e.HP;
+    }
+    if(sums.every((x,j)=>x===hp[j]))result.hp=values;
+  }
+  return result.kast||result.hp?result:undefined;
 }
