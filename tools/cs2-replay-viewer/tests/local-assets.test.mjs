@@ -131,3 +131,35 @@ test('StepsV3 is lossless, bounded and rejects incomplete or ambiguous streams',
   v3[21]^=1;
   assert.deepEqual(decode(v3.toString('base64')),[]);
 });
+
+import {glockAge} from '../local-import/local-gear.mjs';
+test('Glock pose samples only the exact shooter and an uninterrupted live gear sequence',()=>{
+  const list=[8,12,16,20].map(tick=>({tick,eye:[0,0,64],gear:3,isAlive:true,team:2,x:0,y:1,z:2}));
+  const shot={player:1,tick:8,glock:true};
+  const age=(tick,rows=list,shots=[shot])=>glockAge({shots,samples:new Map([[1,rows]]),
+    tick,startTick:4,endTick:30,rate:64},1,.25);
+  assert.deepEqual([7,8,14,20,24,8].map(t=>age(t)),[undefined,0,6/64,12/64,undefined,0]);
+  assert.equal(age(16,list,[shot,{...shot,tick:16}]),0);
+  for(const shots of [[],[{...shot,player:2}],[{...shot,tick:9}],[{...shot,tick:4}], [{...shot,glock:false}]])
+    assert.equal(age(16,list,shots),undefined);
+  for(const patch of [{isAlive:false},{team:3},{eye:null},{gear:4},{gear:0},{x:2000},{tick:8}])
+    assert.equal(age(16,[list[0],{...list[1],...patch},list[2]]),undefined);
+  assert.equal(age(16,[list[0],list[2]]),undefined);
+  assert.equal(age(16,list.slice(1)),undefined);
+});
+
+test('optional single clip requires exact source and all three bound sections',async()=>{
+  const role='glock_shoot1_v1',row=k=>[k,48,'0'.repeat(64)];
+  await assert.rejects(plan(pack([row('map'),row(role)]),map));
+  const source='animation/anims/viewmodel/pistol/pistol_glock18/shoot1_glock.vnmclip_c';
+  const binding=['a','b','c'].map(s=>s.repeat(64)),frame=[0,0,0,0,0,0,1];
+  const check=async(data)=>{
+    const blob=new Blob([JSON.stringify(data)]);
+    return validated({role,blob,binding,sha:await digest(new Uint8Array(await blob.arrayBuffer()))});
+  };
+  const valid=[source,binding,.2,[frame,frame]];
+  assert.equal((await check(valid)).duration,.2);
+  for(const bad of [[source+'x',...valid.slice(1)],[source,binding.slice().reverse(),...valid.slice(2)],
+    [source,binding,3,valid[3]],[source,binding,0,valid[3]],[source,binding,.2,[frame,Array(7).fill(0)]],
+    [source,binding,.2,Array(65).fill(frame)]])await assert.rejects(check(bad));
+});

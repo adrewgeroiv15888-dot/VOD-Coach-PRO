@@ -92,7 +92,7 @@ el('save').onclick=()=>{
 };
 const originLabel=el('origin').textContent;
 const isCopy=()=>/\.zq2$/i.test(file.files[0]?.name);
-let job,model,rate,current,samples;
+let job,model,rate,current,samples,shots;
 const steps=mountSteps(el);
 const pause=mountPlayback({steps,play,seek,speed,draw,round:()=>current,rate:()=>rate});
 const radar=mountRadar(el,pause,draw);
@@ -241,8 +241,10 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.hud=roundHud(next.rounds,meta.Players,{...hud,kills:deaths},meta.Rate);
   prepareRoster=()=>{
     const rows=roundRoster(current,samples,meta.Players,deaths,rate,model.direct,deathIndex);
-    selectSteps=()=>steps.select(listenerSteps(model.steps,current,samples,rows,deaths,+who.value,rate),
-      ownShots(model.glock,current,rows,deaths,+who.value));
+    selectSteps=()=>{
+      shots=ownShots(model.glock,current,rows,deaths,+who.value);
+      steps.select(listenerSteps(model.steps,current,samples,rows,deaths,+who.value,rate),shots);
+    };
     selectSteps();
     return mountRoster(el,who,rows);
   };
@@ -344,7 +346,7 @@ function draw(){
   if(!space.hidden){
     try{
       const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate,smokes,fires,
-        {tick,rate,samples,startTick:playbackStart(current),endTick:current.End});
+        {tick,rate,samples,shots,startTick:playbackStart(current),endTick:current.End});
       if(pack)el('notice').textContent=label;
     }
     catch{unavailable();return draw()}

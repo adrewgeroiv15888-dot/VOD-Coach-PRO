@@ -1,13 +1,13 @@
-import {weapons,labels} from './local-gear.mjs';
+import {weapons,labels,glockAge} from './local-gear.mjs';
 import {bakeMap} from './frame-work.mjs';
-import {AnimationMixer,Box3,DirectionalLight,Group,HemisphereLight,LoadingManager,PerspectiveCamera,Vector3} from 'three';
+import {AnimationMixer,Box3,DirectionalLight,Group,HemisphereLight,LoadingManager,PerspectiveCamera,Quaternion,Vector3} from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {sourceToThree,sourceViewDirection} from '../src/lib/renderer/coordinates.ts';
 import {agentStride,stridePeriods} from '../src/lib/renderer/agent-stride.ts';
 import {clipKey,movementClip,gaitFor} from '../src/lib/renderer/locomotion.ts';
 import {prepareMapDefaults} from '../src/lib/renderer/map-materials.ts';
-import {plan,validated} from './assets.mjs';
+import {plan,validated,shotRole} from './assets.mjs';
 
 function release(root){
   const textures=new Set();
@@ -41,6 +41,30 @@ function rig(items,name){
     o.layers.set(1);
     if(o.isMesh){o.frustumCulled=false;if(hd&&o.name.endsWith('body_legacy'))o.visible=false}
   });
+  const clip=name==='pist_glock18'&&items.get(shotRole);
+  // GLTFLoader may rename duplicate nodes. Require a unique raw mapping too.
+  const unique=(role,n)=>items.get(role).parser.json.nodes.filter(node=>node.name===n).length===1;
+  if(clip&&clip.frames[0].length===frame.length&&names.includes('wpn')&&
+      unique(name,'weapon')&&names.every(n=>unique(name+'_arms',n))){
+    const position=new Vector3(),rotation=new Quaternion();
+    root.sampleShot=(motion,id)=>{
+      const age=glockAge(motion,id,clip.duration);
+      const cursor=age===undefined?0:age*(clip.frames.length-1)/clip.duration;
+      const index=Math.floor(cursor),blend=cursor-index;
+      const a=age===undefined?frame:clip.frames[index],b=clip.frames[index+1];
+      bones.forEach((bone,i)=>{
+        const offset=i*7;
+        bone.position.fromArray(a,offset);
+        bone.quaternion.fromArray(a,offset+3).normalize();
+        if(blend&&b){
+          bone.position.lerp(position.fromArray(b,offset),blend);
+          bone.quaternion.slerp(rotation.fromArray(b,offset+3).normalize(),blend);
+        }
+        bone.position.multiplyScalar(.0254);
+      });
+      return age!==undefined;
+    };
+  }
   return root;
 }
 
@@ -62,7 +86,7 @@ export async function prepare(file,map,signal,progress,gear){
       const contents=await validated(part);
       const idx=weapons.findIndex(n=>n&&part.role.startsWith(n));
       if(idx>0&&!gear?.has(idx))continue;
-      if(part.role.endsWith('_pcm_v1')||part.role.endsWith('_idle')){items.set(part.role,contents);continue}
+      if(part.role===shotRole||part.role.endsWith('_pcm_v1')||part.role.endsWith('_idle')){items.set(part.role,contents);continue}
       const {buffer,draws,materials}=contents;
       // Preserve the previous aggregate ceiling of six non-map GLBs.
       if(part.role!=='map'){
@@ -108,7 +132,7 @@ export async function prepare(file,map,signal,progress,gear){
       if(!gear.has(i))continue;
       const name=weapons[i],root=items.has(name)&&rig(items,name);
       if(root)rigs.set(i,root);
-      status.push(labels[i]+(root?' · поза покоя':' · нет совместимых рук'));
+      status.push(labels[i]+(root?.sampleShot?' · поза покоя и выстрел':root?' · поза покоя':' · нет совместимых рук'));
     }
     return {map,items,rigs,status:status.join(' · '),dispose};
   }catch(e){dispose();throw e}
@@ -198,8 +222,9 @@ export function world(scene){
     lens.aspect=aspect;
     lens.fov=360/Math.PI*Math.atan(Math.tan(28*Math.PI/180)*Math.min(1,(16/9)/aspect));
     lens.updateProjectionMatrix();
+    const shooting=hands&&assets.rigs.get(focus.gear).sampleShot?.(motion,focus.id);
     const weapon=pov&&labels[focus.gear];
-    const detail=weapon?' · '+weapon+(hands?' · статичная поза':' · нет совместимых рук')+
+    const detail=weapon?' · '+weapon+(shooting?' · одиночный выстрел':hands?' · статичная поза':' · нет совместимых рук')+
       (focus.gear===4?' · состояние глушителя неизвестно':''):' · без рук';
     return {camera,overlay:hands?lens:null,label:[label+(pov?detail:''),...names,'движение оценено по DEM'].join(' · ')};
   }

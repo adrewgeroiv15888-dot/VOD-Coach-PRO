@@ -1,6 +1,7 @@
 import {weapons} from './local-gear.mjs';
 import {digest} from '../share/windows.mjs';
-const roles=new Set(['map','ct','t','step_pcm_v1','glock02_pcm_v1',...weapons.slice(1).flatMap(n=>[n,n+'_arms',n+'_idle'])]);
+export const shotRole='glock_shoot1_v1';
+const roles=new Set([shotRole,'map','ct','t','step_pcm_v1','glock02_pcm_v1',...weapons.slice(1).flatMap(n=>[n,n+'_arms',n+'_idle'])]);
 const MiB=1048576;
 const check=ok=>{if(!ok)throw Error('Проверьте карту, версию и целостность локального пакета.')};
 const uint=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
@@ -16,7 +17,7 @@ export async function plan(file,map){
   for(const tuple of parts){
     const [role,size,sha]=tuple;
     check(tuple.length===3&&roles.has(role)&&!seen.has(role)&&
-      uint(size,role.endsWith('_pcm_v1')?384044:role.endsWith('_idle')?131072:(role==='map'?256:64)*MiB)&&size>32&&typeof sha==='string'&&/^[a-f0-9]{64}$/.test(sha));
+      uint(size,role.endsWith('_pcm_v1')?384044:(role===shotRole||role.endsWith('_idle'))?131072:(role==='map'?256:64)*MiB)&&size>32&&typeof sha==='string'&&/^[a-f0-9]{64}$/.test(sha));
     seen.add(role);
     result.push({role,sha,blob:file.slice(offset,offset+size)});
     offset+=size;
@@ -24,14 +25,34 @@ export async function plan(file,map){
   for(const name of weapons.slice(1)){
     check(seen.has(name)===seen.has(name+'_idle')&&seen.has(name)===seen.has(name+'_arms'));
   }
+  if(seen.has(shotRole)){
+    const shot=result.find(p=>p.role===shotRole);
+    const parts=['pist_glock18','pist_glock18_arms','pist_glock18_idle'].map(r=>result.find(p=>p.role===r));
+    check(parts.every(Boolean)&&shot.blob.size+parts[2].blob.size<=131072);
+    shot.binding=parts.map(p=>p.sha);
+  }
   check(offset===file.size);
   return result;
 }
 
 // Only for trusted local desktop exports, not a sandbox for third-party glTF.
-export async function validated({role,sha,blob}){
+export async function validated({role,sha,blob,binding}){
   const bytes=new Uint8Array(await blob.arrayBuffer());
   check(await digest(bytes)===sha);
+  if(role===shotRole){
+    const data=JSON.parse(decoder.decode(bytes));
+    check(Array.isArray(data)&&data.length===4);
+    const [source,hashes,duration,frames]=data;
+    check(source==='animation/anims/viewmodel/pistol/pistol_glock18/shoot1_glock.vnmclip_c'&&
+      binding?.length===3&&Array.isArray(hashes)&&hashes.length===3&&hashes.every((v,i)=>v===binding[i])&&
+      Number.isFinite(duration)&&duration>0&&duration<=2&&Array.isArray(frames)&&frames.length>=2&&frames.length<=64);
+    for(const f of frames){
+      check(Array.isArray(f)&&f.length===frames[0].length&&f.length>=7&&f.length<=512*7&&f.length%7===0&&
+        f.every(v=>Number.isFinite(v)&&Math.abs(v)<10000));
+      for(let i=0;i<f.length;i+=7)check(Math.hypot(...f.slice(i+3,i+7))>1e-4);
+    }
+    return {duration,frames};
+  }
   if(role==='step_pcm_v1'||role==='glock02_pcm_v1'){
     const v=new DataView(bytes.buffer),u=i=>v.getUint32(i,true),h=i=>v.getUint16(i,true);
     const rate=u(24),channels=h(22),width=2*channels;

@@ -257,7 +257,7 @@ def prepare(weapon, pak: Path, cache: Path, cli: Path, run):
                     raise
                 warnings.append(action)
         payload = {"names": names, "clips": clips, "model": model, "missing": warnings}
-        if weapon in REQUIRE_CLIP_SOURCES:
+        if weapon in REQUIRE_CLIP_SOURCES or weapon == "glock-18":
             payload["clip_sources"] = {action: clip_path(weapon, action) for action in clips}
         content = json.dumps(payload, allow_nan=False)
         temp = manifest.with_suffix(".tmp")
@@ -330,6 +330,9 @@ def read_manifest(cache, weapon):
             raise LegacyClips(f"Обновите клипы {label} в полном плане")
         if data.pop("clip_sources") != {action: clip_path(weapon, action) for action in clips}:
             raise ValueError(f"Несовместимые клипы {label}")
+    if weapon == "glock-18":
+        # Keep the desktop response and legacy cache contract unchanged.
+        data.pop("clip_sources", None)
     return data
 
 
@@ -350,7 +353,7 @@ def revision(data, cache, tag):
     return cache
 
 
-def publish(cache, stage, tag):
+def publish(cache, stage, tag, *, budget=None):
     """Only expose completed files. Keep the previous URL usable by open replays."""
     total = 0
     for p in stage.rglob("*"):
@@ -361,6 +364,23 @@ def publish(cache, stage, tag):
     if total > 256 << 20:
         raise ValueError("Экспорт превышает 256 МиБ")
     key = "v4-" + uuid.uuid4().hex[:20]
+    if tag == "pist_glock18":
+        # Bind the three staged inputs before the atomic marker switch.
+        files = ("pist_glock18.glb", "arms.glb", "pist_glock18.v2.json")
+        if all((stage / name).is_file() for name in files):
+            hashes = []
+            for name in files:
+                with (stage / name).open("rb") as src:
+                    digest = hashlib.sha256()
+                    for chunk in iter(lambda: src.read(1 << 20), b""):
+                        digest.update(chunk)
+                    hashes.append(digest.hexdigest())
+            proof = json.dumps([key, *hashes]).encode()
+            if total + len(proof) <= 256 << 20:
+                with (stage / "pist_glock18.binding").open("xb") as binding:
+                    binding.write(proof)
+                if budget is not None:
+                    budget.finish()
     dest = cache.parent / key
     marker = cache / (tag + ".current")
     tmp = stage.parent / "revision.tmp"

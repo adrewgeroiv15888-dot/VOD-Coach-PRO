@@ -119,3 +119,72 @@ def test_only_single_glock_from_selected_cache(tmp_path):
     step_fixture(tmp_path, glock=True)
     wav.write_bytes(raw[:-1]+b"x")
     assert zqa.verified_pcm(folder, "glock") is None
+
+
+def test_shoot1_needs_bound_revision_and_exact_glock_source(tmp_path):
+    import json
+
+    from tools.check_zqa import pov_fixture
+    from vodcoach import viewmodel
+
+    data = tmp_path / "home" / "data"
+    fixture(data)
+    pov_fixture(data)
+    cache = data / "3d_agents" / KEY
+    model = "pist_glock18"
+    stage = cache.parent / (model + ".stage")
+    (cache.parent / (cache / (model + ".current")).read_text()).rename(stage)
+    path = stage / (model + ".v2.json")
+    motion = json.loads(path.read_text())
+    motion["clips"]["shoot1"] = {"duration": .25, "frames": [[i, 0, 0, 0, 0, 0, 1] for i in (1, 2)]}
+    motion["clip_sources"] = {a: viewmodel.clip_path("glock-18", a) for a in motion["clips"]}
+    path.write_text(json.dumps(motion))
+    leaf = viewmodel.publish(cache, stage, model)
+
+    def has_clip(name):
+        parts = zqa.save(data, MAP, KEY, KEY, tmp_path / (name + ".zqa"))
+        return any(k == "glock_shoot1_v1" for k, _, _ in parts)
+
+    assert has_clip("valid")
+    proof = leaf / "pist_glock18.binding"
+    saved = proof.read_bytes()
+    proof.write_bytes(saved.replace(leaf.name.encode(), b"other"))
+    assert not has_clip("other")
+    proof.write_bytes(saved)
+    manifest = leaf / path.name
+    manifest.write_text(json.dumps(motion) + " ")
+    assert not has_clip("changed")
+    del motion["clip_sources"]
+    manifest.write_text(json.dumps(motion))
+    assert not has_clip("legacy")
+    motion["clip_sources"] = {"shoot1": "other"}
+    manifest.write_text(json.dumps(motion))
+    with pytest.raises(ValueError):
+        has_clip("wrong")
+
+
+def test_glock_preparation_records_source_without_changing_response(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from tools.check_zqa import pov_fixture
+    from vodcoach import viewmodel as vm
+
+    data = tmp_path / "home" / "data"
+    pov_fixture(data)
+    stage = data / "3d_agents" / ("v4-" + "2"*20)
+    manifest = stage / "pist_glock18.v2.json"
+    manifest.unlink()
+    source = "animation/anims/viewmodel/pistol/pistol_glock18/shoot1_glock.vnmclip_c"
+    for name in ("animation/skeletons/characters/viewmodel.vnmskel_c", source, vm.clip_path("glock-18", "idle")):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"stub")
+
+    def run(cmd, **kwargs):
+        return SimpleNamespace(returncode=0, stdout='m_boneIDs = ["wpn"]')
+
+    monkeypatch.setattr(vm, "decode", lambda text, bones: dict(duration=.25, frames=[[i, 0, 0, 0, 0, 0, 1] for i in (1, 2)]))
+    result = vm.prepare("glock-18", tmp_path / "test.vpk", stage, tmp_path / "cli", run)
+    assert "clip_sources" not in result
+    assert json.loads(manifest.read_bytes())["clip_sources"]["shoot1"] == source

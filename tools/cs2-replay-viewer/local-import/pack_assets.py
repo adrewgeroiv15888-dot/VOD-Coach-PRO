@@ -412,9 +412,40 @@ def compact_images(path, doc, role, budget):
         yield shrink_png(png, sizes[png], png in colors) if png in changed else png
 
 
-def build(path, limit, role, compact_budget=None):
+GLOCK = "pist_glock18"
+SHOT_SOURCE = "animation/anims/viewmodel/pistol/pistol_glock18/shoot1_glock.vnmclip_c"
+
+
+def shot_payload(path, evidence, parts):
+    if not path or not re.fullmatch("v4-[0-9a-f]{20}", path.parent.name):
+        return
+    try:
+        roles = (GLOCK, GLOCK+"_arms", GLOCK+"_idle")
+        proof = json.loads(read(path.parent / "pist_glock18.binding", 512))
+        if proof != [path.parent.name, *(evidence[k] for k in roles)]:
+            return
+        clip = evidence["shoot1"]
+        duration, frames = clip["duration"], clip["frames"]
+        require(type(duration) in (int, float) and 0 < duration <= 2)
+        require(isinstance(frames, list) and 2 <= len(frames) <= 64)
+        for f in frames:
+            require(isinstance(f, list) and len(f) == evidence["width"])
+            require(all(type(v) in (int, float) and abs(v) < 10000 for v in f))
+            require(all(sum(v*v for v in f[i+3:i+7]) > 1e-8 for i in range(0, len(f), 7)))
+        sizes = {k: n for k, n, _ in parts}
+        hashes = {k: h for k, _, h in parts}
+        payload = json.dumps([SHOT_SOURCE, [hashes[k] for k in roles], duration, frames],
+                             allow_nan=False, separators=(",", ":")).encode()
+        if len(payload) + sizes[GLOCK+"_idle"] <= 128*1024:
+            return payload
+    except (ValueError, KeyError, TypeError, OSError, OverflowError):
+        return
+
+
+def build(path, limit, role, compact_budget=None, *, evidence=None):
     if path.suffix == ".json":
-        motion = json.loads(read(path, 24*MIB))
+        raw = read(path, 24*MIB)
+        motion = json.loads(raw)
         require(path.name == motion["model"] + ".v2.json")
         names = motion["names"]
         frame = motion["clips"]["idle"]["frames"][0]
@@ -437,6 +468,11 @@ def build(path, limit, role, compact_budget=None):
             require(all(type(x) in (int, float) and abs(x) < 10000 for x in frame))
             require(all(sum(x*x for x in frame[i+3:i+7]) > 1e-8 for i in range(0, len(frame), 7)))
             payload.append(model)
+            if (model == GLOCK and evidence is not None and
+                    motion.get("clip_sources", {}).get("shoot1") == SHOT_SOURCE):
+                evidence[role] = hashlib.sha256(raw).hexdigest()
+                evidence["width"] = len(frame)
+                evidence["shoot1"] = motion["clips"]["shoot1"]
         data = json.dumps(payload, allow_nan=False).encode()
         require(len(data) <= min(limit, 128*1024))
         yield data
@@ -452,6 +488,8 @@ def build(path, limit, role, compact_budget=None):
         require(len(binary) == doc["buffers"][0]["byteLength"])
     else:
         raw = read(path, limit)
+        if evidence is not None and role in (GLOCK, GLOCK+"_arms"):
+            evidence[role] = hashlib.sha256(raw).hexdigest()
         magic, version, size, n, kind = struct.unpack_from("<4sIII4s", raw)
         require((magic, version, size, kind) == (b"glTF", 2, len(raw), b"JSON") and n <= 8*MIB)
         doc = json.loads(raw[20:20+n], object_hook=strip_extras)
@@ -501,6 +539,7 @@ def build(path, limit, role, compact_budget=None):
 
 
 def export(data, name, output, map_key=None, agent_key=None, compact=False, *, strict_markers=False, step=None, glock=None):
+    evidence = {}
     files = resolve(data, name, map_key, agent_key, strict_markers=strict_markers)
     plain(output.parent, True)
     require(output.suffix == ".zqa" and not output.exists() and not output.is_relative_to(data))
@@ -517,7 +556,7 @@ def export(data, name, output, map_key=None, agent_key=None, compact=False, *, s
                 budget = None
                 if compact and not role.endswith("_idle"):
                     budget = 96*MIB if role == "map" else min(96*MIB // models, (56 if role == "pist_deagle" else 48)*MIB)
-                for b in build(src, min((256 if role=="map" else 64)*MIB, CAP-start), role, budget):
+                for b in build(src, min((256 if role=="map" else 64)*MIB, CAP-start), role, budget, evidence=evidence):
                     require(shutil.disk_usage(output.parent).free >= len(b)+128*MIB)
                     f.write(b)
                     sha.update(b)
@@ -528,6 +567,10 @@ def export(data, name, output, map_key=None, agent_key=None, compact=False, *, s
                     require(len(pcm) <= 384044 and shutil.disk_usage(output.parent).free >= len(pcm)+128*MIB)
                     f.write(pcm)
                     parts.append([role, len(pcm), hashlib.sha256(pcm).hexdigest()])
+            shot = shot_payload(files.get(GLOCK+"_idle"), evidence, parts)
+            if shot and f.tell()+len(shot) <= CAP and shutil.disk_usage(output.parent).free >= len(shot)+128*MIB:
+                f.write(shot)
+                parts.append(["glock_shoot1_v1", len(shot), hashlib.sha256(shot).hexdigest()])
             header = json.dumps([1,name,parts],separators=(",",":")).encode()
             require(len(header)<4096)
             f.seek(0)

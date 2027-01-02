@@ -1,3 +1,4 @@
+import {latestFrameIndex,holdsPose} from '../src/lib/replay/index.ts';
 // Private localPoses tags. Index 0 deliberately has no compatible model.
 export const weapons=['','snip_awp','pist_deagle','pist_glock18','pist_usp_silencer'];
 export const labels=['','AWP','Desert Eagle','Glock-18','USP-S'];
@@ -23,4 +24,24 @@ export function localGear(raw,tags,clean){
     }
   }
   return out;
+}
+
+// Absolute replay time. A sampled pose cannot backdate a shot or bridge a
+// missing sample, weapon change, death, or new life.
+export function glockAge({shots,samples,rate,tick,startTick,endTick},id,duration){
+  if(!shots?.length||!(rate>0)||tick>endTick)return;
+  const shot=shots[latestFrameIndex(shots,tick)],list=samples.get(id);
+  if(!shot?.glock||shot.player!==id||shot.tick<=startTick||!list)return;
+  const age=(tick-shot.tick)/rate;
+  if(!(age>=0&&age<duration))return;
+  const i=latestFrameIndex(list,shot.tick),last=latestFrameIndex(list,tick);
+  if(i<0||list[i].tick!==shot.tick||list[i-1]?.tick===shot.tick)return;
+  const step=Math.max(1,Math.round(rate/16));
+  if(tick-list[last].tick>=step)return;
+  for(let j=i;j<=last;j++){
+    const f=list[j];
+    if(!f.isAlive||f.gear!==3||!f.eye)return;
+    if(j>i&&(f.tick-list[j-1].tick>step||holdsPose(list[j-1],f,rate)))return;
+  }
+  return age;
 }

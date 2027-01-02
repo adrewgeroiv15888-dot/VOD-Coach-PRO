@@ -1404,7 +1404,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
                         if result and not set(fresh["clips"]) > set(result["clips"]):
                             raise ValueError("Нет новых совместимых клипов. Прежняя модель сохранена")
                         _check_plan(req, pak, cache)
-                        current = vm.publish(cache, stage, tag)
+                        current = vm.publish(cache, stage, tag, budget=budget)
                         result = fresh
                 if not result:
                     raise HTTPException(404, "Нет проверенного кэша. Откройте настройки 3D → Ресурсы CS2")

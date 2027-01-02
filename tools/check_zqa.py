@@ -221,7 +221,7 @@ def browser(out, root):
               });
               const StepsV2=btoa(String.fromCharCode(...new Uint8Array(events.buffer)));
               this.onmessage({data:{meta:{Map:'de_demo',Rate:64,Players:[{Name:'A'},{Name:'B'}],Rounds:rounds,
-                StepsV2,GlockV1:btoa(String.fromCharCode(206,0,0,0,2)),SmokeV1:[[205,206,90,30,55]]},
+                StepsV2,GlockV1:btoa(String.fromCharCode(206,0,0,0,2,208,0,0,0,1)),SmokeV1:[[205,206,90,30,55]]},
                 frames,pose,gear}})
             }}""")
             page.goto(origin + "/")
@@ -367,6 +367,11 @@ def browser(out, root):
                 assert page.inner_text("#play") == "Пуск"
             page.select_option("#who", "1")
             assert "Glock-18" in page.inner_text("#notice")
+            assert "одиночный выстрел" in page.inner_text("#notice")
+            slider.evaluate("""s=>{s.value=216;s.dispatchEvent(new Event('input'))}""")
+            assert "статичная поза" in page.inner_text("#notice")
+            slider.evaluate("""s=>{s.value=208;s.dispatchEvent(new Event('input'))}""")
+            assert "одиночный выстрел" in page.inner_text("#notice")
             page.select_option("#who", "2")
             assert "USP-S" in page.inner_text("#notice")
             page.click("#mode")
@@ -474,6 +479,21 @@ def check(root, archive):
         assert hashlib.sha256(contents[offset:offset+size]).hexdigest() == sha
         offset += size
     assert offset == len(contents)
+    # Synthetic staged inputs. No real animation, VPK or player data.
+    leaf = data / "3d_agents" / ("v4-" + "2"*20)
+    names = ["pist_glock18.glb", "arms.glb", "pist_glock18.v2.json"]
+    manifest = leaf / names[-1]
+    motion = json.loads(manifest.read_bytes())
+    motion["clips"]["shoot1"] = dict(duration=.125, frames=[[i, 0, 0, 0, 0, 0, 1] for i in (42, 46, 40)])
+    motion["clip_sources"] = {
+        k: f"animation/anims/viewmodel/pistol/pistol_glock18/{k}_glock.vnmclip_c" for k in motion["clips"]
+    }
+    manifest.write_text(json.dumps(motion), encoding="ascii")
+    hashes = [hashlib.sha256((leaf / n).read_bytes()).hexdigest() for n in names]
+    (leaf / "pist_glock18.binding").write_text(json.dumps([leaf.name, *hashes]), encoding="ascii")
+    out = root / "Animation.zqa"
+    run(0)
+    assert json.loads(out.read_bytes()[:4096])[2][-1][0] == "glock_shoot1_v1"
     browser(out, root)
 
 
