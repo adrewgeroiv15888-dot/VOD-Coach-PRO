@@ -1,3 +1,4 @@
+import {slotText} from './session-names.mjs';
 import {anchorLabel} from './timeline.mjs';
 // Desktop uses the last survivor against at least one live opponent.
 // Require both the recorded deaths and complete frames either side of that tick.
@@ -47,7 +48,11 @@ export function episodeView(player,model,rate,tactics){
 export function mountEpisodes(data,model,rate,who,round,jump){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id),make=tag=>doc.createElement(tag);
   const list=el('episodeList'),filters=el('episodeFilters'),tab=el('showEpisodes'),show=tab.onclick;
-  const name=id=>data.players[id-1]?.name||'—';
+  const name=id=>{
+    const label=doc.createElement('bdi');
+    slotText(label,data.players[id-1]?.name||'—');
+    return label;
+  };
   const categories=[['Все',()=>true],['2K+',g=>g.multi.length],['Открытие',g=>g.opening.length],['1vX',g=>g.clutch]];
   let active=0,last,view,groups;
   function mark(){
@@ -86,7 +91,7 @@ export function mountEpisodes(data,model,rate,who,round,jump){
         button.dataset.victim=e.victim;
         const kind=g.clutch?.losses.includes(e)?'Потеря союзника':e.by===last.id?'Фраг':'Смерть';
         at.textContent=anchorLabel(button,model,g.index,e.tick,jump);
-        button.append(at,kind+(g.opening.includes(e)?' в открытии':'')+' · '+name(e.by)+' → '+name(e.victim)+' · '+e.weapon+(e.hs?' · HS':''));
+        button.append(at,kind+(g.opening.includes(e)?' в открытии':'')+' · ',name(e.by),' → ',name(e.victim),' · '+e.weapon+(e.hs?' · HS':''));
         card.append(button);
       }
       list.append(card);

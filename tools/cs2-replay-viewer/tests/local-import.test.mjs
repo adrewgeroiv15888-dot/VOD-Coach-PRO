@@ -61,7 +61,8 @@ test('local v2 validates every window, rejects private fields, count mismatch an
   const clean=sanitize(original);
   await assert.rejects(replay(original,5000));
   await assert.rejects(replay(clean,4999));
-  const {frames,archive:a}=await replay(clean,5000);
+  const {frames,archive:a,verifiedCount}=await replay(clean,5000);
+  assert.equal(verifiedCount,1);
   const bytes=new Uint8Array(await a.blob.arrayBuffer()),index=bytes.slice(0,a.index);
   assert.equal(await digest(index),a.root);
   assert.equal(await digest(bytes),a.sha);
@@ -81,6 +82,7 @@ test('local v2 validates every window, rejects private fields, count mismatch an
   assert.equal(offset,bytes.length);
   const reopened=await reopen(a.blob);
   assert.equal(reopened.reopened,a.root);
+  assert.equal(reopened.verifiedCount,undefined);
   assert.deepEqual(reopened.frames,frames);
   assert.deepEqual(reopened.meta.Players,[{Name:'Игрок 1'}]);
   assert.equal(reopened.meta.Rounds[0].Number,1);
@@ -252,4 +254,28 @@ test('AQR2 checks numeric snapshot against replay even with a fresh checksum and
       .map(([i,n])=>valid.with(i,n))])await assert.rejects(read(bad));
   const file=await make(valid);
   await assert.rejects(reopen(new Blob([file.slice(0,125),'!',file.slice(126)]),undefined,true));
+});
+
+import {takeNames,forgetNames,slotText,playerOption} from '../local-import/session-names.mjs';
+test('session labels require the verified roster, keep duplicate nicknames distinct and clear cloned options',()=>{
+  const players=['Мята','Мята','<svg>','example.com','a\u202eb','A'.repeat(33),'76561190000000000','',null,'a\u200db','http://x','a\nb','x\ufe0f'].map(Name=>({Name}));
+  const doc={defaultView:{Option:class{dataset={};constructor(_,value){this.value=value}}}};
+  takeNames(players,players.length);
+  const nodes=players.map((p,i)=>playerOption(doc,{id:i+1,name:'№'+(i+1)}));
+  assert.ok(players.every(p=>p.Name===''));
+  assert.deepEqual(nodes.slice(0,2).map(o=>[o.value,o.textContent]),[[1,'№1 · Мята'],[2,'№2 · Мята']]);
+  nodes.slice(2).forEach((o,i)=>assert.equal(o.textContent,'№'+(i+3)));
+  nodes.push(structuredClone(nodes[0]));
+  const event={dataset:{}};
+  slotText(event,'№2 погиб · Убил №1');
+  assert.equal(event.textContent,'№2 · Мята погиб · Убил №1 · Мята');
+  assert.ok([...nodes,event].every(n=>!JSON.stringify(n.dataset).includes('Мята')));
+  forgetNames({querySelectorAll:()=>[...nodes,event].filter(n=>n.dataset.anonymous)});
+  assert.ok(nodes.every(o=>o.textContent==='№'+o.value));
+  assert.equal(event.textContent,'№2 погиб · Убил №1');
+  for(const count of [undefined,0,2]){
+    takeNames([{Name:'Old'}],count);
+    slotText(event,'№1');
+    assert.equal(event.textContent,'№1');
+  }
 });

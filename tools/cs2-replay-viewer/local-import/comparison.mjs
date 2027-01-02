@@ -1,3 +1,4 @@
+import {playerOption} from './session-names.mjs';
 import {sideLimits} from './player-stats.mjs';
 import {tacticsView} from './tactics.mjs';
 
@@ -38,7 +39,7 @@ export function mountComparison(data,model,meta,who){
   const first=el('compareFirst'),second=el('compareSecond'),scope=el('compareScope');
   const body=el('compareRows'),note=el('compareNote');
   const players=model.direct?data.players:[];
-  const options=list=>list.map(p=>new doc.defaultView.Option(p.id+' · '+p.name,p.id));
+  const options=list=>list.map(p=>playerOption(doc,p));
   const compare=comparison(players,model,meta);
   body.replaceChildren();
   first.replaceChildren(...options(players));

@@ -12,9 +12,9 @@ export async function replay(clean,expected){
   const stats=inspect(manifest);
   const index=new TextEncoder().encode(JSON.stringify(manifest));
   if(index.length>98304||stats.frames!==expected)throw Error('index');
-  const {frames,events,hashes,pose,hud}=await decode(manifest,stats,i=>chunks[i],true);
+  const {frames,events,hashes,pose,hud,meta}=await decode(manifest,stats,i=>chunks[i],true);
   const blob=new Blob([index,...chunks],{type:'application/octet-stream'});
-  return {frames,pose,hud,archive:{blob,root:await digest(index),index:index.length,
+  return {frames,pose,hud,verifiedCount:meta.Players.length,archive:{blob,root:await digest(index),index:index.length,
     sha:await digest(new Uint8Array(await blob.arrayBuffer())),parts:chunks.length,
     rawRoot:await digest(new TextEncoder().encode(hashes.join(''))),...events,...stats}};
 }

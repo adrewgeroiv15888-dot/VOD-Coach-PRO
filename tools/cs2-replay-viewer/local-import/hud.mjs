@@ -1,3 +1,4 @@
+import {slotText} from './session-names.mjs';
 import {deathPoint} from '../frontend/src/death-timing.ts';
 import {anchorLabel,playbackStart} from './timeline.mjs';
 import {hudTimeline} from '../src/lib/replay/hud-clock.ts';
@@ -41,7 +42,7 @@ export function roundHud(rounds,players,events,rate){
 
 export function paintHud(time,player,list,state){
   if(time.textContent!==state.time)time.textContent=state.time;
-  if(player.textContent!==state.selected)player.textContent=state.selected;
+  slotText(player,state.selected);
   const key=JSON.stringify(state.feed);
   if(list.dataset.key===key)return;
   list.dataset.key=key;
@@ -49,7 +50,7 @@ export function paintHud(time,player,list,state){
     const row=document.createElement('div');
     for(const text of pair){
       const label=document.createElement('bdi');
-      label.textContent=label.title=text;
+      slotText(label,text);
       row.append(label);
     }
     return row;
@@ -80,8 +81,8 @@ export function mountDeath(button,model,players,jump){
     const actor=Number.isSafeInteger(by)&&by>0&&by<=players.length&&by!==victim?
       'Убил '+name(by):'Соперник не указан';
     const clock=anchorLabel(button,model,index,tick,(i,t)=>jump(i,t));
-    button.textContent='R'+model.rounds[index].Number+' · '+clock+' · '+name(victim)+' погиб · '+actor+
-      (cross?' · × на радаре':' · Без отметки места')+' · К моменту гибели в 2D';
+    slotText(button,'R'+model.rounds[index].Number+' · '+clock+' · '+name(victim)+' погиб · '+actor+
+      (cross?' · × на радаре':' · Без отметки места')+' · К моменту гибели в 2D');
     return cross;
   };
 }

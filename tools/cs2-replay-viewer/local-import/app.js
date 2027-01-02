@@ -1,3 +1,4 @@
+import {takeNames,forgetNames} from './session-names.mjs';
 import {snapshot,mountSnapshot} from './snapshot.mjs';
 import {stepIndex,glockIndex,listenerSteps,ownShots,mountSteps} from './steps.mjs';
 import {labels} from './local-gear.mjs';
@@ -102,7 +103,8 @@ const isCopy=f=>isBookmark(f)||/\.zq2$/i.test(f?.name);
 const historyFile=el('historyFile'),saveMark=el('historySave'),retry=el('historyRetry'),resumeStatus=el('resumeStatus');
 let source;
 el('historyOpen').onclick=()=>{historyFile.value='';retry.hidden=true;historyFile.click()};
-historyFile.onchange=()=>retry.onclick();
+addEventListener('pagehide',()=>{stop.onclick();forgetNames()});
+historyFile.onchange=()=>{forgetNames();retry.onclick()};
 retry.onclick=()=>{
   const chosen=historyFile.files[0];
   if(!isBookmark(chosen)){resumeStatus.textContent=errors.bookmark;return}
@@ -156,10 +158,11 @@ function finish(task,message,success=false){
   if(document.activeElement===stop)(start.disabled?file:start).focus();
   openFlat.disabled=expand.disabled=false;openSpace.disabled=mode.disabled;stop.disabled=true;progress.hidden=true;
   if(success)statusLine.textContent=message;
-  else importStatus(message);
+  else {forgetNames();importStatus(message)}
 }
 stop.onclick=()=>{if(job)finish(job,errors.cancel)};
 file.onchange=()=>{
+  forgetNames();
   stop.onclick();pause();
   if(model&&!isBookmark(file.files[0])){radar.bind(model);draw()}
   retry.hidden=true;historyFile.value='';resumeStatus.textContent='';
@@ -171,6 +174,7 @@ file.onchange=()=>{
 start.onclick=()=>begin(file.files[0]);
 function begin(chosen){
   if(job||!chosen)return;
+  forgetNames();
   resetMeasure();
   const bookmark=isBookmark(chosen),copy=isCopy(chosen);
   retry.hidden=true;resumeStatus.textContent='';
@@ -196,6 +200,10 @@ function begin(chosen){
     if(data.code)return finish(task,errors[data.code]||errors.parse);
     try{
       if(bookmark&&(!data.reopened||!data.mark))throw Error();
+      if(!data.reopened){
+        validateOverview(data.meta);
+        takeNames(data.meta.Players,copy||!data.archive?0:data.verifiedCount);
+      }
       render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened,data.mark);
       source=data.archive??(data.reopened&&data.copy?{blob:data.copy,root:data.reopened,hasSnapshot:!!data.mark?.stats}:null);
       archive=data.archive;
@@ -316,7 +324,7 @@ el('pack').onchange=async e=>{
 const updateHistory=mountHistory(el,who);
 let selectSteps,updateOverview,prepareRoster,paintRoster,paintDeath;
 function render(meta,buffer,pose,gear,hud,reopened,mark){
-  validateOverview(meta);
+  if(reopened)validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   if(mark)verifySelection(next,mark);
   next.direct=!reopened;

@@ -194,7 +194,7 @@ main{padding:0 2vw}
 .roster>div{display:grid;gap:4px;max-height:calc(clamp(260px,48vh,720px) - 36px);overflow:auto;padding:2px}
 .roster button{min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 5px;text-align:left;
   font:600 12px/1.4 system-ui;color:inherit;border-left:3px solid currentColor;background:#202630;padding:6px;border-radius:6px}
-.roster bdi{color:#edf2fa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roster bdi{grid-column:1/-1;color:#edf2fa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .roster small{grid-column:1/-1;font-size:11px;font-weight:500;font-variant-numeric:tabular-nums}
 .roster [data-state="alive"] small{color:#bcdfce}
 .roster [data-state="dead"] bdi{color:#a3afbf;text-decoration:line-through}

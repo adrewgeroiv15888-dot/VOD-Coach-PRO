@@ -1,3 +1,4 @@
+import {slotText} from './session-names.mjs';
 import {playbackStart} from './timeline.mjs';
 import {deathDisplayFrames,roundDeaths,visibleDeath} from '../frontend/src/death-timing.ts';
 import {latestFrameIndex} from '../src/lib/replay/index.ts';
@@ -70,8 +71,8 @@ export function mountRoster(el,who,rows){
       if(row.side!==side)continue;
       const button=doc.createElement('button'),name=doc.createElement('bdi'),status=doc.createElement('small');
       button.type='button';button.dataset.slot=row.id;
-      name.textContent=name.title=row.name;
-      button.append('№'+row.id+' ',name,status);
+      slotText(name,'№'+row.id);
+      button.append(name,status);
       button.onclick=()=>{who.value=String(row.id);who.dispatchEvent(new Event('change'))};
       list.append(button);
       buttons.push({row,button,status});

@@ -1,3 +1,4 @@
+import {slotText,playerOption} from './session-names.mjs';
 import {roundEvidence} from './player-stats.mjs';
 import {checkedLedger,sourceLines,ratio} from './sources.mjs';
 // Go projection only. A reopened ZQ2 has no per-player statistical evidence.
@@ -60,7 +61,7 @@ export function mountOverview(data,who,round){
   el('score').textContent=data.map+' · '+data.score+' · Раундов: '+data.rounds.length;
   el('scoreNote').textContent=data.scoreReason?'Счёт недоступен. '+data.scoreReason:
     'Счёт по раундам записи · стартовые стороны CT : T';
-  who.replaceChildren(...data.players.map(p=>new doc.defaultView.Option(p.id+' · '+p.name,p.id)));
+  who.replaceChildren(...data.players.map(p=>playerOption(doc,p)));
   round.replaceChildren(...data.rounds.map((r,i)=>new doc.defaultView.Option('Раунд '+r.number,i)));
   const buttons=data.rounds.map(({number,winner},i)=>{
     const b=doc.createElement('button');
@@ -81,8 +82,8 @@ export function mountOverview(data,who,round){
     row.className=p.side===2?'t':p.side===3?'ct':'';
     const side=p.side===3?'CT':p.side===2?'T':'—';
     row.insertCell().textContent=side+' · '+p.id;
-    const button=doc.createElement('button');button.textContent=p.name;
-    button.title='№'+p.id+' · '+p.name;
+    const button=doc.createElement('button');slotText(button,p.name);
+    button.setAttribute("data-slot",p.id);
     button.onclick=()=>{who.value=String(p.id);who.onchange()};
     row.insertCell().append(button);
     for(const value of p.stats)row.insertCell().textContent=value;
@@ -93,7 +94,7 @@ export function mountOverview(data,who,round){
     buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===+round.value)));
     for(const [id,row] of rows)row.querySelector('button').setAttribute('aria-pressed',String(id===+who.value));
     const p=data.players[+who.value-1];
-    el('focusName').textContent=p.name;
+    slotText(el('focusName'),p.name);
     const details=el('statSources');
     details.hidden=!p.sources.length;
     el('sourceLines').replaceChildren(...p.sources.map(line=>{

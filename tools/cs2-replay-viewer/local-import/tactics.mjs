@@ -1,3 +1,4 @@
+import {slotText} from './session-names.mjs';
 import {postplants,paintPostplants} from './postplant.mjs';
 import {anchorLabel} from './timeline.mjs';
 import {weaponEvents} from './weapons.mjs';
@@ -149,7 +150,11 @@ function paintConversion(el,groups,jump,model){
 export function mountTactics(data,model,meta,who,round,jump,bombs){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id);
   const sides=el('tacticSides'),list=el('tacticList');
-  const name=id=>data.players[id-1]?.name||'№'+id;
+  const name=id=>{
+    const label=doc.createElement('bdi');
+    slotText(label,data.players[id-1]?.name||'—');
+    return label;
+  };
   let last,view;
   let cards;
   const scrollToRound=()=>{
@@ -186,7 +191,7 @@ export function mountTactics(data,model,meta,who,round,jump,bombs){
           const button=doc.createElement('button'),at=doc.createElement('small');
           button.dataset.by=e.by;button.dataset.victim=e.victim;
           at.textContent=kind+' · '+anchorLabel(button,model,i,e.tick,jump);
-          button.append(at,name(e.by)+' → '+name(e.victim)+' · '+e.weapon);
+          button.append(at,name(e.by),' → ',name(e.victim),' · '+e.weapon);
           button.classList.toggle('personal',e.by===player.id||e.victim===player.id);
           group.append(button);
         }
