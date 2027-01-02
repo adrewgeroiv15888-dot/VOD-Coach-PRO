@@ -1150,7 +1150,7 @@ export class ReplayScene {
     await this.loadPhysicsColliders(url,signal);
     if (signal?.aborted) return;
     this.buildColliderIndex();
-    this.queueSightLines();
+    if (this.showSightLines) this.queueSightLines();
     // Avoid rendering the full world behind the loading screen while physics loads.
     this.frameDirty = true;
     this.scene.add(gltf.scene);
@@ -1499,7 +1499,7 @@ export class ReplayScene {
       this.updateSightLineGeometry(visual);
     }
 
-    this.queueSightLines();
+    if (this.showSightLines) this.queueSightLines();
     if (zoom !== this.camera.zoom) {
       this.camera.zoom = zoom;
       this.camera.updateProjectionMatrix();
