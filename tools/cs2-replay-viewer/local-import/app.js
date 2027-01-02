@@ -230,7 +230,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const views=new Map(data.players.map(p=>[p.id,utilityView(p,model,meta.Utility)]));
   model.timeline=indexTimeline(model.rounds,data.players,deaths,hud?.bombs,views);
   const utility=mountUtility(data,model,views,who,rounds,jump);
-  const tactics=mountTactics(data,model,meta,who,rounds,jump);
+  const tactics=mountTactics(data,model,meta,who,rounds,jump,hud?.bombs);
   const coach=mountCoach(model,meta,views,who,jump,data,hud?.bombs);
   const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump);
   const training=mountTraining(data,model,meta,who,rounds,jump);

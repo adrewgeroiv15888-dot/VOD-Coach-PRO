@@ -1,3 +1,4 @@
+import {postplants,paintPostplants} from './postplant.mjs';
 import {anchorLabel} from './timeline.mjs';
 import {weaponEvents} from './weapons.mjs';
 import {playerRounds} from './player-stats.mjs';
@@ -145,11 +146,12 @@ function paintConversion(el,groups,jump,model){
   }
 }
 
-export function mountTactics(data,model,meta,who,round,jump){
+export function mountTactics(data,model,meta,who,round,jump,bombs){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id);
   const sides=el('tacticSides'),list=el('tacticList');
   const name=id=>data.players[id-1]?.name||'№'+id;
   let last,view;
+  let cards;
   const scrollToRound=()=>{
     const selected=list.children[+round.value];
     if(selected)list.scrollTop=selected.offsetTop;
@@ -162,6 +164,8 @@ export function mountTactics(data,model,meta,who,round,jump){
       last=player;view=tacticsView(player,model,meta,data.players);
       sides.replaceChildren();list.replaceChildren();
       paintConversion(el,view?.conversion,jump,model);
+      if(view?.conversion)cards??=postplants(model,data.ledger,bombs);
+      paintPostplants(el('postplant'),model,view?.conversion?cards:[],player.id,jump);
       el('tacticLimits').hidden=!view;
       el('tacticNote').textContent=!model.direct?'Тактика недоступна в ZQ2. Откройте исходную DEM.':
         !view?'Не хватает согласованных данных о смертях всех игроков, фрагах, участии или сторонах.':
