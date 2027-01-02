@@ -49,6 +49,8 @@
 <button id="showComparison" aria-controls="comparePanel">Сравнение игроков</button>
 <button id="showCoach" aria-controls="coachPanel">Разбор без AI</button>
 <button id="showTraining" aria-controls="trainingPanel">Тренировки и цели</button></div>
+<label id="linkChoice">Открывать события на паузе
+<select id="linkMode"><option value="flat">2D</option><option value="space">3D · схема</option></select></label>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div>
 <details id="statSources" hidden><summary>Сравнить с табло CS2</summary>
 <div id="sourceLines"></div><small>Основные цифры — до исхода раунда. На табло могут попасть и поздние события. Формула FACEIT не подтверждена.</small></details></div>
@@ -86,7 +88,7 @@
 <h3>Ключевые эпизоды</h3>
 <div id="episodeFilters" role="group" aria-label="Тип эпизода"></div>
 <p id="episodeNote"></p><div id="episodeList"></div>
-<small>2K и выше — фраги по соперникам за раунд. Открытие — участие в первой дуэли. 1vX — один в живых против X по событиям и кадрам. Исход относится к команде. Здесь доступен переход в 2D с паузой. Ссылок на 3D и оценок ИИ нет.</small>
+<small>2K и выше — фраги по соперникам за раунд. Открытие — участие в первой дуэли. 1vX — один в живых против X по событиям и кадрам. Исход относится к команде. Выберите режим повтора над карточками.</small>
 </div>
 <div id="tacticPanel" hidden>
 <div id="tacticSides"></div>
@@ -118,6 +120,7 @@
 <small id="archive"></small></div>
 <div id="viewer" role="region" aria-label="Повтор">
 <div id="viewBar"><button type="button" id="expandReplay" aria-pressed="false">Развернуть повтор</button>
+<button id="backToEvent" hidden>← К событию</button>
 <bdi id="watchMap"></bdi>
 <details id="resource"><summary>Локальные ресурсы 3D</summary>
 <label>Мой пакет из кэша CS2 <input id="pack" type="file" accept=".zqa"></label>

@@ -1,5 +1,5 @@
 import {openingReview} from './opening-review.mjs';
-import {fragmentTime} from './timeline.mjs';
+import {anchorLabel} from './timeline.mjs';
 
 // Narrower than the desktop flash review: the projection has no complete hit
 // sequence. Require an attributed flash assist and never infer the first peek.
@@ -66,8 +66,8 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
       const {side,gaps,trades}=priority,trade=trades.find(t=>t.support)??trades[0];
       const card=doc.createElement('article');
       const link=({index},at,label)=>{
-        const r=model.rounds[index],clock=fragmentTime(at-r.Live,meta.Rate).slice(0,-1);
-        add(card,'button','2D · Р'+r.Number+' · '+clock+' · '+label).onclick=()=>jump(index,at);
+        const r=model.rounds[index],button=add(card,'button','');
+        button.textContent='Р'+r.Number+' · '+anchorLabel(button,model,index,at,jump)+' · '+label;
       };
       add(card,'strong',(side===3?'CT':'T')+' · Первый контакт в паре');
       add(card,'p','Дважды ты погиб первым. В обоих случаях тебя не разменяли. До конца окна размена никто из своих не нанёс урон этому сопернику.');
@@ -94,8 +94,8 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
       add(card,'p',thrower?'Повторите связку в паре. Предупреди о броске, чтобы напарник мог выйти под взрыв.':
         'Повторите связку в паре. Попроси напарника дать сигнал перед броском и подстрой пик под взрыв.');
       for(const [at,label] of [[start,'Ослепление'],[tick,'Фраг']]){
-        const clock=fragmentTime(at-r.Live,meta.Rate).slice(0,-1);
-        add(card,'button','2D · '+clock+' · '+label).onclick=()=>jump(index,at);
+        const button=add(card,'button','');
+        button.textContent=anchorLabel(button,model,index,at,jump)+' · '+label;
       }
       panel.append(card);
     }

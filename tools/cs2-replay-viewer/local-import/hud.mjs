@@ -79,7 +79,7 @@ export function mountDeath(button,model,players,jump){
     const {by,victim,tick}=event;
     const actor=Number.isSafeInteger(by)&&by>0&&by<=players.length&&by!==victim?
       'Убил '+name(by):'Соперник не указан';
-    const clock=anchorLabel(button,model,index,tick,jump);
+    const clock=anchorLabel(button,model,index,tick,(i,t)=>jump(i,t));
     button.textContent='R'+model.rounds[index].Number+' · '+clock+' · '+name(victim)+' погиб · '+actor+
       (cross?' · × на радаре':' · Без отметки места')+' · К моменту гибели в 2D';
     return cross;

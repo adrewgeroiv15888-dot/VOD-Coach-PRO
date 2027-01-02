@@ -308,3 +308,6 @@ main:has(.watch){overflow:hidden}
 #sourceLines p+p{border-top:1px solid #303640;padding-top:6px}
 #roundStats{grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr))}
 #coachPanel article b{display:block;margin:6px 0}
+#linkChoice{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:8px;background:#171c23}
+#linkMode,#backToEvent{padding:6px 10px;border:1px solid #ff782e;background:#11151a;color:#ffab67}
+#linkMode{max-width:55%}

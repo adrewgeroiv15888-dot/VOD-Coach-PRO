@@ -89,7 +89,7 @@ test('event links preserve exact payload, refuse pre-live and distinguish record
   const model={rate:64,rounds:[round,{...round,Live:0}]},calls=[];
   function link(index,tick){
     const button={dataset:{}};
-    const label=anchorLabel(button,model,index,tick,(...args)=>calls.push(args));
+    const label=anchorLabel(button,model,index,tick,(i,t,origin)=>{assert.equal(origin,button);calls.push([i,t])});
     assert.equal(button.dataset.tick,tick);
     assert.doesNotMatch(label,/тик/i);
     button.onclick?.();

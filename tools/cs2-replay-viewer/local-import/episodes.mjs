@@ -85,7 +85,7 @@ export function mountEpisodes(data,model,rate,who,round,jump){
         const button=make('button'),at=make('small');
         button.dataset.victim=e.victim;
         const kind=g.clutch?.losses.includes(e)?'Потеря союзника':e.by===last.id?'Фраг':'Смерть';
-        at.textContent='2D · '+anchorLabel(button,model,g.index,e.tick,jump);
+        at.textContent=anchorLabel(button,model,g.index,e.tick,jump);
         button.append(at,kind+(g.opening.includes(e)?' в открытии':'')+' · '+name(e.by)+' → '+name(e.victim)+' · '+e.weapon+(e.hs?' · HS':''));
         card.append(button);
       }

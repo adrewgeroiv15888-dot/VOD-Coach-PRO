@@ -165,7 +165,7 @@ export function mountTactics(data,model,meta,who,round,jump){
       el('tacticLimits').hidden=!view;
       el('tacticNote').textContent=!model.direct?'Тактика недоступна в ZQ2. Откройте исходную DEM.':
         !view?'Не хватает согласованных данных о смертях всех игроков, фрагах, участии или сторонах.':
-        'Факты по раундам · нажмите на событие для 2D. Выбранный игрок сохраняется.';
+        'Факты по раундам · нажмите на событие для повтора. Выбранный игрок сохраняется.';
       for(const s of view?.sides||[]){
         const card=doc.createElement('div'),title=doc.createElement('strong');
         card.className=s.side===3?'ct':'t';

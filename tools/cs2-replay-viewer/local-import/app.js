@@ -123,12 +123,36 @@ start.onclick=()=>{
   const since=performance.now();
   worker.postMessage(file.files[0]);
 };
+const linkMode=el('linkMode'),back=el('backToEvent');
+let origin;
+function forgetEvent(){
+  origin=null;back.hidden=true;
+}
+el('episodeFilters').addEventListener('click',()=>{
+  if(origin&&!origin.button.isConnected)forgetEvent();
+});
+back.onclick=()=>{
+  const source=origin;
+  forgetEvent();
+  if(!source?.button.isConnected)return;
+  if(viewer.classList.contains('watch'))watch(false);
+  if(source.tab.getAttribute('aria-pressed')!=='true')source.tab.click();
+  source.button.focus({preventScroll:true});
+  source.button.scrollIntoView({block:'center'});
+};
 let pack,request;
+function labelMode(){
+  linkMode.options[1].textContent=mode.disabled?'3D недоступен':pack?'3D · карта':'3D · схема';
+  if(mode.disabled){
+    linkMode.value='flat';linkMode.options[1].disabled=true;
+    linkMode.options[0].textContent='2D · 3D недоступен';
+  }
+}
 const assetState=el('assetState'),camera=el('camera');
 function detach(){
   steps.bind(null);
   request?.abort();request=null;
-  scene?.reset();pack?.dispose();pack=null;
+  scene?.reset();pack?.dispose();pack=null;labelMode();
   camera.hidden=el('removePack').hidden=true;
   el('stage').classList.remove('radar');flat.hidden=!space.hidden;
 }
@@ -151,7 +175,7 @@ el('pack').onchange=async e=>{
       if(request===controller)assetState.textContent=msg;
     },model.gear);
     if(request!==controller){next.dispose();return}
-    scene?.reset();pack?.dispose();pack=next;
+    scene?.reset();pack?.dispose();pack=next;labelMode();
     steps.bind(pack.items.get('step_pcm_v1'));
     assetState.textContent=pack.status;
     camera.hidden=false;draw();
@@ -171,7 +195,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.smokes=smokeIndex(next.rounds,next.direct?meta.SmokeV1:null);
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
-  pause();scheme.reset();model=next;radar.bind(model);rate=meta.Rate;assetState.textContent=plan();
+  forgetEvent();pause();scheme.reset();model=next;radar.bind(model);rate=meta.Rate;assetState.textContent=plan();
   el('watchMap').textContent=model.map;
   const deaths=hud?.kills??meta.Weapons?.Events?.map(e=>({tick:e.Tick,by:e.By,victim:e.Victim}))??[];
   const deathIndex=indexDeaths(next.rounds,meta.Players,deaths);
@@ -185,22 +209,31 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const data=overview(meta,model,hud?.kills);
   const summary=mountOverview(data,who,rounds);
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
-  const jump=(index,tick,flat=false)=>{
+  const jump=(index,tick,button)=>{
     const target=next.rounds[index];
     if(model!==next||!target||!Number.isSafeInteger(tick)||tick<playbackStart(target)||tick>target.End)return;
-    if(flat&&!space.hidden)mode.click();
+    if(button){
+      const tab=document.querySelector('.view-switch [aria-pressed="true"]');
+      if(!tab||!el(tab.getAttribute('aria-controls')).contains(button))return;
+      origin={button,tab};back.hidden=false;
+    }
+    const spatial=Boolean(button)&&linkMode.value==='space'&&!mode.disabled;
+    setSpatial(spatial);
     rounds.value=String(index);openRound(tick);
+    if(button){
+      back.focus({preventScroll:true});
+      viewer.scrollIntoView({block:'start'});
+    }
   };
-  const jump2D=(index,tick)=>jump(index,tick,true);
-  paintDeath=mountDeath(el('deathJump'),next,meta.Players,jump2D);
+  paintDeath=mountDeath(el('deathJump'),next,meta.Players,jump);
   const weapons=mountWeapons(data,model,meta.Weapons,who,rounds,jump);
   const views=new Map(data.players.map(p=>[p.id,utilityView(p,model,meta.Utility)]));
   model.timeline=indexTimeline(model.rounds,data.players,deaths,hud?.bombs,views);
-  const utility=mountUtility(data,model,views,who,rounds,jump2D);
-  const tactics=mountTactics(data,model,meta,who,rounds,jump2D);
-  const coach=mountCoach(model,meta,views,who,jump2D,data,hud?.bombs);
-  const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump2D);
-  const training=mountTraining(data,model,meta,who,rounds,jump2D);
+  const utility=mountUtility(data,model,views,who,rounds,jump);
+  const tactics=mountTactics(data,model,meta,who,rounds,jump);
+  const coach=mountCoach(model,meta,views,who,jump,data,hud?.bombs);
+  const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump);
+  const training=mountTraining(data,model,meta,who,rounds,jump);
   const compare=mountComparison(data,model,meta,who);
   updateOverview=()=>{
     summary();player();weapons();utility();
@@ -261,19 +294,21 @@ function draw(){
 }
 function unavailable(){
   space.hidden=el('turn').hidden=true;flat.hidden=false;
-  mode.disabled=true;mode.textContent='3D недоступен';
+  mode.disabled=true;mode.textContent='3D недоступен';labelMode();
 }
 space.addEventListener('webglcontextlost',()=>{unavailable();draw()});
-mode.onclick=()=>{
+function setSpatial(active){
+  if(active === !space.hidden)return;
   steps.cut();
-  if(space.hidden&&!scene){
-    try{scene=diagram(space)}catch{unavailable();draw();return}
+  if(active&&!scene){
+    try{scene=diagram(space)}catch{unavailable();return}
   }
-  flat.hidden=space.hidden;space.hidden=el('turn').hidden=!flat.hidden;
-  mode.textContent=space.hidden?'3D':'2D';draw();
-};
+  flat.hidden=active;space.hidden=el('turn').hidden=!active;
+  mode.textContent=space.hidden?'3D':'2D';
+}
+mode.onclick=()=>{setSpatial(space.hidden);draw()};
 camera.onchange=orbit.oninput=draw;
-who.onchange=()=>{selectSteps?.();updateOverview?.();draw()};
+who.onchange=()=>{forgetEvent();selectSteps?.();updateOverview?.();draw()};
 // The stage also resizes on pause when opening details or the event list.
 new ResizeObserver(()=>{
   const canvas=space.hidden?flat:space;

@@ -125,7 +125,19 @@ try {
  if(await firstEvent.count()){
    const tick=Number(await firstEvent.getAttribute('data-tick'));
    const target=await firstEvent.getAttribute('data-round');
+   await p.selectOption('#linkMode','space');
    await firstEvent.click();
+   assert.ok(await p.isVisible('#space'));
+   assert.equal(await p.inputValue('#round'),target);
+   assert.equal(+await p.inputValue('#seek'),tick);
+   assert.equal(await p.inputValue('#who'),selected);
+   assert.equal(await p.textContent('#play'),'Пуск');
+   await p.click('#expandReplay');
+   await p.click('#backToEvent');
+   assert.ok(await firstEvent.evaluate(b=>b===document.activeElement));
+   await p.selectOption('#linkMode','flat');
+   await firstEvent.click();
+   assert.ok(await p.isHidden('#space'));
    assert.equal(await p.inputValue('#round'),target);
    assert.equal(+await p.inputValue('#seek'),tick);
    assert.equal(await p.inputValue('#who'),selected);
@@ -191,7 +203,7 @@ try {
  })));
  for(let i=0;i<2;i++){
    await p.click('#mode');assert.ok(await p.isVisible('#space'));
-   assert.ok(await p.isHidden('#ctRoster'));
+   assert.ok(await p.isVisible('#ctRoster')&&await p.isVisible('#tRoster'));
    assert.deepEqual(await state(),before);
    await p.click('#mode');assert.deepEqual(await state(),before);
    assert.ok(await p.isVisible('#ctRoster'));

@@ -26,7 +26,7 @@ export function anchorLabel(button,model,index,tick,jump){
   if(tick<playbackStart(r)){
     button.disabled=true;return 'До конца закупки · повтор недоступен';
   }
-  button.onclick=()=>jump(index,tick);
+  button.onclick=()=>jump(index,tick,button);
   return (liveBoundary(r)===null?'От начала записи раунда · ':'')+fragmentTime(tick-playbackStart(r),model.rate);
 }
 

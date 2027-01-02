@@ -84,7 +84,7 @@ export function mountTraining(data,model,meta,who,round,jump){
           const button=make('button');
           button.dataset.victim=e.victim;
           const kind=g.clutch?.losses.includes(e)?'Потеря союзника':e.by===player.id?'Фраг':'Смерть';
-          button.textContent='2D · '+anchorLabel(button,model,g.index,e.tick,jump)+' · '+kind+' · №'+(e.by||'—')+' → №'+e.victim+' · '+e.weapon;
+          button.textContent=anchorLabel(button,model,g.index,e.tick,jump)+' · '+kind+' · №'+(e.by||'—')+' → №'+e.victim+' · '+e.weapon;
           card.append(button);
         }
         box.type='checkbox';box.checked=state.done.has(g.index);
