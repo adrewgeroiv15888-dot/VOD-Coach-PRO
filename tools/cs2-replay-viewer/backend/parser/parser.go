@@ -564,6 +564,8 @@ func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWi
 type frameRecorder struct {
 	mode         parseMode
 	health       map[*common.Player]int
+	pawns        map[*common.Player]healthPawn
+	selfAssists  map[uint64]int
 	postEnd      int
 	board        map[uint64]*scoreboardRow
 	bots         map[*common.Player]uint64
@@ -810,6 +812,7 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		}
 	}
 
+	r.noteSelfAssist(e, tick)
 	r.kills = append(r.kills, kill)
 
 	// Track recent kills for trade detection
@@ -872,6 +875,8 @@ func (r *frameRecorder) rollbackIncompleteRound() {
 func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 	r.rollbackIncompleteRound()
 	r.health = nil
+	r.pawns = nil
+	r.selfAssists = nil
 	r.postEnd = 0
 	r.resetSmoke(p.CurrentFrame())
 	if p.GameState().IsWarmupPeriod() {
@@ -973,6 +978,7 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	}
 	// Snapshot the controller scoreboard at the scoring event. Later world
 	// deaths during disconnect must not change the final totals.
+	previousBoard := r.board
 	r.board = make(map[uint64]*scoreboardRow)
 	for _, player := range p.GameState().Participants().All() {
 		if player != nil {
@@ -1007,6 +1013,7 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	}
 
 	if !r.currentRound.KnifeOnly {
+		r.confirmSelfAssists(previousBoard, stats)
 		counted := make(map[uint64]bool)
 		// Participants.All() may retain disconnected players. Count only players
 		// with an observed round event or who are still alive at round end.
@@ -1078,6 +1085,7 @@ func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 	}
 	r.currentRound.FreezetimeEndTick = p.CurrentFrame()
 	r.health = make(map[*common.Player]int)
+	r.pawns = make(map[*common.Player]healthPawn)
 	r.captureBuys(p)
 }
 
@@ -1163,6 +1171,7 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 		if r.health != nil {
 			if _, ok := r.health[player]; !ok && player.Health() > 0 {
 				r.health[player] = player.Health()
+				r.rememberPawn(player)
 			}
 		}
 		buy := r.inventoryAt(player, p.CurrentFrame(), spent)
@@ -1823,8 +1832,9 @@ func (r *frameRecorder) observeHurt(e events.PlayerHurt) (int, *int) {
 	if r.health == nil || e.Player == nil {
 		return e.HealthDamageTaken, nil
 	}
-	before, known := r.health[e.Player]
-	r.health[e.Player] = e.Health // include world, self and friendly hits
+	owner := r.healthOwner(e.Player)
+	before, known := r.health[owner]
+	r.health[owner] = e.Health // include world, self and friendly hits
 	loss := before - e.Health
 	if !known || before <= 0 || e.Health < 0 || e.HealthDamage < 0 || loss <= 0 ||
 		loss < min(before, e.HealthDamage) || loss > e.HealthDamage+1 {
