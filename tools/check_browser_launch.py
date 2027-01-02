@@ -100,39 +100,49 @@ def portable(archive, root, command="browser"):
     env["BROWSER"] = "cmd.exe /d /c capture.cmd %s"
     (folder / "capture.cmd").write_text("@>>opened.txt echo %1\n", encoding="ascii")
     opened = folder / "opened.txt"
-    proc = subprocess.Popen([str(folder / "zequant.exe"), command], cwd=folder, env=env)
-    try:
-        url = wait_for(lambda: opened.read_text("ascii").strip() if opened.exists() else "", proc)
-        pattern = r"http://127\.0\.0\.1:\d+/" + (r"Replay-Local\.html" if command == "replay" else "")
-        assert re.fullmatch(pattern, url), url
-        port = urlsplit(url).port
-        user = ctypes.windll.user32
-        user.FindWindowW.restype = wintypes.HWND
-        user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-        title = f"Aqviro · Браузер ({port})"
-        dialog = wait_for(lambda: user.FindWindowW("#32770", title), proc)
-        if command == "replay":
-            from check_offline_replay import verify
-            verify(url)
-            assert not (folder / "VODCoachData").exists()
-            assert user.PostMessageW(dialog, 0x0111, 1, 0)  # WM_COMMAND, IDOK
-            # cmd.exe can preserve spaces before a redirect in echo output.
-            captured = wait_for(lambda: lines if len(lines := opened.read_text("ascii").splitlines()) >= 2 else None, proc)
-            assert [line.strip() for line in captured] == [url, url], captured
-            print("Two launches on the same verified loopback URL")
+    def launch(previous=None):
+        opened.unlink(missing_ok=True)
+        proc = subprocess.Popen([str(folder / "zequant.exe"), command], cwd=folder, env=env)
+        try:
+            url = wait_for(lambda: opened.read_text("ascii").strip() if opened.exists() else "", proc)
+            pattern = r"http://127\.0\.0\.1:\d+/" + (r"Replay-Local\.html" if command == "replay" else "")
+            assert re.fullmatch(pattern, url), url
+            port = urlsplit(url).port
+            user = ctypes.windll.user32
+            user.FindWindowW.restype = wintypes.HWND
+            user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            title = f"Aqviro · Браузер ({port})"
             dialog = wait_for(lambda: user.FindWindowW("#32770", title), proc)
-        else:
-            verify_ui(url)
-        assert proc.poll() is None
-        assert user.PostMessageW(dialog, 0x0010, 0, 0)  # native Close, no server endpoint
-        assert proc.wait(timeout=60) == 0
-        with socket.socket() as sock:
-            sock.settimeout(3)
-            assert sock.connect_ex(("127.0.0.1", port)) != 0
-        print("Portable browser controller exited cleanly and released its loopback port")
-    finally:
-        if proc.poll() is None:
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], check=False)
+            if command == "replay":
+                from check_offline_replay import verify
+                if previous:
+                    assert url != previous
+                verify(url, root, restore=bool(previous))
+                assert not (folder / "VODCoachData").exists()
+                assert user.PostMessageW(dialog, 0x0111, 1, 0)  # WM_COMMAND, IDOK
+                # cmd.exe can preserve spaces before a redirect in echo output.
+                captured = wait_for(lambda: lines if len(lines := opened.read_text("ascii").splitlines()) >= 2 else None, proc)
+                assert [line.strip() for line in captured] == [url, url], captured
+                print("Two launches on the same verified loopback URL")
+                dialog = wait_for(lambda: user.FindWindowW("#32770", title), proc)
+            else:
+                verify_ui(url)
+            assert proc.poll() is None
+            assert user.PostMessageW(dialog, 0x0010, 0, 0)  # native Close, no server endpoint
+            assert proc.wait(timeout=60) == 0
+            with socket.socket() as sock:
+                sock.settimeout(3)
+                assert sock.connect_ex(("127.0.0.1", port)) != 0
+            print("Portable browser controller exited cleanly and released its loopback port")
+            return url
+        finally:
+            if proc.poll() is None:
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], check=False)
+
+    first = launch()
+    if command == "replay":
+        launch(first)
+        print("Saved replay verified after full EXE and browser restart")
 
 
 if __name__ == "__main__":

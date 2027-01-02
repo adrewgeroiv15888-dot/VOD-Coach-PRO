@@ -2,11 +2,12 @@
 
 
 self.onmessage = async ({data:file}) => {
-  if(/\.zq2$/i.test(file.name)){
+  const bookmarked=/\.aqreplay$/i.test(file.name);
+  if(bookmarked||/\.zq2$/i.test(file.name)){
     try{
-      const data=await LocalV2.reopen(file,percent=>postMessage({percent}));
+      const data=await LocalV2.reopen(file,percent=>postMessage({percent}),bookmarked);
       postMessage(data,[data.frames,data.pose.buffer]);
-    }catch{postMessage({code:'archive'})}
+    }catch{postMessage({code:bookmarked?'bookmark':'archive'})}
     return;
   }
   importScripts('./wasm_exec.js');

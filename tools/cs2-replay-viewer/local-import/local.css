@@ -349,3 +349,7 @@ main:has(.watch){overflow:hidden}
   .view-switch{grid-template-columns:1fr 1fr}
   .overview,.board,#viewer:not(.watch){grid-column:1}
 }
+
+#matchHistory .portable{padding:12px 14px;margin:10px 0 14px;background:#171c23;border-left:3px solid #ff782e;border-radius:6px}
+#historySave,#historyRetry{background:#303845;color:#fff}
+#resumeStatus{color:#ffbf81;font-size:14px;overflow-wrap:anywhere}

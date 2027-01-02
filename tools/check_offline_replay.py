@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from vodcoach.offline_replay import NAME, SHA256
 
 
-def verify(url):
+def verify(url, folder=None, *, restore=False):
     host = urlsplit(url).netloc
     assert url == f"http://{host}/{NAME}"
     for method, path, authority, expected in [
@@ -49,6 +49,32 @@ def verify(url):
             policy = response.headers["content-security-policy"]
             assert "connect-src blob:;" in policy and "frame-ancestors 'none'" in policy
             context.set_offline(True)
+            if restore:
+                assert page.is_hidden("#report")
+                page.click("#matchHistory summary")
+                path = folder / f"saved-{width}.aqreplay"
+                with page.expect_file_chooser() as chooser:
+                    page.click("#historyOpen")
+                chooser.value.set_files(path)
+                page.locator("#viewer.watch").wait_for(timeout=15000)
+                assert page.is_hidden("#space") and page.inner_text("#play") == "Пуск"
+                assert page.input_value("#analysisPlayer") == "3"
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.keyboard.press("Escape")
+                assert "R2 · №3 · T" in page.text_content("#status"), page.text_content("#status")
+                assert page.is_hidden("#save") and page.is_disabled("#historyAdd")
+                page.click("#toHistory")
+                bad = path.read_bytes()[:-1]
+                page.set_input_files("#historyFile", dict(name="bad.aqreplay", mimeType="application/octet-stream", buffer=bad))
+                page.locator("#historyRetry:visible").wait_for()
+                page.click("#historyRetry")
+                page.locator("#stop:disabled").wait_for()
+                assert "предыдущий отчёт" in page.inner_text("#status")
+                assert [page.input_value("#" + k) for k in ("round", "who", "seek")] == ["1", "3", "163"]
+                assert requests == [url] and not errors, (requests, errors)
+                context.close()
+                print(width, "restored paused replay, damaged copy refused twice")
+                continue
             for name, payload in [("bad.dem", b"invalid" * 100), ("test.zq2", fixture), ("bad.zq2", fixture[:-1])]:
                 page.set_input_files("#file", {"name": name, "mimeType": "application/octet-stream", "buffer": payload})
                 page.click("#start")
@@ -75,6 +101,15 @@ def verify(url):
                     assert "предыдущий отчёт" in page.inner_text("#status")
                 if name != "bad.dem":
                     assert [page.input_value("#" + key) for key in ("round", "who", "seek")] == ["1", "3", "145"]
+            if folder:
+                page.locator("#seek").evaluate("s=>{s.value=163;s.dispatchEvent(new Event('input'))}")
+                page.click("#toHistory")
+                page.once("dialog", lambda dialog: dialog.accept())
+                with page.expect_download() as download:
+                    page.click("#historySave")
+                path = folder / f"saved-{width}.aqreplay"
+                download.value.save_as(path)
+                assert path.read_bytes()[224:] == fixture
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert requests == [url] and not errors, (requests, errors)
             context.close()

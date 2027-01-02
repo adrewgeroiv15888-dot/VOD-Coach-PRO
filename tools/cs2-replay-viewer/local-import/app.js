@@ -7,11 +7,12 @@ import {mountCoach} from './coach.mjs';
 import {mountScheme} from './scheme.mjs';
 import {roundRoster,mountRoster,indexDeaths} from './roster.mjs';
 import {mountTraining} from './training.mjs';
+import {selection,saveReplay,verifySelection} from './resume.mjs';
 import {mountHistory} from './history.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountEpisodes} from './episodes.mjs';
 import {mountTactics} from './tactics.mjs';
-import {indexTimeline,mountTimeline,playbackStart} from './timeline.mjs';
+import {indexTimeline,mountTimeline,playbackStart,fragmentTime} from './timeline.mjs';
 import {mountUtility,utilityView} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
@@ -26,7 +27,7 @@ import {frameAt,lerpAngleDegrees} from '../src/lib/replay/index.ts';
 const el=id=>document.getElementById(id);
 const file=el('file'),start=el('start'),stop=el('stop'),progress=el('progress');
 const rounds=el('round'),seek=el('seek'),play=el('play'),flat=document.querySelector('canvas');
-const errors={archive:'Не удалось проверить ZQ2. Файл повреждён, несовместим или превышает лимит. Выберите исходный экспорт.',size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
+const errors={bookmark:'Не удалось подтвердить повтор и закладку. Выберите целый файл .aqreplay.',archive:'Не удалось проверить ZQ2. Файл повреждён, несовместим или превышает лимит. Выберите исходный экспорт.',size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
   parse:'Не удалось разобрать запись. Проверьте целостность файла и доступную память.',
   limit:'Превышен лимит распаковки, раундов или кадров.',incomplete:'Нет полного набора раундов и позиций.',
   runtime:'Не удалось запустить WASM. Проверьте доступность файлов приложения.',
@@ -87,22 +88,65 @@ const timeline=mountTimeline(el,seek);
 const scheme=mountScheme(flat,el,who,draw);
 el('save').onclick=()=>{
   if(!archive||!confirm('В файле нет имён и SteamID, но по движениям и событиям можно узнать участников. Сохранить на этом устройстве?'))return;
-  const url=URL.createObjectURL(archive.blob),a=document.createElement('a');
-  a.href=url;a.download='replay.zq2';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  download(archive.blob,'replay.zq2');
+};
+function download(blob,name){
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 };
 const originLabel=el('origin').textContent;
-const isCopy=()=>/\.zq2$/i.test(file.files[0]?.name);
+const isBookmark=f=>/\.aqreplay$/i.test(f?.name);
+const isCopy=f=>isBookmark(f)||/\.zq2$/i.test(f?.name);
+const historyFile=el('historyFile'),saveMark=el('historySave'),retry=el('historyRetry'),resumeStatus=el('resumeStatus');
+let source;
+el('historyOpen').onclick=()=>{historyFile.value='';retry.hidden=true;historyFile.click()};
+historyFile.onchange=()=>retry.onclick();
+retry.onclick=()=>{
+  const chosen=historyFile.files[0];
+  if(!isBookmark(chosen)){resumeStatus.textContent=errors.bookmark;return}
+  begin(chosen);
+};
+function momentLabel({number,slot,side,tick}){
+  return model.map+' · R'+number+' · №'+slot+' · '+(side===3?'CT':'T')+
+    (playbackStart(current)>current.Start?' · после закупки ':' · от начала записи ')+
+    fragmentTime(tick-playbackStart(current),rate);
+}
+saveMark.onclick=async()=>{
+  if(job||!source||saveMark.disabled)return;
+  pause();
+  const active=source;
+  let mark;
+  try{mark=selection(model,+rounds.value,+who.value,+seek.value)}
+  catch{resumeStatus.textContent='Выберите участника с известной стороной в этом раунде.';return}
+  const moment=momentLabel(mark);
+  if(!confirm(moment+'\nСохранить на этом устройстве обезличенный повтор, номер игрока, сторону и момент? По движениям и событиям можно узнать участников. Не передавайте файл другим людям.'))return;
+  saveMark.disabled=true;
+  try{
+    const blob=await saveReplay(active,mark);
+    if(active!==source||job)return;
+    download(blob,'Aqviro-R'+mark.number+'-P'+mark.slot+'.aqreplay');
+    resumeStatus.textContent=moment+' · Файл передан браузеру. Сохраните его, чтобы вернуться к этому моменту.';
+  }catch{resumeStatus.textContent='Не удалось сохранить повтор. Откройте исходную запись снова.'}
+  finally{saveMark.disabled=!!job||!source}
+};
 let job,model,rate,current,samples,shots;
 const steps=mountSteps(el);
 const pause=mountPlayback({steps,play,seek,speed,draw,round:()=>current,rate:()=>rate});
 const radar=mountRadar(el,pause,draw);
 const statusLine=el('status'),initialHint=statusLine.textContent;
 function importStatus(message){
+  if(job?.bookmark)resumeStatus.textContent=message;
   statusLine.textContent=message+(el('report').hidden?'':' Показан предыдущий отчёт.');
 }
 function finish(task,message,success=false){
   if(task!==job)return;
   task.worker.terminate();clearTimeout(task.timer);job=null;
+  saveMark.disabled=!source;
+  el('historyOpen').disabled=false;
+  if(task.bookmark){
+    retry.hidden=success||!historyFile.files.length;
+    if(!success)resumeStatus.textContent=message;
+  }
   start.disabled=!file.files.length;
   if(document.activeElement===stop)(start.disabled?file:start).focus();
   openFlat.disabled=expand.disabled=false;openSpace.disabled=mode.disabled;stop.disabled=true;progress.hidden=true;
@@ -112,35 +156,42 @@ function finish(task,message,success=false){
 stop.onclick=()=>{if(job)finish(job,errors.cancel)};
 file.onchange=()=>{
   stop.onclick();pause();
-  if(model){radar.bind(model);draw()}
-  start.textContent=isCopy()?"Открыть ZQ2":"Разобрать";
+  if(model&&!isBookmark(file.files[0])){radar.bind(model);draw()}
+  retry.hidden=true;historyFile.value='';resumeStatus.textContent='';
+  start.textContent=isBookmark(file.files[0])?'Продолжить':isCopy(file.files[0])?"Открыть ZQ2":"Разобрать";
   if(!file.files.length&&document.activeElement===start)file.focus();
   start.disabled=!file.files.length;
   importStatus(start.disabled?initialHint:'Нажмите «'+start.textContent+'».');
 };
-start.onclick=()=>{
-  if(job||!file.files.length)return;
+start.onclick=()=>begin(file.files[0]);
+function begin(chosen){
+  if(job||!chosen)return;
+  const bookmark=isBookmark(chosen),copy=isCopy(chosen);
+  retry.hidden=true;resumeStatus.textContent='';
   pause();
   let worker;
   try{worker=new Worker('./worker.js')}catch{importStatus(errors.runtime);return}
-  const task=job={worker};
+  const task=job={worker,bookmark};
+  saveMark.disabled=el('historyOpen').disabled=true;
   task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
   openSpace.disabled=openFlat.disabled=expand.disabled=true;stop.disabled=false;
   if(document.activeElement===start)stop.focus();
   start.disabled=true;progress.hidden=false;progress.value=0;
-  importStatus(isCopy()?'Проверка ZQ2…':'Запуск локального парсера…');
-  worker.onerror=()=>finish(task,errors.parse);
+  importStatus(copy?'Проверка ZQ2…':'Запуск локального парсера…');
+  worker.onerror=()=>finish(task,bookmark?errors.bookmark:errors.parse);
   worker.onmessage=({data})=>{
     if(task!==job)return;
     if(data.packing){importStatus('Локальная упаковка и проверка окон v2…');return}
     if(data.percent!=null){
       progress.value=data.percent;
-      importStatus(isCopy()?'Проверка ZQ2 · '+data.percent+' %':'Прочитано '+data.percent+' % · разбор на процессоре устройства');
+      importStatus(copy?'Проверка ZQ2 · '+data.percent+' %':'Прочитано '+data.percent+' % · разбор на процессоре устройства');
       return;
     }
     if(data.code)return finish(task,errors[data.code]||errors.parse);
     try{
-      render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened);
+      if(bookmark&&(!data.reopened||!data.mark))throw Error();
+      render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened,data.mark);
+      source=data.archive??(data.reopened&&data.copy?{blob:data.copy,root:data.reopened}:null);
       archive=data.archive;
       el('save').hidden=!archive;
       el('definitions').hidden=!!data.reopened;
@@ -150,10 +201,17 @@ start.onclick=()=>{
         ' · индекс '+archive.index+' Б · SHA-256 файла '+archive.sha+' · SHA-256 индекса '+archive.root:
         'Экспорт v2 недоступен. Не удалось подтвердить схему, состав или лимиты. Доступен локальный отчёт Go.';
       finish(task,'Готово · '+data.frames.byteLength/20+' записей позиций · '+Math.round((performance.now()-since)/1000)+' с',true);
-    }catch{finish(task,errors.incomplete)}
+      if(bookmark){
+        historyFile.value='';file.value='';start.disabled=true;
+        resumeStatus.textContent=momentLabel(data.mark)+' · копия без полной статистики';
+        statusLine.textContent=resumeStatus.textContent;
+        el('matchHistory').open=false;
+        openFlat.click();
+      }
+    }catch{finish(task,bookmark?errors.bookmark:errors.incomplete)}
   };
   const since=performance.now();
-  worker.postMessage(file.files[0]);
+  worker.postMessage(chosen);
 };
 const linkMode=el('linkMode'),back=el('backToEvent');
 let origin;
@@ -224,9 +282,10 @@ el('pack').onchange=async e=>{
 };
 const updateHistory=mountHistory(el,who);
 let selectSteps,updateOverview,prepareRoster,paintRoster,paintDeath;
-function render(meta,buffer,pose,gear,hud,reopened){
+function render(meta,buffer,pose,gear,hud,reopened,mark){
   validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
+  if(mark)verifySelection(next,mark);
   next.direct=!reopened;
   next.glock=glockIndex(next.direct?meta.GlockV1:null,meta.Players.length);
   next.steps=stepIndex(next.direct?meta.StepsV2:null,meta.Players.length,next.direct?meta.StepsV3:undefined);
@@ -285,7 +344,12 @@ function render(meta,buffer,pose,gear,hud,reopened){
     const view=tactics();
     coach(view);episodes(view);training(view);compare();updateHistory(data,model);
   };
-  el('report').hidden=false;rounds.onchange();
+  el('report').hidden=false;
+  if(mark){
+    who.value=String(mark.slot);rounds.value=String(mark.index);
+    setSpatial(false);
+  }
+  openRound(mark?.tick);
 }
 rounds.onchange=()=>openRound();
 // Round buttons sit above the inline player, sometimes a full viewport away.

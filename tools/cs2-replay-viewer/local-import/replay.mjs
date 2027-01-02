@@ -1,3 +1,4 @@
+import {splitReplay} from './resume.mjs';
 import {pack,inspect,digest,verifyPart} from '../share/windows.mjs';
 import {fromBinary} from '@bufbuild/protobuf';
 import {ReplayDataSchema} from '../src/lib/types/replay/replay_pb.ts';
@@ -58,7 +59,9 @@ async function decode(manifest,stats,read,direct=false){
 
 // Canonical v2 has one JSON object with flat ASCII strings and nested arrays.
 // Its first closing brace is the boundary. Never guess a boundary from gzip.
-export async function reopen(file,progress=()=>{}){
+export async function reopen(file,progress=()=>{},bookmarked=false){
+  const entry=bookmarked?await splitReplay(file):null;
+  if(entry)file=entry.blob;
   const maxIndex=98304;
   if(!Number.isSafeInteger(file.size)||file.size<2||file.size>maxIndex+513*132096)throw Error('size');
   async function slice(start,n){
@@ -74,6 +77,8 @@ export async function reopen(file,progress=()=>{}){
   const m=JSON.parse(text);
   if(JSON.stringify({v:m.v,meta:m.meta,parts:m.parts})!==text)throw Error('canonical');
   const stats=inspect(m);
+  const reopened=await digest(index);
+  if(entry&&entry.root!==reopened)throw Error('different replay');
   if(stats.frames>800000||offset+stats.bytes!==file.size)throw Error('size');
   const {meta,frames,pose,hud}=await decode(m,stats,async i=>{
     const bytes=await slice(offset,m.parts[i][1]);
@@ -81,7 +86,7 @@ export async function reopen(file,progress=()=>{}){
     progress(Math.floor(100*i/m.parts.length));
     return bytes;
   });
-  return {meta,frames,pose,hud,reopened:await digest(index)};
+  return {meta,frames,pose,hud,reopened,mark:entry?.mark,copy:file.slice(0)};
 }
 
 export {localGear} from './local-gear.mjs';

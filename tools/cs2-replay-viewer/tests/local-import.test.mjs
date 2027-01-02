@@ -187,3 +187,41 @@ test('only the direct DEM view exposes the local assist slot for the player brea
   assert.equal(direct.hud.kills[1].victimY,-21);
   assert.ok(copy.meta.Players.every(p=>p.Played===undefined&&p.Available===undefined));
 });
+
+import {selection,verifySelection,saveReplay,splitReplay} from '../local-import/resume.mjs';
+test('local bookmark binds the exact validated archive, never a summary with similar rounds',async()=>{
+  async function fixture(x){
+    return (await replay(toBinary(ReplayDataSchema,create(ReplayDataSchema,{
+      header:{mapName:'de_example',tickRate:64,totalTicks:40},
+      players:[{steamId:1n,name:'Игрок 1',team:2}],
+      rounds:[{roundNumber:1,startTick:1,freezetimeEndTick:6,endTick:40}],
+      frames:[{steamId:1n,tick:10,team:2,x,isAlive:true}]
+    })),1)).archive;
+  }
+  const a=await fixture(1),b=await fixture(2);
+  const mark={index:0,number:1,slot:1,side:2,tick:11};
+  const file=await saveReplay(a,mark),read=f=>reopen(f,undefined,true);
+  const copy=await read(file);
+  assert.equal(copy.reopened,a.root);
+  assert.deepEqual(copy.mark,mark);
+  assert.equal(copy.copy.size,a.blob.size);
+  assert.equal(copy.meta.Players[0].K,undefined);
+  assert.equal(copy.gear,undefined);
+  verifySelection(indexReport(copy.meta,copy.frames),copy.mark);
+  const header=file.slice(0,file.size-a.blob.size);
+  await assert.rejects(read(new Blob([header,b.blob])),/different replay/);
+  for(const bad of [file.slice(0,-1),new Blob([file,'x']),a.blob,
+    new Blob(['x',file.slice(1)]),new Blob([file.slice(0,170),'!',file.slice(171)])])
+    await assert.rejects(read(bad));
+  await assert.rejects(splitReplay({size:100e6,slice(){assert.fail()}}));
+  await assert.rejects(saveReplay(a,{...mark,tick:1.5}));
+});
+test('bookmark rejects unknown role, wrong round, pre-live and out-of-round moments',()=>{
+  const model=match([[2,3],[3,2]]);
+  const mark=selection(model,1,2,25);
+  assert.equal(mark.side,2);
+  for(const patch of [{index:0},{slot:3},{number:1},{side:3},{tick:24},{tick:40}])
+    assert.throws(()=>verifySelection(model,{...mark,...patch}));
+  model.rounds[1].conflicts.add(2);
+  assert.throws(()=>verifySelection(model,mark));
+});
