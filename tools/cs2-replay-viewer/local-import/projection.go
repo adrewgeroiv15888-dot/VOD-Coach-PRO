@@ -38,10 +38,12 @@ type hurtEvent struct {
 }
 
 type hurtReport struct {
-	sideHP       [2]int
-	sideMismatch bool
-	Total        int
-	Events       []hurtEvent
+	reported        int
+	invalidReported bool
+	sideHP          [2]int
+	sideMismatch    bool
+	Total           int
+	Events          []hurtEvent
 }
 
 // Reconcile the parser's live enemy HP audit per player. A missing channel
@@ -102,6 +104,11 @@ func weaponDamage(r *parser.ReplayData, ids map[uint64]byte) map[byte]*hurtRepor
 			h.sideMismatch = true
 		}
 		h.sideHP[d.AttackerTeam-2] += d.DamageHealthTaken
+		if d.ReportedTaken < 0 || d.ReportedTaken > 100 {
+			h.invalidReported = true
+		} else {
+			h.reported += d.ReportedTaken
+		}
 		h.Events = append(h.Events, hurtEvent{d.Tick, target, d.Weapon, d.DamageHealthTaken})
 		sums[by] += d.DamageHealthTaken
 	}
@@ -170,7 +177,67 @@ func smokeCenters(r *parser.ReplayData) [][5]float64 {
 	return centers
 }
 
+// Direct DEM only. Keep the controller snapshot separate from live totals.
+// Do not derive late kills/deaths by subtracting two sources.
+type boardSource struct {
+	KDA         [3]int
+	LateAssists *int    `json:",omitempty"`
+	Damage      *[4]int `json:",omitempty"` // scoreboard, live HP, reported hits, post-score HP
+}
+type sources struct {
+	Board  map[byte]boardSource
+	Counts []int
+}
+
+func comparisonSources(r *parser.ReplayData, ids map[uint64]byte, w *weaponReport) *sources {
+	if len(r.Rounds) == 0 || len(ids) != len(r.Players) || ids[0] != 0 {
+		return nil
+	}
+	last := r.Rounds[len(r.Rounds)-1]
+	src := &sources{Board: map[byte]boardSource{}}
+	for i, rd := range r.Rounds {
+		if rd.RoundNumber != i+1 || rd.StartTick >= rd.FreezetimeEndTick || rd.FreezetimeEndTick >= rd.EndTick ||
+			(rd.WinnerTeam != 2 && rd.WinnerTeam != 3) || rd.KillCount < 0 || rd.KillCount > 64 {
+			return nil
+		}
+		src.Counts = append(src.Counts, rd.KillCount)
+	}
+	for _, p := range r.Players {
+		id := ids[p.SteamID]
+		b, a := p.Board, p.DamageAudit
+		if !p.StatsAvailable || p.RoundsPlayed != len(r.Rounds) || b == nil || b.Tick < last.FreezetimeEndTick || b.Tick > last.EndTick ||
+			b.Kills < 0 || b.Deaths < 0 || b.Assists < 0 || b.Kills > 8192 || b.Deaths > 8192 || b.Assists > 8192 {
+			continue
+		}
+		row := boardSource{KDA: [3]int{b.Kills, b.Deaths, b.Assists}}
+		if a != nil && a.PostAssists > 0 && a.PostAssists <= 8192 && p.Assists+a.PostAssists == b.Assists {
+			row.LateAssists = &a.PostAssists
+		}
+		if w != nil && a != nil && r.DamageMeasured && a.UnknownLive == 0 && a.UnknownPost == 0 &&
+			a.Live >= 0 && a.Post >= 0 && a.Capped >= 0 && a.Live <= 1000000 && a.Post <= 1000000 && a.Capped <= 1000000 &&
+			a.Live == p.TotalDamage && a.Live+a.Post == b.Damage && b.Damage <= 1000000 && p.ADR == float64(a.Live)/float64(p.RoundsPlayed) {
+			if h := w.Damage[id]; h != nil && h.Total == a.Live && !h.invalidReported && h.reported == a.Capped {
+				row.Damage = &[4]int{b.Damage, a.Live, a.Capped, a.Post}
+			}
+		}
+		src.Board[id] = row
+	}
+	// A non-roster assistant becomes slot zero in both projections. Never
+	// mistake that loss of attribution for a confirmed unassisted kill.
+	for _, k := range r.Kills {
+		if k.AssisterSteamID != 0 && ids[k.AssisterSteamID] == 0 && recorded(r, k.Tick) {
+			src.Counts = nil
+			break
+		}
+	}
+	if len(src.Board) == 0 {
+		return nil
+	}
+	return src
+}
+
 type report struct {
+	Sources *sources       `json:",omitempty"`
 	StepsV2 []byte         `json:",omitempty"`
 	SmokeV1 [][5]float64   `json:",omitempty"`
 	Utility *utilityReport `json:",omitempty"`
@@ -386,7 +453,12 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	}
 	m.SmokeV1 = smokeCenters(r)
 	m.StepsV2 = localSteps(r, ids)
+	m.Sources = comparisonSources(r, ids, m.Weapons)
 	meta, err := json.Marshal(m)
+	if len(meta) > 128<<10 && m.Sources != nil {
+		m.Sources = nil
+		meta, err = json.Marshal(m)
+	}
 	if len(meta) > 128<<10 && m.StepsV2 != nil {
 		m.StepsV2 = nil
 		meta, err = json.Marshal(m)

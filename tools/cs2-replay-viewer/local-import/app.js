@@ -182,7 +182,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
     selectSteps();
     return mountRoster(el,who,rows);
   };
-  const data=overview(meta,model);
+  const data=overview(meta,model,hud?.kills);
   const summary=mountOverview(data,who,rounds);
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
   const jump=(index,tick,flat=false)=>{

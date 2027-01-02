@@ -318,3 +318,50 @@ func TestOnlyRecordedSteps(t *testing.T) {
 		t.Fatal("partial steps")
 	}
 }
+
+func TestComparisonRequiresFinalBoardAndReconciledDamage(t *testing.T) {
+	var p parser.PlayerInfo
+	if err := json.Unmarshal([]byte(`{"SteamID":1,"RoundsPlayed":1,"StatsAvailable":true,"Kills":1,"ADR":25,"TotalDamage":25,"DamageAudit":{"Live":25,"Capped":24,"Post":10,"PostAssists":1},"Board":{"Tick":40,"Kills":2,"Assists":1,"Damage":35}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	hp := 100
+	r := &parser.ReplayData{Header: parser.DemoHeader{TickRate: 64}, Players: []parser.PlayerInfo{p, {SteamID: 2}},
+		Rounds:         []parser.RoundData{{RoundNumber: 1, StartTick: 10, FreezetimeEndTick: 20, EndTick: 50, WinnerTeam: 3, KillCount: 1}},
+		PlayerFrames:   []parser.PlayerFrame{{Tick: 22, SteamID: 1, Team: 3, IsAlive: true}},
+		DamageMeasured: true, DamageEvents: []parser.DamageEvent{{Tick: 24, AttackerSteamID: 1, VictimSteamID: 2, Weapon: "test", AttackerTeam: 3, VictimTeam: 2, HealthBefore: &hp, HealthAfter: 75, DamageHealthTaken: 25, ReportedTaken: 24}}}
+	read := func() *sources {
+		b, _, err := project(r)
+		var v report
+		if err != nil || json.Unmarshal(b, &v) != nil || v.Players[0].K != 1 || v.Players[0].A != 0 || *v.Players[0].ADR != 25 {
+			t.Fatal("changed primary row")
+		}
+		return v.Sources
+	}
+	s := read()
+	if s == nil || s.Board[1].KDA != [3]int{2, 0, 1} || *s.Board[1].LateAssists != 1 || *s.Board[1].Damage != [4]int{35, 25, 24, 10} {
+		t.Fatal("sources")
+	}
+	r.DamageEvents[0].ReportedTaken++
+	if read().Board[1].Damage != nil {
+		t.Fatal("unreconciled event field")
+	}
+	r.DamageEvents[0].ReportedTaken--
+	p.DamageAudit.UnknownPost++
+	if read().Board[1].Damage != nil {
+		t.Fatal("incomplete post HP")
+	}
+	p.DamageAudit.UnknownPost--
+	p.Board.Damage++
+	if read().Board[1].Damage != nil {
+		t.Fatal("unreconciled board")
+	}
+	p.Board.Tick = 9
+	if read() != nil {
+		t.Fatal("stale board")
+	}
+	p.Board.Tick = 40
+	r.Players[1].SteamID = 1
+	if read() != nil {
+		t.Fatal("duplicate participant")
+	}
+}

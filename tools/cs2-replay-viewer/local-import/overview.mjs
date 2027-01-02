@@ -1,3 +1,4 @@
+import {checkedLedger,sourceLines,ratio} from './sources.mjs';
 // Go projection only. A reopened ZQ2 has no per-player statistical evidence.
 const count=n=>Number.isSafeInteger(n)&&n>=0;
 export function validateOverview(meta){
@@ -30,21 +31,25 @@ function sideMetrics(p,id,rounds){
   const damage=rows.every(s=>count(s.HP)&&(s.Played||!s.HP))&&
     (rows[0].HP+rows[1].HP)/p.Played===p.ADR;
   return rows.map(s=>s.Played?[
-    damage?(s.HP/s.Played).toFixed(1):'—',(100*s.Contributed/s.Played).toFixed(1)+'%'
+    damage?ratio(s.HP,s.Played):'—',ratio(100*s.Contributed,s.Played)+'%'
   ]:null);
 }
 
-export function overview(meta,model){
+export function overview(meta,model,kills){
   const players=meta.Players.map((p,i)=>{
     const id=i+1,available=model.direct&&p.Available===true&&count(p.Played)&&
       p.Played>0&&p.Played<=meta.Rounds.length;
     const stats=[p.K,p.D,p.A].map(n=>available&&count(n)?n:'—');
-    stats.push(available&&Number.isFinite(p.ADR)&&p.ADR>=0?p.ADR.toFixed(1):'—');
+    const hp=Math.round(p.ADR*p.Played);
+    stats.push(available&&Number.isFinite(p.ADR)&&p.ADR>=0?
+      (count(hp)&&hp<=1e6&&hp/p.Played===p.ADR?ratio(hp,p.Played):p.ADR.toFixed(1)):'—');
     stats.push(available&&count(p.Contributed)&&p.Contributed<=p.Played?
-      (100*p.Contributed/p.Played).toFixed(1)+'%':'—');
+      ratio(100*p.Contributed,p.Played)+'%':'—');
     return {id,name:p.Name?.trim()||'№'+id,side:model.teams.get(id),stats,
       played:available?p.Played:null,contributed:p.Contributed,sideMetrics:available?sideMetrics(p,id,model.rounds):null};
   });
+  const ledger=checkedLedger(meta,model,players,kills);
+  for(const p of players)p.sources=sourceLines(p,meta,model,ledger);
   const rounds=model.rounds.map(r=>({number:r.Number,winner:r.Winner===3?'CT':r.Winner===2?'T':'—'}));
   return {players,rounds,score:model.score,scoreReason:model.scoreReason,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};
 }
@@ -88,6 +93,11 @@ export function mountOverview(data,who,round){
     for(const [id,row] of rows)row.querySelector('button').setAttribute('aria-pressed',String(id===+who.value));
     const p=data.players[+who.value-1];
     el('focusName').textContent=p.name;
+    const details=el('statSources');
+    details.hidden=!p.sources.length;
+    el('sourceLines').replaceChildren(...p.sources.map(line=>{
+      const row=doc.createElement('p');row.textContent=line;return row;
+    }));
     el('focusStats').textContent='K / D / A   '+p.stats.slice(0,3).join(' / ')+'    ·    ADR '+p.stats[3]+'    ·    KAST '+p.stats[4];
   };
 }
