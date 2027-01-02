@@ -72,4 +72,32 @@ export async function cameraSampleTests(vite) {
   for(let i=0;i<20;i++)limited.begin(i%2?'follow':'player',1920,1080,false),limited.end();
   assert.match(outputs[1],/лимит отрезков/);
   assert.equal(gl.deleted,gl.allocated);
+  const local=new CameraSample(gl,text=>outputs.push(text),true);
+  for(const mode of ['player','follow']){
+    for(let i=0;i<12;i++){
+      local.observeBody(body);
+      local.begin(mode,800,600,false,1);
+      mesh.onBeforeRender();
+      local.end();
+      local.record(i*20,2,3,11);
+    }
+    local.split('пауза');
+    assert.equal(gl.deleted,gl.allocated);
+  }
+  local.begin('free',800,600,false,1);
+  local.stop('готово');
+  assert.equal(mesh.onBeforeRender,before);
+  assert.equal(outputs[2].match(/50.0 FPS/g).length,2);
+  assert.match(outputs[2],/Сзади ×1 .*12 кадров/);
+  assert.doesNotMatch(outputs[2],/PRIVATE|RAF/);
+  assert.equal(gl.deleted,gl.allocated);
+  const capped=new CameraSample(gl,text=>outputs.push(text),true);
+  for(let i=0;i<2410;i++){
+    capped.begin('follow',800,600,false,2);
+    capped.end();
+    capped.record(i*16,1,2,3);
+  }
+  assert.equal(outputs.length,4);
+  assert.match(outputs[3],/Сзади ×2 .*2400 кадров · лимит кадров/);
+  assert.equal(gl.deleted,gl.allocated);
 }

@@ -2,7 +2,7 @@ import type { DirectionalLightShadow, Mesh, Object3D, SkinnedMesh } from 'three'
 
 type Mode = 'player'|'follow';
 type WindowStats = {
-  mode: Mode, width: number, height: number, start: number, end: number,
+  mode: Mode, speed?:number, width: number, height: number, start: number, end: number,
   frames: number[], update: number[], submit: number[], gpu: number[], calls: number[],
   agents: number[], skeletons: number[], shadows: number, reason: string
 };
@@ -58,13 +58,13 @@ function pair(a:number[]) {
   return [.5,.95].map(p=>a[Math.ceil(a.length*p)-1].toFixed(2)).join('/');
 }
 
-function describe(w:WindowStats) {
+function describe(w:WindowStats, draws=false) {
   const n=w.calls.length;
-  const title=(w.mode==='player'?'POV':'Следить')+' · '+w.width+'×'+w.height+
+  const title=(w.mode==='player'?'POV':draws?'Сзади':'Следить')+(w.speed?' ×'+w.speed:'')+' · '+w.width+'×'+w.height+
     ' · '+((w.end-w.start)/1000).toFixed(2)+' с · '+n+' кадров · '+w.reason;
   if (n<11) return title+' · мало кадров';
   return [
-    title,
+    draws && w.end>w.start ? title+' · '+((n-1)*1000/(w.end-w.start)).toFixed(1)+' FPS' : title,
     'мс p50/p95 · кадр '+pair(w.frames)+' · CPU обновление '+pair(w.update)+' · отправка '+pair(w.submit)+
     ' · GPU '+(w.gpu.length>=10?pair(w.gpu)+' ('+w.gpu.length+')':'неизвестно'),
     'p50/p95 · вызовы '+pair(w.calls)+' · агенты '+pair(w.agents)+' · скелеты '+pair(w.skeletons)+
@@ -81,9 +81,10 @@ export class CameraSample {
   private restore: (()=>void)[] = [];
   private agents = new Set<Object3D>();
   private skeletons = new Set<object>();
+  private observed = new WeakSet<Object3D>();
   private skipped = 0;
   private closed = false;
-  constructor(private gl: WebGL2RenderingContext, private done:(text:string)=>void) {
+  constructor(private gl: WebGL2RenderingContext, private done:(text:string)=>void, private draws=false) {
     this.timeout=setTimeout(()=>this.stop('30 с'),30000);
   }
 
@@ -96,7 +97,14 @@ export class CameraSample {
       if (sample.current) sample.current.shadows++;
     };
     this.restore.push(()=>{shadow.updateMatrices=original;});
-    for(const body of bodies) body.traverse(obj=>{
+    for(const body of bodies) this.observeBody(body);
+  }
+  // Local replay actors can enter the scene during a sample.
+  observeBody(body:Object3D) {
+    if(this.closed || this.observed.has(body)) return;
+    this.observed.add(body);
+    const sample=this;
+    body.traverse(obj=>{
       const mesh=obj as Mesh;
       if(!mesh.isMesh || this.closed) return;
       if(this.restore.length>1024) return this.stop('лимит мешей');
@@ -114,18 +122,19 @@ export class CameraSample {
     this.timer?.dispose();
     this.current=this.timer=undefined;
   }
-  begin(mode:Mode|'free', width:number, height:number, pending:boolean) {
+  begin(mode:Mode|'free', width:number, height:number, pending:boolean, speed?:number) {
     if(this.closed) return;
+    if(speed!==undefined && ![.5,1,1.5,2,4,8].includes(speed)) speed=undefined;
     if(pending || mode==='free') {
-      this.split(pending?'загрузка':'свободная камера');
+      this.split(pending?'загрузка':this.draws?'нет ракурса':'свободная камера');
       this.skipped++;
       return;
     }
     const w=this.current;
-    if(w && (w.mode!==mode || w.width!==width || w.height!==height)) this.split('камера или размер');
+    if(w && (w.speed!==speed || w.mode!==mode || w.width!==width || w.height!==height)) this.split(this.draws?'смена режима или размера':'камера или размер');
     if(!this.current) {
       if(this.windows.length>=8) return this.stop('лимит отрезков');
-      this.current={mode,width,height,start:0,end:0,frames:[],update:[],submit:[],gpu:[],calls:[],
+      this.current={mode,speed,width,height,start:0,end:0,frames:[],update:[],submit:[],gpu:[],calls:[],
         agents:[],skeletons:[],shadows:0,reason:''};
       this.windows.push(this.current);
       this.timer=new AsyncTimer(this.gl,this.current.gpu);
@@ -159,7 +168,8 @@ export class CameraSample {
       this.windows.some(w=>w.mode===mode && w.calls.length>=11));
     this.done(['Камеры · '+reason+' · пропущено кадров '+this.skipped,
       complete?'Разные моменты игры.':'Для сравнения нужны обе камеры, от 11 кадров в каждой.',
+      this.draws?'FPS по отрисовкам во время игры. Мс — медиана и 95-й процентиль. CPU — подготовка сцены и отправка. GPU — только отрисовка. Отдельного прохода теней нет.':
       'Кадр по RAF. Агенты и скелеты в основном проходе. Время теней отдельно неизвестно.',
-      ...this.windows.map(describe)].join('\n'));
+      ...this.windows.map(w=>describe(w,this.draws))].join('\n'));
   }
 }

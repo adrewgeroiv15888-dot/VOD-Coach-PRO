@@ -356,3 +356,7 @@ main:has(.watch){overflow:hidden}
 #snapshot{text-align:left;white-space:normal;color:#eef2f7;background:#171c23;border-left:3px solid #ff782e;padding:12px}
 #snapshot p{font-size:13px;color:#bbc7d6;margin:6px 0}
 #snapshot button{margin:3px 6px 0 0;color:#ffaf72}
+#measureBar{margin-left:12px;color:#bbc7d6}
+#measureBar button{font-size:13px;padding:3px 9px;margin-right:6px}
+#measureStart{background:#382319;color:#ffb36b}
+#measureText{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;background:#171c23;border-left:3px solid #ff782e;color:#eef2f7;font:14px/1.5 system-ui;padding:12px}

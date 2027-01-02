@@ -91,3 +91,18 @@ test('audio advances only in fresh playback intervals and never catches up after
   c.seek.value=1200;c.seek.oninput();c.play.onclick();c.frame(16);
   assert.deepEqual(calls,[[1000,1001],'cut',[1033,1034],'cut',[1034,1036],'cut','cut',[1200,1202]]);
 });
+
+test('camera sample receives only changed playback frames, never manual repaints',()=>{
+  let now=0,step,measured=0,manual=0,stopped=0;
+  const play={},seek={value:20},speed={value:'1'};
+  const clock={performance:{now:()=>now},requestAnimationFrame(fn){step=fn;return 1},cancelAnimationFrame(){step=null}};
+  mountPlayback({play,seek,speed,round:()=>({Start:0,Live:20,End:100}),rate:()=>64,
+    draw:()=>manual++,frameDraw:()=>measured++,onStop:()=>stopped++},clock);
+  play.onclick();
+  step(now=5);step(now=20);step(now=22);
+  assert.equal(measured,1);
+  speed.value='2';now=50;speed.onchange();
+  now=100;play.onclick();
+  seek.value=28;seek.oninput();
+  assert.deepEqual([measured,manual,stopped,step],[1,3,2,null]);
+});

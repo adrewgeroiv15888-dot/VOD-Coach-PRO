@@ -1,3 +1,4 @@
+import {CameraSample} from '../src/lib/renderer/camera-sample.ts';
 import {smokeBadge,maxActive} from './smoke-centers.mjs';
 import {sourceToThree} from '../src/lib/renderer/coordinates.ts';
 import {BufferGeometry,BufferAttribute,Points,PointsMaterial,CanvasTexture,SRGBColorSpace,Matrix4,Vector3} from 'three';
@@ -91,8 +92,10 @@ export function diagram(canvas){
   }
   const draw=(model,points,angle,pack,mode,seconds,smokes,fires,motion)=>{
 
+    const sample=motion?.sample;
+    const start=sample?performance.now():0;
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w||!h)return;
+    if(!w||!h){sample?.split('скрыто');return}
     if(canvas.width!==w||canvas.height!==h)renderer.setSize(w,h,false);
     showSmoke(smokes,pack);
     grid.visible=!pack;
@@ -100,12 +103,21 @@ export function diagram(canvas){
       for(const m of markers)m.visible=false;
       showFire(fires,true,seconds,model.rate,1);
       const view=level.show(pack,points,mode,angle,seconds,w/h,motion);
-      renderer.render(scene,view.camera);
-      if(view.overlay){
-        renderer.autoClear=false;
-        try{renderer.clearDepth();renderer.render(scene,view.overlay)}
-        finally{renderer.autoClear=true}
-      }
+      sample?.begin(view.measuredMode,w,h,false,motion.speed);
+      const submit=sample?performance.now():0;
+      let calls=0;
+      try{
+        renderer.render(scene,view.camera);
+        if(sample)calls=renderer.info.render.calls;
+        if(view.overlay){
+          renderer.autoClear=false;
+          try{renderer.clearDepth();renderer.render(scene,view.overlay)}
+          finally{renderer.autoClear=true}
+          // Three resets the draw counter for each pass, including POV hands.
+          if(sample)calls+=renderer.info.render.calls;
+        }
+      }finally{sample?.end()}
+      sample?.record(start,submit-start,performance.now()-submit,calls);
       return view.label;
     }
     const {left,right,top,bottom,low,high}=model;
@@ -129,6 +141,7 @@ export function diagram(canvas){
     });
     renderer.render(scene,camera);
   };
+  draw.measure=done=>new CameraSample(renderer.getContext(),done,true);
   draw.reset=level.reset;
   return draw;
 }

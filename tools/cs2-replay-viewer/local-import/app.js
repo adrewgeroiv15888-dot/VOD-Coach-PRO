@@ -63,6 +63,7 @@ for(const button of [openFlat,openSpace]){
 // Leave the same canvases, controls and clock mounted. Only the viewer
 // remains reachable by Tab while it covers the surrounding report.
 function watch(active){
+  if(!active)resetMeasure();
   viewer.classList.toggle('watch',active);
   for(const node of document.querySelectorAll('header,footer,main > :not(#report),#report > :not(#viewer)')){
     node.inert=active;
@@ -134,7 +135,8 @@ saveMark.onclick=async()=>{
 };
 let job,model,rate,current,samples,shots;
 const steps=mountSteps(el);
-const pause=mountPlayback({steps,play,seek,speed,draw,round:()=>current,rate:()=>rate});
+const pause=mountPlayback({steps,play,seek,speed,draw,frameDraw:()=>draw(true),
+  onStop:()=>sample?.split('пауза'),round:()=>current,rate:()=>rate});
 const radar=mountRadar(el,pause,draw);
 const statusLine=el('status'),initialHint=statusLine.textContent;
 function importStatus(message){
@@ -169,6 +171,7 @@ file.onchange=()=>{
 start.onclick=()=>begin(file.files[0]);
 function begin(chosen){
   if(job||!chosen)return;
+  resetMeasure();
   const bookmark=isBookmark(chosen),copy=isCopy(chosen);
   retry.hidden=true;resumeStatus.textContent='';
   pause();
@@ -249,7 +252,31 @@ function labelMode(){
   }
 }
 const assetState=el('assetState'),camera=el('camera');
+let sample;
+const measure=el('measureStart'),clearMeasure=el('measureClear'),result=el('measureText');
+function resetMeasure(){
+  sample?.stop('отмена');
+  result.textContent='';result.hidden=clearMeasure.hidden=true;
+  clearMeasure.textContent='Отменить';
+}
+measure.onclick=()=>{
+  if(sample){sample.stop('завершено');result.focus();return}
+  if(!scene||space.hidden||!pack||request||job)return;
+  resetMeasure();
+  sample=scene.measure(text=>{
+    sample=null;
+    measure.textContent='Замер камер';
+    clearMeasure.textContent='Закрыть';
+    result.textContent=text;result.hidden=false;
+  });
+  measure.textContent='Завершить';
+  clearMeasure.hidden=false;
+};
+clearMeasure.onclick=()=>{resetMeasure();measure.focus()};
+document.addEventListener('visibilitychange',()=>sample?.split('видимость'));
+speed.addEventListener('change',()=>sample?.split('скорость'),true);
 function detach(){
+  resetMeasure();el('measureBar').hidden=true;
   steps.bind(null);
   request?.abort();request=null;
   scene?.reset();pack?.dispose();pack=null;labelMode();
@@ -268,6 +295,7 @@ el('pack').onchange=async e=>{
   if(!selected||!model?.pose||request)return;
   pause();
   steps.bind(null);
+  resetMeasure();el('measureBar').hidden=true;
   const controller=request=new AbortController();
   el('removePack').hidden=false;
   try{
@@ -282,7 +310,7 @@ el('pack').onchange=async e=>{
   }catch{
     if(request===controller)assetState.textContent='Не удалось проверить ресурсы. Повторите с собственным пакетом '+model.map+'. '+(pack?.status||'Доступна схема.');
   }finally{
-    if(request===controller){request=null;el('removePack').hidden=!pack}
+    if(request===controller){request=null;el('removePack').hidden=!pack;el('measureBar').hidden=space.hidden||!pack}
   }
 };
 const updateHistory=mountHistory(el,who);
@@ -369,6 +397,7 @@ for(const id of ['outcomes','roundStats']){
   });
 }
 function openRound(tick){
+  sample?.split('раунд');
   pause();updateOverview();current=model.rounds[+rounds.value];samples=model.samples(current);
   paintRoster=prepareRoster();
   const score=current.scoreBefore;
@@ -379,8 +408,9 @@ function openRound(tick){
   timeline.open(model.timeline[+rounds.value],rate);
   seek.min=playbackStart(current);seek.max=current.End;seek.value=tick??seek.min;draw();
 }
-function draw(){
+function draw(playback=false){
   if(!current)return;
+  if(playback!==true)sample?.split('ручное изменение');
   const tick=+seek.value;
   timeline.update(tick);
   const smokes=activeCenters(current,model.smokes.get(current),tick);
@@ -417,7 +447,7 @@ function draw(){
   if(!space.hidden){
     try{
       const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate,smokes,fires,
-        {tick,rate,samples,shots,startTick:playbackStart(current),endTick:current.End});
+        {tick,rate,samples,shots,sample:playback===true&&sample&&!document.hidden?sample:null,speed:sample?+speed.value:0,startTick:playbackStart(current),endTick:current.End});
       if(pack)el('notice').textContent=label;
     }
     catch{unavailable();return draw()}
@@ -425,6 +455,7 @@ function draw(){
   scheme.paint(model,points,space.hidden,radar.layer,cross,smokes,fires);
 }
 function unavailable(){
+  resetMeasure();el('measureBar').hidden=true;
   space.hidden=el('turn').hidden=true;flat.hidden=false;
   mode.disabled=true;mode.textContent='3D недоступен';labelMode();
 }
@@ -435,12 +466,15 @@ function setSpatial(active){
   if(active&&!scene){
     try{scene=diagram(space)}catch{unavailable();return}
   }
+  if(!active)resetMeasure();
+  el('measureBar').hidden=!active||!pack||!!request;
   flat.hidden=active;space.hidden=el('turn').hidden=!active;
   mode.textContent=space.hidden?'3D':'2D';
 }
 mode.onclick=()=>{setSpatial(space.hidden);draw()};
-camera.onchange=orbit.oninput=draw;
-who.onchange=()=>{forgetEvent();selectSteps?.();updateOverview?.();draw()};
+camera.onchange=()=>{sample?.split('камера');draw()};
+orbit.oninput=draw;
+who.onchange=()=>{sample?.split('игрок');forgetEvent();selectSteps?.();updateOverview?.();draw()};
 // The stage also resizes on pause when opening details or the event list.
 new ResizeObserver(()=>{
   const canvas=space.hidden?flat:space;
@@ -449,4 +483,4 @@ new ResizeObserver(()=>{
     (canvas.width!==Math.round(canvas.clientWidth*scale)||canvas.height!==Math.round(canvas.clientHeight*scale)))draw();
 }).observe(el('stage'));
 window.onresize=draw;
-window.onpagehide=()=>{steps.disable();pause();stop.onclick()};
+window.onpagehide=()=>{resetMeasure();steps.disable();pause();stop.onclick()};

@@ -3,11 +3,12 @@ import {advance} from './frame-work.mjs';
 
 // Time between animation frames belongs to the speed active during that
 // interval. Round only for display, including across a pause and resume.
-export function mountPlayback({steps,play,seek,speed,draw,round,rate},clock=window){
+export function mountPlayback({steps,play,seek,speed,draw,frameDraw=draw,onStop,round,rate},clock=window){
   let last,previous,frame=null,anchor,started,multiplier,fraction=0;
   function stop(){
     steps?.cut();
     if(frame!==null)clock.cancelAnimationFrame(frame);
+    onStop?.();
     frame=null;
     fraction=0;
     play.textContent='Пуск';
@@ -15,14 +16,14 @@ export function mountPlayback({steps,play,seek,speed,draw,round,rate},clock=wind
   function position(now){
     return anchor+Math.max(0,now-started)*rate()*multiplier/1000;
   }
-  function display(tick){
-    if(!advance(seek,Math.floor(tick),round().End,draw))return true;
+  function display(tick,paint=draw){
+    if(!advance(seek,Math.floor(tick),round().End,paint))return true;
     stop();
     return false;
   }
   function step(now){
     const tick=position(now);
-    if(display(tick)){
+    if(display(tick,frameDraw)){
       if(now-last<=100)steps?.play(previous,Math.floor(tick),tick,now,1000/(rate()*multiplier));
       else steps?.cut();
       previous=Math.floor(tick);last=now;

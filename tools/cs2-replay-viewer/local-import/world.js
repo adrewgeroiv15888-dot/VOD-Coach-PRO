@@ -201,6 +201,7 @@ export function world(scene){
         actors.set(key,{model,body,mixer:new AnimationMixer(model)});
       }
       const actor=actors.get(key);
+      motion?.sample?.observeBody(actor.body);
       actor.body.visible=true;
       sourceToThree(p.x,p.y,p.z,actor.body.position);
       actor.body.rotation.y=p.yaw*Math.PI/180;
@@ -226,7 +227,7 @@ export function world(scene){
     const weapon=pov&&labels[focus.gear];
     const detail=weapon?' · '+weapon+(shooting?' · одиночный выстрел':hands?' · статичная поза':' · нет совместимых рук')+
       (focus.gear===4?' · состояние глушителя неизвестно':''):' · без рук';
-    return {camera,overlay:hands?lens:null,label:[label+(pov?detail:''),...names,'движение оценено по DEM'].join(' · ')};
+    return {measuredMode:!focus||mode==='pov'&&!pov?'free':pov?'player':'follow',camera,overlay:hands?lens:null,label:[label+(pov?detail:''),...names,'движение оценено по DEM'].join(' · ')};
   }
   return {show,reset};
 }
