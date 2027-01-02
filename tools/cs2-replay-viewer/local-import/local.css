@@ -135,7 +135,7 @@ main{padding:0 2vw}
 #episodeList section{padding:9px;border-left:3px solid #343b45;background:#171c23;margin-bottom:7px}
 #episodeList .current{border-color:#ff782e}
 #episodeList section div{color:#ffaa55;margin:4px 0;font-weight:bold}
-#episodeList button{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-top:4px}
+#episodeList button{width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-top:4px}
 #episodeList button:hover{background:#303845}
 #episodeList small{display:inline-block;min-width:78px;color:#9ecaff}
 #report:has(#showComparison[aria-pressed=true]) .focus{display:none}
@@ -517,7 +517,7 @@ header :focus-visible,.activity :focus-visible,.board :focus-visible,#outcomes :
   flex:none;min-width:0;max-width:48%;font:650 13px/1.4 system-ui;font-variant-numeric:tabular-nums;
   color:#aad4ff;margin:0;border-right:1px solid #455162;padding-right:10px
 }
-.board .moment[data-tick] span{font:550 13px/1.4 system-ui;color:inherit}
+.board .moment[data-tick] span{min-width:0;font:550 13px/1.4 system-ui;color:inherit}
 .board .moment[data-tick]:enabled:after{
   content:"";margin-left:auto;border:5px solid transparent;border-left:7px solid var(--warm)
 }
