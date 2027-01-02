@@ -85,3 +85,9 @@ func (r *ReplayData) RecordedShots(inside func(int) bool) iter.Seq[RecordedShot]
 		}
 	}
 }
+
+// ReviewGlockSingle needs a live WeaponFire with an explicit selector state
+// and independent bullet evidence for this player, weapon and exact frame.
+func (r *ReplayData) ReviewGlockSingle(s ShotEvent) bool {
+	return s.glockSingle && s.Weapon == "Glock-18" && s.PlayerSteamID != 0 && r.reviewFires[fireKey{s.Tick, s.PlayerSteamID}] == s.Weapon
+}

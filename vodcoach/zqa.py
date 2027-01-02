@@ -91,18 +91,27 @@ def local(path):
 
 
 def verified_step(cache):
+    return verified_pcm(cache, "step")
+
+
+def verified_pcm(cache, key):
     """Only the selected desktop revision. Never export paths or ancillary chunks."""
     try:
         if not cache or not re.fullmatch(r"v4-[0-9a-f]{20}", cache.name):
             return None
-        pack.plain(cache / "step.wav.source.json")
-        raw = pack.read(cache / "step.wav", 4 * pack.MIB)
-        if viewmodel.effect_source(cache, "step", raw) != "representative":
+        expected = {"step": "representative", "glock": "glock_02"}.get(key)
+        if not expected:
+            return None
+        name = viewmodel.effect_filename(key)
+        pack.plain(cache / (name + ".source.json"))
+        raw = pack.read(cache / name, 4 * pack.MIB)
+        if viewmodel.effect_source(cache, key, raw) != expected:
             return None
         with wave.open(io.BytesIO(raw), "rb") as wav:
             rate, channels, frames = wav.getframerate(), wav.getnchannels(), wav.getnframes()
             if (channels not in (1, 2) or wav.getsampwidth() != 2
-                    or not 8000 <= rate <= 96000 or not 0 < frames <= rate):
+                    or not 8000 <= rate <= 96000 or not 0 < frames <= rate * (1 if key == "step" else 6)
+                    or frames * channels * 2 > 384000):
                 return None
             samples = wav.readframes(frames)
             if len(samples) != frames * 2 * channels:
@@ -124,7 +133,7 @@ def save(data, name, key, agent, output):
     pack.require(not agent or re.fullmatch(pack.KEY, agent))
     cache = pack.choose(pack.agent_candidates(data, agent), agent)
     return pack.export(data, name, output, key, cache.name if cache else agent, strict_markers=True,
-                       step=verified_step(cache))
+                       step=verified_step(cache), glock=verified_pcm(cache, "glock"))
 
 
 def ask(message):
@@ -157,7 +166,7 @@ def interactive(data):
     name, key = choose("Карта и версия из локального кэша", rows)
     agents = pack.agent_candidates(data)
     agent = choose("Версия моделей и звука", [(p.name,) for p in agents])[0] if agents else None
-    print("При наличии добавится типовой звук шага из выбранной версии. Только для личного просмотра на этом ПК. Не отправляйте пакет другим людям.")
+    print("При наличии добавятся типовые звуки шага и одиночного выстрела Glock из выбранной версии. Только для личного просмотра на этом ПК. Не отправляйте пакет другим людям.")
     print("Укажите полный путь к новому файлу .zqa вне профиля и облачных папок.")
     out = ask("Например D:\\Replay\\" + name + ".zqa (Enter — отмена): ").strip('"')
     if (

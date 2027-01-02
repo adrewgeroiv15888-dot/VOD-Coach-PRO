@@ -1,4 +1,4 @@
-import {stepIndex,listenerSteps,mountSteps} from './steps.mjs';
+import {stepIndex,glockIndex,listenerSteps,ownShots,mountSteps} from './steps.mjs';
 import {labels} from './local-gear.mjs';
 import {firePoints,fireFrame} from './fire-points.mjs';
 import {effectIndex,activeCenters} from './smoke-centers.mjs';
@@ -213,7 +213,7 @@ el('pack').onchange=async e=>{
     },model.gear);
     if(request!==controller){next.dispose();return}
     scene?.reset();pack?.dispose();pack=next;labelMode();
-    steps.bind(pack.items.get('step_pcm_v1'));
+    steps.bind(pack.items.get('step_pcm_v1'),pack.items.get('glock02_pcm_v1'));
     assetState.textContent=pack.status;
     camera.hidden=false;draw();
   }catch{
@@ -228,6 +228,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   next.direct=!reopened;
+  next.glock=glockIndex(next.direct?meta.GlockV1:null,meta.Players.length);
   next.steps=stepIndex(next.direct?meta.StepsV2:null,meta.Players.length);
   next.fires=next.direct?effectIndex(next.rounds,meta.FireV1,firePoints(meta.FireV1,meta.FirePointsV1)):new Map();
   next.smokes=effectIndex(next.rounds,next.direct?meta.SmokeV1:null);
@@ -240,7 +241,8 @@ function render(meta,buffer,pose,gear,hud,reopened){
   next.hud=roundHud(next.rounds,meta.Players,{...hud,kills:deaths},meta.Rate);
   prepareRoster=()=>{
     const rows=roundRoster(current,samples,meta.Players,deaths,rate,model.direct,deathIndex);
-    selectSteps=()=>steps.select(listenerSteps(model.steps,current,samples,rows,deaths,+who.value,rate));
+    selectSteps=()=>steps.select(listenerSteps(model.steps,current,samples,rows,deaths,+who.value,rate),
+      ownShots(model.glock,current,rows,deaths,+who.value));
     selectSteps();
     return mountRoster(el,who,rows);
   };

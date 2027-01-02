@@ -91,3 +91,20 @@ test('recorded POV, centred self, exact others, no dead or missing listener',()=
 test('reject arbitrary audio even with matching digest',async()=>{
   await assert.rejects(validated({role:'step_pcm_v1',sha:await digest(bytes),blob:new Blob([bytes])}));
 });
+
+import {glockIndex,ownShots} from '../local-import/steps.mjs';
+test('Glock audio uses only the confirmed live shooter, with no duplicate, pre-live or stale cue',()=>{
+  const one=Buffer.from([11,0,0,0,1]),two=Buffer.from([12,0,0,0,2]);
+  const decode=(...items)=>glockIndex(Buffer.concat(items).toString('base64'),2);
+  for(const bad of [[one,one],[two,one],[two.slice(1)],[Buffer.from([1,0,0,0,3])]])
+    assert.deepEqual(decode(...bad),[]);
+  const events=decode(one,two),round={Start:2,Live:10,End:15};
+  const select=(id,rd=round,kills=[],alive=true)=>ownShots(events,rd,[1,2].map(()=>({side:2,at:()=>({alive})})),kills,id);
+  assert.deepEqual(select(1),[{tick:11,player:1,own:true,glock:true}]);
+  assert.equal(select(2)[0].tick,12);
+  assert.deepEqual(select(1,{...round,Live:11}),[]);
+  assert.deepEqual(select(1,{...round,Live:0}),[]);
+  assert.deepEqual(select(1,round,[{tick:11,victim:1}]),[]);
+  assert.deepEqual(select(1,round,[],false),[]);
+  assert.deepEqual(crossing(select(1),11,12),[]);
+});

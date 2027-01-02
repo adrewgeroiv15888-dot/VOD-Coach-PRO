@@ -336,6 +336,7 @@ type report struct {
 	Facts        map[byte]roundFacts `json:",omitempty"`
 	Sources      *sources            `json:",omitempty"`
 	StepsV2      []byte              `json:",omitempty"`
+	GlockV1      []byte              `json:",omitempty"`
 	FirePointsV1 []byte              `json:",omitempty"`
 	FireV1       [][5]float64        `json:",omitempty"`
 	SmokeV1      [][5]float64        `json:",omitempty"`
@@ -636,6 +637,15 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 			}
 		}
 	}
+	// Add audio last, after every existing layer including detailed fire.
+	if err == nil {
+		m.GlockV1 = localGlock(r, ids, (128<<10)-len(meta))
+		if len(m.GlockV1) > 0 {
+			if extended, e := json.Marshal(m); e == nil && len(extended) <= 128<<10 {
+				meta = extended
+			}
+		}
+	}
 	return meta, data, err
 }
 
@@ -687,4 +697,57 @@ func localSteps(r *parser.ReplayData, ids map[uint64]byte) []byte {
 		}
 	}
 	return steps
+}
+
+// Chronological, partial by design. Drop a contradictory or duplicate
+// owner/frame and never split a simultaneous group at the byte limit.
+func localGlock(r *parser.ReplayData, ids map[uint64]byte, budget int) []byte {
+	limit := min(1024, (budget-len(`,"GlockV1":""`))/4*3/5)
+	if limit <= 0 || len(ids) != len(r.Players) {
+		return nil
+	}
+	var out []byte
+	var last int
+	for i := 0; i < len(r.ShotEvents); {
+		tick := r.ShotEvents[i].Tick
+		if tick < last || tick > 0x7fffffff {
+			return nil
+		}
+		last = tick
+		var seen, valid uint64
+		for i < len(r.ShotEvents) && r.ShotEvents[i].Tick == tick {
+			s := r.ShotEvents[i]
+			i++
+			id := ids[s.PlayerSteamID]
+			if id == 0 {
+				continue
+			}
+			bit := uint64(1) << (id - 1)
+			if seen&bit != 0 {
+				valid &^= bit
+			} else if r.ReviewGlockSingle(s) {
+				valid |= bit
+			}
+			seen |= bit
+		}
+		if valid == 0 {
+			continue
+		}
+		rd := recordedRound(r, tick)
+		if rd == nil || rd.FreezetimeEndTick < rd.StartTick || rd.FreezetimeEndTick <= 0 || tick <= rd.FreezetimeEndTick || tick >= rd.EndTick {
+			continue
+		}
+		before := len(out)
+		for id := byte(1); valid != 0; id++ {
+			if valid&1 != 0 {
+				if len(out) >= limit*5 {
+					return out[:before]
+				}
+				out = binary.LittleEndian.AppendUint32(out, uint32(tick))
+				out = append(out, id)
+			}
+			valid >>= 1
+		}
+	}
+	return out
 }

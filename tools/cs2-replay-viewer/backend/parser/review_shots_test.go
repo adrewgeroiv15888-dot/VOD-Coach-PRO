@@ -71,3 +71,26 @@ func TestReviewShotsRequireFullCoverage(t *testing.T) {
 		}
 	}
 }
+
+func TestSingleCueNeedsSelectorAndExactBullet(t *testing.T) {
+	r := ReplayData{reviewFires: reviewFires{{10, 1}: "Glock-18", {11, 1}: "USP-S", {12, 1}: ""}}
+	s := ShotEvent{Tick: 10, PlayerSteamID: 1, Weapon: "Glock-18"}
+	if r.ReviewGlockSingle(s) {
+		t.Fatal("unknown mode")
+	}
+	s.glockSingle = true
+	if !r.ReviewGlockSingle(s) {
+		t.Fatal("missing single")
+	}
+	for _, tick := range []int{9, 11, 12} {
+		s.Tick = tick
+		if r.ReviewGlockSingle(s) {
+			t.Fatal("unconfirmed")
+		}
+	}
+	s.Tick = 10
+	s.PlayerSteamID = 2
+	if r.ReviewGlockSingle(s) {
+		t.Fatal("other owner")
+	}
+}

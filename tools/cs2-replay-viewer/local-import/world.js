@@ -61,7 +61,7 @@ export async function prepare(file,map,signal,progress,gear){
       const contents=await validated(part);
       const idx=weapons.findIndex(n=>n&&part.role.startsWith(n));
       if(idx>0&&!gear?.has(idx))continue;
-      if(part.role==='step_pcm_v1'||part.role.endsWith('_idle')){items.set(part.role,contents);continue}
+      if(part.role.endsWith('_pcm_v1')||part.role.endsWith('_idle')){items.set(part.role,contents);continue}
       const {buffer,draws,materials}=contents;
       // Preserve the previous aggregate ceiling of six non-map GLBs.
       if(part.role!=='map'){

@@ -115,7 +115,7 @@ def pov_fixture(data):
     return leaf / "arms.glb"
 
 
-def step_fixture(data):
+def step_fixture(data, *, glock=False):
     import io
     import wave
 
@@ -127,14 +127,15 @@ def step_fixture(data):
         # Deterministic non-musical test noise at a known peak.
         import random
         rng = random.Random(7)
-        wav.writeframes(struct.pack("<24000h", *rng.choices([-8192, 8192], k=24000)))
+        wav.writeframes(struct.pack("<24000h", *rng.choices([-4096, 4096] if glock else [-8192, 8192], k=24000)))
     raw = out.getvalue()
-    (cache / "step.wav").write_bytes(raw)
-    record = dict(version=1, key="step", revision=KEY,
-                  member="sounds/player/footsteps/concrete1.vsnd_c",
+    name = "glock.event1.wav" if glock else "step.wav"
+    (cache / name).write_bytes(raw)
+    record = dict(version=1, key="glock" if glock else "step", revision=KEY,
+                  member="sounds/weapons/glock18/glock_02.vsnd_c" if glock else "sounds/player/footsteps/concrete1.vsnd_c",
                   wav_sha256=hashlib.sha256(raw).hexdigest())
     record["checksum"] = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
-    proof = cache / "step.wav.source.json"
+    proof = cache / (name + ".source.json")
     proof.write_bytes(json.dumps(record, sort_keys=True).encode())
     return proof
 
@@ -220,7 +221,7 @@ def browser(out, root):
               });
               const StepsV2=btoa(String.fromCharCode(...new Uint8Array(events.buffer)));
               this.onmessage({data:{meta:{Map:'de_demo',Rate:64,Players:[{Name:'A'},{Name:'B'}],Rounds:rounds,
-                StepsV2,SmokeV1:[[205,206,90,30,55]]},
+                StepsV2,GlockV1:btoa(String.fromCharCode(206,0,0,0,2)),SmokeV1:[[205,206,90,30,55]]},
                 frames,pose,gear}})
             }}""")
             page.goto(origin + "/")
@@ -284,7 +285,7 @@ def browser(out, root):
               };
               const peaks=[];
               try{
-                for(const [t,value] of [[207,0],[207,50],[207,100],[208,100],[209,100],[212,100]]){
+                for(const [t,value] of [[207,0],[207,50],[207,100],[208,100],[209,100],[212,100],[206,0],[206,50],[206,100],[213,100]]){
                   seek.value=t-1;seek.dispatchEvent(new Event('input'));
                   stepVolume.value=value;stepVolume.dispatchEvent(new Event('input'));
                   await stepToggle.onclick();
@@ -303,6 +304,7 @@ def browser(out, root):
             assert abs(peaks[3][0]-.125) < .0001 and peaks[3][1] < .0001, peaks
             assert peaks[4] == [0, 0], peaks  # no exact listener frame
             assert abs(peaks[5][1]-.125) < .0001 and peaks[5][0] < .0001, peaks
+            assert peaks[6:] == [[0, 0], [.0625, .0625], [.125, .125], [0, 0]], peaks
             page.select_option("#speed", "2")
             page.select_option("#camera", "pov")
             toggle = page.locator("#expandReplay")
@@ -460,8 +462,15 @@ def check(root, archive):
     version, name, parts = json.loads(contents[:4096])
     assert (version, name, len(parts)) == (1, MAP, 14)
     assert parts[-1][0] == "step_pcm_v1"
+    step_fixture(data, glock=True)
+    out = root / "Glock.zqa"
+    run(0)
+    contents = out.read_bytes()
+    version, name, combined = json.loads(contents[:4096])
+    assert (version, name) == (1, MAP) and combined[:-1] == parts
+    assert combined[-1][0] == "glock02_pcm_v1"
     offset = 4096
-    for role, size, sha in parts:
+    for role, size, sha in combined:
         assert hashlib.sha256(contents[offset:offset+size]).hexdigest() == sha
         offset += size
     assert offset == len(contents)

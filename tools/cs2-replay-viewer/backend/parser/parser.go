@@ -171,6 +171,7 @@ type ShotEvent struct {
 	EyeY           float32
 	EyeZ           float32
 	HasEyePosition bool
+	glockSingle    bool
 }
 
 type DamageEvent struct {
@@ -1622,6 +1623,10 @@ func (r *frameRecorder) recordWeaponFire(e events.WeaponFire, p demoinfocs.Parse
 	if eyePos, ok := e.Shooter.PositionEyes(); ok {
 		shot.EyeX, shot.EyeY, shot.EyeZ = float32(eyePos.X), float32(eyePos.Y), float32(eyePos.Z)
 		shot.HasEyePosition = true
+	}
+	if (r.mode == browserReview || r.mode == reviewReference) && e.Weapon.Type == common.EqGlock && e.Weapon.Entity != nil {
+		value, ok := e.Weapon.Entity.PropertyValue("m_bBurstMode")
+		shot.glockSingle = ok && value.Any == false
 	}
 	r.shotEvents = append(r.shotEvents, shot)
 	r.recordNoise(tick, secondsToTicks(0.35, p), r.playerID(e.Shooter), pos.X, pos.Y, pos.Z, 900, "shooting")

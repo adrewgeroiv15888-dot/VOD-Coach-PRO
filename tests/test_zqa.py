@@ -96,3 +96,26 @@ def test_step_bound_to_cache(tmp_path):
         assert zqa.verified_step(folder) is None
     proof.unlink()
     assert zqa.verified_step(folder) is None
+
+
+def test_only_single_glock_from_selected_cache(tmp_path):
+    from tools.check_zqa import step_fixture
+    from vodcoach import viewmodel
+
+    proof = step_fixture(tmp_path, glock=True)
+    folder = proof.parent
+    wav = folder / "glock.event1.wav"
+    raw = wav.read_bytes()
+    assert zqa.verified_pcm(folder, "glock") == raw
+    assert zqa.verified_pcm(folder, "usp") is None
+    assert zqa.verified_step(folder) is None
+    for revision, member in [
+        ("v4-"+"b"*20, "sounds/weapons/glock18/glock_02.vsnd_c"),
+        (KEY, "sounds/weapons/glock18/glock_01.vsnd_c"),
+        (KEY, "sounds/weapons/usp/usp_01.vsnd_c"),
+    ]:
+        proof.write_bytes(viewmodel._effect_record("glock", revision, member, raw))
+        assert zqa.verified_pcm(folder, "glock") is None
+    step_fixture(tmp_path, glock=True)
+    wav.write_bytes(raw[:-1]+b"x")
+    assert zqa.verified_pcm(folder, "glock") is None

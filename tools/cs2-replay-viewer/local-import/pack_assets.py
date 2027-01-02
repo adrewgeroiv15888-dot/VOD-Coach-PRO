@@ -112,7 +112,8 @@ def agent_candidates(data, agent_key=None):
     if agent_key or not primaries:
         agents = [d for d in folders if d in primaries or (d / "ct.glb").exists() or (d / "t.glb").exists()]
     if not agents:
-        agents = [d for d in folders if (d / "step.wav").exists() and (d / "step.wav.source.json").exists()]
+        agents = [d for d in folders if any((d / name).exists() and (d / (name+".source.json")).exists()
+                                            for name in ("step.wav", "glock.event1.wav"))]
     return agents
 
 
@@ -499,7 +500,7 @@ def build(path, limit, role, compact_budget=None):
     yield binary
 
 
-def export(data, name, output, map_key=None, agent_key=None, compact=False, *, strict_markers=False, step=None):
+def export(data, name, output, map_key=None, agent_key=None, compact=False, *, strict_markers=False, step=None, glock=None):
     files = resolve(data, name, map_key, agent_key, strict_markers=strict_markers)
     plain(output.parent, True)
     require(output.suffix == ".zqa" and not output.exists() and not output.is_relative_to(data))
@@ -522,10 +523,11 @@ def export(data, name, output, map_key=None, agent_key=None, compact=False, *, s
                     sha.update(b)
                 parts.append([role, f.tell()-start, sha.hexdigest()])
                 print(role, "OK")
-            if step and f.tell()+len(step) <= CAP:
-                require(len(step) <= 384044 and shutil.disk_usage(output.parent).free >= len(step)+128*MIB)
-                f.write(step)
-                parts.append(["step_pcm_v1", len(step), hashlib.sha256(step).hexdigest()])
+            for role, pcm in (("step_pcm_v1", step), ("glock02_pcm_v1", glock)):
+                if pcm and f.tell()+len(pcm) <= CAP:
+                    require(len(pcm) <= 384044 and shutil.disk_usage(output.parent).free >= len(pcm)+128*MIB)
+                    f.write(pcm)
+                    parts.append([role, len(pcm), hashlib.sha256(pcm).hexdigest()])
             header = json.dumps([1,name,parts],separators=(",",":")).encode()
             require(len(header)<4096)
             f.seek(0)

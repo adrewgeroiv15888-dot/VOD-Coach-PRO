@@ -25,6 +25,36 @@ export function stepIndex(encoded,count){
   return [...unique.values()].filter(Boolean).sort((a,b)=>a.tick-b.tick);
 }
 
+// Only the direct projection provides selector-confirmed Glock events.
+// No weapon pose, aggregate, hit or movement can trigger a sample.
+export function glockIndex(encoded,count){
+  if(typeof encoded!=='string'||encoded.length>6832)return [];
+  let bytes;
+  try{
+    const raw=atob(encoded);
+    if(btoa(raw)!==encoded||raw.length%5||raw.length>5120)return [];
+    bytes=new DataView(Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer);
+  }catch{return []}
+  const out=[];
+  let last=0;
+  for(let i=0;i<bytes.byteLength;i+=5){
+    const tick=bytes.getUint32(i,true),player=bytes.getUint8(i+4),key=tick*65+player;
+    if(!tick||!player||player>count||key<=last)return [];
+    out.push({tick,player,own:true,glock:true});
+    last=key;
+  }
+  return out;
+}
+
+export function ownShots(events,round,rows,kills,id){
+  const row=rows[id-1];
+  if(!row?.side||!Number.isSafeInteger(round.Live)||round.Live<=0||
+     round.Live<round.Start||round.Live>=round.End)return [];
+  let end=round.End;
+  for(const k of kills)if(k.victim===id&&k.tick>=round.Start)end=Math.min(end,k.tick);
+  return events.filter(e=>e.player===id&&e.tick>round.Live&&e.tick<end&&row.at(e.tick)?.alive);
+}
+
 export function listenerSteps(events,round,samples,rows,kills,id,rate){
   const frames=samples.get(id),startTick=playbackStart(round),endTick=round.End;
   if(!frames?.length||!rows[id-1]?.side)return [];
@@ -54,7 +84,8 @@ export function crossing(list,from,to){
 
 export function mountSteps(el){
   const button=el('stepToggle'),volume=el('stepVolume'),status=el('stepState');
-  let since=0,ctx,gain,buffer,sample,list,enabled=false,generation=0;
+  let since=0,ctx,gain,buffer,sample,shotBuffer,glock,enabled=false,generation=0;
+  let steps=[],shots=[],list=[];
   const live=new Set();
   function cut(){
     since=performance.now();
@@ -62,24 +93,38 @@ export function mountSteps(el){
     live.clear();
   }
   function update(){
-    button.disabled=!sample||!list?.length;
-    button.textContent=enabled?'Выключить шаги':'Включить шаги';
+    button.disabled=!list.length;
+    button.textContent=enabled?'Выключить звук':'Включить звук';
     button.setAttribute('aria-pressed',String(enabled));
-    status.textContent=!list?.length?'Нет подтверждённых шагов для этого игрока в раунде':!sample?'Нет проверенного звука шага в ZQA':
-      'От лица игрока · типовой шаг · стены и покрытие не учтены';
+    const info=[];
+    if(sample&&steps.length)info.push('Типовые шаги · без учёта стен и покрытия');
+    if(shots.length)info.push(glock?'Свои одиночные Glock · типовой звук, запись может быть неполной':'Нет проверенного звука Glock в ZQA');
+    if(steps.length&&!sample)info.push('Нет проверенного шага в ZQA');
+    status.textContent=info.join(' · ')||'Нет подтверждённых звуков для этого игрока в раунде';
     el('stepLevel').textContent=volume.value+'%';
   }
   function disable(){
     generation++;enabled=false;cut();
-    ctx?.close().catch(()=>{});ctx=gain=buffer=null;
+    ctx?.close().catch(()=>{});ctx=gain=buffer=shotBuffer=null;
     update();
   }
-  function select(events){
-    cut();list=events;
-    if(!list?.length)disable();else update();
+  function refresh(){
+    list=[...(sample?steps:[]),...(glock?shots:[])].sort((a,b)=>a.tick-b.tick);
   }
-  function bind(data){
-    sample=data;disable();
+  function select(events,own=[]){
+    cut();steps=events;shots=own;refresh();
+    if(!list.length)disable();else update();
+  }
+  function bind(data,single){
+    sample=data;glock=single;refresh();disable();
+  }
+  function mono({channels,rate,pcm}){
+    const result=ctx.createBuffer(1,pcm.byteLength/(2*channels),rate);
+    const dst=result.getChannelData(0);
+    for(let c=0;c<channels;c++){
+      for(let i=0;i<dst.length;i++)dst[i]+=pcm.getInt16(2*(i*channels+c),true)/(32768*channels);
+    }
+    return result;
   }
   button.onclick=async()=>{
     if(ctx){disable();return}
@@ -87,12 +132,8 @@ export function mountSteps(el){
     const n=++generation;
     try{
       ctx=new AudioContext();
-      const {channels,rate,pcm}=sample;
-      buffer=ctx.createBuffer(1,pcm.byteLength/(2*channels),rate);
-      const dst=buffer.getChannelData(0);
-      for(let c=0;c<channels;c++){
-        for(let i=0;i<dst.length;i++)dst[i]+=pcm.getInt16(2*(i*channels+c),true)/(32768*channels);
-      }
+      if(sample)buffer=mono(sample);
+      if(glock)shotBuffer=mono(glock);
       gain=ctx.createGain();gain.channelCount=2;gain.channelCountMode='explicit';
       gain.gain.value=+volume.value/100;gain.connect(ctx.destination);
       await ctx.resume();
@@ -115,7 +156,7 @@ export function mountSteps(el){
       const when=now-(tick-event.tick)*msPerTick;
       if(when<since||performance.now()-when>100)continue;
       const node=ctx.createBufferSource();
-      node.buffer=buffer;
+      node.buffer=event.glock?shotBuffer:buffer;
       let level,pan;
       if(event.own)node.connect(gain);
       else{
