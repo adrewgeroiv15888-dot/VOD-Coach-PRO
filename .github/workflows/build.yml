@@ -50,7 +50,38 @@ jobs:
         run: pip install ruff
       - name: Ruff checks
         run: ruff check vodcoach run_app.py
+  standalone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/cs2-replay-viewer/backend/go.mod
+          cache-dependency-path: tools/cs2-replay-viewer/backend/go.sum
+      - uses: actions/setup-node@v7
+        with: {node-version: "24"}
+      - name: Build pinned offline page from this checkout
+        working-directory: tools/cs2-replay-viewer/local-import
+        env:
+          LC_ALL: C
+          GOFLAGS: "-buildvcs=false"
+        run: |
+          npm ci --prefix ../frontend --no-audit --no-fund
+          ln -s frontend/node_modules ../node_modules
+          bash build.sh
+          sha256sum dist/Replay-Local.html
+          PYTHONPATH=../../.. python -c "from pathlib import Path; from vodcoach.offline_replay import checked_page; checked_page(Path('dist/Replay-Local.html'))"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pinned-offline-page
+          path: tools/cs2-replay-viewer/local-import/dist/Replay-Local.html
+          retention-days: 1
+          if-no-files-found: error
   windows:
+    needs: standalone
     runs-on: windows-latest
     timeout-minutes: 45
     defaults: {run: {shell: pwsh}}
@@ -128,6 +159,10 @@ jobs:
           $v = python -c "from vodcoach import __version__; print(__version__)"
           if ($LASTEXITCODE -ne 0 -or -not $v) { throw "Could not read application version" }
           "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - uses: actions/download-artifact@v8
+        with:
+          name: pinned-offline-page
+          path: tools/cs2-replay-viewer/local-import/dist
       - name: Build EXE with PyInstaller
         run: pyinstaller vodcoach.spec --noconfirm
       - name: Verify the file is a Windows PE executable
@@ -182,6 +217,7 @@ jobs:
           Copy-Item "dist\zequant.exe" $stage
           Copy-Item "installer\README_RU.txt" $stage
           Copy-Item "installer\Aqviro-Browser.cmd" $stage
+          Copy-Item "installer\Aqviro-Replay.cmd" $stage
           Copy-Item "installer\Aqviro-Export.cmd" $stage
           New-Item "$stage\portable.txt" -ItemType File | Out-Null
           Compress-Archive -Path "stage\zequant" -DestinationPath "dist\zequant-windows-x64.zip"
@@ -211,6 +247,9 @@ jobs:
       - name: Exercise packaged portable browser mode without Python on app PATH
         timeout-minutes: 5
         run: python tools/check_browser_launch.py dist/zequant-windows-x64.zip
+      - name: Verify pinned standalone replay in portable EXE without Python on app PATH
+        timeout-minutes: 5
+        run: python tools/check_browser_launch.py dist/zequant-windows-x64.zip replay
       - name: Export synthetic map with packaged EXE and reopen in local browser
         timeout-minutes: 5
         run: python tools/check_zqa.py dist/zequant-windows-x64.zip
@@ -283,7 +322,7 @@ jobs:
           $b = [System.IO.File]::ReadAllBytes("dl\zequant.exe")[0..1]
           if ($b[0] -ne 77 -or $b[1] -ne 90) { throw "zequant.exe is not a Windows PE file" }
           Expand-Archive dl\zequant-windows-x64.zip -DestinationPath zipcheck
-          foreach ($n in "zequant.exe","portable.txt","Aqviro-Browser.cmd","Aqviro-Export.cmd") { if (-not (Test-Path "zipcheck\zequant\$n")) { throw "ZIP lacks $n" } }
+          foreach ($n in "zequant.exe","portable.txt","Aqviro-Browser.cmd","Aqviro-Replay.cmd","Aqviro-Export.cmd") { if (-not (Test-Path "zipcheck\zequant\$n")) { throw "ZIP lacks $n" } }
           "ARTIFACT OK"
   publish-release:
     needs: [windows, verify-artifact]

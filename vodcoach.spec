@@ -11,6 +11,11 @@ for pkg in ("webview",):
 hidden += collect_submodules("uvicorn") + ["zstandard", "pydantic"]
 win = sys.platform == "win32"
 root = Path.cwd()
+import runpy
+offline = runpy.run_path(str(root / "vodcoach/offline_replay.py"))
+page = root / "tools/cs2-replay-viewer/local-import/dist" / offline["NAME"]
+offline["checked_page"](page)
+datas.append((str(page), "offline"))
 viewer_dist = root / "vodcoach" / "web" / "3d-viewer"
 parser_exe = root / "tools" / "cs2-replay-viewer" / "cs2-parser.exe"
 extractor_dir = root / "tools" / "source2viewer"

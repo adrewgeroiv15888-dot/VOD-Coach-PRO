@@ -72,37 +72,54 @@ def wait_for(get, proc, seconds=90):
     raise RuntimeError(f"Browser launch did not become ready, process status {proc.poll()}")
 
 
-def portable(archive, root):
+def portable(archive, root, command="browser"):
     from check_profile_upgrade import seed
 
     with ZipFile(archive) as bundle:
+        if command == "replay":
+            files = [f.filename for f in bundle.infolist() if not f.is_dir()]
+            expected = ["zequant/" + n for n in ("zequant.exe", "portable.txt", "README_RU.txt",
+                        "Aqviro-Browser.cmd", "Aqviro-Export.cmd", "Aqviro-Replay.cmd")]
+            assert sorted(files) == sorted(expected), files
         bundle.extractall(root)
     folder = root / "zequant"
     assert (folder / "portable.txt").is_file()
     assert not (folder / "VODCoachData").exists()
-    assert 'start "" "%~dp0zequant.exe" browser' in (folder / "Aqviro-Browser.cmd").read_text("ascii")
-    home = folder / "VODCoachData"
-    os.environ["VODCOACH_HOME"] = str(home)
-    seed(Path(__file__).resolve().parents[1])
     env = os.environ.copy()
-    del env["VODCOACH_HOME"]  # portable.txt must select the seeded profile
+    env.pop("VODCOACH_HOME", None)
+    if command == "browser":
+        assert 'start "" "%~dp0zequant.exe" browser' in (folder / "Aqviro-Browser.cmd").read_text("ascii")
+        home = folder / "VODCoachData"
+        os.environ["VODCOACH_HOME"] = str(home)
+        seed(Path(__file__).resolve().parents[1])
+    else:
+        assert 'start "" "%~dp0zequant.exe" replay' in (folder / "Aqviro-Replay.cmd").read_text("ascii")
     env["PATH"] = r"{0}\System32;{0}".format(env["SYSTEMROOT"])
     # Python's standard browser preference passes the URL to a local stand-in.
     # The test driver opens that exact URL in Chrome, outside the app process.
     env["BROWSER"] = "cmd.exe /d /c capture.cmd %s"
     (folder / "capture.cmd").write_text("@echo %1 >>opened.txt\n", encoding="ascii")
     opened = folder / "opened.txt"
-    proc = subprocess.Popen([str(folder / "zequant.exe"), "browser"], cwd=folder, env=env)
+    proc = subprocess.Popen([str(folder / "zequant.exe"), command], cwd=folder, env=env)
     try:
         url = wait_for(lambda: opened.read_text("ascii").strip() if opened.exists() else "", proc)
-        assert re.fullmatch(r"http://127\.0\.0\.1:\d+/", url), url
+        pattern = r"http://127\.0\.0\.1:\d+/" + (r"Replay-Local\.html" if command == "replay" else "")
+        assert re.fullmatch(pattern, url), url
         port = urlsplit(url).port
         user = ctypes.windll.user32
         user.FindWindowW.restype = wintypes.HWND
         user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         title = f"Aqviro · Браузер ({port})"
         dialog = wait_for(lambda: user.FindWindowW("#32770", title), proc)
-        verify_ui(url)
+        if command == "replay":
+            from check_offline_replay import verify
+            verify(url)
+            assert not (folder / "VODCoachData").exists()
+            assert user.PostMessageW(dialog, 0x0111, 1, 0)  # WM_COMMAND, IDOK
+            wait_for(lambda: opened.read_text("ascii").splitlines() == [url, url], proc)
+            dialog = wait_for(lambda: user.FindWindowW("#32770", title), proc)
+        else:
+            verify_ui(url)
         assert proc.poll() is None
         assert user.PostMessageW(dialog, 0x0010, 0, 0)  # native Close, no server endpoint
         assert proc.wait(timeout=60) == 0
@@ -117,4 +134,4 @@ def portable(archive, root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
-        portable(sys.argv[1], Path(directory))
+        portable(sys.argv[1], Path(directory), *sys.argv[2:])

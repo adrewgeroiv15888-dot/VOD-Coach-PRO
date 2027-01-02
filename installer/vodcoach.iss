@@ -32,6 +32,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\dist\zequant.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{group}\Aqviro - Offline Replay"; Filename: "{app}\zequant.exe"; Parameters: "replay"
 Name: "{group}\Aqviro - Export ZQA"; Filename: "{app}\zequant.exe"; Parameters: "export-zqa"
 Name: "{group}\Aqviro - Browser"; Filename: "{app}\zequant.exe"; Parameters: "browser"
 Name: "{group}\zequant"; Filename: "{app}\zequant.exe"

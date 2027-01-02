@@ -124,6 +124,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="vodcoach")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("gui")
+    sub.add_parser("replay", help="Открыть автономный разбор DEM и ZQ2 в браузере")
     sub.add_parser("browser", help="Открыть локальное приложение в системном браузере")
     z = sub.add_parser("export-zqa", help="Сохранить подготовленную карту для личного просмотра")
     for flag in ("--map", "--map-key", "--agent-key", "--out"):
@@ -138,9 +139,22 @@ def main(argv=None) -> int:
     if args.cmd == "export-zqa":
         from . import zqa
         return zqa.main(args)
-    if args.cmd == "browser":
+    if args.cmd in ("browser", "replay"):
         if os.environ.get("VODCOACH_REQUIRE_WEBVIEW") == "1":
             ap.error("В этом режиме требуется встроенное окно")
+        if args.cmd == "replay":
+            from .offline_replay import serve
+            try:
+                serve(_browser_window)
+            except (OSError, ValueError):
+                message = "Не удалось открыть автономный повтор. Проверьте целостность сборки и доступность локального порта."
+                if sys.platform == "win32":
+                    import ctypes
+                    ctypes.windll.user32.MessageBoxW(None, message, "Aqviro", 0x10)
+                else:
+                    print(message, file=sys.stderr)
+                return 1
+            return 0
         return run_gui(browser=True)
     if args.cmd in (None, "gui"):
         return run_gui()

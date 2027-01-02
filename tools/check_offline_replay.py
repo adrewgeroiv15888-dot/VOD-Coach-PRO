@@ -1,0 +1,70 @@
+"""Exercise the single-document launcher. Test inputs never enter the bundle."""
+import hashlib
+import http.client
+import os
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from vodcoach.offline_replay import NAME, SHA256
+
+
+def verify(url):
+    host = urlsplit(url).netloc
+    assert url == f"http://{host}/{NAME}"
+    for method, path, authority, expected in [
+        ("GET", "/", host, 404), ("GET", "/api/settings", host, 404),
+        ("GET", "/portable.txt", host, 404), ("GET", "/../match.dem", host, 404),
+        ("GET", "//" + NAME, host, 404), ("GET", "/" + NAME + "?x", host, 404),
+        ("GET", "/" + NAME, "other.local", 403),
+        ("POST", "/" + NAME, host, 501), ("OPTIONS", "/" + NAME, host, 501),
+    ]:
+        conn = http.client.HTTPConnection(host, timeout=5)
+        conn.request(method, path, headers={"Host": authority})
+        response = conn.getresponse()
+        assert response.status == expected and not response.read()
+        conn.close()
+
+    fixture = subprocess.check_output(["node", str(ROOT / "tools/cs2-replay-viewer/local-import/launch-fixture.mjs")])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(**(
+            {"channel": "chrome"} if os.name == "nt" else {"executable_path": "/usr/bin/chromium"}
+        ))
+        for width, height in [(1366, 768), (1920, 1080)]:
+            context = browser.new_context(viewport={"width": width, "height": height})
+            requests, errors = [], []
+            context.on("request", lambda r, seen=requests: seen.append(r.url) if not r.url.startswith("blob:") else None)
+            page = context.new_page()
+            page.on("websocket", lambda ws, seen=errors: seen.append("socket"))
+            page.on("pageerror", lambda e, seen=errors: seen.append(str(e)))
+            response = page.goto(url)
+            assert response.ok and hashlib.sha256(response.body()).hexdigest() == SHA256
+            assert response.headers["cache-control"] == "no-store"
+            assert "access-control-allow-origin" not in response.headers
+            policy = response.headers["content-security-policy"]
+            assert "connect-src blob:;" in policy and "frame-ancestors 'none'" in policy
+            context.set_offline(True)
+            for name, payload in [("bad.dem", b"invalid" * 100), ("test.zq2", fixture), ("bad.zq2", fixture[:-1])]:
+                page.set_input_files("#file", {"name": name, "mimeType": "application/octet-stream", "buffer": payload})
+                page.click("#start")
+                page.locator("#stop:disabled").wait_for(timeout=60000)
+                if name == "bad.dem":
+                    assert page.is_hidden("#report") and "Source 2 DEM" in page.inner_text("#status")
+                elif name == "test.zq2":
+                    assert page.is_visible("#report")
+                    page.select_option("#round", "1")
+                    page.select_option("#who", "3")
+                else:
+                    assert "предыдущий отчёт" in page.inner_text("#status")
+                if name != "bad.dem":
+                    assert [page.input_value("#" + key) for key in ("round", "who", "seek")] == ["1", "3", "145"]
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert requests == [url] and not errors, (requests, errors)
+            context.close()
+            print(width, SHA256, "offline WASM rejection, ZQ2 selection and invalid copy OK")
+        browser.close()
