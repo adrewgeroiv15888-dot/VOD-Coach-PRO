@@ -143,3 +143,67 @@ export function mountUtility(data,model,views,who,round,jump){
     filter();
   };
 }
+
+// Direct Worker metadata only. ZQ2/bookmarks never supply this evidence.
+export async function unpackUtility(meta){
+  const u=meta.Utility;
+  if(!u||!Object.hasOwn(u,'EventsGzipV1'))return;
+  const text=u.EventsGzipV1,limit=128*1024;
+  if(typeof text!=='string'||text.length>limit||Object.hasOwn(u,'Events')||
+     Object.keys(u).length!==2||!u.Totals)throw Error('utility');
+  const bytes=atob(text);
+  if(bytes.length<18||btoa(bytes)!==text)throw Error('encoding');
+  const gzip=Uint8Array.from(bytes,c=>c.charCodeAt(0));
+  const size=new DataView(gzip.buffer).getUint32(gzip.length-4,true);
+  if(!size||size>limit||gzip[3]!==0)throw Error('size');
+  // Drain to EOF for the browser's gzip CRC32/trailer validation. Never
+  // trust ISIZE alone or allocate an unbounded Response.arrayBuffer().
+  const reader=new Blob([gzip]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const out=new Uint8Array(size);
+  let offset=0;
+  for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    if(value.length>size-offset){await reader.cancel();throw Error('size')}
+    out.set(value,offset);offset+=value.length;
+  }
+  if(offset!==size)throw Error('size');
+  const json=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(out);
+  const events=JSON.parse(json);
+  if(!Array.isArray(events)||!events.length||events.length>4096)throw Error('events');
+  const slot=v=>count(v)&&v>0&&v<=meta.Players.length;
+  const seen=new Set();
+  let previous=0;
+  for(const e of events){
+    if(!slot(e?.By)||!count(e.Tick)||e.Tick<previous||
+       !meta.Rounds.some(r=>r.Start<=e.Tick&&e.Tick<=r.End))throw Error('anchor');
+    previous=e.Tick;
+    const row={Tick:e.Tick,By:e.By,Kind:e.Kind};
+    if(throws.has(e.Kind)){
+      if(e.XYZ!==undefined){
+        if(!Array.isArray(e.XYZ)||e.XYZ.length!==3||
+           !e.XYZ.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6))throw Error('position');
+        row.XYZ=e.XYZ;
+      }
+    }else{
+      if(e.Target!==undefined){
+        if(!slot(e.Target))throw Error('target');
+        row.Target=e.Target;
+      }
+      if(e.Kind==='blind'){
+        if(!Number.isFinite(e.Seconds)||e.Seconds<=0||e.Seconds>60)throw Error('duration');
+        row.Seconds=e.Seconds;
+      }else if(damage.has(e.Kind)){
+        if(e.HP!==undefined){
+          if(!count(e.HP)||!e.HP||e.HP>100)throw Error('damage');
+          row.HP=e.HP;
+        }
+      }else throw Error('kind');
+    }
+    const key=JSON.stringify(row);
+    if(seen.has(key)||key!==JSON.stringify(e))throw Error('duplicate or shape');
+    seen.add(key);
+  }
+  if(json!==JSON.stringify(events))throw Error('noncanonical');
+  meta.Utility={Events:events,Totals:u.Totals};
+}

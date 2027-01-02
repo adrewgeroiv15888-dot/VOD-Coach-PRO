@@ -50,7 +50,7 @@ func run() string {
 	if err != nil {
 		return "parse"
 	}
-	meta, frames, err := project(r)
+	meta, frames, err := projectWithUtility(r, js.Global().Get("DecompressionStream").Type() == js.TypeFunction)
 	if err != nil {
 		return "incomplete"
 	}

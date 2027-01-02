@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -494,6 +495,9 @@ func sideTotals(r *parser.ReplayData, p parser.PlayerInfo, h *hurtReport) *[2]si
 
 // Use local roster indices, never Steam IDs.
 func project(r *parser.ReplayData) ([]byte, []byte, error) {
+	return projectWithUtility(r, true)
+}
+func projectWithUtility(r *parser.ReplayData, canInflate bool) ([]byte, []byte, error) {
 	bad := errors.New("incomplete")
 	if len(r.Players) == 0 || len(r.Players) > 64 || len(r.Rounds) == 0 || len(r.Rounds) > 100 || len(r.PlayerFrames) == 0 || len(r.PlayerFrames) > 800000 || r.Header.TickRate <= 0 {
 		return nil, nil, bad
@@ -584,7 +588,9 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	m.SmokeV1, _ = effectCenters(r, "smoke")
 	m.StepsV2 = localSteps(r, ids)
 	m.Sources = comparisonSources(r, ids, m.Weapons)
+	full := m
 	meta, err := json.Marshal(m)
+	oversized := len(meta) > 128<<10
 	if len(meta) > 128<<10 && m.FireV1 != nil {
 		m.FireV1 = nil
 		meta, err = json.Marshal(m)
@@ -664,6 +670,12 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	// layer can still be present in m, so never re-marshal the full report.
 	if err == nil {
 		meta = withDefuseClocks(meta, r, ids)
+		if canInflate && oversized && m.Utility != nil {
+			meta = restoreLayers(meta, full)
+			if !bytes.Contains(meta, []byte(`"DefuseV1":`)) {
+				meta = withDefuseClocks(meta, r, ids)
+			}
+		}
 	}
 	return meta, data, err
 }

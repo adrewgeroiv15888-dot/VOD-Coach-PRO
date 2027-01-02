@@ -16,7 +16,7 @@ import {mountComparison} from './comparison.mjs';
 import {mountEpisodes} from './episodes.mjs';
 import {mountTactics} from './tactics.mjs';
 import {indexTimeline,mountTimeline,playbackStart} from './timeline.mjs';
-import {mountUtility,utilityView} from './utility.mjs';
+import {mountUtility,utilityView,unpackUtility} from './utility.mjs';
 import {mountWeapons} from './weapons.mjs';
 import {mountPlayerStats} from './player-stats.mjs';
 import {validateOverview,overview,mountOverview} from './overview.mjs';
@@ -196,7 +196,7 @@ function begin(chosen){
   start.disabled=true;progress.hidden=false;progress.value=0;
   importStatus(copy?'Проверка ZQ2…':'Запуск локального парсера…');
   worker.onerror=()=>finish(task,bookmark?errors.bookmark:errors.parse);
-  worker.onmessage=({data})=>{
+  worker.onmessage=async({data})=>{
     if(task!==job)return;
     if(data.packing){importStatus('Локальная упаковка и проверка окон v2…');return}
     if(data.percent!=null){
@@ -210,6 +210,10 @@ function begin(chosen){
       const verified=!copy&&!data.reopened&&!!data.archive&&data.verifiedCount===data.meta?.Players?.length;
       if(!data.reopened){
         validateOverview(data.meta);
+        if(data.meta.Utility?.EventsGzipV1!==undefined){
+          await unpackUtility(data.meta);
+          if(task!==job)return;
+        }
         takeNames(data.meta.Players,verified?data.verifiedCount:0);
       }
       render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened,data.mark,verified);
