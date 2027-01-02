@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {weaponView} from '../local-import/weapons.mjs';
+import {weaponView,awpReview} from '../local-import/weapons.mjs';
 
 const player={id:1,played:1,stats:[2,1,1]};
 const model={direct:true,rounds:[{Start:100,End:200,Number:1,roster:new Map([[1,3],[2,2],[3,2],[4,3],[5,2],[6,2]])}]};
@@ -66,4 +66,22 @@ test('invalid or incomplete HP detail does not remove kill evidence or manufactu
     assert.equal(v.items.length,4);
     assert.equal(v.groups[0].hp,undefined);
   }
+});
+
+test('AWP chronology requires separate recorded shots, matching live damage and the same killer and victim',()=>{
+  function review(edit=()=>{}){
+    const m={direct:true,rate:64,rounds:[{Start:1,Live:10,End:500}]};
+    const w={Shots:{1:{AWP:3}},AwpTimes:{1:[20,100,180]},Events:[{Tick:180,Weapon:'AWP',By:1,Victim:2}]};
+    const kills=[{by:1,victim:2,tick:180}],items=[{index:0,tick:180,other:2,weapon:'AWP'}];
+    edit(m,w,kills,items);
+    return awpReview(1,m,w,[kills],{items});
+  }
+  assert.deepEqual(review()[0].series.map(e=>[e.tick,e.frags.length]),[[20,0],[100,0],[180,1]]);
+  for(const edit of [
+    m=>m.direct=false,m=>m.rounds[0].Live=0,m=>m.rounds[0].Live=120,
+    (_,w)=>delete w.AwpTimes,(_,w)=>w.Shots[1].AWP++,
+    (_,w)=>w.AwpTimes[1][1]=20,(_,w)=>w.Events[0].Weapon='P250',
+    (_,w,k)=>k[0].by=3,(_,w,k)=>k[0].tick++,(_,w,k)=>k.push({tick:99,victim:1,by:3}),
+    (_,w,k,d)=>d[0].other=3,(_,w,k,d)=>d[0].tick++,(_,w,k,d)=>d.length=0
+  ])assert.deepEqual(review(edit),[],String(edit));
 });

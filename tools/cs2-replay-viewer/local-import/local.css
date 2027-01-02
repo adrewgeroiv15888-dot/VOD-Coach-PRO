@@ -249,11 +249,11 @@ main{padding:0 2vw}
 .openingRounds button:hover,.openingRounds button:focus-visible{background:#3b516a}
 #conversionNote{display:block;margin:5px 0 9px}
 #coachPanel{color:#abb8ca;line-height:1.45}
-#coachPanel article{margin-top:9px;padding:10px;border-left:3px solid #ff782e;background:#171c23;color:#edf2fa}
-#coachPanel strong,#coachPanel b{color:#ffaa55}
-#coachPanel p{margin:6px 0}
-#coachPanel button{background:#273240;color:#cbe3ff;padding:6px;margin:3px 5px 0 0;font-size:12px}
-#coachPanel button:hover{background:#39485c}
+:is(#coachPanel,#shotReview) article{margin-top:9px;padding:10px;border-left:3px solid #ff782e;background:#171c23;color:#edf2fa}
+:is(#coachPanel,#shotReview) strong,#coachPanel b{color:#ffaa55}
+:is(#coachPanel,#shotReview) p{margin:6px 0}
+:is(#coachPanel,#shotReview) button{background:#273240;color:#cbe3ff;padding:6px;margin:3px 5px 0 0;font-size:12px}
+:is(#coachPanel,#shotReview) button:hover{background:#39485c}
 
 #viewBar{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 #viewBar #resource,#viewBar #controls{margin:0}
@@ -307,7 +307,8 @@ main:has(.watch){overflow:hidden}
 #sourceLines p{margin:6px 0}
 #sourceLines p+p{border-top:1px solid #303640;padding-top:6px}
 #roundStats{grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr))}
-#coachPanel article b{display:block;margin:6px 0}
+:is(#coachPanel,#shotReview) article b{display:block;margin:6px 0}
 #linkChoice{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:8px;background:#171c23}
 #linkMode,#backToEvent{padding:6px 10px;border:1px solid #ff782e;background:#11151a;color:#ffab67}
 #linkMode{max-width:55%}
+#shotReview{margin-bottom:14px}#shotReview small{display:block;margin-top:6px;color:#abb8ca}

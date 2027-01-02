@@ -123,10 +123,42 @@ func weaponDamage(r *parser.ReplayData, ids map[uint64]byte) map[byte]*hurtRepor
 	return out
 }
 
+// Direct WeaponFire anchors only. Counting evidence from transient bullet
+// messages cannot fill a missing timestamp. Round ownership is checked in UI.
+func awpTimes(r *parser.ReplayData, ids map[uint64]byte, w *weaponReport) map[byte][]int {
+	times := make(map[byte][]int)
+	n := 0
+	for _, s := range r.ShotEvents {
+		if s.Weapon != "AWP" || !recorded(r, s.Tick) {
+			continue
+		}
+		id := ids[s.PlayerSteamID]
+		n++
+		if n > 512 || id == 0 {
+			return nil
+		}
+		times[id] = append(times[id], s.Tick)
+	}
+	for id, list := range times {
+		if len(list) != w.Shots[id]["AWP"] {
+			delete(times, id)
+			continue
+		}
+		for i, t := range list {
+			if t <= 0 || i > 0 && list[i-1] >= t {
+				delete(times, id)
+				break
+			}
+		}
+	}
+	return times
+}
+
 type weaponReport struct {
-	Damage map[byte]*hurtReport `json:",omitempty"`
-	Events []weaponEvent
-	Shots  map[byte]map[string]int
+	AwpTimes map[byte][]int       `json:",omitempty"`
+	Damage   map[byte]*hurtReport `json:",omitempty"`
+	Events   []weaponEvent
+	Shots    map[byte]map[string]int
 }
 type utilityEvent struct {
 	Tick    int
@@ -443,6 +475,9 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 		}
 	}
 	m.Weapons = weapons(r, ids)
+	if m.Weapons != nil {
+		m.Weapons.AwpTimes = awpTimes(r, ids, m.Weapons)
+	}
 	m.Utility = utility(r, ids)
 	if len(ids) == len(r.Players) && ids[0] == 0 {
 		for i, p := range r.Players {
@@ -486,6 +521,10 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	m.StepsV2 = localSteps(r, ids)
 	m.Sources = comparisonSources(r, ids, m.Weapons)
 	meta, err := json.Marshal(m)
+	if len(meta) > 128<<10 && m.Weapons != nil && len(m.Weapons.AwpTimes) > 0 {
+		m.Weapons.AwpTimes = nil
+		meta, err = json.Marshal(m)
+	}
 	if len(meta) > 128<<10 && m.Facts != nil {
 		m.Facts = nil
 		meta, err = json.Marshal(m)

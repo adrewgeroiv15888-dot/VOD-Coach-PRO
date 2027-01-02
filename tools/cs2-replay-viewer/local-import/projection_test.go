@@ -390,6 +390,20 @@ func TestRoundFactsIndependentAndOptional(t *testing.T) {
 	if a := read(); a.HP == nil || *a.HP != [2]int{0, 20} || len(a.KAST) != 2 || !a.KAST[0] || a.KAST[1] {
 		t.Fatal(a)
 	}
+	// At the budget boundary, discard shot times before any earlier evidence.
+	r.ShotEvents = []parser.ShotEvent{{Tick: 15, PlayerSteamID: 1, Weapon: "AWP"}}
+	withTime, _, _ := project(r)
+	if !bytes.Contains(withTime, []byte("AwpTimes")) {
+		t.Fatal("missing timeline")
+	}
+	r.Players[0].Name = string(bytes.Repeat([]byte("x"), (128<<10)-len(withTime)+1))
+	trimmed, _, errTrim := project(r)
+	var check report
+	if errTrim != nil || len(trimmed) > 128<<10 || json.Unmarshal(trimmed, &check) != nil || check.Weapons == nil || check.Weapons.AwpTimes != nil || check.Weapons.Shots[1]["AWP"] != 1 || check.Facts == nil || check.Sources == nil {
+		t.Fatal("timeline displaced prior evidence")
+	}
+	r.ShotEvents = nil
+	r.Players[0].Name = ""
 	// Make only the new evidence exceed the limit. All prior fields survive.
 	raw, _, _ := project(r)
 	r.Players[0].Name = string(bytes.Repeat([]byte("x"), (128<<10)-len(raw)+1))
@@ -411,5 +425,35 @@ func TestRoundFactsIndependentAndOptional(t *testing.T) {
 	delete(r.Rounds[1].Credits, 1)
 	if read().Side != nil {
 		t.Fatal("partial credit accepted")
+	}
+}
+
+func TestAwpTimes(t *testing.T) {
+	const owner = 76561198000000042
+	s := parser.ShotEvent{PlayerSteamID: owner, Tick: 12, Weapon: "AWP"}
+	r := &parser.ReplayData{Rounds: []parser.RoundData{{StartTick: 10, EndTick: 100}}, ShotEvents: []parser.ShotEvent{s}}
+	ids := map[uint64]byte{owner: 1}
+	w := &weaponReport{Shots: map[byte]map[string]int{1: {"AWP": 1}}}
+	b, _ := json.Marshal(awpTimes(r, ids, w))
+	if string(b) != `{"1":[12]}` {
+		t.Fatal("unexpected private fields")
+	}
+	w.Shots[1]["AWP"] = 2
+	if len(awpTimes(r, ids, w)) != 0 {
+		t.Fatal("count-only event supplied a timestamp")
+	}
+	r.ShotEvents = append(r.ShotEvents, s)
+	if len(awpTimes(r, ids, w)) != 0 {
+		t.Fatal("duplicate")
+	}
+	r.Rounds[0].EndTick = 999
+	r.ShotEvents = nil
+	for i := 0; i < 513; i++ {
+		s.Tick++
+		r.ShotEvents = append(r.ShotEvents, s)
+	}
+	w.Shots[1]["AWP"] = 513
+	if len(awpTimes(r, ids, w)) != 0 {
+		t.Fatal("cap")
 	}
 }

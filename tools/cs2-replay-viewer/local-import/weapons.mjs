@@ -1,4 +1,4 @@
-import {anchorLabel} from './timeline.mjs';
+import {anchorLabel,liveBoundary} from './timeline.mjs';
 import {playerRounds} from './player-stats.mjs';
 
 const label=s=>typeof s==='string'&&s.length<=80&&s.trim()||'—';
@@ -83,6 +83,69 @@ export function weaponView(player,model,source){
   return {items,damage,groups:[...groups.values()].sort((a,b)=>b.kills-a.kills||b.deaths-a.deaths)};
 }
 
+// Compare event times, never infer a projectile hit from proximity.
+export function awpReview(id,model,source,ledger,damage){
+  const times=source?.AwpTimes?.[id],cards=[];
+  if(!model.direct||!ledger||!damage||!Array.isArray(times)||times.length>512||
+     times.length!==source.Shots?.[id]?.AWP||!Number.isSafeInteger(model.rate)||model.rate<=0||
+     times.some((t,i)=>!Number.isSafeInteger(t)||t<=0||i&&times[i-1]>=t))return cards;
+  for(const [index,r] of model.rounds.entries()){
+    const live=liveBoundary(r),kills=ledger[index];
+    if(live===null||!kills)continue;
+    const death=kills.find(e=>e.victim===id);
+    const series=[];
+    for(const tick of times){
+      if(tick<live||tick>=r.End||death&&tick>=death.tick)continue;
+      if(series.length&&tick-series[0].tick>5*model.rate)series.length=0;
+      const hits=damage.items.filter(h=>h.index===index&&h.tick===tick&&h.weapon==='AWP');
+      const frags=kills.filter(k=>k.by===id&&k.tick===tick);
+      if(frags.some(k=>!hits.some(h=>h.other===k.victim)||
+          !source.Events.some(e=>e.Tick===tick&&e.By===id&&e.Victim===k.victim&&e.Weapon==='AWP'))){
+        series.length=0;continue;
+      }
+      series.push({tick,hits,frags});
+      if(series.length>1&&frags.length){
+        // Don't skip a separate damage/kill event between displayed shots.
+        const between=t=>t>=series[0].tick&&t<=tick&&!series.some(e=>e.tick===t);
+        if(kills.some(k=>k.by===id&&between(k.tick))||
+           damage.items.some(h=>h.index===index&&between(h.tick)))break;
+        cards.push({index,series});break;
+      }
+      if(series.length===4)series.shift();
+    }
+    if(cards.length===3)break;
+  }
+  return cards;
+}
+
+function paintShots(panel,model,cards,jump){
+  panel.replaceChildren();
+  panel.hidden=!cards.length;
+  if(!cards.length)return;
+  const add=(parent,tag,text)=>{
+    const node=panel.ownerDocument.createElement(tag);
+    node.textContent=text;parent.append(node);return node;
+  };
+  add(panel,'strong','После выстрела · AWP');
+  for(const {index,series} of cards){
+    const card=add(panel,'article','');
+    add(card,'b','Раунд '+model.rounds[index].Number+' · AWP');
+    const last=series.length===2?'вторым':series.length===3?'третьим':'четвёртым';
+    const count=series.at(-1).frags.length;
+    const finish=count===1?'твой фраг':count===2?'два твоих фрага':'несколько твоих фрагов';
+    add(card,'p',(series[0].frags.length?'В начале отрезка ты уже сделал фраг. ':'')+
+      'Одновременно с '+last+' выстрелом в этом отрезке игра записала '+finish+'.');
+    for(const [i,e] of series.entries()){
+      const b=add(card,'button','');
+      const at=anchorLabel(b,model,index,e.tick,jump);
+      const info=e.hits.map(h=>'№'+h.other+' −'+h.hp+' HP').join(', ');
+      b.textContent=at+' · Выстрел '+(i+1)+(info?' · '+info:'')+
+        (e.frags.length?' · '+(e.frags.length===1?'фраг':'фрагов '+e.frags.length):'');
+    }
+  }
+  add(panel,'small','На кнопках собраны записи за один момент. Совпадение по времени не доказывает попадание. Без записи об уроне нельзя говорить о промахе.');
+}
+
 export function mountWeapons(data,model,source,who,round,jump){
   const doc=who.ownerDocument,body=doc.getElementById('weaponRows'),list=doc.getElementById('weaponEvents');
   const summary=doc.getElementById('weaponDamage');
@@ -93,6 +156,7 @@ export function mountWeapons(data,model,source,who,round,jump){
       last=player;
       const view=weaponView(player,model,source);
       const damage=view?.damage;
+      paintShots(doc.getElementById('shotReview'),model,awpReview(player.id,model,source,data.ledger,damage),jump);
       summary.textContent=damage?damage.total+' HP по противникам · событий урона '+damage.items.length:
         model.direct?'Нет полной сверки потерь HP. Урон по оружию недоступен.':'';
       body.replaceChildren();
