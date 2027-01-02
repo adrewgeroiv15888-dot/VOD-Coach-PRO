@@ -423,6 +423,9 @@ def check(root, archive):
         user = ctypes.windll.user32
         user.FindWindowW.restype = wintypes.HWND
         user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]
+        user.GetDlgItem.restype = wintypes.HWND
+        user.IsWindowVisible.argtypes = user.IsWindowEnabled.argtypes = [wintypes.HWND]
         proc = subprocess.Popen(argv, env=test_env, cwd=root)
         try:
             prompts = [("Карта недоступна", 1)] if expected == 1 else [
@@ -431,15 +434,25 @@ def check(root, archive):
                 prompts.append(("Карта готова", 7))
             for title, button in prompts:
                 deadline = time.monotonic() + 55
-                while not (hwnd := user.FindWindowW("#32770", "Aqviro · " + title)):
+                caption = "Aqviro · " + title
+                while True:
                     assert proc.poll() is None and time.monotonic() < deadline, title
+                    hwnd = user.FindWindowW("#32770", caption)
+                    control = hwnd and user.GetDlgItem(hwnd, button)
+                    if control and user.IsWindowVisible(control) and user.IsWindowEnabled(control):
+                        # Let the real button send BN_CLICKED with its own HWND.
+                        assert user.PostMessageW(control, 0x00F5, 0, 0)  # BM_CLICK
+                        break
                     time.sleep(.1)
-                assert user.PostMessageW(hwnd, 0x0111, button, 0)
+                while user.FindWindowW("#32770", caption):
+                    assert time.monotonic() < deadline, title
+                    time.sleep(.1)
             assert proc.wait(timeout=15) == expected
         finally:
             if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+                # One-file PyInstaller owns a child that still holds the EXE.
+                subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"], check=False)
+                proc.wait(timeout=10)
 
     quick(False, 1)
     automatic = root / "Aqviro Replay"
