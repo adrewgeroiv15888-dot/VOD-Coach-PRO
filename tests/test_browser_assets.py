@@ -421,3 +421,38 @@ def test_usp_pose_requires_desktop_clip_source(tmp_path):
     assert json.loads(next(pack.build(path, 128 << 10, model + "_idle")))[2] == model
     with pytest.raises(ValueError):
         list(pack.build(path, 128 << 10, "pist_glock18_idle"))
+
+
+@pytest.mark.parametrize("budget", [None, 96 << 20])
+def test_map_unbinds_only_proven_disabled_vertex_paint(tmp_path, budget):
+    from tools.check_zqa import fixture as triangle
+
+    folder = triangle(tmp_path)
+    scene = folder / "de_demo.gltf"
+    doc = json.loads(scene.read_bytes())
+    # Share one colour accessor across all materials, including intentional paint.
+    shader = "csgo_complex.vfx"
+    for flags in [
+        {"F_PAINT_VERTEX_COLORS": 0, "F_VERTEX_COLOR": 0},
+        {"F_PAINT_VERTEX_COLORS": 1},
+        {"F_PAINT_VERTEX_COLORS": 0, "F_VERTEX_COLOR": 1},
+        {}, {"F_PAINT_VERTEX_COLORS": False}, {"F_PAINT_VERTEX_COLORS": 0, "F_VERTEX_COLOR": None},
+    ]:
+        doc["materials"].append({"extras": {"vmat": {"ShaderName": shader, "IntParams": flags}}})
+    doc["materials"].append({"extras": {"vmat": {"ShaderName": "other", "IntParams": {"F_PAINT_VERTEX_COLORS": 0}}}})
+    attrs = {"POSITION": 0, "TEXCOORD_0": 1, "COLOR_0": 2}
+    prims = [{"material": i, "attributes": attrs} for i in range(len(doc["materials"]))]
+    doc["meshes"][0]["primitives"] = prims + [{"attributes": attrs}]
+    for recognised in [True, False]:
+        if not recognised:
+            del doc["asset"]["generator"]
+        original = json.dumps(doc).encode()
+        scene.write_bytes(original)
+        _, head, _, binary = pack.build(scene, 256 << 20, "map", budget)
+        result = json.loads(head)
+        assert b"extras" not in head and b"vmat" not in head
+        assert result["accessors"] == doc["accessors"]
+        assert binary[:72] == (folder / "triangle.bin").read_bytes()
+        assert scene.read_bytes() == original
+        for i, prim in enumerate(result["meshes"][0]["primitives"]):
+            assert prim["attributes"] == ({"POSITION": 0, "TEXCOORD_0": 1} if recognised and i < 2 else attrs)

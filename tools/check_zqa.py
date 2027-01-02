@@ -40,16 +40,17 @@ def fixture(data, key=KEY):
     )
     (folder / "pixel.png").write_bytes(png)
     (folder / "triangle.bin").write_bytes(
-        struct.pack("<15f", -2, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 1)
+        struct.pack("<15f", -2, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 1) + bytes(12)
     )
     doc = dict(
-        asset={"version": "2.0"},
+        asset={"version": "2.0", "generator": "Source 2 Viewer 21.2.0.0 - https://valveresourceformat.github.io"},
         scenes=[{"nodes": [0]}],
         nodes=[{"mesh": 0}],
-        buffers=[dict(uri="triangle.bin", byteLength=60)],
+        buffers=[dict(uri="triangle.bin", byteLength=72)],
         bufferViews=[
             dict(buffer=0, byteLength=36),
             dict(buffer=0, byteOffset=36, byteLength=24),
+            dict(buffer=0, byteOffset=60, byteLength=12),
         ],
         accessors=[
             dict(
@@ -61,15 +62,19 @@ def fixture(data, key=KEY):
                 max=[2, 2, 0],
             ),
             dict(bufferView=1, componentType=5126, count=3, type="VEC2"),
+            dict(bufferView=2, componentType=5121, count=3, type="VEC4", normalized=True),
         ],
         meshes=[
             dict(
-                primitives=[dict(material=0, attributes=dict(POSITION=0, TEXCOORD_0=1))]
+                primitives=[dict(material=0, attributes=dict(POSITION=0, TEXCOORD_0=1, COLOR_0=2))]
             )
         ],
         images=[dict(uri="pixel.png")],
         textures=[dict(source=0)],
-        materials=[dict(pbrMetallicRoughness=dict(baseColorTexture=dict(index=0)))],
+        materials=[dict(
+            pbrMetallicRoughness=dict(baseColorTexture=dict(index=0)),
+            extras=dict(vmat=dict(ShaderName="csgo_simple.vfx", IntParams=dict(F_PAINT_VERTEX_COLORS=0))),
+        )],
     )
     (folder / (MAP + ".gltf")).write_text(json.dumps(doc), encoding="utf-8")
     return folder
@@ -570,6 +575,11 @@ def check(root, archive):
     quick(True, 0)
     latest = automatic / "Aqviro - Demo (3).zqa"
     assert latest.read_bytes() == out.read_bytes()
+    raw = latest.read_bytes()
+    size = struct.unpack_from("<I", raw, 4096 + 12)[0]
+    model = json.loads(raw[4116:4116 + size])
+    assert model["meshes"][0]["primitives"][0]["attributes"] == {"POSITION": 0, "TEXCOORD_0": 1}
+    assert "extras" not in model["materials"][0]
     browser(latest, root)
 
 

@@ -174,6 +174,38 @@ def strip_extras(obj):
     return obj
 
 
+class _PaintOff(dict):
+    """In-memory marker only. No VMAT properties or new keys in ZQA."""
+
+
+def strip_map_extras(obj):
+    # Match prepareVertexPaint in map-materials.ts before discarding the evidence.
+    extras = obj.pop("extras", None)
+    vmat = extras.get("vmat") if isinstance(extras, dict) else None
+    if isinstance(vmat, dict) and vmat.get("ShaderName") in ("csgo_simple.vfx", "csgo_complex.vfx"):
+        flags = vmat.get("IntParams")
+        if isinstance(flags, dict):
+            paint = flags.get("F_PAINT_VERTEX_COLORS")
+            vertex = flags.get("F_VERTEX_COLOR", 0)
+            if type(paint) is int and paint == 0 and type(vertex) is int and vertex == 0:
+                return _PaintOff(obj)
+    return obj
+
+
+def apply_map_paint(doc):
+    # VRF can emit COLOR_0 even with paint disabled. Unbind only this primitive:
+    # another material may still use the exact same accessor and buffer.
+    if doc["asset"].get("generator") != "Source 2 Viewer 21.2.0.0 - https://valveresourceformat.github.io":
+        return
+    disabled = {i for i, m in enumerate(doc.get("materials", [])) if isinstance(m, _PaintOff)}
+    if disabled:
+        for mesh in doc["meshes"]:
+            for primitive in mesh["primitives"]:
+                index = primitive.get("material")
+                if type(index) is int and index in disabled:
+                    primitive["attributes"].pop("COLOR_0", None)
+
+
 def align(data, pad=b"\0"):
     data.extend(pad * (-len(data) % 4))
 
@@ -478,7 +510,9 @@ def build(path, limit, role, compact_budget=None, *, evidence=None):
         yield data
         return
     if path.suffix == ".gltf":
-        doc = json.loads(read(path, 8*MIB), object_hook=strip_extras)
+        doc = json.loads(read(path, 8*MIB), object_hook=strip_map_extras if role == "map" else strip_extras)
+        if role == "map":
+            apply_map_paint(doc)
         if compact_budget is None:
             check_texture_tables(doc)
         else:
