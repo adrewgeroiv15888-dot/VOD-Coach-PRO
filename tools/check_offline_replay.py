@@ -118,6 +118,9 @@ def verify(url, folder=None, *, restore=False):
                     assert page.is_hidden(".welcome")
                     assert page.locator("#focusStats b").count() == 3
                     assert page.inner_text("#score b") == "2 : 0" and page.text_content("#roundCount") == "Раундов · 2"
+                    page.locator("#showCoach").press("Enter")
+                    assert page.is_visible("#coachPanel") and "DEM" in page.inner_text("#coachPanel")
+                    assert not page.locator("#coachPanel button").count()
                     page.locator("#showComparison").press("Enter")
                     assert page.is_hidden("#compareControls") and "DEM" in page.inner_text("#compareNote")
                     page.locator("#showTraining").press("Enter")
