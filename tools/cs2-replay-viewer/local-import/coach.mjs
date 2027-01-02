@@ -49,6 +49,15 @@ export function flashReview(id,model,meta,views,tactics){
   return cards;
 }
 
+export function defuseText({kit,margin,previous}){
+  const fact='Ты прервал дефьюз, забрал соперника и снова начал разминировать '+(kit?'с китами':'без китов')+'. На второй попытке тебя убили.';
+  const timing=margin<0?'На второй попытке ты уже не успевал, даже если бы держал дефьюз до конца.':
+    margin>previous+1?'По таймеру хватало ещё на один выход и полный дефьюз с нуля, если бы ты вернулся так же быстро.':
+    margin<previous-1?'На второй попытке ты успевал, если держал до конца. На такой же выход и новый дефьюз времени уже не хватало.':
+    'На второй попытке ты успевал, если держал дефьюз до конца.';
+  return {fact,timing};
+}
+
 export function mountCoach(model,meta,views,who,jump,data,bombs){
   const doc=who.ownerDocument,panel=doc.getElementById('coachPanel');
   let last;
@@ -65,14 +74,12 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
       const node=doc.createElement(tag);node.textContent=text;card.append(node);return node;
     };
     if(defuse){
-      const {index,kit,margin,previous,tap,restart,loss}=defuse;
+      const {index,margin,tap,restart,loss}=defuse;
       const card=doc.createElement('article');
       add(card,'strong','Раунд '+model.rounds[index].Number+' · '+(margin>0?'На второй дефьюз времени хватало':'Второй дефьюз начался слишком поздно'));
-      add(card,'p','Ты отпустил бомбу, забрал соперника и снова начал разминировать '+(kit?'с набором':'без набора')+'. На второй попытке тебя убили.');
-      add(card,'b',margin<0?'На момент возврата полный дефьюз уже не помещался в таймер C4. Даже если бы ты не отпускал бомбу, времени не хватило бы.':
-        margin>previous+1?'Запас на второй попытке был больше, чем заняли первый тап, дуэль и возврат. По таймеру можно было ещё раз дать звук и отпустить бомбу.':
-        margin<previous-1?'Если держать до конца, ты успевал. На ещё один выход такой же длины времени уже не было.':
-        'Ты успевал, если держать до конца. После отмены дефьюз пришлось бы начинать с нуля.');
+      const {fact,timing}=defuseText(defuse);
+      add(card,'p',fact);
+      add(card,'b',timing);
       for(const [tick,label] of [[tap,'Первый тап'],[restart,'Второй дефьюз'],[loss,'Гибель']]){
         const button=add(card,'button','');
         button.textContent=anchorLabel(button,model,index,tick,jump)+' · '+label;

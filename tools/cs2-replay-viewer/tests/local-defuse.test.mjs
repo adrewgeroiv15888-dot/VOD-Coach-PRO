@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {defuseText} from '../local-import/coach.mjs';
 import {defuseReview} from '../local-import/defuse-review.mjs';
 
 function fixture(){
@@ -29,5 +30,27 @@ test('no timing claim from a copy, incomplete or conflicting clock, kit, identit
     f=>f[4].push(f[4][0]),f=>f[4][4].eventType='defused'
   ]){
     const f=fixture();mutate(f);assert.equal(defuseReview(...f),undefined,String(mutate));
+  }
+});
+
+test('the decision describes only the second start and keeps the timer comparison conditional',()=>{
+  for(const margin of [-20,-2,-1,0,1,2,98,99,100,101,102]){
+    const f=fixture();
+    for(const row of f[2].DefuseV1){
+      row[3]+=margin-20;row[5]+=margin-20;
+      row[2]=Number(margin<0);
+    }
+    f[4][1].kit=f[4][3].kit=margin<0;
+    assert.ok(f[2].DefuseV1[0][5]>0); // the uninterrupted first attempt had time
+    const review=defuseReview(...f);
+    if(Math.abs(margin)<=1){assert.equal(review,undefined);continue}
+    const {fact,timing}=defuseText(review);
+    assert.match(fact,/Ты прервал дефьюз/);
+    assert.ok(fact.includes(margin<0?'с китами':'без китов'));
+    assert.doesNotMatch(fact+timing,/отпуст|перв|тик\b|секунд|\d|\?/i);
+    if(margin<0)assert.equal(timing,'На второй попытке ты уже не успевал, даже если бы держал дефьюз до конца.');
+    else if(margin<99)assert.match(timing,/На такой же выход и новый дефьюз времени уже не хватало/);
+    else if(margin<=101)assert.equal(timing,'На второй попытке ты успевал, если держал дефьюз до конца.');
+    else assert.match(timing,/По таймеру .*если бы ты вернулся так же быстро/);
   }
 });
