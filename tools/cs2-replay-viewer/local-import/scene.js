@@ -4,7 +4,7 @@ import {sourceToThree} from '../src/lib/renderer/coordinates.ts';
 import {BufferGeometry,BufferAttribute,Points,PointsMaterial,CanvasTexture,SRGBColorSpace,Matrix4,Vector3} from 'three';
 import {FireClusters} from '../src/lib/renderer/fire-surface.ts';
 import {world} from './world.js';
-import {WebGLRenderer,Scene,OrthographicCamera,GridHelper,ConeGeometry,MeshBasicMaterial,Mesh} from 'three';
+import {PCFSoftShadowMap,WebGLRenderer,Scene,OrthographicCamera,GridHelper,ConeGeometry,MeshBasicMaterial,Mesh} from 'three';
 
 // An original coordinate diagram, without invented map geometry or game assets.
 export function diagram(canvas){
@@ -99,10 +99,14 @@ export function diagram(canvas){
     if(canvas.width!==w||canvas.height!==h)renderer.setSize(w,h,false);
     showSmoke(smokes,pack);
     grid.visible=!pack;
+    renderer.shadowMap.enabled=!!pack&&!!motion?.shadows;
     if(pack){
       for(const m of markers)m.visible=false;
       showFire(fires,true,seconds,model.rate,1);
       const view=level.show(pack,points,mode,angle,seconds,w/h,motion);
+      renderer.shadowMap.type=PCFSoftShadowMap;
+      renderer.shadowMap.autoUpdate=false;
+      renderer.shadowMap.needsUpdate=level.sun.shadow.needsUpdate;
       sample?.begin(view.measuredMode,w,h,false,motion.speed);
       const submit=sample?performance.now():0;
       let calls=0;
@@ -141,7 +145,12 @@ export function diagram(canvas){
     });
     renderer.render(scene,camera);
   };
-  draw.measure=done=>new CameraSample(renderer.getContext(),done,true);
+  draw.measure=done=>{
+    const label=level.sun.castShadow?'Тени карты включены':'Тени карты выключены';
+    const sample=new CameraSample(renderer.getContext(),text=>done(label+'\n'+text),true);
+    sample.observe(level.sun.shadow,[]);
+    return sample;
+  };
   draw.reset=level.reset;
   return draw;
 }

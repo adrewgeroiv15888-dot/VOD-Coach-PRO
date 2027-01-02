@@ -1,4 +1,5 @@
 import {weapons,labels,glockAge} from './local-gear.mjs';
+import {cacheMapShadow,clearMapShadow} from './map-shadow.mjs';
 import {bakeMap} from './frame-work.mjs';
 import {AnimationMixer,Box3,DirectionalLight,Group,HemisphereLight,LoadingManager,PerspectiveCamera,Quaternion,Vector3} from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -145,12 +146,14 @@ export function world(scene){
   const sun=new DirectionalLight(0xffefd7,1.8);
   sun.position.set(45,90,25);
   const actors=new Map();
-  let assets;
+  let assets,shaded=false;
   function reset(){
     for(const a of actors.values()){
       a.mixer.stopAllAction();
       a.model.traverse(o=>o.skeleton?.dispose());
     }
+    if(shaded)clearMapShadow(sun);
+    shaded=false;
     actors.clear();group.clear();scene.remove(group);assets=undefined;
   }
   function show(pack,points,mode,angle,seconds,aspect,motion){
@@ -160,7 +163,13 @@ export function world(scene){
       ambient.layers.enable(1);sun.layers.enable(1);
       group.add(pack.items.get('map').scene,ambient,sun,...pack.rigs.values());
       scene.add(group);
-      bakeMap(pack.items.get('map').scene);
+      const map=pack.items.get('map').scene;
+      bakeMap(map);
+    }
+    if(shaded!==!!motion?.shadows){
+      shaded=!!motion?.shadows;
+      if(shaded)cacheMapShadow(sun,pack.items.get('map').scene);
+      else clearMapShadow(sun);
     }
     camera.aspect=aspect;camera.updateProjectionMatrix();
     const focus=points.find(p=>p.selected);
@@ -196,6 +205,7 @@ export function world(scene){
       if(!actors.has(key)){
         if(actors.size>=24){names.add('лимит моделей · см. радар');continue}
         const model=clone(template.scene),body=new Group();
+        model.traverse(o=>{if(o.isMesh)o.receiveShadow=true});
         model.scale.setScalar(template.scale);model.position.y=template.offset;
         body.add(model);group.add(body);
         actors.set(key,{model,body,mixer:new AnimationMixer(model)});
@@ -227,9 +237,9 @@ export function world(scene){
     const weapon=pov&&labels[focus.gear];
     const detail=weapon?' · '+weapon+(shooting?' · одиночный выстрел':hands?' · статичная поза':' · нет совместимых рук')+
       (focus.gear===4?' · состояние глушителя неизвестно':''):' · без рук';
-    return {measuredMode:!focus||mode==='pov'&&!pov?'free':pov?'player':'follow',camera,overlay:hands?lens:null,label:[label+(pov?detail:''),...names,'движение оценено по DEM'].join(' · ')};
+    return {measuredMode:!focus||mode==='pov'&&!pov?'free':pov?'player':'follow',camera,overlay:hands?lens:null,label:[label+(pov?detail:''),...names,...(shaded?[sun.castShadow?'тени карты приблизительные':'тени недоступны']:[]),'движение оценено по DEM'].join(' · ')};
   }
-  return {show,reset};
+  return {show,reset,sun};
 }
 
 // One template per side, one sample list per player and round. Weak keys let

@@ -286,6 +286,7 @@ function labelMode(){
   }
 }
 const assetState=el('assetState'),camera=el('camera');
+const shadows=el('mapShadows');
 let sample;
 const measure=el('measureStart'),clearMeasure=el('measureClear'),result=el('measureText');
 function resetMeasure(){
@@ -293,6 +294,7 @@ function resetMeasure(){
   result.textContent='';result.hidden=clearMeasure.hidden=true;
   clearMeasure.textContent='Отменить';
 }
+shadows.onchange=()=>{resetMeasure();draw()};
 measure.onclick=()=>{
   if(sample){sample.stop('завершено');result.focus();return}
   if(!scene||space.hidden||!pack||request||job)return;
@@ -310,6 +312,7 @@ clearMeasure.onclick=()=>{resetMeasure();measure.focus()};
 document.addEventListener('visibilitychange',()=>sample?.split('видимость'));
 speed.addEventListener('change',()=>sample?.split('скорость'),true);
 function detach(){
+  shadows.checked=false;
   resetMeasure();el('measureBar').hidden=true;
   steps.bind(null);
   request?.abort();
@@ -506,7 +509,7 @@ function draw(playback=false){
   if(!space.hidden){
     try{
       const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate,smokes,fires,
-        {tick,rate,samples,shots,sample:playback===true&&sample&&!document.hidden?sample:null,speed:sample?+speed.value:0,startTick:playbackStart(current),endTick:current.End});
+        {tick,rate,samples,shots,shadows:shadows.checked,sample:playback===true&&sample&&!document.hidden?sample:null,speed:sample?+speed.value:0,startTick:playbackStart(current),endTick:current.End});
       if(pack)el('notice').textContent=label;
     }
     catch{unavailable();return draw()}

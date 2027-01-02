@@ -316,6 +316,10 @@ def browser(out, root):
                     "205",
                 ]
                 if not hidden:
+                    assert not page.is_checked("#mapShadows")
+                    page.locator("#mapShadows").press("Space")
+                    assert "тени карты приблизительные" in page.inner_text("#notice")
+                    assert state() == ["1", "2", "205"]
                     # Look at the front face of the test triangle.
                     page.locator("#orbit").press("End")
                 canvas = page.locator("#stage canvas:visible").last
@@ -378,6 +382,7 @@ def browser(out, root):
             page.click("#mode")
             assert "USP-S" in page.inner_text("#notice")
             page.click("#start")
+            assert not page.is_checked("#mapShadows")
             assert page.is_hidden("#camera") and "статичная поза" not in page.inner_text("#notice")
             assert not errors, errors
             print(width, "bad SHA refused, map loaded, 2D/3D/2D OK")
