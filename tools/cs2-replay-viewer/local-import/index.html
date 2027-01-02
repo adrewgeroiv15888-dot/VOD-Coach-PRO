@@ -3,10 +3,15 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src blob: data:; connect-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Aqviro · Локальный разбор DEM</title>
 <link rel="stylesheet" href="review.css"><link rel="stylesheet" href="local.css">
-<header><img class="brand" alt="Aqviro" src="Aqviro-logo.png"><strong>ЛОКАЛЬНЫЙ ПОВТОР</strong> <input aria-label="Выбрать DEM, DEM.ZST, ZQ2 или AQREPLAY" type="file" id="file" accept=".dem,.dem.zst,.zq2,.aqreplay">
+<header><img class="brand" alt="Aqviro" src="Aqviro-logo.png"><strong>Разбор матча</strong>
+<small class="privacy">Локально</small> <input aria-label="Выбрать DEM, DEM.ZST, ZQ2 или AQREPLAY" type="file" id="file" accept=".dem,.dem.zst,.zq2,.aqreplay">
 <button id="start" disabled>Разобрать</button><button id="stop" disabled>Отменить</button>
 <progress aria-label="Прогресс импорта" id="progress" max="100" value="0" hidden></progress></header>
-<main><p id="status" role="status">Выберите .dem, .dem.zst, .zq2 или .aqreplay. Он останется в браузере.</p>
+<main><div class="welcome">
+<small>AQVIRO &nbsp; / &nbsp; CS2</small>
+<h1>Разберите свой матч</h1>
+<p>Выберите DEM в верхней панели и нажмите «Разобрать». Чтобы продолжить с сохранённого момента, откройте историю матчей.</p>
+</div><div class="activity"><p id="status" role="status">Выберите .dem, .dem.zst, .zq2 или .aqreplay. Он останется в браузере.</p>
 <details id="matchHistory">
 <summary>История матчей · <span id="historyMode"></span></summary>
 <div class="portable">
@@ -42,7 +47,7 @@
 <small>Б − А по указанным значениям. KAST в процентных пунктах. Прочерк означает, что данных недостаточно.</small>
 </div>
 </div>
-</details>
+</details></div>
 <div id="report" hidden>
 <nav id="rail" aria-label="Разделы матча">
 <small>ПОВТОР</small>
@@ -59,16 +64,18 @@
 <button id="showComparison" aria-controls="comparePanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18M4 6h5v12H4zM15 6h5v12h-5z"/></svg>Сравнение игроков</button>
 <button id="showCoach" aria-controls="coachPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10M7 13h6"/></svg>Разбор без AI</button>
 <button id="showTraining" aria-controls="trainingPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12v15H3zM7 12l4 4L21 5"/></svg>Тренировки и цели</button></div>
-<button id="toHistory">История матчей</button>
+<button id="toHistory"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2"/></svg>История матчей</button>
 </nav>
 <div class="overview">
-<div><small>МАТЧ</small><h2 id="score"></h2><small id="scoreNote"></small></div>
-<div class="results"><small>Победитель по стороне · выберите раунд</small><div id="outcomes"></div></div>
+<div class="matchHead">
+<small id="roundCount"></small><h2 id="score"></h2><small id="scoreNote"></small>
+</div>
+<div class="results"><small>Победители раундов · выберите раунд для повтора</small><div id="outcomes"></div></div>
 </div>
 <div class="board">
 <div class="sectionBar"><h2 id="sectionTitle">Обзор матча</h2>
 <label>Выбор игрока <select id="analysisPlayer"></select></label>
-<label id="linkChoice">Открывать события на паузе
+<label id="linkChoice">Повтор на паузе
 <select id="linkMode"><option value="flat">2D</option><option value="space">3D · схема</option></select></label></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div>
 <details id="statSources" hidden><summary>Сравнить с табло CS2</summary>
@@ -138,12 +145,12 @@
 <small>HS — фраги в голову, D — смерти от оружия. Записанные выстрелы включают время после исхода. Часть выстрелов может отсутствовать в записи. HP и события урона — по врагам до исхода. Дробь, прострел или огонь могут дать несколько событий. Число попавших выстрелов и точность недоступны.</small>
 <p id="weaponNote"></p><div id="weaponEvents"></div>
 </div>
-<table id="teamTable"><caption id="snapshot" hidden></caption><thead><tr><th>Сторона команды<br>на старте · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody></table>
+<table id="teamTable"><caption id="snapshot" hidden></caption><thead><tr><th>Старт · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody></table>
 <p id="origin">Ники из DEM видны только до смены файла. Если ник недоступен, показан номер игрока. CT и T в таблице обозначают сторону команды в первом раунде записи. Расчёт по событиям DEM. Табло CS2 и FACEIT могут отличаться.</p>
 <details id="definitions"><summary>Как считаются показатели</summary>
 <p>Убийства, смерти и ассисты до исхода раунда. В ассисты входят и флеш-ассисты. ADR — потеря здоровья соперников до исхода за сыгранный раунд. Урон после исхода не входит.</p>
 <p>KAST — доля сыгранных раундов с убийством, ассистом, выживанием или разменом. Размен получают все жертвы из одной команды, за которых союзник ответил в течение 5,25 с. Каждый раунд учитывается один раз. Прочерк означает, что данных недостаточно. Данные FACEIT не загружались.</p></details>
-<button id="save" hidden>Сохранить v2 на устройство</button>
+<button id="save" hidden>Сохранить ZQ2 на устройство</button>
 <small id="archive"></small></div>
 <div id="viewer" role="region" aria-label="Повтор">
 <div id="viewBar"><button type="button" id="expandReplay" aria-pressed="false">Развернуть повтор</button>

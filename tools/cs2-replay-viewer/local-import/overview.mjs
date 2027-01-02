@@ -58,9 +58,13 @@ export function overview(meta,model,kills){
 
 export function mountOverview(data,who,round){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id),body=el('standings');
-  el('score').textContent=data.map+' · '+data.score+' · Раундов: '+data.rounds.length;
+  el('roundCount').textContent='Раундов · '+data.rounds.length;
+  const map=doc.createElement('bdi'),result=doc.createElement('b');
+  map.textContent=data.map;
+  result.textContent=data.score;
+  el('score').replaceChildren(map,' ',result);
   el('scoreNote').textContent=data.scoreReason?'Счёт недоступен. '+data.scoreReason:
-    'Счёт по раундам записи · стартовые стороны CT : T';
+    'Счёт по стартовым сторонам CT : T';
   who.replaceChildren(...data.players.map(p=>playerOption(doc,p)));
   round.replaceChildren(...data.rounds.map((r,i)=>new doc.defaultView.Option('Раунд '+r.number,i)));
   const buttons=data.rounds.map(({number,winner},i)=>{
@@ -100,6 +104,13 @@ export function mountOverview(data,who,round){
     el('sourceLines').replaceChildren(...p.sources.map(line=>{
       const row=doc.createElement('p');row.textContent=line;return row;
     }));
-    el('focusStats').textContent='K / D / A   '+p.stats.slice(0,3).join(' / ')+'    ·    ADR '+p.stats[3]+'    ·    KAST '+p.stats[4];
+    el('focusStats').replaceChildren(...[
+      ['K / D / A',p.stats.slice(0,3).join(' / ')],['ADR',p.stats[3]],['KAST',p.stats[4]]
+    ].map(([label,value])=>{
+      const metric=doc.createElement('span'),figure=doc.createElement('b');
+      figure.textContent=value;
+      metric.append(label+' ',figure);
+      return metric;
+    }));
   };
 }

@@ -115,11 +115,17 @@ def verify(url, folder=None, *, restore=False):
                     assert page.is_hidden("#report") and "Source 2 DEM" in page.inner_text("#status")
                 elif name == "test.zq2":
                     assert page.is_visible("#report")
-                    page.click("#showStats")
+                    assert page.is_hidden(".welcome")
+                    assert page.locator("#focusStats b").count() == 3
+                    assert page.inner_text("#score b") == "2 : 0" and page.text_content("#roundCount") == "Раундов · 2"
+                    page.focus("#showStats")
+                    page.keyboard.press("Enter")
                     assert page.inner_text("#sectionTitle") == page.inner_text("#showStats")
                     assert page.evaluate("rail.scrollWidth <= rail.clientWidth && document.querySelector('main').scrollWidth <= innerWidth")
                     page.select_option("#analysisPlayer", "2")
                     assert page.input_value("#who") == "2"
+                    assert page.locator('#standings [data-slot="2"]').get_attribute("aria-pressed") == "true"
+                    assert page.evaluate("rail.scrollHeight <= rail.clientHeight && document.querySelector('.board').scrollWidth <= document.querySelector('.board').clientWidth")
                     page.focus("#openFlat")
                     page.keyboard.press("Enter")
                     assert page.is_visible("#viewer.watch")
