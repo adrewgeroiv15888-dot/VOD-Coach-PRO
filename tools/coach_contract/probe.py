@@ -72,6 +72,9 @@ class MockSession:
 
     def review(self, raw):
         ident, rows = _decode(raw)
+        # A singleton without a recorded trade admits only (0, utility).
+        if len(rows) == 1 and rows[0]["result"] != "traded":
+            raise Refused
         if not self.lock.acquire(blocking=False):
             raise Refused
         try:

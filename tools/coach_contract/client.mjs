@@ -13,6 +13,12 @@ function project(card){
   return {role:card.thrower?'thrower':'fragger',result:card.reply?'traded':card.us===card.them?'equal':'lead'};
 }
 
+// Enumerate the actual v1 response space. Different topics may share a card.
+export function choices(events){
+  return events.flatMap(({result},ref)=>result==='traded'
+    ?[{ref,topic:'utility'},{ref,topic:'trade'}]:[{ref,topic:'utility'}]);
+}
+
 // Replace the local selection object on every report/player change, including A→B→A.
 export function coachProbe(current,now=()=>performance.now()){
   let active;
@@ -25,12 +31,21 @@ export function coachProbe(current,now=()=>performance.now()){
       if(!view?.revision)return;
       const cards=candidates(view);
       if(!cards.length)return;
-      const events=cards.map(project);
+      const events=cards.map(project),options=choices(events);
       const {revision,player,model}=view;
       const same=()=>current()===view&&view.model===model&&view.revision===revision&&view.player===player&&
         JSON.stringify(candidates(view))===JSON.stringify(cards);
       const ticket={};
       active=ticket;
+      if(options.length===1)return {
+        reason:'Здесь один эпизод и одна тема — игра под флешку. Бесплатный разбор уже содержит эту карточку. Запрос не нужен.',
+        confirm(){return undefined},
+        local(){
+          if(active!==ticket)return;
+          cancel();
+          if(same())return {topic:options[0].topic,card:cards[0]};
+        }
+      };
       return {
         preview:JSON.stringify(events),
         confirm(consent){
@@ -49,8 +64,7 @@ export function coachProbe(current,now=()=>performance.now()){
               let reply;
               try{reply=JSON.parse(raw)}catch{return}
               const {ref,topic}=reply??{};
-              if(!Number.isInteger(ref)||ref<0||ref>=events.length||
-                 !(topic==='utility'||topic==='trade'&&events[ref].result==='traded')||
+              if(!options.some(o=>o.ref===ref&&o.topic===topic)||
                  raw!==JSON.stringify({v:1,id,ref,topic}))return;
               // Never accept a timestamp, label, URL or player from the server.
               return {topic,card:cards[ref]};

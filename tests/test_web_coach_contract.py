@@ -3,11 +3,12 @@ import json
 import shutil
 import subprocess
 import uuid
+from itertools import product
 from pathlib import Path
 
 import pytest
 
-from tools.coach_contract.probe import MockSession, Refused
+from tools.coach_contract.probe import MockSession, Refused, _pick
 
 
 def request(**changes):
@@ -54,6 +55,39 @@ def test_reject_before_provider():
             session.review(invalid)
 
 
+def test_v1_decisions_across_all_projections():
+    alphabet = [{"role": role, "result": result}
+                for role in ("thrower", "fragger") for result in ("lead", "equal", "traded")]
+    forced = 0
+    for size in range(1, 4):
+        for rows in product(alphabet, repeat=size):
+            choices = []
+            for ref, row in enumerate(rows):
+                for topic in ("utility", "trade"):
+                    raw = answer(references=[ref], priorities=[topic])
+                    if topic == "trade" and row["result"] != "traded":
+                        with pytest.raises(Refused):
+                            _pick(raw, rows)
+                    else:
+                        choices.append(_pick(raw, rows))
+            # Offline comparator only. No claim of higher coaching quality.
+            baseline = next((c for c in choices if c[1] == "trade"), (0, "utility"))
+            assert baseline in choices
+            if len(choices) == 1:
+                assert choices == [(0, "utility")]
+                forced += 1
+    assert forced == 4
+
+
+def test_forced_selection_never_calls_mock_or_spends_quota():
+    session = MockSession(lambda _: pytest.fail("no decision to make"))
+    for role in ("fragger", "thrower"):
+        for result in ("equal", "lead"):
+            with pytest.raises(Refused):
+                session.review(request(events=[{"role": role, "result": result}]))
+    assert not session.used
+
+
 def test_untrusted_reply():
     for invalid in [
         "", "x" * 1025, answer(references=[True]), answer(references=[1]), answer(priorities=["angle"]),
@@ -61,8 +95,11 @@ def test_untrusted_reply():
     ]:
         with pytest.raises(Refused):
             MockSession(lambda _, reply=invalid: reply).review(request())
+    pair = [{"role": "fragger", "result": result} for result in ("equal", "lead")]
     with pytest.raises(Refused):
-        MockSession(lambda _: answer()).review(request(events=[{"role": "fragger", "result": "lead"}]))
+        MockSession(lambda _: answer()).review(request(events=pair))
+    reply = MockSession(lambda _: answer(references=[1], priorities=["utility"])).review(request(events=pair))
+    assert json.loads(reply)["ref"] == 1
     rows = [{"role": "fragger", "result": "equal"}, {"role": "thrower", "result": "traded"}]
     reply = MockSession(lambda _: answer(references=[1])).review(request(events=rows))
     assert json.loads(reply)["ref"] == 1

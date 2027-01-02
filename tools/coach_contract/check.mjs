@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
 import {review} from '../cs2-replay-viewer/tests/flash-fixture.mjs';
 import {checkedLedger} from '../cs2-replay-viewer/local-import/sources.mjs';
-import {coachProbe} from './client.mjs';
+import {coachProbe,choices} from './client.mjs';
 
 function fixture(player=1,trade=true){
   return review(player,undefined,undefined,trade,({model,meta,views,players})=>{
@@ -54,8 +54,39 @@ for(const change of [
   assert.equal(p.receive(JSON.stringify({v:1,id:JSON.parse(p.body).id,ref:0,topic:'trade'})),undefined);
 }
 view=fixture(2,false);
-assert.equal(preview().preview,'[{"role":"fragger","result":"lead"}]');
-for(const patch of [{id:'stale'},{text:'echo'},{ref:1},{topic:'trade'},{topic:'fake'}]){
+const free=preview();
+assert.match(free.reason,/Бесплатный разбор/);
+assert.equal(free.preview,undefined);
+assert.equal(free.confirm(true),undefined);
+const local=free.local();
+assert.equal(local.topic,'utility');
+assert.equal(local.card.thrower,false);
+assert.equal(local.card.tick,50);
+assert.equal(free.local(),undefined);
+for(const change of [()=>probe.cancel(),()=>view.revision++,()=>view.player=1,
+  ()=>{view=fixture();view=fixture(2,false)},()=>view.model.direct=false]){
+  view=fixture(2,false);
+  const t=preview();
+  change();
+  assert.equal(t.local(),undefined);
+}
+const rows=['thrower','fragger'].flatMap(role=>['lead','equal','traded'].map(result=>({role,result})));
+let cases=0,forced=0;
+function inspect(events){
+  const options=choices(events);
+  assert.equal(options.length,events.length+events.filter(e=>e.result==='traded').length);
+  for(const [ref,row] of events.entries()){
+    assert.deepEqual(options.filter(o=>o.ref===ref).map(o=>o.topic),
+      row.result==='traded'?['utility','trade']:['utility']);
+  }
+  cases++;
+  if(options.length===1)forced++;
+  if(events.length<3)for(const row of rows)inspect([...events,row]);
+}
+rows.forEach(row=>inspect([row]));
+assert.deepEqual([cases,forced],[258,4]);
+view=fixture(2);
+for(const patch of [{id:'stale'},{text:'echo'},{ref:1},{ref:false},{topic:'fake'}]){
   const p=start();
   assert.equal(p.receive(JSON.stringify({v:1,id:JSON.parse(p.body).id,ref:0,topic:'utility',...patch})),undefined);
 }
