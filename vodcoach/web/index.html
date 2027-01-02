@@ -2630,7 +2630,7 @@ function showCoachReview(r,offline=false){
      const topic=document.createElement("div");
      topic.className="coach-topic";
      topic.textContent="Фокус AI · "+coachTopics.get(d.review_topic);
-     card.prepend(topic);
+     card.querySelector(".ti-row").before(topic);
    }
    addCoachLinks(card.querySelector(".ti-row"),event);
    picks.append(card);

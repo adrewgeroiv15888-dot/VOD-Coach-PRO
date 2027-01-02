@@ -2326,7 +2326,7 @@ test('Coach history picker binds a verified AI topic to its own event and never 
     const picks=$('.coach-picks');
     assert.doesNotMatch(picks.textContent,/untrusted/);
     if(topic==='trade'){
-      assert.match(picks.textContent,/Фокус AI.*размен.*R1.*00:08/s);
+      assert.match(picks.textContent,/R1.*00:08.*Фокус AI.*размен/s);
       for(const b of picks.querySelectorAll('button'))b.click();
     }else assert.equal(picks.querySelector('.coach-topic'),null);
   }
