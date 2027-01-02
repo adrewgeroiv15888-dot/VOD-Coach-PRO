@@ -288,6 +288,7 @@ export class ReplayScene {
   private showAnalysisOverlays = false;
   private readonly analysisMaterials = new Map<Material, MeshBasicMaterial>();
   private looking = false;
+  private readonly pendingSightLines = new Set<PlayerVisual>();
   private sightCursor = 0;
   private lastSightRaycast = -Infinity;
   private showSightLines = false;
@@ -1149,6 +1150,7 @@ export class ReplayScene {
     await this.loadPhysicsColliders(url,signal);
     if (signal?.aborted) return;
     this.buildColliderIndex();
+    this.queueSightLines();
     // Avoid rendering the full world behind the loading screen while physics loads.
     this.frameDirty = true;
     this.scene.add(gltf.scene);
@@ -1250,6 +1252,7 @@ export class ReplayScene {
       visual.sightLine.visible = visible && visual.alive;
       this.updateSightLineGeometry(visual);
     }
+    this.queueSightLines();
   }
 
   setDroppedEquipmentSettings(
@@ -1496,6 +1499,7 @@ export class ReplayScene {
       this.updateSightLineGeometry(visual);
     }
 
+    this.queueSightLines();
     if (zoom !== this.camera.zoom) {
       this.camera.zoom = zoom;
       this.camera.updateProjectionMatrix();
@@ -2345,13 +2349,23 @@ export class ReplayScene {
     return low;
   }
 
+  // A ray depends on the recorded pose, sight settings and map, not the
+  // spectator camera. Let the throttled sweep finish even after pausing.
+  private queueSightLines(): void {
+    this.pendingSightLines.clear();
+    if (!this.showSightLines) return;
+    for (const visual of this.playerVisuals.values()) {
+      if (visual.alive && visual.sightLine.visible) this.pendingSightLines.add(visual);
+    }
+  }
+
   private updateSightLines(now: number): void {
+    if (!this.pendingSightLines.size || now - this.lastSightRaycast < LOS_GLOBAL_INTERVAL_MS) return;
     const active = [...this.playerVisuals.values()].filter((visual) => visual.alive && visual.sightLine.visible);
-    if (active.length === 0 || now - this.lastSightRaycast < LOS_GLOBAL_INTERVAL_MS) return;
     for (let attempts = 0; attempts < active.length; attempts++) {
       const visual = active[this.sightCursor % active.length];
       this.sightCursor = (this.sightCursor + 1) % active.length;
-      if (now - visual.lastSightUpdate < LOS_RAYCAST_INTERVAL_MS) continue;
+      if (now - visual.lastSightUpdate < LOS_RAYCAST_INTERVAL_MS || !this.pendingSightLines.delete(visual)) continue;
       visual.lastSightUpdate = now;
       this.lastSightRaycast = now;
       this.raycaster.set(visual.eye, visual.direction);
@@ -2359,10 +2373,14 @@ export class ReplayScene {
       this.raycaster.far = this.sightLineLength;
       this.raycastHits.length = 0;
       this.raycaster.intersectObjects(this.raycastCandidatesFor(visual.eye, visual.direction), false, this.raycastHits);
-      visual.sightDistance = this.raycastHits.length > 0
+      const distance = this.raycastHits.length > 0
         ? this.raycastHits[0].distance
         : this.sightLineLength;
-      this.updateSightLineGeometry(visual);
+      if (visual.sightDistance !== distance) {
+        visual.sightDistance = distance;
+        this.updateSightLineGeometry(visual);
+        this.frameDirty = true;
+      }
       break;
     }
   }
@@ -2622,7 +2640,8 @@ export class ReplayScene {
     // A paused view has no advancing simulation. Skip the world and shadow
     // passes until a camera, asset, resize or scene update invalidates it.
     this.camera.updateMatrix();
-    if (!this.frameDirty && !this.showSightLines &&
+    this.updateSightLines(now);
+    if (!this.frameDirty &&
         this.drawnCamera.equals(this.camera.matrix) &&
         this.drawnProjection.equals(this.camera.projectionMatrix)) {
       this.animationFrame = requestAnimationFrame(this.render);
@@ -2631,7 +2650,6 @@ export class ReplayScene {
     this.drawnCamera.copy(this.camera.matrix);
     this.drawnProjection.copy(this.camera.projectionMatrix);
     this.frameDirty = false;
-    this.updateSightLines(now);
     for (const visual of this.playerVisuals.values()) {
       if (visual.healthBar.visible) visual.healthBar.quaternion.copy(this.camera.quaternion);
       if (visual.inventory.visible) visual.inventory.quaternion.copy(this.camera.quaternion);

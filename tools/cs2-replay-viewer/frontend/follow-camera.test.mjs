@@ -45,6 +45,50 @@ try {
     followCollision: new FollowCollision(), cameraFragments: [], mapColliders: [], colliderGrid: new Map(), globalColliders: [],
     raycastCandidates: [], raycastCandidateSet: new Set(), visitedRayCells: new Set()
   });
+  // Real sight sweep with a deterministic hit, without a WebGL clock.
+  {
+    let rays = 0, changed = 0, distance = 3;
+    const actor = () => ({
+      alive:true, sightLine:{visible:true,material:{}}, lastSightUpdate:-Infinity,
+      eye:new Vector3(), direction:new Vector3(1,0,0)
+    });
+    const first=actor(), second=actor(), hidden=actor();
+    hidden.alive=false;
+    const view = Object.assign(Object.create(ReplayScene.prototype), {
+      profile:{interrupt(){}}, playerVisuals:new Map([[1n,first],[2n,second],[3n,hidden]]),
+      sightCursor:0, lastSightRaycast:-Infinity, pendingSightLines:new Set(),
+      raycaster:{set(){},intersectObjects(_,recursive,hits){rays++;hits.push({distance});}},
+      raycastHits:[], raycastCandidatesFor:()=>[], updateSightLineGeometry(){changed++}
+    });
+    view.setSightSettings(true,650,5,.5);
+    view.frameDirty=false; changed=0;
+    view.updateSightLines(0);
+    assert.equal(view.frameDirty,true);
+    view.frameDirty=false;
+    view.updateSightLines(99);
+    assert.equal(view.frameDirty,false);
+    view.updateSightLines(100);
+    assert.equal(view.frameDirty,true);
+    view.frameDirty=false;
+    for(let now=200;now<=2000;now+=100)view.updateSightLines(now);
+    assert.deepEqual([rays,changed,view.frameDirty],[2,2,false]);
+    // A new pose can have the same hit distance. A later seek must not
+    // lose the pending final ray during the per-player cooldown.
+    second.sightLine.visible=false;
+    view.queueSightLines();
+    view.updateSightLines(2100);
+    assert.deepEqual([rays,changed,view.frameDirty],[3,2,false]);
+    distance=1;
+    view.queueSightLines();
+    view.updateSightLines(2599);
+    assert.equal(rays,3);
+    view.updateSightLines(2600);
+    assert.deepEqual([rays,changed,first.sightDistance,view.frameDirty],[4,3,1,true]);
+    view.queueSightLines();
+    view.setSightSettings(false,650,5,.5);
+    view.updateSightLines(4000);
+    assert.equal(rays,4);
+  }
   const layers = [];
   const overlay = {visible:true};
   const composite = Object.assign(Object.create(ReplayScene.prototype), {
