@@ -343,7 +343,8 @@ function draw(){
   flat.hidden=false;
   if(!space.hidden){
     try{
-      const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate,smokes,fires);
+      const label=scene(model,points,+orbit.value*Math.PI/180,pack,camera.value,tick/rate,smokes,fires,
+        {tick,rate,samples,startTick:playbackStart(current),endTick:current.End});
       if(pack)el('notice').textContent=label;
     }
     catch{unavailable();return draw()}

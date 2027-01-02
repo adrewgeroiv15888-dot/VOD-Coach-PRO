@@ -4,7 +4,8 @@ import {AnimationMixer,Box3,DirectionalLight,Group,HemisphereLight,LoadingManage
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {sourceToThree,sourceViewDirection} from '../src/lib/renderer/coordinates.ts';
-import {clipKey,movementClip} from '../src/lib/renderer/locomotion.ts';
+import {agentStride,stridePeriods} from '../src/lib/renderer/agent-stride.ts';
+import {clipKey,movementClip,gaitFor} from '../src/lib/renderer/locomotion.ts';
 import {prepareMapDefaults} from '../src/lib/renderer/map-materials.ts';
 import {plan,validated} from './assets.mjs';
 
@@ -90,6 +91,7 @@ export async function prepare(file,map,signal,progress,gear){
         status.push(map+' · текстура и UV у '+colored+' из '+draws+' примитивов · '+materials+' материалов');
       }else{
         asset.clips=new Map(asset.animations.map(c=>[clipKey(c.name),c]));
+        asset.stride=localStride(asset.clips);
         asset.scene.traverse(o=>{if(/first.?person|view.?model|defuse.?kit/i.test(o.name))o.visible=false});
         const bounds=new Box3().setFromObject(asset.scene);
         const height=bounds.max.y-bounds.min.y;
@@ -127,7 +129,7 @@ export function world(scene){
     }
     actors.clear();group.clear();scene.remove(group);assets=undefined;
   }
-  function show(pack,points,mode,angle,seconds,aspect){
+  function show(pack,points,mode,angle,seconds,aspect,motion){
     if(assets!==pack){
       reset();assets=pack;
       const ambient=new HemisphereLight(0xe4eeff,0xaa9882,2);
@@ -184,7 +186,10 @@ export function world(scene){
         actor.mixer.stopAllAction();actor.clip=clip;
         if(clip)actor.mixer.clipAction(clip).play();
       }
-      if(clip)actor.mixer.setTime(seconds%Math.max(clip.duration,.001));
+      if(clip){
+        const time=template.stride(motion,p.id,keyName,clip.duration);
+        actor.mixer.setTime(time??(seconds%Math.max(clip.duration,.001)));
+      }
       names.add(clip?(keyName.startsWith('run')?'бег':keyName.startsWith('idle')?'стойка':'движение'):'нет клипа');
     }
     const label=!focus?'Нет активной позиции · обзор':pov?'POV по данным глаз':mode==='pov'?'Нет позиции глаз · вид сзади':'Вид сзади';
@@ -199,4 +204,27 @@ export function world(scene){
     return {camera,overlay:hands?lens:null,label:[label+(pov?detail:''),...names,'движение оценено по DEM'].join(' · ')};
   }
   return {show,reset};
+}
+
+// One template per side, one sample list per player and round. Weak keys let
+// old rounds go. No ground flag in this projection: horizontal estimate only.
+export function localStride(clips){
+  const periods=stridePeriods(clips),cache=new WeakMap();
+  function recordedGait(f){
+    if(!Number.isFinite(f.vx)||!Number.isFinite(f.vy))return '';
+    return gaitFor(Math.hypot(f.vx,f.vy),f.duck);
+  }
+  return (motion,id,key,duration)=>{
+    const gait=key.split('_',1)[0];
+    if(!motion||clips.get(key)?.duration!==duration||!(duration>0)||periods.get(gait)!==duration)return;
+    const {samples,rate,startTick,endTick,tick}=motion;
+    const list=samples.get(id);
+    if(!list||!(rate>0)||tick<startTick||tick>endTick)return;
+    let stride=cache.get(list);
+    if(!stride){
+      stride=agentStride(list,rate,{startTick,endTick},periods,recordedGait);
+      cache.set(list,stride);
+    }
+    return stride.timeAt(tick,duration);
+  };
 }

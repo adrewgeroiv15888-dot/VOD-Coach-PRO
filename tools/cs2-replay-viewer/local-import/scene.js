@@ -89,7 +89,7 @@ export function diagram(canvas){
       mesh.update(seconds-p.detonationTick/rate,Math.min(1,(p.fadeTick/rate-seconds)*5));
     }
   }
-  const draw=(model,points,angle,pack,mode,seconds,smokes,fires)=>{
+  const draw=(model,points,angle,pack,mode,seconds,smokes,fires,motion)=>{
 
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
@@ -99,7 +99,7 @@ export function diagram(canvas){
     if(pack){
       for(const m of markers)m.visible=false;
       showFire(fires,true,seconds,model.rate,1);
-      const view=level.show(pack,points,mode,angle,seconds,w/h);
+      const view=level.show(pack,points,mode,angle,seconds,w/h,motion);
       renderer.render(scene,view.camera);
       if(view.overlay){
         renderer.autoClear=false;

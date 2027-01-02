@@ -10,13 +10,14 @@ import { hudFrameAt } from '../src/lib/replay/index.ts';
 const library = fileURLToPath(new URL('../src/lib', import.meta.url));
 const bundle = buildSync({
   stdin: {resolveDir: library, contents: `
+    export {localStride} from '../../local-import/world.js';
     export {ReplayScene} from './renderer/ReplayScene.ts';
     export {agentStride, stridePeriods} from './renderer/agent-stride.ts';
     export {Bone, Group, Vector3, BoxGeometry, Mesh, PerspectiveCamera,
       AnimationClip, VectorKeyframeTrack} from 'three';`},
   alias: {'$lib': library}, bundle: true, write: false, format: 'esm'
 });
-const {ReplayScene, agentStride, stridePeriods, Bone, Group, Vector3, BoxGeometry,
+const {localStride, ReplayScene, agentStride, stridePeriods, Bone, Group, Vector3, BoxGeometry,
   Mesh, PerspectiveCamera, AnimationClip, VectorKeyframeTrack} = await import(
     'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
@@ -171,4 +172,33 @@ test('POV passes only the selected current action to the hand rig across seeks',
   assert.deepEqual(at(84), ['shoot1',2/64]);
   assert.equal(at(85)[0], 'idle');
   assert.deepEqual(at(75), ['reload',1/64]);
+});
+
+test('offline clips use recorded velocity and crouch, keep phase on seek and reject unsupported periods',()=>{
+  const clips=new Map([['run_n_rifle',{duration:.75}],['walk_n_rifle',{duration:1}],
+    ['crouch_n_rifle',{duration:.8}],['idle_rifle',{duration:1}]]);
+  const stride=localStride(clips);
+  // The parser derives velocity from the preceding pair, not the next one.
+  const list=[100,200,80,80].map((vx,i)=>Object.freeze({tick:64+4*i,team:2,isAlive:true,
+    x:i,y:0,z:0,vx,vy:0,duck:i>=2}));
+  const at=(tick,key,rows=list,fn=stride)=>fn({tick,startTick:64,endTick:90,rate:64,
+    samples:new Map([[1,rows]])},1,key,clips.get(key)?.duration);
+  const expected=(4/64+4/64/.75)*.8;
+  near(at(72,'crouch_n_rifle'),expected);
+  near(at(68,'run_n_rifle'),4/64*.75);
+  near(at(71,'run_n_rifle'),4/64*.75+3/64);
+  near(at(72,'crouch_n_rifle'),expected);
+  for(const patch of [{isAlive:false},{team:3},{x:999},{tick:40},{tick:68}]){
+    const rows=[{...list[0],...patch},...list.slice(1)];
+    assert.equal(at(64,'walk_n_rifle',rows),undefined);
+    near(at(68,'run_n_rifle',rows),68/64%.75);
+  }
+  const gap=[list[0],{...list[1],tick:84},{...list[2],tick:88}];
+  assert.equal(at(64,'walk_n_rifle',gap),undefined);
+  near(at(84,'run_n_rifle',gap),84/64%.75);
+  assert.equal(at(64,'walk_n_rifle',[{...list[0],vx:undefined},...list.slice(1)]),undefined);
+  for(const key of ['run_s_rifle','idle_rifle'])assert.equal(at(68,key),undefined);
+  assert.equal(at(68,'run_n_rifle',list,localStride(new Map())),undefined);
+  clips.set('run_s_rifle',{duration:.8});
+  assert.equal(at(68,'run_n_rifle',list,localStride(clips)),undefined);
 });

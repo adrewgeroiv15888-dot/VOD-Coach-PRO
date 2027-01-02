@@ -1,5 +1,5 @@
 import type { PlayerFrame, RoundData } from '$lib/types/replay/replay_pb';
-import { holdsPose, latestFrameIndex } from '$lib/replay';
+import { holdsPose, latestFrameIndex } from '../replay/index';
 import { gaitFor } from './locomotion';
 
 // Only the exported directional loops have a known one-cycle convention.
@@ -20,7 +20,8 @@ export function stridePeriods(clips: ReadonlyMap<string, {duration: number}>) {
 // Absolute sampling is required for seeks. Cache one round per actor, with
 // one fractional cycle at each sample, never a render-time delta accumulator.
 export function agentStride(samples: PlayerFrame[], rate: number, round: RoundData,
-                            periods: ReadonlyMap<string, number>) {
+                            periods: ReadonlyMap<string, number>,
+                            recordedGait?: (frame: PlayerFrame) => string) {
   const first = latestFrameIndex(samples, round.startTick - 1) + 1;
   const last = latestFrameIndex(samples, round.endTick);
   const phases = new Float64Array(Math.max(0, last - first)).fill(NaN);
@@ -37,7 +38,7 @@ export function agentStride(samples: PlayerFrame[], rate: number, round: RoundDa
       continue;
     }
     const seconds = (b.tick - a.tick) / rate;
-    const gait = gaitFor(Math.hypot(b.x - a.x, b.y - a.y) / seconds, a.isDucking);
+    const gait = recordedGait ? recordedGait(a) : gaitFor(Math.hypot(b.x - a.x, b.y - a.y) / seconds, a.isDucking);
     const duration = periods.get(gait);
     if (!duration) {
       phase = NaN;
