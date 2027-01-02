@@ -1,4 +1,5 @@
-import {anchorLabel,liveBoundary} from './timeline.mjs';
+import {moment} from './moment.mjs';
+import {liveBoundary} from './timeline.mjs';
 import {playerRounds} from './player-stats.mjs';
 
 const label=s=>typeof s==='string'&&s.length<=80&&s.trim()||'—';
@@ -137,10 +138,9 @@ function paintShots(panel,model,cards,jump){
       'Одновременно с '+last+' выстрелом в этом отрезке игра записала '+finish+'.');
     for(const [i,e] of series.entries()){
       const b=add(card,'button','');
-      const at=anchorLabel(b,model,index,e.tick,jump);
       const info=e.hits.map(h=>'№'+h.other+' −'+h.hp+' HP').join(', ');
-      b.textContent=at+' · Выстрел '+(i+1)+(info?' · '+info:'')+
-        (e.frags.length?' · '+(e.frags.length===1?'фраг':'фрагов '+e.frags.length):'');
+      moment(b,model,index,e.tick,jump,'Выстрел '+(i+1)+(info?' · '+info:'')+
+        (e.frags.length?' · '+(e.frags.length===1?'фраг':'фрагов '+e.frags.length):''));
     }
   }
   add(panel,'small','На кнопках собраны записи за один момент. Совпадение по времени не доказывает попадание. Без записи об уроне нельзя говорить о промахе.');
@@ -168,15 +168,13 @@ export function mountWeapons(data,model,source,who,round,jump){
       for(const e of view?.items||[]){
         const b=doc.createElement('button');
         b.dataset.round=e.index;
-        const at=doc.createElement('small');
-        at.textContent='R'+data.rounds[e.index].number+' · '+anchorLabel(b,model,e.index,e.tick,jump);
-        b.append(at,[e.kind,e.weapon,e.other?'№'+e.other:''].filter(Boolean).join(' · '));
+        moment(b,model,e.index,e.tick,jump,[e.kind,e.weapon,e.other?'№'+e.other:''].filter(Boolean).join(' · '));
 
         list.append(b);
       }
       doc.getElementById('weaponNote').textContent=!model.direct?'В ZQ2 названия оружия и статистика недоступны. Откройте DEM.':
         !view?'Нет согласованных данных о составе, участии и событиях.':
-        view.items.length?'Выберите событие для перехода к моменту в повторе. Номер указывает на второго участника.':'У игрока нет подтверждённых событий K/D/A.';
+        view.items.length?'События игрока · номер рядом с оружием обозначает второго участника.':'У игрока нет подтверждённых событий K/D/A.';
     }
     for(const b of list.children)b.classList.toggle('in-round',b.dataset.round===round.value);
   };

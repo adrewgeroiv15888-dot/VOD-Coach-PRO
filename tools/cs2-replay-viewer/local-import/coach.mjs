@@ -1,6 +1,6 @@
 import {defuseReview} from './defuse-review.mjs';
 import {openingReview} from './opening-review.mjs';
-import {anchorLabel} from './timeline.mjs';
+import {moment} from './moment.mjs';
 
 // Narrower than the desktop flash review: the projection has no complete hit
 // sequence. Require an attributed flash assist and never infer the first peek.
@@ -73,6 +73,12 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
     const add=(card,tag,text)=>{
       const node=doc.createElement(tag);node.textContent=text;card.append(node);return node;
     };
+    const advice=(card,text)=>{
+      const note=add(card,'p','');
+      note.className='advice';
+      add(note,'b','На следующую игру');
+      note.append(text);
+    };
     if(defuse){
       const {index,margin,tap,restart,loss}=defuse;
       const card=doc.createElement('article');
@@ -82,7 +88,7 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
       add(card,'b',timing);
       for(const [tick,label] of [[tap,'Первый тап'],[restart,'Второй дефьюз'],[loss,'Гибель']]){
         const button=add(card,'button','');
-        button.textContent=anchorLabel(button,model,index,tick,jump)+' · '+label;
+        moment(button,model,index,tick,jump,label);
       }
       panel.append(card);
     }
@@ -90,8 +96,8 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
       const {side,gaps,trades}=priority,trade=trades.find(t=>t.support)??trades[0];
       const card=doc.createElement('article');
       const link=({index},at,label)=>{
-        const r=model.rounds[index],button=add(card,'button','');
-        button.textContent='Р'+r.Number+' · '+anchorLabel(button,model,index,at,jump)+' · '+label;
+        const button=add(card,'button','');
+        moment(button,model,index,at,jump,label);
       };
       add(card,'strong',(side===3?'CT':'T')+' · Первый контакт в паре');
       add(card,'p','Дважды ты погиб первым. В обоих случаях тебя не разменяли. До конца окна размена никто из своих не нанёс урон этому сопернику.');
@@ -103,7 +109,7 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
       if(trade.support)link(trade,trade.support,'Попадание напарника');
       link(trade,trade.tick,'Первая потеря');
       link(trade,trade.reply,'Размен');
-      add(card,'p',trade.support?
+      advice(card,trade.support?
         'Когда играете вдвоём, заранее назови угол и договорись, кто встречает первым. Задача второго — подключиться к той же дуэли ещё до размена.':
         'Перед парным выходом назови угол и дождись сигнала второго. Выходите друг за другом, чтобы соперник не успел уйти после первого контакта.');
       panel.append(card);
@@ -115,11 +121,11 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
       add(card,'p',thrower?'Ты ослепил соперника. Напарник убил его, пока действовала твоя флешка.':
         'Напарник ослепил соперника. Ты успел убить его до конца эффекта.');
       add(card,'b',us+' в '+(them+1)+' → '+us+' в '+them);
-      add(card,'p',thrower?'Повторите связку в паре. Предупреди о броске, чтобы напарник мог выйти под взрыв.':
+      advice(card,thrower?'Повторите связку в паре. Предупреди о броске, чтобы напарник мог выйти под взрыв.':
         'Повторите связку в паре. Попроси напарника дать сигнал перед броском и подстрой пик под взрыв.');
       for(const [at,label] of [[start,'Ослепление'],[tick,'Фраг']]){
         const button=add(card,'button','');
-        button.textContent=anchorLabel(button,model,index,at,jump)+' · '+label;
+        moment(button,model,index,at,jump,label);
       }
       panel.append(card);
     }

@@ -1,3 +1,4 @@
+import {moment,roundHeading} from './moment.mjs';
 import {slotText} from './session-names.mjs';
 import {postplants,paintPostplants} from './postplant.mjs';
 import {anchorLabel} from './timeline.mjs';
@@ -185,13 +186,12 @@ export function mountTactics(data,model,meta,who,round,jump,bombs){
       }
       view?.rows.forEach((row,i)=>{
         const group=doc.createElement('section'),title=doc.createElement('b');
-        title.textContent='R'+row.number+' · '+sideName(row.side)+' · '+(row.won===null?'Исход неизвестен':row.won?'Победа':'Поражение');
+        roundHeading(title,row.number,sideName(row.side),row.won);
         group.append(title);
         function link(e,kind){
-          const button=doc.createElement('button'),at=doc.createElement('small');
+          const button=doc.createElement('button');
           button.dataset.by=e.by;button.dataset.victim=e.victim;
-          at.textContent=kind+' · '+anchorLabel(button,model,i,e.tick,jump);
-          button.append(at,name(e.by),' → ',name(e.victim),' · '+e.weapon);
+          moment(button,model,i,e.tick,jump,kind+' · ',name(e.by),' → ',name(e.victim),' · '+e.weapon);
           button.classList.toggle('personal',e.by===player.id||e.victim===player.id);
           group.append(button);
         }

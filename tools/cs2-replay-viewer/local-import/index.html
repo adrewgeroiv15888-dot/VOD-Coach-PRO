@@ -111,7 +111,7 @@
 <small>Если первые фраги по соперникам одновременны, учитываются все. Размены — ответы за союзника за 5,25 с. ADR и KAST рассчитаны за сыгранные раунды выбранного периода. Прочерк означает, что данных недостаточно.</small>
 </div>
 <div id="episodePanel" hidden>
-<h3>Ключевые эпизоды</h3>
+<h3>Эпизоды по раундам</h3>
 <div id="episodeFilters" role="group" aria-label="Тип эпизода"></div>
 <p id="episodeNote"></p><div id="episodeList"></div>
 <small>2K и выше — фраги по соперникам за раунд. Открытие — участие в первой дуэли. 1vX — один в живых против X по событиям и кадрам. Исход относится к команде. Выберите режим повтора над карточками.</small>
@@ -119,31 +119,37 @@
 <div id="tacticPanel" hidden>
 <div id="tacticSides"></div>
 <div id="postplant" hidden></div>
-<h3>Первая дуэль и победы команды игрока</h3>
+<div class="analysisGrid"><div>
+<h3>Первая дуэль и победы команды</h3>
 <div id="conversion"></div>
 <small id="conversionNote"></small>
+</div><div><h3>Открытия и размены</h3>
 <div id="tacticRound"></div>
 <p id="tacticNote"></p>
 <div id="tacticList"></div>
+</div></div>
 <small id="tacticLimits">В первой дуэли учитываются и одновременные фраги по соперникам. Размен — ответ за союзника в следующие 5,25 с. В записи есть время после исхода. Причины решений и возможность размена неизвестны.</small>
 </div>
 <div id="utilityPanel" hidden>
 <div id="utilitySummary" hidden>
-<table aria-label="Гранаты за матч"><thead><tr><th>За матч</th><th>Броски</th><th>Урон, HP</th><th>Ослепления</th><th>Флеш-ассисты</th></tr></thead>
+<div class="nadeTotals"><table aria-label="Гранаты за матч"><thead><tr><th>За матч</th><th>Броски</th><th>Урон, HP</th><th>Ослепления</th><th>Флеш-ассисты</th></tr></thead>
 <tbody><tr id="utilityMetrics"></tr><tr id="utilityTeam"></tr></tbody></table>
 <small>Команда включает вас. Урон и ослепления — только по соперникам. Повторные ослепления считаются отдельно.</small>
-<div class="nadeHead"><strong>Ваши события</strong><button id="utilityAll" aria-pressed="true">Все типы</button></div>
+</div><div class="nadeTypes">
+<div class="nadeHead"><h3>Ваши броски по типам</h3><button id="utilityAll" aria-pressed="true">Все типы</button></div>
 <div id="utilityGroups" role="group" aria-label="Фильтр по типу гранаты"></div>
-<small>Полосы — доля ваших бросков. Справа — урон по врагам или число ослеплений от флешек. Связь с конкретным броском неизвестна. Прочерк — нет сверки.</small>
+<small>Полоса показывает долю бросков. Урон и ослепления показаны по типу гранаты без привязки к броску. Прочерк означает, что данных недостаточно.</small></div>
 </div>
-<p id="utilityNote"></p><div id="utilityEvents"></div>
+<div class="eventFeed"><p id="utilityNote" role="status"></p><div id="utilityEvents"></div></div>
 </div>
 <div id="weaponPanel" hidden>
 <div id="shotReview" hidden></div>
+<div class="analysisGrid"><div class="weaponTotals">
 <strong id="weaponDamage"></strong>
-<table><thead><tr><th>Оружие</th><th>K</th><th>HS</th><th>D</th><th>Записано<br>выстр.</th><th>HP</th><th>События<br>урона</th></tr></thead><tbody id="weaponRows"></tbody></table>
-<small>HS — фраги в голову, D — смерти от оружия. Записанные выстрелы включают время после исхода. Часть выстрелов может отсутствовать в записи. HP и события урона — по врагам до исхода. Дробь, прострел или огонь могут дать несколько событий. Число попавших выстрелов и точность недоступны.</small>
-<p id="weaponNote"></p><div id="weaponEvents"></div>
+<table aria-label="Оружие игрока за матч"><thead><tr><th>Оружие</th><th>K</th><th>HS</th><th>D</th><th>Выстрелы</th><th>HP</th><th>События<br>урона</th></tr></thead><tbody id="weaponRows"></tbody></table>
+<small>Точность по этим событиям определить нельзя.</small>
+<details><summary>Что учитывает таблица</summary><small>HS — фраги в голову, D — смерти от оружия. Записанные выстрелы включают время после исхода. Часть выстрелов может отсутствовать в записи. HP и события урона — по врагам до исхода. Дробь, прострел или огонь могут дать несколько событий. Число попавших выстрелов недоступно.</small></details></div>
+<div class="eventFeed"><p id="weaponNote"></p><div id="weaponEvents"></div></div></div>
 </div>
 <table id="teamTable"><caption id="snapshot" hidden></caption><thead><tr><th>Старт · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody></table>
 <p id="origin">Ники из DEM видны только до смены файла. Если ник недоступен, показан номер игрока. CT и T в таблице обозначают сторону команды в первом раунде записи. Расчёт по событиям DEM. Табло CS2 и FACEIT могут отличаться.</p>

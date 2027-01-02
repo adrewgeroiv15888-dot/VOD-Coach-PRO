@@ -1,4 +1,5 @@
-import {anchorLabel,liveBoundary} from './timeline.mjs';
+import {moment,roundHeading} from './moment.mjs';
+import {liveBoundary} from './timeline.mjs';
 
 // Keep the first return to parity per round. The checked ledger stops at
 // the outcome, whereas the replay's frame window may include a tail.
@@ -76,12 +77,12 @@ export function paintPostplants(panel,model,cards,id,jump){
     const r=model.rounds[index],side=r.roster.get(id),ct=side===3;
     const us=ct?initial.ct:initial.ts,them=ct?initial.ts:initial.ct;
     const node=add(panel,'article','');
-    add(node,'b','Раунд '+r.Number+' · '+(ct?'CT':'T')+' · '+(side===r.Winner?'Победа':'Поражение'));
+    roundHeading(add(node,'b',''),r.Number,ct?'CT':'T',side===r.Winner);
     add(node,'p','При установке у вашей команды '+us+' в '+them+'. '+
       (us>them?'Соперники сравняли составы':'Ваша команда сравняла составы')+' — '+equal+' в '+equal+'.');
     function link(tick,title){
       const button=add(node,'button','');
-      button.textContent=anchorLabel(button,model,index,tick,jump)+' · '+title;
+      moment(button,model,index,tick,jump,title);
     }
     link(plant,'Установка');
     link(event.tick,'№'+event.by+' убил №'+event.victim);

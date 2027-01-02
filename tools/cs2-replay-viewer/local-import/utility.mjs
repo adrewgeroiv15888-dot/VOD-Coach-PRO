@@ -1,4 +1,4 @@
-import {anchorLabel} from './timeline.mjs';
+import {moment} from './moment.mjs';
 const throws=new Map(Object.entries({smoke:'Дым',hegrenade:'Осколочная',molotov:'Молотов',incendiary:'Зажигательная',flashbang:'Флешка',decoy:'Ложная',unknown:'Тип неизвестен'}));
 const damage=new Map([['HE Grenade','hegrenade'],['Molotov','molotov'],['Incendiary Grenade','incendiary']]);
 const count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -118,7 +118,7 @@ export function mountUtility(data,model,views,who,round,jump){
       for(const b of groups.children)b.setAttribute('aria-pressed',String(b.dataset.type===type));
       for(const b of list.children)b.hidden=!!type&&b.dataset.type!==type;
       const n=list.querySelectorAll('button:not([hidden])').length;
-      note.textContent=n?'По времени · '+n+' из '+view.items.length+' событий. Нажмите для повтора.':'Нет записанных событий игрока.';
+      note.textContent=n?'События · '+n+' из '+view.items.length+' · выберите момент':'Нет записанных событий игрока.';
       mark();
     }
     all.onclick=()=>filter();
@@ -135,10 +135,10 @@ export function mountUtility(data,model,views,who,round,jump){
       b.insertBefore(bar,b.children[1]);groups.append(b);
     }
     for(const e of view.items){
-      const b=doc.createElement('button'),at=doc.createElement('small');
+      const b=doc.createElement('button');
       b.dataset.round=e.index;b.dataset.type=e.type;
-      at.textContent='Р'+data.rounds[e.index].number+' · '+anchorLabel(b,model,e.index,e.tick,jump);
-      b.append(at,e.text);list.append(b);
+      moment(b,model,e.index,e.tick,jump,e.text);
+      list.append(b);
     }
     filter();
   };

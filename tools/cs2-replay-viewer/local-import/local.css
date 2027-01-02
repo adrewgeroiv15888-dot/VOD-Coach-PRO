@@ -447,3 +447,100 @@ header :focus-visible,.activity :focus-visible,.board :focus-visible,#outcomes :
   header{gap:7px}
   #file{flex-basis:100%}
 }
+
+/* Evidence and the matching replay stay together across analysis panels. */
+.analysisGrid,#utilityPanel:not([hidden]){
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 18px;align-items:start
+}
+#utilityPanel{margin-top:12px}
+#utilitySummary:not([hidden]){display:contents}
+.nadeTotals,#utilityPanel:has(#utilitySummary[hidden]) .eventFeed{grid-column:1/-1}
+#utilitySummary :is(th,td){padding:6px 12px;font-size:13px}
+#utilitySummary tbody td{font-size:16px;font-weight:700}
+#utilitySummary thead,#weaponPanel thead{background:var(--raised)}
+#utilitySummary small{margin:6px 0 0}
+.nadeHead{margin:0 0 8px}
+.nadeHead h3,#tacticPanel h3,#episodePanel h3{font-size:16px;margin:0 0 8px;letter-spacing:-.015em}
+.nadeHead h3{margin:0}
+#utilityGroups button{grid-template-columns:108px minmax(0,1fr) 65px 102px;min-height:36px}
+#utilitySummary button,#episodeFilters button{border:1px solid #364150;font-size:13px}
+#utilityGroups span{color:inherit;font-size:13px}
+#utilitySummary button[aria-pressed=true]{border-color:var(--accent)}
+#utilityNote,#weaponNote,#episodeNote,#tacticNote,#tacticRound{margin:0 0 8px;font-size:13px}
+#utilityNote{font-size:15px;color:#edf2fa;font-weight:650;line-height:30px}
+#weaponPanel .analysisGrid{margin-top:12px}
+#weaponPanel :is(th,td){padding:6px;font-size:13px}
+#weaponPanel th{font-size:12px}
+#weaponPanel summary{cursor:pointer;color:var(--warm);font-size:13px}
+#weaponPanel .weaponTotals:has(#weaponRows:empty)>:not(#weaponDamage),
+#weaponPanel .weaponTotals:has(#weaponRows:empty):has(#weaponDamage:empty){display:none}
+#weaponPanel .analysisGrid:has(#weaponRows:empty) .eventFeed{grid-column:1/-1}
+#weaponDamage{font-size:15px;letter-spacing:normal}
+#tacticSides>div,#conversion>div{padding:10px 14px;font-size:13px}
+#tacticSides strong{color:inherit;letter-spacing:normal}
+#tacticSides .ct{background:#192b42}
+#tacticSides .t{background:#33241b}
+#tacticPanel .analysisGrid,#episodePanel,#coachPanel,#comparePanel,#trainingPanel{margin-top:14px}
+#episodeFilters{gap:8px;margin-bottom:10px}
+#episodeFilters button{padding:7px 16px}
+#episodeFilters button:hover{border-color:var(--warm)}
+#episodeList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(410px,100%),1fr));gap:10px;align-items:start}
+#episodeList section,#tacticList section,#trainingList>div{padding:12px;border-radius:10px;min-width:0}
+#episodeList section{margin:0}
+#episodeList section div{display:inline-block;margin-right:12px}
+#episodeList section>small{font-size:12px;color:var(--muted)}
+#episodeList .roundTitle,#tacticList .roundTitle,#postplant .roundTitle{
+  display:flex;align-items:center;gap:10px;justify-content:space-between;margin:0;
+  letter-spacing:normal;font-size:15px;color:#edf2fa
+}
+.roundTitle span{padding:2px 9px;background:#222b38;border-radius:5px;font-weight:650}
+.roundTitle .won{color:#80e5bd;background:#15342f}
+.roundTitle .lost{color:#ffb1a9;background:#412729}
+:is(#coachPanel,#shotReview,#postplant)>strong,#coachPanel>p{font-size:16px;color:#edf2fa;letter-spacing:normal;font-weight:700}
+:is(#coachPanel,#shotReview,#postplant) article{
+  padding:12px 16px;border-radius:9px;border-left-color:#f87a34;overflow-wrap:anywhere
+}
+#coachPanel article strong{font-size:18px;letter-spacing:-.02em;color:#fff}
+#coachPanel .advice{border-top:1px solid #354050;padding-top:8px;margin-top:12px}
+#coachPanel .advice b{display:inline;margin:0 10px 0 0}
+#shotReview:not([hidden]),#postplant:not([hidden]){
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:8px;margin-top:12px
+}
+:is(#postplant,#shotReview)>:is(strong,small){grid-column:1/-1}
+:is(#postplant,#shotReview) article{margin:0}
+.board .moment[data-tick]{
+  display:inline-flex;align-items:center;text-align:left;gap:10px;min-width:0;max-width:100%;
+  border:1px solid #364150;background:#202630;border-radius:7px;padding:8px 10px;
+  color:#edf2fa;overflow-wrap:anywhere;white-space:normal
+}
+.board .moment[data-tick] small{
+  flex:none;min-width:0;max-width:48%;font:650 13px/1.4 system-ui;font-variant-numeric:tabular-nums;
+  color:#aad4ff;margin:0;border-right:1px solid #455162;padding-right:10px
+}
+.board .moment[data-tick] span{font:550 13px/1.4 system-ui;color:inherit}
+.board .moment[data-tick]:enabled:after{
+  content:"";margin-left:auto;border:5px solid transparent;border-left:7px solid var(--warm)
+}
+.board .moment[data-tick]:enabled:hover{background:#303b4a;border-color:#ff9d5c}
+.board .moment[data-tick]:disabled{opacity:1;color:var(--muted);cursor:default;background:var(--panel)}
+.board .moment[data-tick]:focus-visible{outline-offset:-2px}
+#tacticList .moment.personal small{color:var(--warm)}
+#weaponEvents,#utilityEvents,#tacticList,#episodeList{scroll-padding:4px;gap:6px}
+#weaponEvents,#utilityEvents{grid-template-columns:minmax(0,1fr)}
+#episodeList,#tacticList,#weaponEvents{max-height:clamp(295px,48vh,620px)}
+#utilityEvents{max-height:clamp(210px,30vh,380px)}
+#historyList>div,#compareControls,#trainingGoal{border-radius:8px}
+.board :is(#coachPanel:not(:has(article)),#weaponPanel:has(#weaponEvents:empty) #weaponNote,
+  #episodePanel:has(#episodeList:empty) #episodeNote,#utilityPanel:has(#utilitySummary[hidden]) #utilityNote){
+  padding:12px 14px;background:var(--raised);border-radius:8px;color:#c6d1de;font:500 14px/1.5 system-ui
+}
+#compareControls,#trainingGoal{background:var(--raised);padding:12px}
+@media(max-width:1180px){
+  .analysisGrid,#utilityPanel:not([hidden]){grid-template-columns:minmax(0,1fr)}
+  .weaponTotals{overflow:auto}
+}
+@media(max-width:510px){
+  #utilityGroups button{grid-template-columns:minmax(0,1fr) 0 60px 90px;overflow-wrap:anywhere}
+  #utilitySummary :is(th,td){padding:4px 2px}
+  #conversion{grid-template-columns:1fr}
+}

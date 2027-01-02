@@ -1,5 +1,5 @@
 import {slotText} from './session-names.mjs';
-import {anchorLabel} from './timeline.mjs';
+import {moment,roundHeading} from './moment.mjs';
 // Desktop uses the last survivor against at least one live opponent.
 // Require both the recorded deaths and complete frames either side of that tick.
 function lastStanding(id,row,r,model,rate){
@@ -69,7 +69,7 @@ export function mountEpisodes(data,model,rate,who,round,jump){
       const button=make('button');
       button.textContent=title+' · '+groups.filter(test).length;
       button.setAttribute('aria-pressed',String(i===active));
-      button.onclick=()=>{active=i;paint()};
+      button.onclick=()=>{active=i;paint();filters.children[i].focus({preventScroll:true})};
       filters.append(button);
     });
     const visible=groups.filter(categories[active][1]);
@@ -77,7 +77,7 @@ export function mountEpisodes(data,model,rate,who,round,jump){
     for(const g of visible){
       const card=make('section'),title=make('strong'),tags=make('div');
       card.dataset.round=g.index;
-      title.textContent='R'+g.number+' · '+(g.side===3?'CT':'T')+' · '+(g.won===null?'Исход неизвестен':g.won?'Победа':'Поражение');
+      roundHeading(title,g.number,g.side===3?'CT':'T',g.won);
       tags.textContent=[g.multi.length&&g.multi.length+'K',g.opening.length&&'Открытие',g.clutch&&'1v'+g.clutch.opponents].filter(Boolean).join(' · ');
       card.append(title,tags);
       const first=g.events[0].tick,end=g.events.at(-1).tick;
@@ -87,11 +87,10 @@ export function mountEpisodes(data,model,rate,who,round,jump){
         card.append(interval);
       }
       for(const e of g.events){
-        const button=make('button'),at=make('small');
+        const button=make('button');
         button.dataset.victim=e.victim;
         const kind=g.clutch?.losses.includes(e)?'Потеря союзника':e.by===last.id?'Фраг':'Смерть';
-        at.textContent=anchorLabel(button,model,g.index,e.tick,jump);
-        button.append(at,kind+(g.opening.includes(e)?' в открытии':'')+' · ',name(e.by),' → ',name(e.victim),' · '+e.weapon+(e.hs?' · HS':''));
+        moment(button,model,g.index,e.tick,jump,kind+(g.opening.includes(e)?' в открытии':'')+' · ',name(e.by),' → ',name(e.victim),' · '+e.weapon+(e.hs?' · HS':''));
         card.append(button);
       }
       list.append(card);
