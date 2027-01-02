@@ -188,3 +188,85 @@ def test_glock_preparation_records_source_without_changing_response(tmp_path, mo
     result = vm.prepare("glock-18", tmp_path / "test.vpk", stage, tmp_path / "cli", run)
     assert "clip_sources" not in result
     assert json.loads(manifest.read_bytes())["clip_sources"]["shoot1"] == source
+
+
+def test_quick_map_choice_and_consent(tmp_path, monkeypatch, capsys):
+    import json
+    import tools.check_zqa as examples
+
+    data = tmp_path / "home" / "data"
+    monkeypatch.setenv("VODCOACH_HOME", str(data.parent))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    for name in ("de_mirage", "de_ancient"):
+        monkeypatch.setattr(examples, "MAP", name)
+        fixture(data)
+
+    def launch(answer):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(answer))
+        return main(["export-zqa", "--quick"])
+
+    out = tmp_path / "Aqviro Replay"
+    assert launch("\n") == 2
+    assert launch("2\n\n") == 2
+    assert launch("9\n") == 1
+    assert not out.exists()
+    assert launch("2\n1\n\n") == 0
+    assert launch("1\n1\n\n") == 0
+    for title in ("Ancient", "Mirage"):
+        contents = (out / f"Aqviro - {title}.zqa").read_bytes()
+        assert json.loads(contents[:4096])[:2] == [1, "de_" + title.lower()]
+    assert KEY not in capsys.readouterr().out
+
+
+def test_quick_revision_and_change_during_prompt(tmp_path, monkeypatch):
+    import json
+
+    home = tmp_path / "home"
+    data = home / "data"
+    monkeypatch.setenv("VODCOACH_HOME", str(home))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    root = tmp_path / "game-root"
+    game = root / "game" / "csgo"
+    (game / "maps").mkdir(parents=True)
+    tool = tmp_path / "stub"
+    tool.write_bytes(b"test")
+    monkeypatch.setattr(zqa.replay_cache, "source2viewer_executable", lambda: tool)
+    vpk = game / "maps" / (MAP + ".vpk")
+    pak = game / "pak01_dir.vpk"
+    vpk.write_bytes(b"fixture")
+    pak.write_bytes(b"shared")
+    key, agent = map(zqa.replay_cache.export_cache_key, (vpk, pak))
+    fixture(data)
+    fixture(data, key)
+    for revision in (KEY, agent):
+        folder = data / "3d_agents" / revision
+        folder.mkdir(parents=True)
+        (folder / "ct.current").write_bytes(revision.encode())
+    with pytest.raises(ValueError):
+        zqa.current(data, MAP)
+    (home / "settings.json").write_text(json.dumps({"cs2_game_path": str(root)}))
+    assert zqa.current(data, MAP) == (key, agent)
+
+    def answer(title, message, question=False):
+        if question:
+            vpk.write_bytes(b"changed installation")
+        return True
+
+    monkeypatch.setattr(zqa, "dialog", answer)
+    assert main(["export-zqa", "--quick"]) == 1
+    assert not (tmp_path / "Aqviro Replay").exists()
+
+
+def test_quick_refuses_redirect_and_missing_local_folder(tmp_path, monkeypatch):
+    data = tmp_path / "home" / "data"
+    fixture(data)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    with pytest.raises(ValueError):
+        zqa.destination(data, MAP)
+    monkeypatch.setenv("LOCALAPPDATA", str(data.parent))
+    with pytest.raises(ValueError):
+        zqa.destination(data, MAP)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    (tmp_path / "Aqviro Replay").write_bytes(b"existing")
+    with pytest.raises(ValueError):
+        zqa.destination(data, MAP)

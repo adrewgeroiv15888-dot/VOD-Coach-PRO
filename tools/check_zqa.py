@@ -392,7 +392,7 @@ def check(root, archive):
             bundle.extractall(root)
         folder = root / "zequant"
         assert (folder / "portable.txt").exists()
-        assert 'start "" "%~dp0zequant.exe" export-zqa' in (
+        assert 'start "" "%~dp0zequant.exe" export-zqa --quick' in (
             folder / "Aqviro-Export.cmd"
         ).read_text("ascii")
         env.pop("VODCOACH_HOME", None)
@@ -406,6 +406,56 @@ def check(root, archive):
         env["VODCOACH_HOME"] = str(home)
     data = home / "data"
     out = root / "Личная карта.zqa"
+
+    def quick(answer, expected):
+        # Exercise the shortcut's real EXE arguments and native dialogs.
+        test_env = dict(env, LOCALAPPDATA=str(root))
+        argv = [*command, "export-zqa", "--quick"]
+        if not archive:
+            result = subprocess.run(argv, env=test_env, cwd=root, timeout=55,
+                                    input=b"1\n\n" if answer else b"\n")
+            assert result.returncode == expected
+            return
+        import ctypes
+        import time
+        from ctypes import wintypes
+
+        user = ctypes.windll.user32
+        user.FindWindowW.restype = wintypes.HWND
+        user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        proc = subprocess.Popen(argv, env=test_env, cwd=root)
+        try:
+            prompts = [("Карта недоступна", 1)] if expected == 1 else [
+                ("Карта для браузера", 6 if answer else 7)]
+            if expected == 0:
+                prompts.append(("Карта готова", 7))
+            for title, button in prompts:
+                deadline = time.monotonic() + 55
+                while not (hwnd := user.FindWindowW("#32770", "Aqviro · " + title)):
+                    assert proc.poll() is None and time.monotonic() < deadline, title
+                    time.sleep(.1)
+                assert user.PostMessageW(hwnd, 0x0111, button, 0)
+            assert proc.wait(timeout=15) == expected
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+    quick(False, 1)
+    automatic = root / "Aqviro Replay"
+    folder = fixture(data)
+    quick(False, 2)
+    assert not automatic.exists()
+    quick(True, 0)
+    first = automatic / "Aqviro - Demo.zqa"
+    original = first.read_bytes()
+    quick(True, 0)
+    assert first.read_bytes() == (automatic / "Aqviro - Demo (2).zqa").read_bytes() == original
+    other = fixture(data, "v4-" + "b" * 20)
+    quick(False, 1)
+    assert len(list(automatic.iterdir())) == 2
+    shutil.rmtree(other.parent)  # disposable test fixture only
+    shutil.rmtree(folder.parent)
 
     def run(expected):
         p = subprocess.run(
@@ -494,7 +544,12 @@ def check(root, archive):
     out = root / "Animation.zqa"
     run(0)
     assert json.loads(out.read_bytes()[:4096])[2][-1][0] == "glock_shoot1_v1"
-    browser(out, root)
+    # Open the automatically named file, not the explicit CLI reference.
+    shutil.rmtree(data / "3d_maps" / MAP / (KEY + "-r1"))
+    quick(True, 0)
+    latest = automatic / "Aqviro - Demo (3).zqa"
+    assert latest.read_bytes() == out.read_bytes()
+    browser(latest, root)
 
 
 if __name__ == "__main__":

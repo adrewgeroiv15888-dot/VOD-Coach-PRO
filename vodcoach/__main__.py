@@ -129,6 +129,7 @@ def main(argv=None) -> int:
     z = sub.add_parser("export-zqa", help="Сохранить подготовленную карту для личного просмотра")
     for flag in ("--map", "--map-key", "--agent-key", "--out"):
         z.add_argument(flag)
+    z.add_argument("--quick", action="store_true")
     z.add_argument("--personal-use", action="store_true")
     a = sub.add_parser("players"); a.add_argument("demo")
     a = sub.add_parser("analyze"); a.add_argument("demo"); a.add_argument("--steamid", required=True)
