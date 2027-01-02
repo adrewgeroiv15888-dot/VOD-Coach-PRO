@@ -1,6 +1,6 @@
 import {smokeBadge,maxActive} from './smoke-centers.mjs';
 import {sourceToThree} from '../src/lib/renderer/coordinates.ts';
-import {BufferGeometry,BufferAttribute,Points,PointsMaterial,CanvasTexture,SRGBColorSpace,Vector3} from 'three';
+import {BufferGeometry,BufferAttribute,Points,PointsMaterial,CanvasTexture,SRGBColorSpace,Matrix4,Vector3} from 'three';
 import {FireClusters} from '../src/lib/renderer/fire-surface.ts';
 import {world} from './world.js';
 import {WebGLRenderer,Scene,OrthographicCamera,GridHelper,ConeGeometry,MeshBasicMaterial,Mesh} from 'three';
@@ -46,7 +46,11 @@ export function diagram(canvas){
   }
   // Reuse the viewer's low translucent clusters as a center marker. No
   // ground projection, terrain fit, light, damage radius or wall clock.
-  const flames=[];
+  const flames=[],matrix=new Matrix4(),offset=new Vector3();
+  function place(point,pack,target){
+    if(pack)sourceToThree(point.x,point.y,point.z,target);
+    else target.set(point.x,point.z,-point.y);
+  }
   function showFire(rows,pack,seconds,rate,scale){
     const count=rows?.length??0;
     for(let i=count;i<flames.length;i++)flames[i].visible=false;
@@ -54,13 +58,34 @@ export function diagram(canvas){
       if(!flames[i]){
         const mesh=new FireClusters(1);
         mesh.rotation.x=-Math.PI/2;
+        mesh.userData.center=mesh.instanceMatrix.array.slice();
         scene.add(mesh);flames.push(mesh);
       }
       const mesh=flames[i],p=rows[i];
       mesh.visible=true;
-      if(pack)sourceToThree(p.x,p.y,p.z,mesh.position);
-      else mesh.position.set(p.x,p.z,-p.y);
-      mesh.scale.setScalar(scale);
+      place(p,pack,mesh.position);
+      // One instanced draw per effect. The existing mesh rotates local +Z
+      // to world +Y. Position each glyph exactly, without spreading a disk.
+      mesh.frustumCulled=!p.cells;
+      if(p.cells){
+        mesh.scale.setScalar(1);
+        mesh.count=p.cells.length;
+        for(let j=0;j<mesh.count;j++){
+          place(p.cells[j],pack,offset);
+          offset.sub(mesh.position);
+          matrix.makeScale(.15*scale,.15*scale,.36*scale);
+          matrix.setPosition(offset.x,-offset.z,offset.y);
+          mesh.setMatrixAt(j,matrix);
+        }
+        mesh.instanceMatrix.needsUpdate=true;
+      }else{
+        mesh.scale.setScalar(scale);
+        if(mesh.count!==mesh.instanceMatrix.count){
+          mesh.count=mesh.instanceMatrix.count;
+          mesh.instanceMatrix.array.set(mesh.userData.center);
+          mesh.instanceMatrix.needsUpdate=true;
+        }
+      }
       mesh.update(seconds-p.detonationTick/rate,Math.min(1,(p.fadeTick/rate-seconds)*5));
     }
   }

@@ -207,6 +207,7 @@ type NadeEvent struct {
 	ThrowerTeam    int
 
 	// Private evidence for direct local review. Never serialized into JSON or PB.
+	fireTrack                *fireTrack
 	fireStarted, fireInvalid bool
 	fireEnd                  int
 }

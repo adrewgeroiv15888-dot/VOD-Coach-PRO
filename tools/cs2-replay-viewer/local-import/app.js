@@ -1,5 +1,6 @@
 import {stepIndex,listenerSteps,mountSteps} from './steps.mjs';
 import {labels} from './local-gear.mjs';
+import {firePoints,fireFrame} from './fire-points.mjs';
 import {effectIndex,activeCenters} from './smoke-centers.mjs';
 import {mountRadar} from './radar.mjs';
 import {mountCoach} from './coach.mjs';
@@ -228,7 +229,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   next.direct=!reopened;
   next.steps=stepIndex(next.direct?meta.StepsV2:null,meta.Players.length);
-  next.fires=effectIndex(next.rounds,next.direct?meta.FireV1:null);
+  next.fires=next.direct?effectIndex(next.rounds,meta.FireV1,firePoints(meta.FireV1,meta.FirePointsV1)):new Map();
   next.smokes=effectIndex(next.rounds,next.direct?meta.SmokeV1:null);
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   detach();
@@ -308,9 +309,11 @@ function draw(){
   const tick=+seek.value;
   timeline.update(tick);
   const smokes=activeCenters(current,model.smokes.get(current),tick);
-  const fires=activeCenters(current,model.fires.get(current),tick);
+  const fires=fireFrame(activeCenters(current,model.fires.get(current),tick),tick);
+  const detailed=fires?.filter(p=>p.cells).length;
+  const detail=!detailed?'условный центр':detailed===fires.length?'точки из записи':'точки и условные центры';
   const fireLabel=!fires?'Огонь · нет подтверждённых данных':fires.length?
-    'Огонь · '+fires.length+(space.hidden?' · только центр':' · условное изображение'):'Огонь · нет активных отметок';
+    'Огонь · '+fires.length+' · '+detail:'Огонь · нет активных отметок';
   const smokeLabel=!smokes?'Дым · нет подтверждённых данных':smokes.length?
     'Дым · '+smokes.length+' · только центр':'Дым · нет активных отметок';
   const label=smokeLabel+'\n'+fireLabel;

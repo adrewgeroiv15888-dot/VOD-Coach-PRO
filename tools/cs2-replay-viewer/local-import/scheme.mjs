@@ -141,6 +141,14 @@ export function mountScheme(canvas,el,who,redraw){
     if(fires?.length){
       ctx.save();
       for(const point of fires){
+        if(point.cells){
+          ctx.fillStyle='#ff782e';ctx.strokeStyle='#421c0a';ctx.lineWidth=1;
+          for(const cell of point.cells){
+            const {x,y}=frame.project(cell);
+            ctx.beginPath();ctx.arc(x,y,active?2.6:1.6,0,2*Math.PI);ctx.fill();ctx.stroke();
+          }
+          continue;
+        }
         const {x,y}=frame.project(point);
         ctx.save();ctx.translate(x,y);if(!active)ctx.scale(.75,.75);
         ctx.beginPath();ctx.moveTo(0,5);

@@ -6,11 +6,11 @@ import {playbackStart} from './timeline.mjs';
 // The public copy, a throw, or a fade time alone cannot provide it.
 export const maxActive=16;
 export {effectIndex as smokeIndex};
-export function effectIndex(rounds,rows){
+export function effectIndex(rounds,rows,groups){
   const index=new Map();
   if(!Array.isArray(rows)||rows.length>256)return index;
   const unique=new Map();
-  for(const row of rows){
+  for(const [i,row] of rows.entries()){
     if(!Array.isArray(row)||row.length!==5)continue;
     const [start,end,x,y,z]=row;
     if(!Number.isSafeInteger(start)||start<=0||!Number.isSafeInteger(end)||end<=start||
@@ -18,7 +18,7 @@ export function effectIndex(rounds,rows){
     const owners=rounds.filter(r=>r.Start<=start&&start<=r.End);
     if(owners.length!==1||start<playbackStart(owners[0])||end>owners[0].End)continue;
     const key=[start,x,y,z].join('/');
-    unique.set(key,unique.has(key)?null:{round:owners[0],detonationTick:start,fadeTick:end,x,y,z});
+    unique.set(key,unique.has(key)?null:{round:owners[0],detonationTick:start,fadeTick:end,x,y,z,points:groups?.get(i)});
   }
   for(const item of unique.values()){
     if(!item)continue;

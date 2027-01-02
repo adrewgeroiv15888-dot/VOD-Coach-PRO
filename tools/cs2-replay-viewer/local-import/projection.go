@@ -177,11 +177,14 @@ type utilityReport struct {
 
 // SmokeV1 is private to the direct import. PB cannot distinguish a real
 // expiration from a timer estimate. EffectRadius is a parser constant.
-func smokeCenters(r *parser.ReplayData) [][5]float64 {
-	return effectCenters(r, "smoke")
+type pointGroup struct {
+	index  int
+	round  int
+	points []parser.FirePoint
 }
 
-func effectCenters(r *parser.ReplayData, kind string) [][5]float64 {
+func effectCenters(r *parser.ReplayData, kind string) ([][5]float64, []pointGroup) {
+	var groups []pointGroup
 	var centers [][5]float64
 	for i := range r.Nades {
 		n := &r.Nades[i]
@@ -212,11 +215,55 @@ func effectCenters(r *parser.ReplayData, kind string) [][5]float64 {
 			continue
 		}
 		if len(centers) >= 256 {
-			return nil
+			return nil, nil
+		}
+		if kind == "molotov" && end-n.Tick <= 65535 && n.Tick <= math.MaxInt32 {
+			if pts := n.ReviewFirePoints(); len(pts) > 0 {
+				groups = append(groups, pointGroup{len(centers), rd.StartTick, pts})
+			}
 		}
 		centers = append(centers, row)
 	}
-	return centers
+	return centers, groups
+}
+
+// Fill only the remaining metadata space. Prefer one complete effect per
+// round before taking a second. Header binds each group to its exact center.
+// No quantization or interpolation of the recorded float32 coordinates.
+func packFirePoints(centers [][5]float64, groups []pointGroup, budget int) []byte {
+	limit := (budget - len(`,"FirePointsV1":""`)) / 4 * 3
+	var out []byte
+	for len(groups) > 0 {
+		seen := map[int]bool{}
+		rest := groups[:0]
+		for _, g := range groups {
+			if seen[g.round] {
+				rest = append(rest, g)
+				continue
+			}
+			if len(out)+22+16*len(g.points) > limit {
+				continue
+			}
+			seen[g.round] = true
+			c := centers[g.index]
+			out = append(out, byte(g.index), byte(len(g.points)))
+			for _, t := range c[:2] {
+				out = binary.LittleEndian.AppendUint32(out, uint32(t))
+			}
+			for _, v := range c[2:] {
+				out = binary.LittleEndian.AppendUint32(out, math.Float32bits(float32(v)))
+			}
+			for _, p := range g.points {
+				out = binary.LittleEndian.AppendUint16(out, uint16(p.Start-int(c[0])))
+				out = binary.LittleEndian.AppendUint16(out, uint16(p.End-int(c[0])))
+				for _, v := range p.XYZ {
+					out = binary.LittleEndian.AppendUint32(out, math.Float32bits(v))
+				}
+			}
+		}
+		groups = rest
+	}
+	return out
 }
 
 // Direct DEM only. Keep the controller snapshot separate from live totals.
@@ -286,17 +333,18 @@ type roundFacts struct {
 }
 
 type report struct {
-	Facts   map[byte]roundFacts `json:",omitempty"`
-	Sources *sources            `json:",omitempty"`
-	StepsV2 []byte              `json:",omitempty"`
-	FireV1  [][5]float64        `json:",omitempty"`
-	SmokeV1 [][5]float64        `json:",omitempty"`
-	Utility *utilityReport      `json:",omitempty"`
-	Weapons *weaponReport       `json:",omitempty"`
-	Map     string
-	Rate    int
-	Players []row
-	Rounds  []round
+	Facts        map[byte]roundFacts `json:",omitempty"`
+	Sources      *sources            `json:",omitempty"`
+	StepsV2      []byte              `json:",omitempty"`
+	FirePointsV1 []byte              `json:",omitempty"`
+	FireV1       [][5]float64        `json:",omitempty"`
+	SmokeV1      [][5]float64        `json:",omitempty"`
+	Utility      *utilityReport      `json:",omitempty"`
+	Weapons      *weaponReport       `json:",omitempty"`
+	Map          string
+	Rate         int
+	Players      []row
+	Rounds       []round
 }
 
 func recorded(r *parser.ReplayData, tick int) bool { return recordedRound(r, tick) != nil }
@@ -528,8 +576,9 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 			m.Facts[byte(i+1)] = facts
 		}
 	}
-	m.FireV1 = effectCenters(r, "molotov")
-	m.SmokeV1 = smokeCenters(r)
+	var fireGroups []pointGroup
+	m.FireV1, fireGroups = effectCenters(r, "molotov")
+	m.SmokeV1, _ = effectCenters(r, "smoke")
 	m.StepsV2 = localSteps(r, ids)
 	m.Sources = comparisonSources(r, ids, m.Weapons)
 	meta, err := json.Marshal(m)
@@ -578,6 +627,14 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	}
 	if len(meta) > 128<<10 {
 		return nil, nil, bad
+	}
+	if err == nil && len(m.FireV1) > 0 {
+		m.FirePointsV1 = packFirePoints(m.FireV1, fireGroups, (128<<10)-len(meta))
+		if len(m.FirePointsV1) > 0 {
+			if extended, e := json.Marshal(m); e == nil && len(extended) <= 128<<10 {
+				meta = extended
+			}
+		}
 	}
 	return meta, data, err
 }

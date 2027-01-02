@@ -18,6 +18,9 @@ func (r *frameRecorder) reviewFire(p dem.Parser) {
 		start       bool
 	}
 	var pending []observation
+	// Optional detail has a separate work cap. Never drop center evidence.
+	tracks := make(map[int]*common.Inferno)
+	samples, started := 0, 0
 	observe := func(id int, start bool) {
 		if id <= 0 {
 			return
@@ -45,6 +48,23 @@ func (r *frameRecorder) reviewFire(p dem.Parser) {
 				n.fireInvalid = true
 			}
 			n.observeFire(v.tick, v.start)
+			if !v.start || n.fireInvalid {
+				delete(tracks, v.index)
+			} else if len(tracks) < 16 && started < 256 {
+				started++
+				n.fireTrack = &fireTrack{last: v.tick - 1}
+				tracks[v.index] = v.entity
+			}
+		}
+		samples += len(tracks)
+		for index, inf := range tracks {
+			n := &r.nades[index]
+			if samples > 65536 || p.GameState().Infernos()[inf.Entity.ID()] != inf ||
+				!n.fireTrack.sample(p.CurrentFrame()-1, inf.Entity.PropertyValue) {
+				n.fireTrack = nil
+				delete(tracks, index)
+			}
+
 		}
 		clear(pending)
 		pending = pending[:0]

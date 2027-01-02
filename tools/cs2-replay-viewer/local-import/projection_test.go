@@ -462,7 +462,23 @@ func TestNoFireFromLegacyFade(t *testing.T) {
 	r := &parser.ReplayData{Rounds: []parser.RoundData{{StartTick: 1, EndTick: 2000}}, Nades: []parser.NadeEvent{
 		{Tick: 20, DetonationTick: 20, FadeTick: 1310, NadeType: "molotov", EndX: -2, EndY: 3, EndZ: 4, SmokeEndSource: "expired"},
 	}}
-	if effectCenters(r, "molotov") != nil {
+	if centers, _ := effectCenters(r, "molotov"); centers != nil {
 		t.Fatal("unverified fire")
+	}
+}
+
+func TestPointBudgetPreservesWholeGroupsAcrossRounds(t *testing.T) {
+	centers := make([][5]float64, 3)
+	pts := []parser.FirePoint{{Start: 1, End: 3, XYZ: [3]float32{1, 2, 3}}}
+	groups := []pointGroup{{0, 10, pts}, {1, 10, pts}, {2, 20, pts}}
+	for budget := 0; budget < 200; budget++ {
+		b := packFirePoints(centers, append([]pointGroup(nil), groups...), budget)
+		if len(b) == 0 {
+			continue
+		}
+		encoded, _ := json.Marshal(b)
+		if len(encoded)+len(`,"FirePointsV1":`) > budget || len(b)%38 != 0 || len(b) >= 76 && b[38] != 2 {
+			t.Fatal(budget, len(b))
+		}
 	}
 }
