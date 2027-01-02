@@ -151,6 +151,21 @@ function importStatus(message){
   if(job?.bookmark)resumeStatus.textContent=message;
   statusLine.textContent=message+(el('report').hidden?'':' Показан предыдущий отчёт.');
 }
+const meter=el('importMeter'),amount=el('readAmount');
+// DEM percentages count bytes, ZQ2 percentages count archive parts. Neither
+// measures report construction. Only announce phase changes in the live status.
+function readProgress(copy,percent){
+  progress.value=percent;
+  amount.textContent=(copy?'Проверено ':'Прочитано ')+percent+' %';
+}
+function assemble(task){
+  if(task.assembling)return;
+  task.assembling=true;
+  progress.removeAttribute('value');
+  progress.setAttribute('aria-label','Сборка отчёта');
+  amount.textContent='Собираем отчёт…';
+  importStatus(amount.textContent);
+}
 function finish(task,message,success=false){
   if(task!==job)return;
   task.worker.terminate();clearTimeout(task.timer);job=null;
@@ -164,7 +179,9 @@ function finish(task,message,success=false){
   }
   start.disabled=!file.files.length;
   if(document.activeElement===stop)(start.disabled?file:start).focus();
-  openFlat.disabled=expand.disabled=false;openSpace.disabled=mode.disabled;stop.disabled=true;progress.hidden=true;
+  openFlat.disabled=expand.disabled=false;openSpace.disabled=mode.disabled;stop.disabled=true;
+  meter.hidden=progress.hidden=true;
+  progress.removeAttribute('value');amount.textContent='';
   if(success)statusLine.textContent=message;
   else {forgetNames();importStatus(message)}
 }
@@ -198,18 +215,21 @@ function begin(chosen){
   task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
   openSpace.disabled=openFlat.disabled=expand.disabled=true;stop.disabled=false;
   if(document.activeElement===start)stop.focus();
-  start.disabled=true;progress.hidden=false;progress.value=0;
-  importStatus(copy?'Проверка ZQ2…':'Запуск локального парсера…');
+  start.disabled=true;
+  progress.setAttribute('aria-label',copy?'Проверка пакетов повтора':'Прочитано байтов DEM, %');
+  readProgress(copy,0);
+  meter.hidden=progress.hidden=false;
+  importStatus(copy?'Проверка повтора…':'Чтение и разбор DEM…');
   worker.onerror=()=>finish(task,bookmark?errors.bookmark:errors.parse);
   worker.onmessage=async({data})=>{
     if(task!==job)return;
-    if(data.packing){importStatus('Локальная упаковка и проверка окон v2…');return}
+    if(data.packing||data.percent===100)return assemble(task);
     if(data.percent!=null){
-      progress.value=data.percent;
-      importStatus(copy?'Проверка ZQ2 · '+data.percent+' %':'Прочитано '+data.percent+' % · разбор на процессоре устройства');
+      if(!task.assembling)readProgress(copy,data.percent);
       return;
     }
     if(data.code)return finish(task,errors[data.code]||errors.parse);
+    assemble(task);
     try{
       if(bookmark&&(!data.reopened||!data.mark))throw Error();
       const verified=!copy&&!data.reopened&&!!data.archive&&data.verifiedCount===data.meta?.Players?.length;

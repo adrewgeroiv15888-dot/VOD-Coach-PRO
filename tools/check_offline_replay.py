@@ -14,6 +14,56 @@ sys.path.insert(0, str(ROOT))
 from vodcoach.offline_replay import NAME, SHA256
 
 
+def verify_wait_states(page):
+    """Hold Worker messages at phase boundaries after the real ZQ2 smoke."""
+    page.evaluate("""() => {
+      window.realWorker = Worker;
+      window.tasks = [];
+      window.Worker = class {
+        postMessage(){tasks.push(this)}
+        terminate(){this.closed=true}
+        send(data){this.onmessage({data})}
+      };
+      window.changes = [];
+      const status = document.getElementById('status');
+      new MutationObserver(()=>changes.push(status.textContent)).observe(status,{childList:true});
+    }""")
+    sample = {"name": "demo.dem", "mimeType": "application/octet-stream", "buffer": b"synthetic"}
+    for action in ("read", "assemble", "replace", "error"):
+        page.set_input_files("#file", sample)
+        page.click("#start")
+        page.evaluate("""() => {
+          const task=tasks.at(-1);
+          changes.length=0;
+          for(let percent=1;percent<=99;percent++)task.send({percent});
+        }""")
+        assert "Чтение и разбор DEM" in page.inner_text("#status")
+        assert page.evaluate("!changes.length && progress.value===99 && readAmount.textContent.includes('99 %')")
+        if action != "read":
+            page.evaluate("""() => {
+              const task=tasks.at(-1);
+              task.send({percent:100});task.send({packing:true});task.send({percent:99});
+            }""")
+            assert page.evaluate("changes.length===1 && progress.position===-1 && !progress.hidden")
+            assert "Собираем отчёт" in page.inner_text("#status") and "%" not in page.inner_text("#readAmount")
+        if action == "replace":
+            page.set_input_files("#file", {**sample, "name": "next.dem"})
+            page.click("#start")
+            page.evaluate("tasks.at(-2).send({packing:true})")
+            assert page.evaluate("tasks.at(-2).closed && progress.position===0")
+        if action == "error":
+            page.evaluate("tasks.at(-1).send({code:'parse'})")
+            assert "Не удалось разобрать" in page.inner_text("#status")
+        else:
+            page.locator("#stop").press("Enter")
+            assert "отменён" in page.inner_text("#status")
+        page.evaluate("tasks.at(-1).send({percent:100})")
+        assert page.evaluate("tasks.at(-1).closed && progress.hidden && !progress.hasAttribute('value') && !readAmount.textContent")
+        assert page.is_visible("#report") and "предыдущий отчёт" in page.inner_text("#status")
+        assert [page.input_value("#" + key) for key in ("round", "who", "seek")] == ["1", "3", "145"]
+    page.evaluate("() => { window.Worker = realWorker }")
+
+
 def verify(url, folder=None, *, restore=False):
     host = urlsplit(url).netloc
     assert url == f"http://{host}/{NAME}"
@@ -151,6 +201,7 @@ def verify(url, folder=None, *, restore=False):
                     assert "предыдущий отчёт" in page.inner_text("#status")
                 if name != "bad.dem":
                     assert [page.input_value("#" + key) for key in ("round", "who", "seek")] == ["1", "3", "145"]
+            verify_wait_states(page)
             if folder:
                 page.locator("#seek").evaluate("s=>{s.value=163;s.dispatchEvent(new Event('input'))}")
                 page.click("#toHistory")

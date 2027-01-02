@@ -6,7 +6,8 @@
 <header><img class="brand" alt="Aqviro" src="Aqviro-logo.png"><strong>Разбор матча</strong>
 <small class="privacy">Локально</small> <input aria-label="Выбрать DEM, DEM.ZST, ZQ2 или AQREPLAY" type="file" id="file" accept=".dem,.dem.zst,.zq2,.aqreplay">
 <button id="start" disabled>Разобрать</button><button id="stop" disabled>Отменить</button>
-<progress aria-label="Прогресс импорта" id="progress" max="100" value="0" hidden></progress></header>
+<div id="importMeter" hidden><span id="readAmount" aria-hidden="true"></span>
+<progress id="progress" max="100" aria-label="Чтение файла" hidden></progress></div></header>
 <main><div class="welcome">
 <small>AQVIRO &nbsp; / &nbsp; CS2</small>
 <h1>Разберите свой матч</h1>
