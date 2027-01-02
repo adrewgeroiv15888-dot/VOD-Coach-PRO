@@ -1,3 +1,4 @@
+import {validLayerCrc} from './layer-crc.mjs';
 import {smokeActive} from '../src/lib/replay/smoke.ts';
 import {smokeSurface} from '../src/lib/renderer/smoke-surface.ts';
 import {playbackStart} from './timeline.mjs';
@@ -5,7 +6,28 @@ import {playbackStart} from './timeline.mjs';
 // Only the direct Go projection retains confirmed smoke and fire endpoints.
 // The public copy, a throw, or a fade time alone cannot provide it.
 export const maxActive=16;
-export {effectIndex as smokeIndex};
+export function smokeIndex(rounds,rows,encoded){
+  if(encoded===undefined)return effectIndex(rounds,rows);
+  if(rows!==undefined||typeof encoded!=='string'||encoded.length>6152)return new Map();
+  let raw;
+  try{raw=atob(encoded)}catch{return new Map()}
+  if(raw.length<24||btoa(raw)!==encoded)return new Map();
+  const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),v=new DataView(bytes.buffer);
+  const n=v.getUint16(0,true);
+  if(!n||n>256||bytes.length!==6+18*n||!validLayerCrc(bytes,v))return new Map();
+  const decoded=[];
+  for(let i=2;i<bytes.length-4;i+=18){
+    const start=v.getUint32(i,true),end=start+v.getUint16(i+4,true);
+    if(end>0xffffffff)return new Map();
+    decoded.push([start,end,v.getFloat32(i+6,true),v.getFloat32(i+10,true),v.getFloat32(i+14,true)]);
+  }
+  const index=effectIndex(rounds,decoded);
+  // Reject the entire packed layer on any duplicate or invalid round/position.
+  let accepted=0;
+  for(const events of index.values())accepted+=events.length;
+  return accepted===n?index:new Map();
+}
+
 export function effectIndex(rounds,rows,groups){
   const index=new Map();
   if(!Array.isArray(rows)||rows.length>256)return index;

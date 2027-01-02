@@ -4,7 +4,7 @@ import {snapshot,mountSnapshot} from './snapshot.mjs';
 import {stepIndex,glockIndex,listenerSteps,ownShots,mountSteps} from './steps.mjs';
 import {labels} from './local-gear.mjs';
 import {firePoints,fireFrame} from './fire-points.mjs';
-import {effectIndex,activeCenters} from './smoke-centers.mjs';
+import {effectIndex,smokeIndex,activeCenters} from './smoke-centers.mjs';
 import {mountRadar} from './radar.mjs';
 import {mountCoach} from './coach.mjs';
 import {mountScheme} from './scheme.mjs';
@@ -376,7 +376,7 @@ function render(meta,buffer,pose,gear,hud,reopened,mark,verified){
   next.glock=glockIndex(next.direct?meta.GlockV1:null,meta.Players.length);
   next.steps=stepIndex(next.direct?meta.StepsV2:null,meta.Players.length,next.direct?meta.StepsV3:undefined);
   next.fires=next.direct?effectIndex(next.rounds,meta.FireV1,firePoints(meta.FireV1,meta.FirePointsV1)):new Map();
-  next.smokes=effectIndex(next.rounds,next.direct?meta.SmokeV1:null);
+  next.smokes=next.direct?smokeIndex(next.rounds,meta.SmokeV1,meta.SmokeV2):new Map();
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
   el('reuseChoice').hidden=!canReuse(next);
   detach();

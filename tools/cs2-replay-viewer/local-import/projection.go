@@ -229,6 +229,46 @@ func effectCenters(r *parser.ReplayData, kind string) ([][5]float64, []pointGrou
 	return centers, groups
 }
 
+// Last resort after all legacy choices (including restored layers and C4).
+// Keep the whole confirmed list or none. LE count, start, exact duration,
+// three original float32s per entry, then IEEE CRC32 over count and rows.
+func withCompactSmoke(meta []byte, rows [][5]float64) []byte {
+	const key = `,"SmokeV2":`
+	if len(rows) == 0 || len(rows) > 256 || len(meta) < 2 || meta[len(meta)-1] != '}' ||
+		bytes.Contains(meta, []byte(`"SmokeV1":`)) || bytes.Contains(meta, []byte(`"SmokeV2":`)) {
+		return meta
+	}
+	size := 6 + 18*len(rows)
+	if len(meta)+len(key)+2+4*(size/3) > 128<<10 {
+		return meta
+	}
+	raw := binary.LittleEndian.AppendUint16(make([]byte, 0, size), uint16(len(rows)))
+	seen := make(map[[4]float64]bool)
+	for _, row := range rows {
+		start, duration := row[0], row[1]-row[0]
+		id := [4]float64{start, row[2], row[3], row[4]}
+		if !(start > 0 && start == math.Trunc(start) && duration > 0 && duration <= 65535 && duration == math.Trunc(duration) && row[1] <= math.MaxUint32) || seen[id] {
+			return meta
+		}
+		seen[id] = true
+		raw = binary.LittleEndian.AppendUint32(raw, uint32(start))
+		raw = binary.LittleEndian.AppendUint16(raw, uint16(duration))
+		for _, v := range row[2:] {
+			if v == 0 || math.Abs(v) > 1e6 || float64(float32(v)) != v {
+				return meta
+			}
+			raw = binary.LittleEndian.AppendUint32(raw, math.Float32bits(float32(v)))
+		}
+	}
+	raw = binary.LittleEndian.AppendUint32(raw, crc32.ChecksumIEEE(raw))
+	body, err := json.Marshal(raw)
+	if err != nil || len(meta)+len(key)+len(body) > 128<<10 {
+		return meta
+	}
+	out := append(meta[:len(meta)-1], key...)
+	return append(append(out, body...), '}')
+}
+
 // Fill only the remaining metadata space. Prefer one complete effect per
 // round before taking a second. Header binds each group to its exact center.
 // No quantization or interpolation of the recorded float32 coordinates.
@@ -675,6 +715,9 @@ func projectWithUtility(r *parser.ReplayData, canInflate bool) ([]byte, []byte, 
 			if !bytes.Contains(meta, []byte(`"DefuseV1":`)) {
 				meta = withDefuseClocks(meta, r, ids)
 			}
+		}
+		if m.SmokeV1 == nil && len(full.SmokeV1) > 0 {
+			meta = withCompactSmoke(meta, full.SmokeV1)
 		}
 	}
 	return meta, data, err

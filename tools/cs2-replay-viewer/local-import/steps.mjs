@@ -1,3 +1,4 @@
+import {validLayerCrc} from './layer-crc.mjs';
 import {firstCueAfter,stepMix} from '../src/lib/replay/effects.ts';
 import {latestFrameIndex} from '../src/lib/replay/index.ts';
 import {playbackStart} from './timeline.mjs';
@@ -185,12 +186,7 @@ function deltaIndex(encoded,count){
   const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),v=new DataView(bytes.buffer);
   const n=v.getUint16(0,true);
   if(n>8192||bytes.length!==6+15*n)return [];
-  let crc=-1;
-  for(let i=0;i<bytes.length-4;i++){
-    crc^=bytes[i];
-    for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
-  }
-  if((~crc>>>0)!==v.getUint32(bytes.length-4,true))return [];
+  if(!validLayerCrc(bytes,v))return [];
   const events=[],last=new Uint32Array(count+1);
   let tick=0;
   for(let i=2;i<bytes.length-4;i+=15){

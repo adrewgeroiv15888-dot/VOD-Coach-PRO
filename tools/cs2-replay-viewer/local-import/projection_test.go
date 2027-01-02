@@ -556,3 +556,37 @@ func TestDefuseClocksOnlyUseRemainingPrivateBudget(t *testing.T) {
 		t.Fatal("rate mismatch")
 	}
 }
+
+func TestCompactSmokeExactBudget(t *testing.T) {
+	rows := [][5]float64{{10, 65545, -1.125, 2, 3}}
+	const room = 13 + 32 // field plus Base64 of count, 18-byte record and checksum
+	fill := func(n int) []byte { return []byte(`{"x":"` + string(bytes.Repeat([]byte{'x'}, n-8)) + `"}`) }
+	before := fill((128 << 10) - room)
+	packed := withCompactSmoke(before, rows)
+	var result struct{ SmokeV2 []byte }
+	if len(packed) != 128<<10 || json.Unmarshal(packed, &result) != nil || len(result.SmokeV2) != 24 {
+		t.Fatal("exact fit")
+	}
+	b := result.SmokeV2
+	if binary.LittleEndian.Uint16(b) != 1 || binary.LittleEndian.Uint32(b[2:]) != 10 ||
+		binary.LittleEndian.Uint16(b[6:]) != 65535 || binary.LittleEndian.Uint32(b[8:]) != 0xbf900000 ||
+		binary.LittleEndian.Uint32(b[20:]) != crc32.ChecksumIEEE(b[:20]) {
+		t.Fatal("layout")
+	}
+	for _, meta := range [][]byte{fill(len(before) + 1), []byte(`{"SmokeV1":[]}`), []byte(`{"SmokeV2":""}`)} {
+		if !bytes.Equal(meta, withCompactSmoke(meta, rows)) {
+			t.Fatal("displaced layer")
+		}
+	}
+	for _, bad := range [][][5]float64{
+		nil, make([][5]float64, 257), {rows[0], rows[0]},
+		{{10, 65546, 1, 2, 3}}, {{10, 11, 0, 2, 3}},
+		{{10, 11, 0.1, 2, 3}}, {{10, 11, 1000001, 2, 3}},
+		{{10, 10, 1, 2, 3}}, {{1.5, 2.5, 1, 2, 3}},
+		{{4294967295, 4294967296, 1, 2, 3}},
+	} {
+		if !bytes.Equal(before, withCompactSmoke(before, bad)) {
+			t.Fatal("invalid rows")
+		}
+	}
+}

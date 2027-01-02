@@ -32,3 +32,40 @@ test('direct fire and smoke intervals stay independent at seek and round boundar
   }
   assert.equal(activeCenters(b,fire.get(b),100),null);
 });
+
+import {crc32} from 'node:zlib';
+
+function pack(rows,count=rows.length){
+  const buf=Buffer.alloc(6+18*rows.length);
+  buf.writeUInt16LE(count);
+  rows.forEach(([start,end,...xyz],i)=>{
+    const at=2+18*i;
+    buf.writeUInt32LE(start,at);
+    buf.writeUInt16LE(end-start,at+4);
+    xyz.forEach((v,j)=>buf.writeFloatLE(v,at+6+j*4));
+  });
+  buf.writeUInt32LE(crc32(buf.subarray(0,-4)),buf.length-4);
+  return buf.toString('base64');
+}
+
+test('SmokeV2 preserves original centers, seeks and half-open intervals',()=>{
+  const rows=[row,[100,200,Math.fround(-21.1234),2.5,3]];
+  const index=smokeIndex([a,b],undefined,pack(rows));
+  assert.deepEqual(index,smokeIndex([a,b],rows));
+  for(const t of [29,30,46,47,30,47])
+    assert.equal(activeCenters(a,index.get(a),t).length,Number(t>=30&&t<47));
+  const max=Array.from({length:256},(_,i)=>[30,47,i+1,2,3]);
+  assert.equal(smokeIndex([a],undefined,pack(max)).get(a).length,256);
+});
+test('SmokeV2 rejects corrupt or conflicting lists as a whole',()=>{
+  const good=pack([row]),crc=Buffer.from(good,'base64');
+  crc[8]^=1;
+  for(const value of [null,'',good+' ',good.slice(0,-4),good+good,crc.toString('base64'),
+    pack([row],2),pack([]),pack(Array(257).fill(row)),...[row,[30,43,1,-2,3],
+      [30,30,1,2,3],[30,101,3,2,1],[15,33,1,2,3],[50,51,Infinity,1,2],
+      [50,51,NaN,1,2],[50,51,0,1,2],[50,51,1e7,1,2],[0xffffffff,2**32,1,2,3]]
+      .map(bad=>pack([row,bad]))]){
+    assert.equal(smokeIndex([a,b],undefined,value).size,0);
+  }
+  assert.equal(smokeIndex([a],[row],good).size,0);
+});
