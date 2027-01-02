@@ -57,8 +57,20 @@ def verify(url):
                     assert page.is_hidden("#report") and "Source 2 DEM" in page.inner_text("#status")
                 elif name == "test.zq2":
                     assert page.is_visible("#report")
-                    page.select_option("#round", "1")
+                    page.click("#showStats")
+                    assert page.inner_text("#sectionTitle") == page.inner_text("#showStats")
+                    assert page.evaluate("rail.scrollWidth <= rail.clientWidth && document.querySelector('main').scrollWidth <= innerWidth")
+                    page.select_option("#analysisPlayer", "2")
+                    assert page.input_value("#who") == "2"
+                    page.focus("#openFlat")
+                    page.keyboard.press("Enter")
+                    assert page.is_visible("#viewer.watch")
+                    page.keyboard.press("Escape")
+                    assert page.evaluate("document.activeElement === document.getElementById('openFlat')")
+                    page.locator("#outcomes button").nth(1).click()
+                    assert page.evaluate("document.activeElement === document.getElementById('expandReplay')")
                     page.select_option("#who", "3")
+                    assert page.input_value("#analysisPlayer") == "3"
                 else:
                     assert "предыдущий отчёт" in page.inner_text("#status")
                 if name != "bad.dem":

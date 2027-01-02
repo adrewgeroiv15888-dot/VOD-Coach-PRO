@@ -3,7 +3,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src blob: data:; connect-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Aqviro · Локальный разбор DEM</title>
 <link rel="stylesheet" href="review.css"><link rel="stylesheet" href="local.css">
-<header><img class="brand" alt="Aqviro" src="Aqviro-logo.png"><strong>LOCAL REPLAY</strong> <input aria-label="Выбрать DEM, DEM.ZST или ZQ2" type="file" id="file" accept=".dem,.dem.zst,.zq2">
+<header><img class="brand" alt="Aqviro" src="Aqviro-logo.png"><strong>ЛОКАЛЬНЫЙ ПОВТОР</strong> <input aria-label="Выбрать DEM, DEM.ZST или ZQ2" type="file" id="file" accept=".dem,.dem.zst,.zq2">
 <button id="start" disabled>Разобрать</button><button id="stop" disabled>Отменить</button>
 <progress aria-label="Прогресс импорта" id="progress" max="100" value="0" hidden></progress></header>
 <main><p id="status" role="status">Выберите локальный файл .dem, .dem.zst или .zq2. Он останется в браузере.</p>
@@ -34,23 +34,32 @@
 </div>
 </details>
 <div id="report" hidden>
+<nav id="rail" aria-label="Разделы матча">
+<small>ПОВТОР</small>
+<div class="launch"><button id="openFlat">2D</button><button id="openSpace">3D</button></div>
+<small id="sceneKind">3D · схема</small>
+<small>АНАЛИТИКА</small>
+<div class="view-switch" role="group" aria-label="Статистика">
+<button id="showOverview" aria-controls="teamTable"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Обзор матча</button>
+<button id="showStats" aria-controls="individual"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20v-7h3v7zM10 20V4h4v16zM17 20V9h3v11z"/></svg>Статистика игрока</button>
+<button id="showWeapons" aria-controls="weaponPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M11 12h2"/></svg>Оружие</button>
+<button id="showUtility" aria-controls="utilityPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8V4h8l4 4M12 4V2M18 15a7 7 0 1 1-14 0 7 7 0 1 1 14 0"/></svg>Гранаты</button>
+<button id="showTactics" aria-controls="tacticPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/></svg>Тактика</button>
+<button id="showEpisodes" aria-controls="episodePanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM10 9l5 3-5 3z"/></svg>Эпизоды</button>
+<button id="showComparison" aria-controls="comparePanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18M4 6h5v12H4zM15 6h5v12h-5z"/></svg>Сравнение игроков</button>
+<button id="showCoach" aria-controls="coachPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10M7 13h6"/></svg>Разбор без AI</button>
+<button id="showTraining" aria-controls="trainingPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12v15H3zM7 12l4 4L21 5"/></svg>Тренировки и цели</button></div>
+<button id="toHistory">История матчей</button>
+</nav>
 <div class="overview">
-<div><small>MATCH OVERVIEW</small><h2 id="score"></h2><small id="scoreNote"></small></div>
+<div><small>МАТЧ</small><h2 id="score"></h2><small id="scoreNote"></small></div>
 <div class="results"><small>Победитель по стороне · выберите раунд</small><div id="outcomes"></div></div>
 </div>
 <div class="board">
-<div class="view-switch" role="group" aria-label="Статистика">
-<button id="showOverview" aria-controls="teamTable">Обзор матча</button>
-<button id="showStats" aria-controls="individual">Статистика игрока</button>
-<button id="showWeapons" aria-controls="weaponPanel">Оружие</button>
-<button id="showUtility" aria-controls="utilityPanel">Гранаты</button>
-<button id="showTactics" aria-controls="tacticPanel">Тактика</button>
-<button id="showEpisodes" aria-controls="episodePanel">Эпизоды</button>
-<button id="showComparison" aria-controls="comparePanel">Сравнение игроков</button>
-<button id="showCoach" aria-controls="coachPanel">Разбор без AI</button>
-<button id="showTraining" aria-controls="trainingPanel">Тренировки и цели</button></div>
+<div class="sectionBar"><h2 id="sectionTitle">Обзор матча</h2>
+<label>Игрок <select id="analysisPlayer"></select></label>
 <label id="linkChoice">Открывать события на паузе
-<select id="linkMode"><option value="flat">2D</option><option value="space">3D · схема</option></select></label>
+<select id="linkMode"><option value="flat">2D</option><option value="space">3D · схема</option></select></label></div>
 <div class="focus"><b id="focusName"></b><div id="focusStats"></div>
 <details id="statSources" hidden><summary>Сравнить с табло CS2</summary>
 <div id="sourceLines"></div><small>Основные цифры — до исхода раунда. На табло могут попасть и поздние события. Формула FACEIT не подтверждена.</small></details></div>

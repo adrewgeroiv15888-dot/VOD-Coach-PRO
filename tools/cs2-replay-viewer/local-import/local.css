@@ -1,4 +1,4 @@
-main{padding:0 3vw}#report{display:grid;grid-template-columns:minmax(430px,2fr) 3fr;gap:3vw}
+main{padding:0 3vw}#report{display:grid}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 td,th{text-align:right;padding:6px;border-bottom:1px solid #343b45}
 td:nth-child(2){text-align:left;overflow-wrap:anywhere;max-width:180px}
@@ -40,10 +40,9 @@ header{padding:8px 2vw;border-bottom:1px solid #283241}
 header strong,.overview>div:first-child>small:first-child{font-size:11px;letter-spacing:.14em;color:#ffaa55;font-weight:750}
 main{padding:0 2vw}
 #status{font-size:13px;margin:9px 0}
-#report{gap:14px;grid-template-columns:minmax(440px,2fr) minmax(0,3fr)}
 #report>div,.overview>div{min-width:0}
 .overview,.board{background:#11151a;border:1px solid #2a3340;border-radius:12px;padding:14px}
-.overview{grid-column:1/-1;display:grid;grid-template-columns:minmax(280px,1fr) 3fr;gap:18px;align-items:center}
+.overview{grid-column:1/-1;display:grid;grid-template-columns:minmax(330px,1fr) 3fr;gap:18px;align-items:center}
 #score{margin:2px 0;font-size:19px;overflow-wrap:anywhere}
 #outcomes{display:grid;grid-template-columns:repeat(auto-fit,minmax(34px,1fr));gap:4px;margin-top:5px}
 #outcomes button{padding:3px 0;background:#202630;min-width:0;max-width:74px;font-size:13px}
@@ -51,7 +50,7 @@ main{padding:0 2vw}
 #outcomes small{display:block;font-size:10px;color:inherit}
 #outcomes button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #ff782e}
 #outcomes button:hover,#standings button:hover{background:#343e4c}
-.focus{background:#171c23;border-left:3px solid #ff782e;padding:8px 12px;overflow-wrap:anywhere}
+.focus{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;background:#171c23;border-left:3px solid #ff782e;padding:8px 12px;overflow-wrap:anywhere}
 #focusStats{font-size:13px;color:#ffaa55;white-space:pre-wrap;font-variant-numeric:tabular-nums}
 .board{align-self:start;font-size:13px}
 .board th:nth-child(2){text-align:left}
@@ -67,12 +66,10 @@ main{padding:0 2vw}
 #stage canvas{height:clamp(260px,48vh,720px)}
 #stage.radar canvas:first-child{height:clamp(150px,16vw,240px)}
 @media(max-width:960px){#report,.overview{grid-template-columns:minmax(0,1fr)}.board{overflow:auto}}
-.view-switch,#metrics,#bySide,#roundStats{display:grid;gap:5px;font-variant-numeric:tabular-nums}
-.view-switch,#bySide{grid-template-columns:1fr 1fr;margin-bottom:9px}
-.view-switch button,#roundStats button{min-width:0;padding:6px 3px;background:#202630}
-.view-switch button{color:#bfcddd}
-.view-switch button[aria-pressed=true]{background:#ff782e;color:#11151a}
-.board:has(#showStats[aria-pressed=true]) #focusStats{display:none}
+#metrics,#bySide,#roundStats{display:grid;gap:5px;font-variant-numeric:tabular-nums}
+#bySide{grid-template-columns:1fr 1fr;margin-bottom:9px}
+#roundStats button{min-width:0;padding:6px 3px;background:#202630}
+#report:has(#showStats[aria-pressed=true]) #focusStats{display:none}
 #metrics,#roundStats{grid-template-columns:repeat(5,minmax(0,1fr))}
 #metrics{margin-top:10px;color:#abb8ca;font-size:11px}
 #metrics b,#bySide small,#roundStats small{display:block}
@@ -85,8 +82,6 @@ main{padding:0 2vw}
 #individual p{margin:8px 0}
 #individual>small{display:block;color:#ffaa55}
 @media(max-width:480px){#roundStats,#metrics{grid-template-columns:repeat(3,1fr)}}
-.view-switch{grid-template-columns:repeat(3,minmax(0,1fr));font-size:13px}
-.view-switch button{font-size:inherit}
 #weaponDamage{color:#ffaa55;font-size:14px}
 #weaponPanel :is(td,th){padding:5px 4px}
 #weaponPanel td:nth-child(6){color:#ffaa55;font-weight:700}
@@ -120,8 +115,6 @@ main{padding:0 2vw}
 #utilityEvents button[hidden]{display:none}
 #utilityEvents{position:relative}
 #utilityEvents button{font-size:12px}
-@media(max-width:540px){.view-switch{grid-template-columns:1fr 1fr}}
-.view-switch button{overflow-wrap:anywhere;line-height:1.2}
 #tacticSides{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:9px 0}
 #tacticSides div{background:#171c23;padding:9px;border-radius:8px;font-size:12px}
 #tacticSides strong{display:block;font-size:15px;margin-bottom:4px}
@@ -150,9 +143,7 @@ main{padding:0 2vw}
 #episodeList button{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-top:4px}
 #episodeList button:hover{background:#303845}
 #episodeList small{display:inline-block;min-width:78px;color:#9ecaff}
-#showComparison{grid-column:span 2}
-@media(max-width:540px){#showComparison{grid-column:auto}}
-.board:has(#showComparison[aria-pressed=true]) .focus{display:none}
+#report:has(#showComparison[aria-pressed=true]) .focus{display:none}
 #compareControls:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 85px;gap:6px;color:#abb8ca}
 #compareControls select{display:block;width:100%;margin-top:5px;padding:8px 4px}
 #comparePanel table{table-layout:fixed;margin:10px 0}
@@ -193,8 +184,10 @@ main{padding:0 2vw}
   display:grid;grid-template-columns:clamp(116px,10vw,176px) minmax(0,1fr) clamp(116px,10vw,176px);gap:6px;
 }
 /* Preserve the full inline 3D width. Its two team lists sit below the scene. */
+@media(max-width:1099px){
 #viewer:not(.watch) #replayView:has(#space:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
 #viewer:not(.watch) #centerView:has(#space:not([hidden])){grid-column:1/-1;grid-row:1}
+}
 #stage{min-width:0}
 .roster{min-width:0;align-self:start;background:#11151a;border-radius:10px;padding:5px;font-size:12px}
 .roster>b{display:block;padding:3px 6px;letter-spacing:.06em}
@@ -314,7 +307,8 @@ main:has(.watch){overflow:hidden}
 #stepVolume{vertical-align:middle;width:96px;padding:0;accent-color:#ff782e}
 #stepLevel{min-width:4ch;color:#ffab67}
 #stepToggle[aria-pressed=true]{border-color:#ff782e}
-#statSources{margin-top:6px;font-size:14px;line-height:1.4;font-variant-numeric:tabular-nums}
+#statSources{margin-left:auto;font-size:14px;line-height:1.4;font-variant-numeric:tabular-nums}
+#statSources[open]{width:100%}
 #statSources summary{cursor:pointer;color:#ffab67}
 #sourceLines p{margin:6px 0}
 #sourceLines p+p{border-top:1px solid #303640;padding-top:6px}
@@ -322,6 +316,36 @@ main:has(.watch){overflow:hidden}
 :is(#coachPanel,#shotReview,#postplant) article b{display:block;margin:6px 0}
 #linkChoice{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:8px;background:#171c23}
 #linkMode,#backToEvent{padding:6px 10px;border:1px solid #ff782e;background:#11151a;color:#ffab67}
-#linkMode{max-width:55%}
+#linkMode{max-width:100%}
 #shotReview{margin-bottom:14px}#shotReview small{display:block;margin-top:6px;color:#abb8ca}
 #postplant:not([hidden]){margin:12px 0}#postplant strong{font-size:14px}
+
+/* One persistent match workspace. The expanded player uses the same canvases. */
+#report{grid-template-columns:clamp(210px,16vw,244px) minmax(0,1fr);gap:14px;align-items:start;padding:10px 0 24px}
+#rail{grid-area:1/1/4/2;position:sticky;top:10px;max-height:calc(100dvh - 120px);overflow:auto;
+  background:#11151a;border:1px solid #2a3340;border-radius:12px;padding:12px}
+#rail small{display:block;color:#abb8ca;font-size:11px;letter-spacing:.1em;margin:2px 4px 8px}
+#rail #sceneKind{letter-spacing:normal;margin:6px 4px 14px;color:#ffb36b}
+.launch{display:flex;gap:6px}
+.launch button{min-width:0;flex:1;padding:8px;font-weight:bold}
+.view-switch{display:grid;gap:3px}
+.view-switch button,#toHistory{display:flex;gap:10px;align-items:center;text-align:left;
+  font:600 14px/1.2 system-ui;background:transparent;color:#c8d2df;padding:9px 10px}
+.view-switch svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+#toHistory{width:100%;margin-top:8px;border-top:1px solid #2a3340;justify-content:center}
+.view-switch button:hover,#toHistory:hover{background:#202630;color:white}
+.view-switch button[aria-pressed=true]{background:#31231d;color:#ff934f;box-shadow:inset 3px 0 #ff782e}
+#rail :focus-visible,.sectionBar :focus-visible{outline:2px solid #ffb36b;outline-offset:1px}
+.overview,.board,#viewer:not(.watch){grid-column:2}
+.sectionBar,.sectionBar label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sectionBar{margin-bottom:12px;border-bottom:1px solid #2a3340;padding-bottom:10px;color:#abb8ca}
+.sectionBar h2{margin:0 auto 0 0;font-size:clamp(20px,1.5vw,26px);color:#edf2fa}
+#analysisPlayer{max-width:190px;padding:6px 10px}
+#linkChoice{max-width:100%}
+:is(#weaponEvents,#utilityEvents,#episodeList,#trainingList,#tacticList){max-height:42vh}
+@media(max-width:960px){
+  #report{grid-template-columns:minmax(0,1fr)}
+  #rail{grid-area:auto;position:static;max-height:none}
+  .view-switch{grid-template-columns:1fr 1fr}
+  .overview,.board,#viewer:not(.watch){grid-column:1}
+}

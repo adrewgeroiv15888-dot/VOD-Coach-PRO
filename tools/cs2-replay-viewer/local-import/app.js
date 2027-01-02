@@ -33,6 +33,30 @@ const errors={archive:'Не удалось проверить ZQ2. Файл по
 const space=el('space'),mode=el('mode'),who=el('who'),speed=el('speed'),orbit=el('orbit');
 let scene,archive;
 const viewer=el('viewer'),expand=el('expandReplay');
+const analysisPlayer=el('analysisPlayer'),openFlat=el('openFlat'),openSpace=el('openSpace');
+let launcher;
+analysisPlayer.onchange=()=>{who.value=analysisPlayer.value;who.onchange()};
+el('toHistory').onclick=()=>{
+  const history=el('matchHistory');
+  history.open=true;
+  history.querySelector('summary').focus({preventScroll:true});
+  history.scrollIntoView({block:'start'});
+};
+document.querySelector('.view-switch').addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if(!button)return;
+  el('sectionTitle').textContent=button.textContent;
+  el('report').scrollIntoView({block:'start'});
+});
+for(const button of [openFlat,openSpace]){
+  button.onclick=()=>{
+    if(expand.disabled)return;
+    launcher={button,scroll:document.querySelector('main').scrollTop};
+    watch(true);
+    setSpatial(button===openSpace);
+    draw();
+  };
+}
 // Leave the same canvases, controls and clock mounted. Only the viewer
 // remains reachable by Tab while it covers the surrounding report.
 function watch(active){
@@ -42,6 +66,13 @@ function watch(active){
   }
   expand.setAttribute('aria-pressed',String(active));
   expand.textContent=active?'К статистике · Esc':'Развернуть повтор';
+  if(!active&&launcher){
+    const button=launcher.button.disabled?openFlat:launcher.button;
+    document.querySelector('main').scrollTop=launcher.scroll;
+    launcher=null;
+    button.focus({preventScroll:true});
+    return;
+  }
   expand.focus({preventScroll:true});
   if(!active)expand.scrollIntoView({block:'nearest'});
 }
@@ -73,7 +104,7 @@ function finish(task,message,success=false){
   task.worker.terminate();clearTimeout(task.timer);job=null;
   start.disabled=!file.files.length;
   if(document.activeElement===stop)(start.disabled?file:start).focus();
-  expand.disabled=false;stop.disabled=true;progress.hidden=true;
+  openFlat.disabled=expand.disabled=false;openSpace.disabled=mode.disabled;stop.disabled=true;progress.hidden=true;
   if(success)statusLine.textContent=message;
   else importStatus(message);
 }
@@ -93,7 +124,7 @@ start.onclick=()=>{
   try{worker=new Worker('./worker.js')}catch{importStatus(errors.runtime);return}
   const task=job={worker};
   task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
-  expand.disabled=true;stop.disabled=false;
+  openSpace.disabled=openFlat.disabled=expand.disabled=true;stop.disabled=false;
   if(document.activeElement===start)stop.focus();
   start.disabled=true;progress.hidden=false;progress.value=0;
   importStatus(isCopy()?'Проверка ZQ2…':'Запуск локального парсера…');
@@ -146,6 +177,8 @@ back.onclick=()=>{
 let pack,request;
 function labelMode(){
   linkMode.options[1].textContent=mode.disabled?'3D недоступен':pack?'3D · карта':'3D · схема';
+  el('sceneKind').textContent=linkMode.options[1].textContent;
+  openSpace.disabled=mode.disabled||expand.disabled;
   if(mode.disabled){
     linkMode.value='flat';linkMode.options[1].disabled=true;
     linkMode.options[0].textContent='2D · 3D недоступен';
@@ -211,6 +244,8 @@ function render(meta,buffer,pose,gear,hud,reopened){
   };
   const data=overview(meta,model,hud?.kills);
   const summary=mountOverview(data,who,rounds);
+  analysisPlayer.replaceChildren(...Array.from(who.options,o=>o.cloneNode(true)));
+  el('sectionTitle').textContent=el('showOverview').textContent;
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
   const jump=(index,tick,button)=>{
     const target=next.rounds[index];
@@ -239,6 +274,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const training=mountTraining(data,model,meta,who,rounds,jump);
   const compare=mountComparison(data,model,meta,who);
   updateOverview=()=>{
+    analysisPlayer.value=who.value;
     summary();player();weapons();utility();
     const view=tactics();
     coach(view);episodes(view);training(view);compare();updateHistory(data,model);
@@ -246,6 +282,15 @@ function render(meta,buffer,pose,gear,hud,reopened){
   el('report').hidden=false;rounds.onchange();
 }
 rounds.onchange=()=>openRound();
+// Round buttons sit above the inline player, sometimes a full viewport away.
+for(const id of ['outcomes','roundStats']){
+  el(id).addEventListener('click',event=>{
+    if(!event.target.closest('button'))return;
+    forgetEvent();
+    expand.focus({preventScroll:true});
+    viewer.scrollIntoView({block:'start'});
+  });
+}
 function openRound(tick){
   pause();updateOverview();current=model.rounds[+rounds.value];samples=model.samples(current);
   paintRoster=prepareRoster();
