@@ -4,7 +4,7 @@ import {moment} from './moment.mjs';
 
 // Narrower than the desktop flash review: the projection has no complete hit
 // sequence. Require an attributed flash assist and never infer the first peek.
-export function flashReview(id,model,meta,views,tactics){
+export function flashReview(id,model,meta,views,tactics,ledger){
   const rate=meta.Rate,events=meta.Utility?.Events;
   if(!model.direct||!tactics||!model.confirmsAlive||!Number.isSafeInteger(rate)||rate<=0||
      !Array.isArray(events)||events.length>4096)return [];
@@ -41,7 +41,22 @@ export function flashReview(id,model,meta,views,tactics){
          !model.confirmsAlive(r,Math.max(r.Live,start-span,(kills[i-1]?.tick??0)+1),start-1,before)||
          !model.confirmsAlive(r,Math.max(start,tick-span),tick-1,before)||
          !model.confirmsAlive(r,tick+1,Math.min(r.End,tick+span,(kills[i+1]?.tick??Infinity)-1),alive))continue;
-      cards.push({index,start,tick,us,them,thrower:assist===id});
+      const card={index,start,tick,us,them,thrower:assist===id};
+      // Only extend a lead through the very next kill. Reuse the tactics
+      // trade window and cross-check the replay ledger and both live rosters.
+      const reply=kills[i+1],group=ledger?.[index];
+      if(us>them&&reply?.victim===by&&alive.has(reply.by)&&r.roster.get(reply.by)===5-row.side&&
+         row.responses.some(t=>t.reply===reply&&t.prior.includes(k))&&kills[i+2]?.tick!==reply.tick&&
+         group?.length===kills.length&&kills.every((e,j)=>{
+           const other=group[j];
+           return other?.tick===e.tick&&other.by===e.by&&other.victim===e.victim&&other.assist===e.assist;
+         })&&model.confirmsAlive(r,Math.max(tick+1,reply.tick-span),reply.tick-1,alive)){
+        const after=new Set(alive);
+        after.delete(by);
+        if(model.confirmsAlive(r,reply.tick+1,Math.min(r.End,reply.tick+span,(kills[i+2]?.tick??Infinity)-1),after))
+          card.reply=reply.tick;
+      }
+      cards.push(card);
       if(cards.length===3)return cards;
       break;
     }
@@ -64,7 +79,7 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
   return tactics=>{
     if(last===who.value)return;
     last=who.value;
-    const cards=flashReview(+last,model,meta,views,tactics);
+    const cards=flashReview(+last,model,meta,views,tactics,data.ledger);
     const priority=openingReview(+last,model,meta,data,tactics,bombs);
     const defuse=defuseReview(+last,model,meta,data.ledger,bombs);
     panel.textContent=!model.direct?'Для разбора нужна исходная DEM. В ZQ2 нет данных о флеш-ассистах.':
@@ -115,15 +130,25 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
       panel.append(card);
     }
     if(cards.length)add(panel,'p','Игра под флешку');
-    for(const {index,start,tick,us,them,thrower} of cards){
+    for(const {index,start,tick,us,them,thrower,reply} of cards){
       const r=model.rounds[index],card=doc.createElement('article');
-      add(card,'strong','Раунд '+r.Number+' · '+(us===them?'Сравняли составы':'Вышли в большинство'));
-      add(card,'p',thrower?'Ты ослепил соперника. Напарник убил его, пока действовала твоя флешка.':
-        'Напарник ослепил соперника. Ты успел убить его до конца эффекта.');
-      add(card,'b',us+' в '+(them+1)+' → '+us+' в '+them);
-      advice(card,thrower?'Повторите связку в паре. Предупреди о броске, чтобы напарник мог выйти под взрыв.':
-        'Повторите связку в паре. Попроси напарника дать сигнал перед броском и подстрой пик под взрыв.');
-      for(const [at,label] of [[start,'Ослепление'],[tick,'Фраг']]){
+      const moments=[[start,'Ослепление'],[tick,'Фраг']];
+      if(reply){
+        add(card,'strong','Раунд '+r.Number+' · Фраг под флешку и ответный размен');
+        add(card,'p',thrower?
+          'Напарник забрал соперника под твою флешку. Следом погиб и сам. Составы снова сравнялись.':
+          'Ты забрал соперника под флешку напарника. Следом погиб ты, и составы снова сравнялись.');
+        add(card,'b',us+' в '+us+' → '+us+' в '+them+' → '+them+' в '+them);
+        moments.push([reply,'Ответный фраг']);
+      }else{
+        add(card,'strong','Раунд '+r.Number+' · '+(us===them?'Сравняли составы':'Вышли в большинство'));
+        add(card,'p',thrower?'Ты ослепил соперника. Напарник убил его, пока действовала твоя флешка.':
+          'Напарник ослепил соперника. Ты успел убить его до конца эффекта.');
+        add(card,'b',us+' в '+(them+1)+' → '+us+' в '+them);
+        advice(card,thrower?'Повторите связку в паре. Предупреди о броске, чтобы напарник мог выйти под взрыв.':
+          'Повторите связку в паре. Попроси напарника дать сигнал перед броском и подстрой пик под взрыв.');
+      }
+      for(const [at,label] of moments){
         const button=add(card,'button','');
         moment(button,model,index,at,jump,label);
       }
