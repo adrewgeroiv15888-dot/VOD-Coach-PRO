@@ -4,9 +4,10 @@ import {fragmentTime,playbackStart} from './timeline.mjs';
 // timestamps from the filesystem, or references to a replay survive here.
 const maps=new Set(['de_mirage','de_nuke','de_dust2','de_inferno','de_ancient','de_anubis',
   'de_train','de_overpass','de_vertigo','de_cache','—']);
+export const knownMap=map=>maps.has(map)&&map!=='—';
 // Only known map slugs may leave the page in a suggested download name.
 export function replayLabel(map,round,rate,{number,slot,side,tick,stats}){
-  const known=maps.has(map)&&map!=='—';
+  const known=knownMap(map);
   const start=playbackStart(round),live=start>round.Start;
   const time=fragmentTime(tick-start,rate);
   const clock=time.padStart(9,'0').replace(':','m').replace(',','.')+'s';

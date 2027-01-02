@@ -163,3 +163,27 @@ test('optional single clip requires exact source and all three bound sections',a
     [source,binding,3,valid[3]],[source,binding,0,valid[3]],[source,binding,.2,[frame,Array(7).fill(0)]],
     [source,binding,.2,Array(65).fill(frame)]])await assert.rejects(check(bad));
 });
+
+import {packSession} from '../local-import/pack-session.mjs';
+test('only a consented File survives a direct same-map switch, never the decoded world',()=>{
+  const s=packSession(),report={map,direct:true,verifiedRoster:true,pose:true,gear:new Set([1])};
+  const file=new Blob(['local']),other=new Blob(['replacement']);
+  s.remember(report,file,false);
+  assert.equal(s.next(report),undefined);
+  s.remember(report,file,true);
+  assert.equal(s.next({...report,gear:new Set([3])}),file);
+  s.remember(report,other,true);
+  assert.equal(s.next(report),other);
+  s.clear();
+  assert.equal(s.next(report),undefined);
+  for(const change of [{map:'de_ancient'},{direct:false},{verifiedRoster:false},{pose:false},{gear:null},{map:'de_unknown'},{map:'—'}]){
+    s.remember(report,file,true);
+    const next={...report,...change};
+    assert.equal(s.next(next),undefined);
+    assert.equal(s.next(report),undefined);
+    if(change.map!=='de_ancient'){
+      s.remember(next,file,true);
+      assert.equal(s.next(next),undefined);
+    }
+  }
+});

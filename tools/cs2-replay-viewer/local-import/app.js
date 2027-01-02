@@ -1,3 +1,4 @@
+import {packSession,canReuse} from './pack-session.mjs';
 import {takeNames,forgetNames} from './session-names.mjs';
 import {snapshot,mountSnapshot} from './snapshot.mjs';
 import {stepIndex,glockIndex,listenerSteps,ownShots,mountSteps} from './steps.mjs';
@@ -104,7 +105,7 @@ const historyFile=el('historyFile'),saveMark=el('historySave'),retry=el('history
 let source;
 el('historyOpen').onclick=()=>{historyFile.value='';retry.hidden=true;historyFile.click()};
 addEventListener('pagehide',()=>{stop.onclick();forgetNames()});
-historyFile.onchange=()=>{forgetNames();retry.onclick()};
+historyFile.onchange=()=>{forgetNames();forgetPack();retry.onclick()};
 retry.onclick=()=>{
   const chosen=historyFile.files[0];
   if(!isBookmark(chosen)){resumeStatus.textContent=errors.bookmark;return}
@@ -148,6 +149,8 @@ function importStatus(message){
 function finish(task,message,success=false){
   if(task!==job)return;
   task.worker.terminate();clearTimeout(task.timer);job=null;
+  if(!success)forgetPack();
+  packFile.disabled=!!request;
   saveMark.disabled=!source;
   el('historyOpen').disabled=false;
   if(task.bookmark){
@@ -164,6 +167,7 @@ stop.onclick=()=>{if(job)finish(job,errors.cancel)};
 file.onchange=()=>{
   forgetNames();
   stop.onclick();pause();
+  if(!file.files.length||isCopy(file.files[0])||request)forgetPack();
   if(model&&!isBookmark(file.files[0])){radar.bind(model);draw()}
   retry.hidden=true;historyFile.value='';resumeStatus.textContent='';
   start.textContent=isBookmark(file.files[0])?'Продолжить':isCopy(file.files[0])?"Открыть ZQ2":"Разобрать";
@@ -179,8 +183,11 @@ function begin(chosen){
   const bookmark=isBookmark(chosen),copy=isCopy(chosen);
   retry.hidden=true;resumeStatus.textContent='';
   pause();
+  if(copy||request||!/\.dem(?:\.zst)?$/i.test(chosen.name))forgetPack();
+  else if(pack){detach();assetState.textContent=plan();draw()}
   let worker;
-  try{worker=new Worker('./worker.js')}catch{importStatus(errors.runtime);return}
+  try{worker=new Worker('./worker.js')}catch{forgetPack();importStatus(errors.runtime);return}
+  packFile.disabled=true;
   const task=job={worker,bookmark};
   saveMark.disabled=el('historyOpen').disabled=true;
   task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
@@ -200,11 +207,12 @@ function begin(chosen){
     if(data.code)return finish(task,errors[data.code]||errors.parse);
     try{
       if(bookmark&&(!data.reopened||!data.mark))throw Error();
+      const verified=!copy&&!data.reopened&&!!data.archive&&data.verifiedCount===data.meta?.Players?.length;
       if(!data.reopened){
         validateOverview(data.meta);
-        takeNames(data.meta.Players,copy||!data.archive?0:data.verifiedCount);
+        takeNames(data.meta.Players,verified?data.verifiedCount:0);
       }
-      render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened,data.mark);
+      render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened,data.mark,verified);
       source=data.archive??(data.reopened&&data.copy?{blob:data.copy,root:data.reopened,hasSnapshot:!!data.mark?.stats}:null);
       archive=data.archive;
       el('save').hidden=!archive;
@@ -215,6 +223,9 @@ function begin(chosen){
         ' · индекс '+archive.index+' Б · SHA-256 файла '+archive.sha+' · SHA-256 индекса '+archive.root:
         'Экспорт v2 недоступен. Не удалось подтвердить схему, состав или лимиты. Доступен локальный отчёт Go.';
       finish(task,'Готово · '+data.frames.byteLength/20+' записей позиций · '+Math.round((performance.now()-since)/1000)+' с',true);
+      const retained=session.next(model);
+      if(retained&&reuse.checked)loadPack(retained,true);
+      else reuse.checked=false;
       if(bookmark){
         historyFile.value='';file.value='';start.disabled=true;
         resumeStatus.textContent=momentLabel(data.mark)+(data.mark.stats?' · снимок прошлого разбора':' · копия без полной статистики');
@@ -227,7 +238,11 @@ function begin(chosen){
     }catch{finish(task,bookmark?errors.bookmark:errors.incomplete)}
   };
   const since=performance.now();
-  worker.postMessage(chosen);
+  // Let an aborted GLB decode dispose before starting the WASM allocation.
+  idle.then(()=>{
+    if(job!==task)return;
+    try{worker.postMessage(chosen)}catch{finish(task,errors.runtime)}
+  });
 };
 const linkMode=el('linkMode'),back=el('backToEvent');
 let origin;
@@ -249,7 +264,9 @@ back.onclick=()=>{
   source.button.focus({preventScroll:true});
   source.button.scrollIntoView({block:'center'});
 };
-let pack,request;
+let pack,request,idle=Promise.resolve();
+const session=packSession(),reuse=el('reusePack'),packFile=el('pack');
+reuse.checked=false;
 function labelMode(){
   linkMode.options[1].textContent=mode.disabled?'3D недоступен':pack?'3D · карта':'3D · схема';
   el('sceneKind').textContent=linkMode.options[1].textContent;
@@ -286,7 +303,7 @@ speed.addEventListener('change',()=>sample?.split('скорость'),true);
 function detach(){
   resetMeasure();el('measureBar').hidden=true;
   steps.bind(null);
-  request?.abort();request=null;
+  request?.abort();
   scene?.reset();pack?.dispose();pack=null;labelMode();
   camera.hidden=el('removePack').hidden=true;
   el('stage').classList.remove('radar');flat.hidden=!space.hidden;
@@ -297,42 +314,67 @@ function plan(){
   return model.map+' · карта, CT и T'+(tags.length?' · руки для '+tags.join(', '):'')+
     (model.gear?'':' · нет данных об оружии для POV')+'. Выберите свой файл .zqa из Aqviro (Aqviro-Export.cmd или «Aqviro - Export ZQA» в меню «Пуск»).';
 }
-el('removePack').onclick=()=>{detach();assetState.textContent=plan();draw()};
-el('pack').onchange=async e=>{
-  const selected=e.target.files[0];e.target.value='';
-  if(!selected||!model?.pose||request)return;
-  pause();
-  steps.bind(null);
-  resetMeasure();el('measureBar').hidden=true;
-  const controller=request=new AbortController();
-  el('removePack').hidden=false;
-  try{
-    const next=await prepare(selected,model.map,controller.signal,msg=>{
-      if(request===controller)assetState.textContent=msg;
-    },model.gear);
-    if(request!==controller){next.dispose();return}
-    scene?.reset();pack?.dispose();pack=next;labelMode();
-    steps.bind(pack.items.get('step_pcm_v1'),pack.items.get('glock02_pcm_v1'));
-    assetState.textContent=pack.status;
-    camera.hidden=false;draw();
-  }catch{
-    if(request===controller)assetState.textContent='Не удалось проверить ресурсы. Повторите с собственным пакетом '+model.map+'. '+(pack?.status||'Доступна схема.');
-  }finally{
-    if(request===controller){request=null;el('removePack').hidden=!pack;el('measureBar').hidden=space.hidden||!pack}
-  }
+function forgetPack(){
+  session.clear();reuse.checked=false;
+  if(pack||request){detach();assetState.textContent=plan();draw()}
+}
+reuse.onchange=()=>{
+  if(!reuse.checked)forgetPack();
+  else if(pack)assetState.textContent='Чтобы запомнить пакет, выберите файл ещё раз.';
 };
+el('removePack').onclick=forgetPack;
+packFile.onchange=()=>{
+  const selected=packFile.files[0];packFile.value='';
+  if(!selected||!model?.pose||job||request)return;
+  session.clear();
+  loadPack(selected,false);
+};
+function loadPack(selected,automatic){
+  pause();
+  detach();draw();
+  if(automatic&&mode.disabled){forgetPack();return}
+  const controller=request=new AbortController(),report=model;
+  const consent=reuse.checked&&canReuse(report);
+  packFile.disabled=true;reuse.disabled=!consent;
+  el('removePack').hidden=false;
+  assetState.textContent=automatic?'Повторная проверка личного пакета…':'Проверка личного пакета…';
+  idle=checkPack();
+  async function checkPack(){
+    const current=()=>!controller.signal.aborted&&request===controller&&model===report&&!job;
+    try{
+      const next=await prepare(selected,report.map,controller.signal,msg=>{
+        if(current())assetState.textContent=msg;
+      },report.gear);
+      if(!current()){next.dispose();return}
+      pack=next;labelMode();
+      session.remember(report,selected,consent&&reuse.checked);
+      steps.bind(pack.items.get('step_pcm_v1'),pack.items.get('glock02_pcm_v1'));
+      assetState.textContent='Личный пакет этой карты. Совпадение версии с DEM не подтверждено. '+pack.status;
+      camera.hidden=false;draw();
+    }catch{
+      if(current()){
+        forgetPack();
+        assetState.textContent='Не удалось проверить ресурсы. Повторите с собственным пакетом '+report.map+'. Доступна схема.';
+      }
+    }finally{
+      if(request===controller){request=null;el('removePack').hidden=!pack;el('measureBar').hidden=space.hidden||!pack}
+      packFile.disabled=!!job;reuse.disabled=false;
+    }
+  }
+}
 const updateHistory=mountHistory(el,who);
 let selectSteps,updateOverview,prepareRoster,paintRoster,paintDeath;
-function render(meta,buffer,pose,gear,hud,reopened,mark){
+function render(meta,buffer,pose,gear,hud,reopened,mark,verified){
   if(reopened)validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   if(mark)verifySelection(next,mark);
-  next.direct=!reopened;
+  next.direct=!reopened;next.verifiedRoster=verified;
   next.glock=glockIndex(next.direct?meta.GlockV1:null,meta.Players.length);
   next.steps=stepIndex(next.direct?meta.StepsV2:null,meta.Players.length,next.direct?meta.StepsV3:undefined);
   next.fires=next.direct?effectIndex(next.rounds,meta.FireV1,firePoints(meta.FireV1,meta.FirePointsV1)):new Map();
   next.smokes=effectIndex(next.rounds,next.direct?meta.SmokeV1:null);
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;
+  el('reuseChoice').hidden=!canReuse(next);
   detach();
   forgetEvent();pause();scheme.reset();model=next;radar.bind(model);rate=meta.Rate;assetState.textContent=plan();
   el('watchMap').textContent=model.map;
@@ -465,6 +507,7 @@ function draw(playback=false){
 function unavailable(){
   resetMeasure();el('measureBar').hidden=true;
   space.hidden=el('turn').hidden=true;flat.hidden=false;
+  forgetPack();
   mode.disabled=true;mode.textContent='3D недоступен';labelMode();
 }
 space.addEventListener('webglcontextlost',()=>{unavailable();draw()});
@@ -491,4 +534,4 @@ new ResizeObserver(()=>{
     (canvas.width!==Math.round(canvas.clientWidth*scale)||canvas.height!==Math.round(canvas.clientHeight*scale)))draw();
 }).observe(el('stage'));
 window.onresize=draw;
-window.onpagehide=()=>{resetMeasure();steps.disable();pause();stop.onclick()};
+window.onpagehide=()=>{pause();stop.onclick();forgetPack()};
