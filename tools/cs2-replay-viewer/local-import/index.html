@@ -102,8 +102,14 @@
 <small id="tacticLimits">В первой дуэли учитываются и одновременные фраги по соперникам. Размен — ответ за союзника в следующие 5,25 с. В записи есть время после исхода. Причины решений и возможность размена неизвестны.</small>
 </div>
 <div id="utilityPanel" hidden>
-<div id="utilityMetrics"></div><div id="utilityTeam"></div><div id="utilityGroups"></div>
-<small>Личные показатели за матч. Урон от HE, Молотова и зажигательных. События по союзникам и себе исключены из итогов по врагам.</small>
+<div id="utilitySummary" hidden>
+<table aria-label="Гранаты за матч"><thead><tr><th>За матч</th><th>Броски</th><th>Урон, HP</th><th>Ослепления</th><th>Флеш-ассисты</th></tr></thead>
+<tbody><tr id="utilityMetrics"></tr><tr id="utilityTeam"></tr></tbody></table>
+<small>Команда включает вас. Урон и ослепления — только по соперникам. Повторные ослепления считаются отдельно.</small>
+<div class="nadeHead"><strong>Ваши события</strong><button id="utilityAll" aria-pressed="true">Все типы</button></div>
+<div id="utilityGroups" role="group" aria-label="Фильтр по типу гранаты"></div>
+<small>Полосы — доля ваших бросков. Справа — урон по врагам или число ослеплений от флешек. Связь с конкретным броском неизвестна. Прочерк — нет сверки.</small>
+</div>
 <p id="utilityNote"></p><div id="utilityEvents"></div>
 </div>
 <div id="weaponPanel" hidden>

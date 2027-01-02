@@ -99,16 +99,28 @@ main{padding:0 2vw}
 :is(#weaponEvents,#utilityEvents) small{min-width:100px;color:#9ecaff}
 :is(#weaponEvents,#utilityEvents) .in-round{box-shadow:inset 3px 0 #ff782e}
 :is(#weaponEvents,#utilityEvents) button:hover{background:#303845}
-#utilityMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:9px 0}
-#utilityMetrics div{padding:8px;background:#171c23;border-radius:7px;font-size:11px;color:#bfcddd;overflow-wrap:anywhere}
-#utilityMetrics b{display:block;font-size:21px;color:#ffaa55}
-#utilityTeam{margin-bottom:8px;color:#9ecaff;font-size:12px}
-#utilityGroups{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
-#utilityGroups span{background:#202630;border-radius:5px;padding:4px 7px}
-#utilityPanel>small{color:#abb8ca}
+#utilitySummary table{table-layout:fixed;font-variant-numeric:tabular-nums}
+#utilitySummary :is(th,td){padding:6px 3px;text-align:right;overflow-wrap:anywhere}
+#utilitySummary th:first-child{text-align:left}
+#utilitySummary tbody th{color:inherit}
+#utilityMetrics{color:#ffab67;background:#1e1b19;font-size:16px;font-weight:700}
+#utilityTeam{color:#9ecaff}
+#utilitySummary small{display:block;margin:6px 0;color:#adb9c7}
+.nadeHead{display:flex;align-items:center;justify-content:space-between;margin:12px 0 6px}
+#utilityGroups{display:grid;gap:4px}
+#utilitySummary button{padding:6px 8px;color:#e5edf7;background:#171c23;font-size:12px}
+#utilityGroups button{display:grid;align-items:center;text-align:left;grid-template-columns:112px 1fr 76px 110px;gap:6px}
+#utilityGroups span:nth-child(3){grid-column:3;text-align:right}
+#utilityGroups span:last-child{text-align:right;color:#b8d9ff}
+#utilityGroups meter{width:100%;min-width:0;height:14px}
+#utilityGroups meter::-webkit-meter-bar{background:#323b47;border:0}
+#utilityGroups meter::-webkit-meter-optimum-value{background:#ff782e}
+#utilitySummary button:hover{background:#293440}
+#utilitySummary [aria-pressed=true]{border-color:#ff782e;color:#ffab67;background:#281f1a}
+#utilityEvents button[hidden]{display:none}
 #utilityEvents{position:relative}
 #utilityEvents button{font-size:12px}
-@media(max-width:540px){.view-switch,#utilityMetrics{grid-template-columns:1fr 1fr}}
+@media(max-width:540px){.view-switch{grid-template-columns:1fr 1fr}}
 .view-switch button{overflow-wrap:anywhere;line-height:1.2}
 #tacticSides{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:9px 0}
 #tacticSides div{background:#171c23;padding:9px;border-radius:8px;font-size:12px}

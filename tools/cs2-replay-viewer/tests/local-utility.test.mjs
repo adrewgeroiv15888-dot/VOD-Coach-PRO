@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {utilityView,teamUtility} from '../local-import/utility.mjs';
+import {utilityView,teamUtility,utilityTypes} from '../local-import/utility.mjs';
 
 const player={id:1,played:2};
 const model={direct:true,rounds:[{Start:10,End:50,roster:new Map([[1,2],[2,3],[3,2]])},
@@ -19,7 +19,7 @@ test('personal utility keeps same-tick targets and excludes team/self impact acr
   assert.deepEqual(v.metrics,[1,8,1,0]);
   assert.deepEqual(v.groups,[['Дым',1]]);
   assert.deepEqual(v.items.map(e=>[e.index,e.tick]),[[0,11],[0,30],[0,30],[1,55],[1,55]]);
-  assert.match(v.items[0].text,/XYZ 11/);
+  assert.equal(v.items[0].text,"Бросок · Дым");
   assert.match(v.items[2].text,/Союзник/);
   assert.match(v.items[3].text,/Противник.*1.50/);
   assert.match(v.items[4].text,/Сам/);
@@ -51,4 +51,19 @@ test('team totals include selected player, no rivals or ambiguous roster',()=>{
   assert.equal(teamUtility(players[0],players,model,views),null);
   views.delete(3);
   assert.deepEqual(teamUtility(players[0],players,match,views),['—','—','—','—']);
+});
+
+test('type breakdown sorts by time, separates throw and impact, preserves ties and zero',()=>{
+  const view=utilityView(player,model,{...source,Events:[...source.Events].reverse()});
+  assert.deepEqual(view.items.map(e=>e.tick),[11,30,30,55,55]);
+  assert.deepEqual(utilityTypes(view).map(r=>[r.type,r.n,r.effect]),[
+    ['smoke',1,''],['hegrenade',0,'8 HP'],['flashbang',0,'Ослепления · 1']
+  ]);
+  const incomplete=structuredClone(source);
+  incomplete.Totals[1].Throws++;
+  delete incomplete.Events[2].HP;
+  const types=utilityTypes(utilityView(player,model,incomplete));
+  assert.deepEqual(types.map(r=>[r.n,r.effect]),[['—',''],['—','— HP'],['—','Ослепления · 1']]);
+  assert.equal(utilityTypes(utilityView(player,model,{...source,Events:source.Events.filter(e=>e.Kind!=='blind'),
+    Totals:{1:{...totals,Blinds:0}}})).length,2);
 });

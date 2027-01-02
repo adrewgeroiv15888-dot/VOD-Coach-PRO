@@ -131,6 +131,9 @@ function forgetEvent(){
 el('episodeFilters').addEventListener('click',()=>{
   if(origin&&!origin.button.isConnected)forgetEvent();
 });
+el('utilitySummary').addEventListener('click',()=>{
+  if(origin?.button.hidden)forgetEvent();
+});
 back.onclick=()=>{
   const source=origin;
   forgetEvent();
