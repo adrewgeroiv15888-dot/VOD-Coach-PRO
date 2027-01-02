@@ -77,7 +77,7 @@ export function indexReport(meta,buffer,pose,gear,bombs=[]){
     return result;
   }
   // Require a single complete sample. Never stitch together players from different ticks.
-  function confirmsAlive(round,start,end,alive){
+  function confirmsAlive(round,start,end,alive,verifyHP){
     const frames=new Map();
     for(const i of round.offsets){
       const tick=view.getUint32(i,true);
@@ -85,7 +85,8 @@ export function indexReport(meta,buffer,pose,gear,bombs=[]){
       if(!frames.has(tick))frames.set(tick,new Set());
       const ids=frames.get(tick),id=view.getUint8(i+16);
       if(!ids)continue;
-      if(ids.has(id)||round.roster.get(id)!==view.getUint8(i+17)||Number(alive.has(id))!==view.getUint8(i+18))
+      if(ids.has(id)||round.roster.get(id)!==view.getUint8(i+17)||Number(alive.has(id))!==view.getUint8(i+18)||
+         (verifyHP&&!verifyHP(id,tick,pose?.[i/20*8+5]>>2)))
         frames.set(tick,null);
       else ids.add(id);
     }

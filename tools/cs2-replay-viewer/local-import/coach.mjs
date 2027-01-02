@@ -1,3 +1,4 @@
+import {openingReview} from './opening-review.mjs';
 import {fragmentTime} from './timeline.mjs';
 
 // Narrower than the desktop flash review: the projection has no complete hit
@@ -47,31 +48,54 @@ export function flashReview(id,model,meta,views,tactics){
   return cards;
 }
 
-export function mountCoach(model,meta,views,who,jump){
+export function mountCoach(model,meta,views,who,jump,data,bombs){
   const doc=who.ownerDocument,panel=doc.getElementById('coachPanel');
   let last;
   return tactics=>{
     if(last===who.value)return;
     last=who.value;
     const cards=flashReview(+last,model,meta,views,tactics);
+    const priority=openingReview(+last,model,meta,data,tactics,bombs);
     panel.textContent=!model.direct?'Для разбора нужна исходная DEM. В ZQ2 нет данных о флеш-ассистах.':
-      !cards.length?'Нет подтверждённых эпизодов, где под флешку вы сравняли составы или вышли в большинство.':
-      'Игра под флешку · время от конца закупки';
+      !priority&&!cards.length?'Не хватает подтверждённых эпизодов для сравнения первых потерь или разбора игры под флешку.':
+      'Время от конца закупки';
+    const add=(card,tag,text)=>{
+      const node=doc.createElement(tag);node.textContent=text;card.append(node);return node;
+    };
+    if(priority){
+      const {side,gaps,trades}=priority,trade=trades.find(t=>t.support)??trades[0];
+      const card=doc.createElement('article');
+      const link=({index},at,label)=>{
+        const r=model.rounds[index],clock=fragmentTime(at-r.Live,meta.Rate).slice(0,-1);
+        add(card,'button','2D · Р'+r.Number+' · '+clock+' · '+label).onclick=()=>jump(index,at);
+      };
+      add(card,'strong',(side===3?'CT':'T')+' · Первый контакт в паре');
+      add(card,'p','Дважды ты погиб первым. В обоих случаях тебя не разменяли. До конца окна размена никто из своих не нанёс урон этому сопернику.');
+      for(const gap of gaps.slice(0,2))link(gap,gap.tick,'Без размена');
+      add(card,'b','Раунд '+model.rounds[trade.index].Number+' · Сравняли составы, 4 в 4');
+      add(card,'p',trade.support?
+        'Вы с напарником успели попасть по одному сопернику. Когда ты погиб, напарник добил его следующим фрагом.':
+        'Напарник разменял тебя следующим фрагом. Весь урон по этому сопернику он нанёс уже после твоей смерти.');
+      if(trade.support)link(trade,trade.support,'Попадание напарника');
+      link(trade,trade.tick,'Первая потеря');
+      link(trade,trade.reply,'Размен');
+      add(card,'p',trade.support?
+        'Когда играете вдвоём, заранее назови угол и договорись, кто встречает первым. Задача второго — подключиться к той же дуэли ещё до размена.':
+        'Перед парным выходом назови угол и дождись сигнала второго. Выходите друг за другом, чтобы соперник не успел уйти после первого контакта.');
+      panel.append(card);
+    }
+    if(cards.length)add(panel,'p','Игра под флешку');
     for(const {index,start,tick,us,them,thrower} of cards){
       const r=model.rounds[index],card=doc.createElement('article');
-      const add=(tag,text)=>{
-        const node=doc.createElement(tag);
-        node.textContent=text;card.append(node);return node;
-      };
-      add('strong','Раунд '+r.Number+' · '+(us===them?'Сравняли составы':'Вышли в большинство'));
-      add('p',thrower?'Ты ослепил соперника. Напарник убил его, пока действовала твоя флешка.':
+      add(card,'strong','Раунд '+r.Number+' · '+(us===them?'Сравняли составы':'Вышли в большинство'));
+      add(card,'p',thrower?'Ты ослепил соперника. Напарник убил его, пока действовала твоя флешка.':
         'Напарник ослепил соперника. Ты успел убить его до конца эффекта.');
-      add('b',us+' в '+(them+1)+' → '+us+' в '+them);
-      add('p',thrower?'Повторите связку в паре. Предупреди о броске, чтобы напарник мог выйти под взрыв.':
+      add(card,'b',us+' в '+(them+1)+' → '+us+' в '+them);
+      add(card,'p',thrower?'Повторите связку в паре. Предупреди о броске, чтобы напарник мог выйти под взрыв.':
         'Повторите связку в паре. Попроси напарника дать сигнал перед броском и подстрой пик под взрыв.');
       for(const [at,label] of [[start,'Ослепление'],[tick,'Фраг']]){
         const clock=fragmentTime(at-r.Live,meta.Rate).slice(0,-1);
-        add('button','2D · '+clock+' · '+label).onclick=()=>jump(index,at);
+        add(card,'button','2D · '+clock+' · '+label).onclick=()=>jump(index,at);
       }
       panel.append(card);
     }

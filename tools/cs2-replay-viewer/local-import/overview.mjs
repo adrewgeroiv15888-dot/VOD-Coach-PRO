@@ -52,7 +52,7 @@ export function overview(meta,model,kills){
   const ledger=checkedLedger(meta,model,players,kills);
   for(const p of players)p.sources=sourceLines(p,meta,model,ledger);
   const rounds=model.rounds.map(r=>({number:r.Number,winner:r.Winner===3?'CT':r.Winner===2?'T':'—'}));
-  return {players,rounds,score:model.score,scoreReason:model.scoreReason,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};
+  return {players,rounds,ledger,score:model.score,scoreReason:model.scoreReason,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};
 }
 
 export function mountOverview(data,who,round){

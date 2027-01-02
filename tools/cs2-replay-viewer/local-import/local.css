@@ -307,3 +307,4 @@ main:has(.watch){overflow:hidden}
 #sourceLines p{margin:6px 0}
 #sourceLines p+p{border-top:1px solid #303640;padding-top:6px}
 #roundStats{grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr))}
+#coachPanel article b{display:block;margin:6px 0}
