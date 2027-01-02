@@ -2334,3 +2334,28 @@ test('Coach history picker binds a verified AI topic to its own event and never 
   nav('history');await flush();
   assert.equal($('[data-match="A"]').textContent,'Открыть');
 });
+
+test('Captain shows save scope and removes private results, drafts and late searches on exit',async t=>{
+  const {w,$,nav,click}=await coach(t);
+  nav('knowledge');await flush();
+  const form=$('#cap-create'),scope=()=>form.querySelector('[data-scope]').textContent;
+  const choose=(key,value)=>{
+    const el=form.elements[key];el.value=value;el.dispatchEvent(new w.Event('change'));
+  };
+  assert.match(scope(),/любого игрока/);
+  choose('contact','0');assert.match(scope(),/Запись игрока · player/);
+  choose('contact','');assert.match(scope(),/любого игрока/);
+  choose('kind','observation');assert.match(scope(),/Запись игрока/);
+  choose('kind','hypothesis');assert.match(scope(),/Запись игрока/);
+  choose('kind','fact');assert.match(scope(),/Выбери контакт/);
+  choose('kind','observation');form.elements.note.value='PRIVATE_DRAFT';
+  const delayed=Promise.withResolvers(),original=w.mock;
+  w.mock=(url,opts)=>url.startsWith('/api/captain?')?delayed.promise:original(url,opts);
+  click('#cap-filter button');
+  nav('history');
+  assert.equal($('#cap-results'),null);
+  assert.equal(form.isConnected,false);
+  delayed.resolve({items:[{title:'PRIVATE_LATE',kind:'observation'}],total:1});
+  await flush();
+  assert.equal($('#ti-knowledge').textContent,'');
+});

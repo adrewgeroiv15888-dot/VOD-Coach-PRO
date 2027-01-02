@@ -3127,7 +3127,9 @@
         ...["2D","3D"].map(mode=>`<button data-card="${esc(c.id)}" data-match-id="${esc(anchor.match_id)}" data-round="${Number(e.round)}" data-tick="${Number(e.tick)}" data-mode="${mode}">Проверить · ${mode}</button>`),"<output></output>"):
       c.chunk_id?row(`<button data-card="${esc(c.id)}">Показать исходный фрагмент</button>`,"<output></output>"):
       c.reference?row(`<button data-card="${esc(c.id)}">Сверить эпизод каталога</button>`,"<output></output>"):"";
-    return box(title,`<span class="cap-kind" data-fact="${fact&&!stale}">${esc(kind)}</span>`+note(context)+
+    const scope=c.id?.startsWith("method-")?"Методика":c.steamid===""?"Общая карточка":
+      sid && c.steamid===sid?"Карточка игрока":"";
+    return box(title,`<div class="cap-tags"><span class="cap-kind" data-fact="${fact&&!stale}">${esc(kind)}</span><span>${scope}</span></div>`+note(context)+
       (c.note&&!fact?"<p>"+esc(c.note)+"</p>":"")+note("Источник · "+source)+
       (anchor&&!stale?note(fact?"При открытии событие проверяется заново.":"Привязка к событию не подтверждает вывод автора."):"")+status);
   }
@@ -3136,16 +3138,19 @@
     const options=obj=>Object.entries(obj).map(([v,n])=>`<option value="${v}">${n}</option>`).join("");
     const contacts=(analysis?.kills||[]).map((k,i)=>[k,i]).filter(([k])=>[String(k.attacker),String(k.victim)].includes(sid));
     const filters = row('<input name="q" aria-label="Поиск карточек" placeholder="Поиск по тексту и источнику" maxlength="160">',
-      '<select name="kind"><option value="">Все виды</option>'+options(kinds)+'</select>',
-      '<select name="category"><option value="">Все темы</option>'+options(topics)+'</select>')+
+      '<select name="kind" aria-label="Вид карточки"><option value="">Все виды</option>'+options(kinds)+'</select>',
+      '<select name="category" aria-label="Тема карточки"><option value="">Все темы</option>'+options(topics)+'</select>')+
       row(...["Карта","Роль","Позиция","Ситуация"].map((n,i)=>`<input name="${["map_name","role","position","situation"][i]}" placeholder="${n}" maxlength="100">`),
           '<button>Найти</button><button type="button" id="cap-reset">Сбросить</button>');
     const contactOptions=contacts.map(([k,i])=>`<option value="${i}">Раунд ${Number(k.round)} · ${captainClock(analysis,k)} · ${String(k.attacker)===sid?"Фраг":"Гибель"} · ${esc(k.weapon||"оружие неизвестно")} · №${i+1}</option>`).join("");
     const sources=episodes.map((e,i)=>`<option value="${esc(e.episode_id)}">${esc(e.map)} · R${Number(e.round)} · ${catalogueCategory(e.kind)} · №${i+1}</option>`).join("");
-    return box("Captain Knowledge · локальные карточки",
-      note("Общие принципы хранятся на устройстве. Личные записи относятся к открытому игроку. Заметки не передаются AI. Проверка DEM подтверждает событие, но не тактическую интерпретацию.")+
+    const player=analysis?.players?.[sid]?.name||analysis?.player_name||"Игрок из отчёта";
+    return box("Карточки капитана",
+      `<div class="cap-context"><strong>${sid?esc(player):"Общие карточки"}</strong><span>${sid?"Записи игрока и общие материалы":"Открой отчёт из истории для личных записей"}</span></div>`+
+      note("Хранятся локально. Заметки не передаются AI. DEM подтверждает событие, а не вывод автора.")+
       '<form id="cap-filter">'+filters+'</form><details id="cap-editor"><summary>Добавить карточку</summary><form id="cap-create">'+
-      row('<select name="kind">'+options(kinds)+'</select>','<select name="category">'+options(topics)+'</select>',
+      '<div data-scope role="status"></div>'+
+      row('<select name="kind" aria-label="Вид новой карточки">'+options(kinds)+'</select>','<select name="category" aria-label="Тема новой карточки">'+options(topics)+'</select>',
           '<input name="title" placeholder="Заголовок" maxlength="180" required>')+
       row(...["Карта","Роль","Позиция","Ситуация"].map((n,i)=>`<input name="${["map_name","role","position","situation"][i]}" placeholder="${n}" maxlength="120">`))+
       row('<input name="source" placeholder="Источник · название или раздел" maxlength="180">',
@@ -3182,7 +3187,21 @@
         form.querySelector("output").textContent=matches.length?"Выбери фрагмент списка":"Ничего не найдено";
       }catch(err){form.querySelector("output").textContent=err.message}
     };
+    const shared=(kind,contact)=>kind==="general"&&!contact;
+    const scope=form.querySelector("[data-scope]");
+    function showScope(){
+      const fact=form.elements.kind.value==="fact";
+      const common=shared(form.elements.kind.value,form.elements.contact.value);
+      scope.dataset.scope=common?"common":"player";
+      scope.textContent=common?"Общая запись · видна при выборе любого игрока в этой базе":
+        !sid?"Для личной записи открой отчёт игрока":
+        fact&&!form.elements.contact.value?"Выбери контакт из отчёта для подтверждения события":
+        "Запись игрока · "+(current.players?.[sid]?.name||current.player_name||"открытый отчёт");
+    }
+    form.elements.contact.onchange=showScope;
+    showScope();
     form.elements.kind.onchange=()=>{
+      showScope();
       const fact=form.elements.kind.value==="fact";
       form.elements.note.disabled=form.elements.title.disabled=fact;
     };
@@ -3191,7 +3210,7 @@
       const body=Object.fromEntries(new FormData(form)),message=form.querySelector("output");
       const k=body.contact!==""?current?.kills[Number(body.contact)]:null;
       body.contact=k?{index:Number(body.contact),match_id:current.match_id,round:k.round,tick:k.tick}:null;
-      body.steamid=body.kind==="general"&&!k?"":sid;
+      body.steamid=shared(body.kind,k)?"":sid;
       if(body.kind==="fact")body.title="DEM";
       if(body.kind!=="general" && !sid){message.textContent="Открой отчёт игрока.";return}
       try {
@@ -3509,6 +3528,8 @@
   };
   function route(name) {
     if (name === "knowledge" && !captainAllowed) return;
+    // Discard personal text and detach outstanding searches on leaving the workspace.
+    if(active==="knowledge" && name!==active)q("#ti-knowledge")?.replaceChildren();
     if (active !== name) q("#page-" + name).scrollTop = 0;
     active = name;
     if (name === "replay" || name === "3d") {

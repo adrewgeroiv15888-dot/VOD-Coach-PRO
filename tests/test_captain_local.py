@@ -233,3 +233,34 @@ def test_captain_requires_isolated_owner_app(tmp_path, monkeypatch):
     with TestClient(create_app(captain_owner=True)) as client:
         assert "/coach-library.js" in client.get("/knowledge").text
         assert client.get("/coach-library.js").status_code == 200
+
+
+def test_card_scope_and_history_on_reopening_as_ordinary_process(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    path = tmp_path / "synthetic.sqlite"
+    store = Store(path)
+    store.save(match("m", "1"))
+    private, common = "SyntheticPlayerNote", "SyntheticCommonNote"
+
+    def check_reports(client):
+        for url in ("/api/analyses", "/api/analyses/m/1"):
+            result = client.get(url)
+            assert result.is_success
+            assert private not in result.text and common not in result.text
+
+    with TestClient(create_app(store, captain_owner=True)) as client:
+        for sid, kind, marker in (("1", "observation", private), ("", "general", common)):
+            res = client.post("/api/captain", json={
+                "steamid": sid, "category": "position", "kind": kind, "title": "Test", "note": marker,
+            })
+            assert res.is_success
+        for sid in ("1", "2", ""):
+            cards = client.get("/api/captain", params={"steamid": sid})
+            assert (private in cards.text) == (sid == "1")
+            assert common in cards.text
+        check_reports(client)
+
+    # Negative control only. Real owner processes require isolated data directories.
+    with TestClient(create_app(Store(path))) as client:
+        assert client.get("/api/captain?steamid=1").status_code == 404
+        check_reports(client)
