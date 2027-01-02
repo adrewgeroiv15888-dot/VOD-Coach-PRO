@@ -607,3 +607,13 @@ main:has(#report[hidden]) #historyBack{display:none}
   #comparePanel :is(th,td),#comparePanel #compareControls th{padding-inline:5px}
   #historyList dl{flex-wrap:wrap}
 }
+
+/* A substitute keeps a selectable, separate line with their own numbers. */
+#teamTable #lineupNote{width:auto;color:#ffbc87;background:#2c211b;white-space:normal;text-align:left;padding:9px 10px;font-size:14px;letter-spacing:normal;text-transform:none}
+#standings .lineup-player{display:flex;align-items:center;gap:8px}
+#standings .lineup-player span{color:#b9c6d5;font-size:12px;flex:none;max-width:65%;white-space:normal;overflow-wrap:anywhere}
+#standings tr.replacement td{background-color:#ff782e0c}
+#standings tr:not(.replacement)+tr.replacement td{border-top:2px solid #e18a51}
+#standings tr.replacement .lineup-player span{color:#ffb37d;font-weight:700}
+#teamTable #lineupFoot td{padding-top:10px;color:#ffb37d}
+#lineupEvents{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:6px;margin-top:6px;max-height:175px;overflow:auto}

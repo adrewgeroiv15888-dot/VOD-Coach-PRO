@@ -719,8 +719,55 @@ func projectWithUtility(r *parser.ReplayData, canInflate bool) ([]byte, []byte, 
 		if m.SmokeV1 == nil && len(full.SmokeV1) > 0 {
 			meta = withCompactSmoke(meta, full.SmokeV1)
 		}
+		meta = withLineup(meta, r, ids)
 	}
 	return meta, data, err
+}
+
+// Anonymous direct-only participation. A disconnected player can retain frames.
+// Append last so even a full report keeps all previously admitted layers.
+func withLineup(meta []byte, r *parser.ReplayData, ids map[uint64]byte) []byte {
+	if len(ids) <= 10 || len(ids) > 64 || len(ids) != len(r.Players) || ids[0] != 0 ||
+		len(r.Rounds) == 0 || len(r.Rounds) > 100 || len(meta) < 2 || meta[len(meta)-1] != '}' {
+		return meta
+	}
+	type member struct {
+		Sides string
+		Bot   bool `json:",omitempty"`
+	}
+	rows := make([]member, len(ids))
+	for i, p := range r.Players {
+		if ids[p.SteamID] != byte(i+1) || !p.StatsAvailable || p.RoundsPlayed <= 0 {
+			return meta
+		}
+		var sides []byte
+		played := 0
+		for _, rd := range r.Rounds {
+			if len(rd.Credits) != 10 {
+				return meta
+			}
+			side := 0
+			if c, ok := rd.Credits[p.SteamID]; ok {
+				if c.Side != 2 && c.Side != 3 {
+					return meta
+				}
+				side = c.Side
+				played++
+			}
+			sides = append(sides, '0'+byte(side))
+		}
+		if played != p.RoundsPlayed {
+			return meta
+		}
+		rows[i] = member{string(sides), p.RecordedBot}
+	}
+	const key = `,"LineupV1":`
+	body, err := json.Marshal(rows)
+	if err != nil || len(meta)+len(key)+len(body) > 128<<10 {
+		return meta
+	}
+	out := append(meta[:len(meta)-1], key...)
+	return append(append(out, body...), '}')
 }
 
 // Private starts only. The server clock was sampled with an exact pawn and kit.

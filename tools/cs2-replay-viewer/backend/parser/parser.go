@@ -77,6 +77,7 @@ func readBoard(p *common.Player, tick int) *scoreboardRow {
 }
 
 type PlayerInfo struct {
+	RecordedBot             bool `json:"-"` // Local roster only. Never infer this from a slot, name or pawn.
 	DamageAudit             *damageAudit
 	Board                   *scoreboardRow
 	KASTRounds              int
@@ -2897,6 +2898,13 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 		}
 	}
 	sort.Slice(replay.Players, func(i, j int) bool { return replay.Players[i].SteamID < replay.Players[j].SteamID })
+	// Only connections assigned an ID by the IsBot branch of playerID.
+	for _, id := range r.bots {
+		i := sort.Search(len(replay.Players), func(i int) bool { return replay.Players[i].SteamID >= id })
+		if i < len(replay.Players) && replay.Players[i].SteamID == id {
+			replay.Players[i].RecordedBot = true
+		}
+	}
 	for i := range replay.Players {
 		steamID := replay.Players[i].SteamID
 		totalRounds := r.playerTotalRounds[steamID]

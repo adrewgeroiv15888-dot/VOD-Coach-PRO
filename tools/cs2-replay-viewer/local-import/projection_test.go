@@ -590,3 +590,47 @@ func TestCompactSmokeExactBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestLineupOnlyAddsAnonymousConfirmedParticipation(t *testing.T) {
+	r := &parser.ReplayData{Rounds: make([]parser.RoundData, 2)}
+	ids := map[uint64]byte{}
+	for i := 1; i <= 11; i++ {
+		id := uint64(70000000000000000 + i)
+		ids[id] = byte(i)
+		played := 2
+		if i == 1 || i == 11 {
+			played = 1
+		}
+		r.Players = append(r.Players, parser.PlayerInfo{SteamID: id, Name: "private", RoundsPlayed: played, StatsAvailable: true, RecordedBot: i == 11})
+		for j := range r.Rounds {
+			if j == 0 && i == 11 || j == 1 && i == 1 {
+				continue
+			}
+			if r.Rounds[j].Credits == nil {
+				r.Rounds[j].Credits = map[uint64]parser.RoundCredit{}
+			}
+			side := 2
+			if i >= 6 && i <= 10 {
+				side = 3
+			}
+			r.Rounds[j].Credits[id] = parser.RoundCredit{Side: side}
+		}
+	}
+	base := []byte(`{"old":true}`)
+	got := withLineup(base, r, ids)
+	if !json.Valid(got) || !bytes.Contains(got, []byte(`"Sides":"02","Bot":true`)) || bytes.Contains(got, []byte("private")) || bytes.Contains(got, []byte("7000000")) {
+		t.Fatal("missing or unsafe lineup")
+	}
+	r.Players[10].RecordedBot = false
+	if bytes.Contains(withLineup(base, r, ids), []byte("Bot")) {
+		t.Fatal("guessed bot")
+	}
+	full := append(bytes.Repeat([]byte(" "), (128<<10)-len(base)), base...)
+	if !bytes.Equal(withLineup(full, r, ids), full) {
+		t.Fatal("over budget")
+	}
+	r.Players[10].RoundsPlayed++
+	if !bytes.Equal(withLineup(base, r, ids), base) {
+		t.Fatal("inconsistent participation")
+	}
+}

@@ -1,3 +1,5 @@
+import {moment} from './moment.mjs';
+import {lineup,personalLinks} from './lineup.mjs';
 import {slotText,playerOption} from './session-names.mjs';
 import {roundEvidence} from './player-stats.mjs';
 import {checkedLedger,sourceLines,ratio} from './sources.mjs';
@@ -53,10 +55,12 @@ export function overview(meta,model,kills){
   const ledger=checkedLedger(meta,model,players,kills);
   for(const p of players)p.sources=sourceLines(p,meta,model,ledger);
   const rounds=model.rounds.map(r=>({number:r.Number,winner:r.Winner===3?'CT':r.Winner===2?'T':'—'}));
-  return {players,rounds,ledger,score:model.score,scoreReason:model.scoreReason,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};
+  const plan=lineup(meta,model,players);
+  if(plan)for(const p of players)if(p.played<rounds.length)plan.members.get(p.id).links=personalLinks(meta,p,kills);
+  return {players,rounds,ledger,lineup:plan,score:model.score,scoreReason:model.scoreReason,map:typeof meta.Map==='string'&&meta.Map.trim()||'Карта неизвестна'};
 }
 
-export function mountOverview(data,who,round){
+export function mountOverview(data,who,round,jump){
   const doc=who.ownerDocument,el=id=>doc.getElementById(id),body=el('standings');
   el('roundCount').textContent='Раундов · '+data.rounds.length;
   const map=doc.createElement('bdi'),result=doc.createElement('b');
@@ -79,8 +83,13 @@ export function mountOverview(data,who,round){
   });
   el('outcomes').replaceChildren(...buttons);
   body.replaceChildren();
-  const rows=new Map();
-  for(const p of [...data.players].sort((a,b)=>(b.side||0)-(a.side||0)||
+  const rows=new Map(),plan=data.lineup,notice=el('lineupNote');
+  notice.hidden=data.players.length<=10;
+  notice.textContent=notice.hidden?'':plan?
+    'Стартовали 5 на 5. '+(plan.changes.length===1?plan.changes[0]+'. ':'Состав менялся. ')+'Показатели каждого участника указаны отдельно.':
+    'Все участники за матч. Данных для подтверждения замен по раундам недостаточно.';
+  const late=p=>Number(plan?.members.get(p.id)?.late??false);
+  for(const p of [...data.players].sort((a,b)=>late(a)-late(b)||(b.side||0)-(a.side||0)||
     (Number(b.stats[0])||0)-(Number(a.stats[0])||0))){
     const row=body.insertRow();rows.set(p.id,row);
     row.className=p.side===2?'t':p.side===3?'ct':'';
@@ -89,15 +98,40 @@ export function mountOverview(data,who,round){
     const button=doc.createElement('button');slotText(button,p.name);
     button.setAttribute("data-slot",p.id);
     button.onclick=()=>{who.value=String(p.id);who.onchange()};
-    row.insertCell().append(button);
+    const identity=row.insertCell();
+    identity.append(button);
+    if(!notice.hidden){
+      const member=plan?.members.get(p.id);
+      if(member?.late)row.classList.add('replacement');
+      const span=doc.createElement('span');
+      span.textContent=member?
+        (member.late?'Замена · ':'')+(member.bot?'Бот · ':'')+'Р'+member.rounds+' · '+p.played+' из '+data.rounds.length:
+        p.played?'Сыграно '+p.played+' из '+data.rounds.length:'Участие неизвестно';
+      const line=doc.createElement('div');
+      line.className='lineup-player';
+      line.append(button,span);identity.append(line);
+    }
     for(const value of p.stats)row.insertCell().textContent=value;
     if(p.stats[3]!=='—')row.cells[5].title='Потеря здоровья до исхода · сыграно раундов: '+p.played;
     if(p.stats[4]!=='—')row.cells[6].title='Раундов с вкладом: '+p.contributed+' из '+p.played;
   }
+  let last;
   return ()=>{
     buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===+round.value)));
     for(const [id,row] of rows)row.querySelector('button').setAttribute('aria-pressed',String(id===+who.value));
     const p=data.players[+who.value-1];
+    if(last!==p){
+      last=p;
+      const links=plan?.members.get(p.id)?.links,list=el('lineupEvents');
+      list.replaceChildren();
+      el('lineupFoot').hidden=!links?.length;
+      el('lineupTitle').textContent=links?.length?'События №'+p.id+' за сыгранные раунды':'';
+      for(const e of links??[]){
+        const b=doc.createElement('button');
+        moment(b,plan.clock,e.index,e.tick,jump,e.label);
+        list.append(b);
+      }
+    }
     slotText(el('focusName'),p.name);
     const details=el('statSources');
     details.hidden=!p.sources.length;

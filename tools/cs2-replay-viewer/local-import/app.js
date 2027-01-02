@@ -404,11 +404,11 @@ function render(meta,buffer,pose,gear,hud,reopened,mark,verified){
   };
   const data=overview(meta,model,hud?.kills);
   model.snapshot=id=>snapshot(meta,next,data,id);
-  const summary=mountOverview(data,who,rounds);
+  const summary=mountOverview(data,who,rounds,jump);
   analysisPlayer.replaceChildren(...Array.from(who.options,o=>o.cloneNode(true)));
   el('sectionTitle').textContent=el('showOverview').textContent;
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);
-  const jump=(index,tick,button)=>{
+  function jump(index,tick,button){
     const target=next.rounds[index];
     if(model!==next||!target||!Number.isSafeInteger(tick)||tick<playbackStart(target)||tick>target.End)return;
     if(button){
@@ -423,7 +423,7 @@ function render(meta,buffer,pose,gear,hud,reopened,mark,verified){
       back.focus({preventScroll:true});
       viewer.scrollIntoView({block:'start'});
     }
-  };
+  }
   paintDeath=mountDeath(el('deathJump'),next,meta.Players,jump);
   const weapons=mountWeapons(data,model,meta.Weapons,who,rounds,jump);
   const views=new Map(data.players.map(p=>[p.id,utilityView(p,model,meta.Utility)]));
