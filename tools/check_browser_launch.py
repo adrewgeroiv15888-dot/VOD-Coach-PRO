@@ -98,7 +98,7 @@ def portable(archive, root, command="browser"):
     # Python's standard browser preference passes the URL to a local stand-in.
     # The test driver opens that exact URL in Chrome, outside the app process.
     env["BROWSER"] = "cmd.exe /d /c capture.cmd %s"
-    (folder / "capture.cmd").write_text("@echo %1 >>opened.txt\n", encoding="ascii")
+    (folder / "capture.cmd").write_text("@>>opened.txt echo %1\n", encoding="ascii")
     opened = folder / "opened.txt"
     proc = subprocess.Popen([str(folder / "zequant.exe"), command], cwd=folder, env=env)
     try:
@@ -116,7 +116,10 @@ def portable(archive, root, command="browser"):
             verify(url)
             assert not (folder / "VODCoachData").exists()
             assert user.PostMessageW(dialog, 0x0111, 1, 0)  # WM_COMMAND, IDOK
-            wait_for(lambda: opened.read_text("ascii").splitlines() == [url, url], proc)
+            # cmd.exe can preserve spaces before a redirect in echo output.
+            captured = wait_for(lambda: lines if len(lines := opened.read_text("ascii").splitlines()) >= 2 else None, proc)
+            assert [line.strip() for line in captured] == [url, url], captured
+            print("Two launches on the same verified loopback URL")
             dialog = wait_for(lambda: user.FindWindowW("#32770", title), proc)
         else:
             verify_ui(url)
