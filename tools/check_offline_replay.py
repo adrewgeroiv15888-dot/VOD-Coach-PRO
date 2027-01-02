@@ -82,6 +82,9 @@ def verify(url, folder=None, *, restore=False):
 
     fixture = subprocess.check_output(["node", str(ROOT / "tools/cs2-replay-viewer/local-import/launch-fixture.mjs")])
     if folder and not restore:
+        (folder / "team.aqsummary").write_bytes(subprocess.check_output([
+            "node", str(ROOT / "tools/cs2-replay-viewer/local-import/launch-fixture.mjs"), "--sheet"
+        ]))
         (folder / "snapshot.aqreplay").write_bytes(subprocess.check_output([
             "node", str(ROOT / "tools/cs2-replay-viewer/local-import/launch-fixture.mjs"), "--snapshot"
         ]))
@@ -153,6 +156,15 @@ def verify(url, folder=None, *, restore=False):
                 page.select_option("#analysisPlayer", "3")
                 assert page.is_visible("#snapshot")
                 print(width, "AQR2 selected snapshot and event restored after restart")
+                page.set_input_files("#historyFile", folder / "team.aqsummary")
+                page.locator("#sheetLabel:visible").wait_for()
+                assert "не перепроверена по DEM" in page.inner_text("#sheetLabel")
+                assert "ADR 50.0" in page.inner_text("#focusStats") and page.is_hidden("#snapshot")
+                assert page.is_disabled("#historyAdd") and page.is_hidden("#saveSheet")
+                assert page.input_value("#seek") == "163" and page.input_value("#who") == "3"
+                page.select_option("#analysisPlayer", "7")
+                assert "50.0%" in page.inner_text("#focusStats")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert requests == [url] and not errors, (requests, errors)
                 context.close()
                 print(width, "restored paused replay, damaged copy refused twice")

@@ -1,3 +1,4 @@
+import {makeSheet,saveSheet,displayRows} from './summary.mjs';
 import {packSession,canReuse} from './pack-session.mjs';
 import {takeNames,forgetNames} from './session-names.mjs';
 import {snapshot,mountSnapshot} from './snapshot.mjs';
@@ -30,7 +31,7 @@ import {frameAt,lerpAngleDegrees} from '../src/lib/replay/index.ts';
 const el=id=>document.getElementById(id);
 const file=el('file'),start=el('start'),stop=el('stop'),progress=el('progress');
 const rounds=el('round'),seek=el('seek'),play=el('play'),flat=document.querySelector('canvas');
-const errors={bookmark:'Не удалось подтвердить повтор, закладку или снимок. Выберите целый файл .aqreplay.',archive:'Не удалось проверить ZQ2. Файл повреждён, несовместим или превышает лимит. Выберите исходный экспорт.',size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
+const errors={bookmark:'Не удалось подтвердить повтор, закладку или снимок. Выберите целый файл .aqreplay или .aqsummary.',archive:'Не удалось проверить ZQ2. Файл повреждён, несовместим или превышает лимит. Выберите исходный экспорт.',size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
   parse:'Не удалось разобрать запись. Проверьте целостность файла и доступную память.',
   limit:'Превышен лимит распаковки, раундов или кадров.',incomplete:'Нет полного набора раундов и позиций.',
   runtime:'Не удалось запустить WASM. Проверьте доступность файлов приложения.',
@@ -104,7 +105,7 @@ function download(blob,name){
   a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 };
 const originLabel=el('origin').textContent;
-const isBookmark=f=>/\.aqreplay$/i.test(f?.name);
+const isBookmark=f=>/\.(aqreplay|aqsummary)$/i.test(f?.name);
 const isCopy=f=>isBookmark(f)||/\.zq2$/i.test(f?.name);
 const historyFile=el('historyFile'),saveMark=el('historySave'),retry=el('historyRetry'),resumeStatus=el('resumeStatus');
 let source;
@@ -119,7 +120,10 @@ retry.onclick=()=>{
 function momentLabel(mark){
   return replayLabel(model.map,current,rate,mark).title;
 }
-saveMark.onclick=async()=>{
+const sheetButton=el('saveSheet');
+saveMark.onclick=()=>saveSelection(false);
+sheetButton.onclick=()=>saveSelection(true);
+async function saveSelection(withSheet){
   if(job||!source||saveMark.disabled)return;
   pause();
   const active=source;
@@ -127,19 +131,25 @@ saveMark.onclick=async()=>{
   try{mark=selection(model,+rounds.value,+who.value,+seek.value)}
   catch{resumeStatus.textContent='Выберите участника с известной стороной в этом раунде.';return}
   const moment=momentLabel(mark);
-  const stats=model.snapshot(mark.slot);
+  if(withSheet&&!model.sheet)return;
+  const stats=!withSheet&&model.snapshot(mark.slot);
   if(stats&&confirm(moment+'\nДобавить к повтору снимок прошлого разбора со счётом, раундами, K/D/A и доступными ADR и KAST? Отмена — оставить только закладку.'))mark.stats=stats;
   const warning=active.hasSnapshot?'Будет создана только закладка без статистики. Сохраните исходный файл со снимком прошлого разбора.\n':'';
   const {name}=replayLabel(model.map,current,rate,mark);
-  if(!confirm(warning+moment+'\n'+name+'\nСохранить на этом устройстве обезличенный повтор, номер игрока, сторону и момент'+(mark.stats?' со снимком':'')+'? По движениям и событиям можно узнать участников. Не передавайте файл другим людям.'))return;
-  saveMark.disabled=true;
+  if(withSheet){
+    if(model.sheet[2][mark.slot-1][1][mark.index]!=='1'){
+      resumeStatus.textContent='Выберите раунд, в котором участвовал этот игрок.';return;
+    }
+    if(!confirm(moment+'\nСохранить на устройстве повтор и сводку всех игроков без ников и SteamID? В файле будут состав по раундам, K/D/A, доступные ADR и KAST. По событиям можно узнать участников. Не передавайте файл другим людям.'))return;
+  }else if(!confirm(warning+moment+'\n'+name+'\nСохранить на этом устройстве обезличенный повтор, номер игрока, сторону и момент'+(mark.stats?' со снимком':'')+'? По движениям и событиям можно узнать участников. Не передавайте файл другим людям.'))return;
+  sheetButton.disabled=saveMark.disabled=true;
   try{
-    const blob=await saveReplay(active,mark);
+    const blob=withSheet?await saveSheet(active,mark,model.sheet):await saveReplay(active,mark);
     if(active!==source||job)return;
-    download(blob,name);
+    download(blob,withSheet?name.replace('bookmark.aqreplay','summary.aqsummary'):name);
     resumeStatus.textContent=moment+' · Файл передан браузеру. Сохраните его, чтобы вернуться к этому моменту.';
   }catch{resumeStatus.textContent='Не удалось сохранить повтор. Откройте исходную запись снова.'}
-  finally{saveMark.disabled=!!job||!source}
+  finally{sheetButton.disabled=saveMark.disabled=!!job||!source}
 };
 let job,model,rate,current,samples,shots;
 const steps=mountSteps(el);
@@ -171,7 +181,7 @@ function finish(task,message,success=false){
   task.worker.terminate();clearTimeout(task.timer);job=null;
   if(!success)forgetPack();
   packFile.disabled=!!request;
-  saveMark.disabled=!source;
+  sheetButton.disabled=saveMark.disabled=!source;
   el('historyOpen').disabled=false;
   if(task.bookmark){
     retry.hidden=success||!historyFile.files.length;
@@ -211,7 +221,7 @@ function begin(chosen){
   try{worker=new Worker('./worker.js')}catch{forgetPack();importStatus(errors.runtime);return}
   packFile.disabled=true;
   const task=job={worker,bookmark};
-  saveMark.disabled=el('historyOpen').disabled=true;
+  sheetButton.disabled=saveMark.disabled=el('historyOpen').disabled=true;
   task.timer=setTimeout(()=>finish(task,errors.timeout),600000);
   openSpace.disabled=openFlat.disabled=expand.disabled=true;stop.disabled=false;
   if(document.activeElement===start)stop.focus();
@@ -241,8 +251,8 @@ function begin(chosen){
         }
         takeNames(data.meta.Players,verified?data.verifiedCount:0);
       }
-      render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened,data.mark,verified);
-      source=data.archive??(data.reopened&&data.copy?{blob:data.copy,root:data.reopened,hasSnapshot:!!data.mark?.stats}:null);
+      render(data.meta,data.frames,data.pose,data.gear,data.hud,!!data.reopened,data.mark,verified,data.archive?.blob);
+      source=data.archive??(data.reopened&&data.copy?{blob:data.copy,root:data.reopened,hasSnapshot:!!(data.mark?.stats||data.mark?.sheet)}:null);
       archive=data.archive;
       el('save').hidden=!archive;
       el('definitions').hidden=!!data.reopened;
@@ -257,10 +267,10 @@ function begin(chosen){
       else reuse.checked=false;
       if(bookmark){
         historyFile.value='';file.value='';start.disabled=true;
-        resumeStatus.textContent=momentLabel(data.mark)+(data.mark.stats?' · снимок прошлого разбора':' · копия без полной статистики');
+        resumeStatus.textContent=momentLabel(data.mark)+(data.mark.sheet?' · сохранённая копия, не перепроверена по DEM':data.mark.stats?' · снимок прошлого разбора':' · копия без полной статистики');
         statusLine.textContent=resumeStatus.textContent;
         el('matchHistory').open=false;
-        if(data.mark.stats){
+        if(data.mark.stats||data.mark.sheet){
           el('showOverview').click();el('analysisPlayer').focus({preventScroll:true});
         }else openFlat.click();
       }
@@ -396,7 +406,7 @@ function loadPack(selected,automatic){
 }
 const updateHistory=mountHistory(el,who);
 let selectSteps,updateOverview,prepareRoster,paintRoster,paintDeath;
-function render(meta,buffer,pose,gear,hud,reopened,mark,verified){
+function render(meta,buffer,pose,gear,hud,reopened,mark,verified,archiveBlob){
   if(reopened)validateOverview(meta);
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   if(mark)verifySelection(next,mark);
@@ -424,7 +434,18 @@ function render(meta,buffer,pose,gear,hud,reopened,mark,verified){
   };
   const data=overview(meta,model,hud?.kills);
   model.snapshot=id=>snapshot(meta,next,data,id);
-  const summary=mountOverview(data,who,rounds,jump);
+  model.sheet=makeSheet(meta,next,data,hud?.kills,archiveBlob);
+  sheetButton.hidden=!model.sheet;
+  // Only the overview gets display values. Never feed them to analysis or history.
+  const saved=mark?.sheet&&displayRows(mark.sheet);
+  el('sheetLabel').hidden=!saved;
+  const display=saved?{...data,players:data.players.map((p,i)=>({...p,...saved[i]}))}:data;
+  const summary=mountOverview(display,who,rounds,jump);
+  if(saved){
+    const note=el('lineupNote');
+    note.hidden=false;
+    note.textContent='Сохранённая копия · не перепроверена по DEM. Показатели взяты из файла. Подлинность сводки и роли участников не подтверждены.';
+  }
   analysisPlayer.replaceChildren(...Array.from(who.options,o=>o.cloneNode(true)));
   el('sectionTitle').textContent=el('showOverview').textContent;
   const player=mountPlayerStats(data,model,hud?.kills,who,rounds);

@@ -1,3 +1,4 @@
+import {splitSheet,checkSheet} from './summary.mjs';
 import {checkSnapshot} from './snapshot.mjs';
 import {indexReport} from './model.mjs';
 import {splitReplay} from './resume.mjs';
@@ -63,6 +64,8 @@ async function decode(manifest,stats,read,direct=false,checkAssists=false){
 // Canonical v2 has one JSON object with flat ASCII strings and nested arrays.
 // Its first closing brace is the boundary. Never guess a boundary from gzip.
 export async function reopen(file,progress=()=>{},bookmarked=false){
+  const saved=bookmarked&&/\.aqsummary$/i.test(file.name)?await splitSheet(file):null;
+  if(saved)file=saved.replay;
   const entry=bookmarked?await splitReplay(file):null;
   if(entry)file=entry.blob;
   const maxIndex=98304;
@@ -88,7 +91,14 @@ export async function reopen(file,progress=()=>{},bookmarked=false){
     offset+=bytes.length;
     progress(Math.floor(100*i/m.parts.length));
     return bytes;
-  },false,!!entry?.mark.stats);
+  },false,!!saved||!!entry?.mark.stats);
+  if(saved){
+    if(entry.mark.stats)throw Error('summary');
+    const model=indexReport(meta,frames,null,null,hud.bombs);
+    checkSheet(saved.sheet,meta,model,hud.kills,entry.mark);
+    entry.mark.sheet=saved.sheet;
+    for(const k of hud.kills)delete k.assist;
+  }
   if(entry?.mark.stats){
     const model=indexReport(meta,frames,null,null,hud.bombs);
     checkSnapshot(entry.mark,meta,model,hud.kills);

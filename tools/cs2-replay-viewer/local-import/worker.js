@@ -2,7 +2,7 @@
 
 
 self.onmessage = async ({data:file}) => {
-  const bookmarked=/\.aqreplay$/i.test(file.name);
+  const bookmarked=/\.(aqreplay|aqsummary)$/i.test(file.name);
   if(bookmarked||/\.zq2$/i.test(file.name)){
     try{
       const data=await LocalV2.reopen(file,percent=>postMessage({percent}),bookmarked);
