@@ -1,3 +1,4 @@
+import {snapshot,mountSnapshot} from './snapshot.mjs';
 import {stepIndex,glockIndex,listenerSteps,ownShots,mountSteps} from './steps.mjs';
 import {labels} from './local-gear.mjs';
 import {firePoints,fireFrame} from './fire-points.mjs';
@@ -27,7 +28,7 @@ import {frameAt,lerpAngleDegrees} from '../src/lib/replay/index.ts';
 const el=id=>document.getElementById(id);
 const file=el('file'),start=el('start'),stop=el('stop'),progress=el('progress');
 const rounds=el('round'),seek=el('seek'),play=el('play'),flat=document.querySelector('canvas');
-const errors={bookmark:'Не удалось подтвердить повтор и закладку. Выберите целый файл .aqreplay.',archive:'Не удалось проверить ZQ2. Файл повреждён, несовместим или превышает лимит. Выберите исходный экспорт.',size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
+const errors={bookmark:'Не удалось подтвердить повтор, закладку или снимок. Выберите целый файл .aqreplay.',archive:'Не удалось проверить ZQ2. Файл повреждён, несовместим или превышает лимит. Выберите исходный экспорт.',size:'Файл пуст или больше 512 МиБ.',format:'Нужен Source 2 DEM или поддерживаемый Zstd с окном до 8 МиБ.',
   parse:'Не удалось разобрать запись. Проверьте целостность файла и доступную память.',
   limit:'Превышен лимит распаковки, раундов или кадров.',incomplete:'Нет полного набора раундов и позиций.',
   runtime:'Не удалось запустить WASM. Проверьте доступность файлов приложения.',
@@ -119,7 +120,9 @@ saveMark.onclick=async()=>{
   try{mark=selection(model,+rounds.value,+who.value,+seek.value)}
   catch{resumeStatus.textContent='Выберите участника с известной стороной в этом раунде.';return}
   const moment=momentLabel(mark);
-  if(!confirm(moment+'\nСохранить на этом устройстве обезличенный повтор, номер игрока, сторону и момент? По движениям и событиям можно узнать участников. Не передавайте файл другим людям.'))return;
+  const stats=model.snapshot(mark.slot);
+  if(stats&&confirm(moment+'\nДобавить к повтору снимок прошлого разбора со счётом, раундами, K/D/A и доступными ADR и KAST? Отмена — оставить только закладку.'))mark.stats=stats;
+  if(!confirm(moment+'\nСохранить на этом устройстве обезличенный повтор, номер игрока, сторону и момент'+(mark.stats?' со снимком':'')+'? По движениям и событиям можно узнать участников. Не передавайте файл другим людям.'))return;
   saveMark.disabled=true;
   try{
     const blob=await saveReplay(active,mark);
@@ -203,10 +206,12 @@ function begin(chosen){
       finish(task,'Готово · '+data.frames.byteLength/20+' записей позиций · '+Math.round((performance.now()-since)/1000)+' с',true);
       if(bookmark){
         historyFile.value='';file.value='';start.disabled=true;
-        resumeStatus.textContent=momentLabel(data.mark)+' · копия без полной статистики';
+        resumeStatus.textContent=momentLabel(data.mark)+(data.mark.stats?' · снимок прошлого разбора':' · копия без полной статистики');
         statusLine.textContent=resumeStatus.textContent;
         el('matchHistory').open=false;
-        openFlat.click();
+        if(data.mark.stats){
+          el('showOverview').click();el('analysisPlayer').focus({preventScroll:true});
+        }else openFlat.click();
       }
     }catch{finish(task,bookmark?errors.bookmark:errors.incomplete)}
   };
@@ -308,6 +313,7 @@ function render(meta,buffer,pose,gear,hud,reopened,mark){
     return mountRoster(el,who,rows);
   };
   const data=overview(meta,model,hud?.kills);
+  model.snapshot=id=>snapshot(meta,next,data,id);
   const summary=mountOverview(data,who,rounds);
   analysisPlayer.replaceChildren(...Array.from(who.options,o=>o.cloneNode(true)));
   el('sectionTitle').textContent=el('showOverview').textContent;
@@ -338,9 +344,10 @@ function render(meta,buffer,pose,gear,hud,reopened,mark){
   const episodes=mountEpisodes(data,model,meta.Rate,who,rounds,jump);
   const training=mountTraining(data,model,meta,who,rounds,jump);
   const compare=mountComparison(data,model,meta,who);
+  const showSnapshot=mountSnapshot(el,next,who,mark,deaths,jump);
   updateOverview=()=>{
     analysisPlayer.value=who.value;
-    summary();player();weapons();utility();
+    summary();showSnapshot();player();weapons();utility();
     const view=tactics();
     coach(view);episodes(view);training(view);compare();updateHistory(data,model);
   };

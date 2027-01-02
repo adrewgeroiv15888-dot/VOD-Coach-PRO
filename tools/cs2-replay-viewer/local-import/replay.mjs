@@ -1,3 +1,5 @@
+import {checkSnapshot} from './snapshot.mjs';
+import {indexReport} from './model.mjs';
 import {splitReplay} from './resume.mjs';
 import {pack,inspect,digest,verifyPart} from '../share/windows.mjs';
 import {fromBinary} from '@bufbuild/protobuf';
@@ -17,7 +19,7 @@ export async function replay(clean,expected){
     rawRoot:await digest(new TextEncoder().encode(hashes.join(''))),...events,...stats}};
 }
 
-async function decode(manifest,stats,read,direct=false){
+async function decode(manifest,stats,read,direct=false,checkAssists=false){
   const frames=new ArrayBuffer(stats.frames*20),view=new DataView(frames);
   const hashes=[],pose=new Float32Array(stats.frames*8);
   let at=0,events,meta,hud;
@@ -29,7 +31,7 @@ async function decode(manifest,stats,read,direct=false){
       hud={kills:data.kills.map(k=>({tick:k.tick,by:Number(k.killerSteamId),victim:Number(k.victimSteamId),
         ...((k.victimX||k.victimY)&&Number.isFinite(k.victimX)&&Number.isFinite(k.victimY)?
           {victimX:k.victimX,victimY:k.victimY}:{}),
-        ...(direct?{assist:Number(k.assisterSteamId)}:{})})),
+        ...(direct||checkAssists?{assist:Number(k.assisterSteamId)}:{})})),
         bombs:data.bombs.map(({tick,eventType})=>({tick,eventType}))};
       events={kills:data.kills.length,bombs:data.bombs.length,rounds:data.rounds.length};
       if(!data.rounds.length||data.rounds.length>100)throw Error('rounds');
@@ -85,7 +87,12 @@ export async function reopen(file,progress=()=>{},bookmarked=false){
     offset+=bytes.length;
     progress(Math.floor(100*i/m.parts.length));
     return bytes;
-  });
+  },false,!!entry?.mark.stats);
+  if(entry?.mark.stats){
+    const model=indexReport(meta,frames,null,null,hud.bombs);
+    checkSnapshot(entry.mark,meta,model,hud.kills);
+    for(const k of hud.kills)delete k.assist;
+  }
   return {meta,frames,pose,hud,reopened,mark:entry?.mark,copy:file.slice(0)};
 }
 

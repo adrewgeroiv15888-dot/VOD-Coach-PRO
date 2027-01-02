@@ -17,15 +17,32 @@ export function checkedLedger(meta,model,players,kills){
      !Number.isSafeInteger(meta.Rate)||meta.Rate<=0||meta.Rate%4||!completeDeaths(players,model,meta))return;
   const recorded=meta.Weapons.Events;
   if(!recorded?.length)return;
-  const totals=players.map(()=>[0,0,0]),groups=rounds.map(()=>[]);
+  const ledger=replayLedger(rounds,players,kills);
+  if(!ledger)return;
+  const {groups,totals,ordered}=ledger;
   let index=0;
+  for(const e of ordered){
+    const k=recorded[index++];
+    if(!k||k.Tick!==e.tick||k.Victim!==e.victim||k.By!==e.by||k.Assist!==e.assist)return;
+  }
+  if(index!==recorded.length||!groups.every((g,i)=>counts[i]<=64&&counts[i]===g.length)||
+     !totals.every((row,i)=>row.every((v,j)=>v===players[i].stats[j])))return;
+  return groups;
+}
+
+// Replay-only checks never establish that the DEM itself is complete.
+export function replayLedger(rounds,players,kills){
+  if(!Array.isArray(kills)||kills.length>8192||!rounds.every((r,i)=>r.Number===i+1&&
+     r.Start<r.Live&&r.Live<r.End&&[2,3].includes(r.Winner)&&!r.outcomeConflict))return;
+  const totals=players.map(()=>[0,0,0]),groups=rounds.map(()=>[]);
+  const ordered=[];
   for(const e of kills){
     if(!Number.isSafeInteger(e?.tick))return;
     const i=rounds.findIndex(r=>r.Start<=e.tick&&e.tick<=r.End);
     if(i<0)continue;
-    const r=rounds[i],k=recorded[index++];
-    if(!k||e.tick===rounds[i+1]?.Start||e.tick<r.Live||
-       k.Tick!==e.tick||k.Victim!==e.victim||k.By!==e.by||k.Assist!==e.assist)return;
+    const r=rounds[i];
+    if(e.tick===rounds[i+1]?.Start||e.tick<r.Live)return;
+    ordered.push(e);
     const {by,victim,assist}=e;
     const valid=id=>Number.isInteger(id)&&id>0&&id<=players.length&&
       [2,3].includes(r.roster.get(id))&&!r.conflicts.has(id);
@@ -38,15 +55,12 @@ export function checkedLedger(meta,model,players,kills){
     totals[by-1][0]++;totals[victim-1][1]++;
     groups[i].push(e);
   }
-  if(index!==recorded.length||!rounds.every((r,i)=>r.Number===i+1&&r.Start<r.Live&&r.Live<r.End&&
-     [2,3].includes(r.Winner)&&!r.outcomeConflict&&counts[i]<=64&&counts[i]===groups[i].length)||
-     !totals.every((row,i)=>row.every((v,j)=>v===players[i].stats[j])))return;
-  return groups;
+  return {groups,totals,ordered};
 }
 
 // The only difference is whether the same reply credits every traded
 // teammate or just the last. Keep all recorded assists, including flashes.
-function lastVictim(p,groups,rate){
+export function lastVictim(p,groups,rate){
   if(!groups||!count(p.contributed)||p.contributed>groups.length)return;
   let base=0;
   const changed=[];

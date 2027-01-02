@@ -225,3 +225,31 @@ test('bookmark rejects unknown role, wrong round, pre-live and out-of-round mome
   model.rounds[1].conflicts.add(2);
   assert.throws(()=>verifySelection(model,mark));
 });
+
+import {snapshot} from '../local-import/snapshot.mjs';
+test('AQR2 checks numeric snapshot against replay even with a fresh checksum and keeps direct evidence private',async()=>{
+  const players=[2,3,2].map((team,i)=>({steamId:BigInt(i+1),name:'Игрок '+(i+1),team}));
+  const {archive}=await replay(toBinary(ReplayDataSchema,create(ReplayDataSchema,{
+    header:{mapName:'de_example',tickRate:64,totalTicks:64},players,
+    rounds:[{roundNumber:1,startTick:1,freezetimeEndTick:6,endTick:60,winnerTeam:2}],
+    frames:players.map(({steamId,team})=>({steamId,team,tick:10,x:1,isAlive:true})),
+    kills:[{tick:20,killerSteamId:1n,victimSteamId:2n,assisterSteamId:3n}]
+  })),3);
+  const mark={index:0,number:1,slot:3,side:2,tick:12};
+  const valid=[3,1,0,1,0,0,1,32,1];
+  const make=stats=>saveReplay(archive,{...mark,stats});
+  const read=async stats=>reopen(await make(stats),undefined,true);
+  const copy=await read(valid);
+  assert.equal((await make(valid)).size,archive.blob.size+320);
+  assert.equal((await make(undefined)).size,archive.blob.size+224);
+  assert.deepEqual(copy.mark.stats,valid);
+  assert.equal(copy.meta.Players[2].A,undefined);
+  assert.deepEqual(copy.hud.kills,[{tick:20,by:1,victim:2}]);
+  assert.equal(snapshot(copy.meta,{direct:false,rounds:[]},{players:copy.meta.Players},3),undefined);
+  await read([...valid.slice(0,7),null,null]);
+  for(const bad of [[...valid,'name'],valid.slice(1),[3,1,1,0,...valid.slice(4)],
+    [3,2,1,1,...valid.slice(4)],...[[0,1],[4,1],[5,1],[6,0],[7,'32'],[7,-1],[7,1.1],[7,1000001],[8,0],[8,2]]
+      .map(([i,n])=>valid.with(i,n))])await assert.rejects(read(bad));
+  const file=await make(valid);
+  await assert.rejects(reopen(new Blob([file.slice(0,125),'!',file.slice(126)]),undefined,true));
+});

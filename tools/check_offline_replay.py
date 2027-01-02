@@ -31,6 +31,10 @@ def verify(url, folder=None, *, restore=False):
         conn.close()
 
     fixture = subprocess.check_output(["node", str(ROOT / "tools/cs2-replay-viewer/local-import/launch-fixture.mjs")])
+    if folder and not restore:
+        (folder / "snapshot.aqreplay").write_bytes(subprocess.check_output([
+            "node", str(ROOT / "tools/cs2-replay-viewer/local-import/launch-fixture.mjs"), "--snapshot"
+        ]))
     with sync_playwright() as pw:
         browser = pw.chromium.launch(**(
             {"channel": "chrome"} if os.name == "nt" else {"executable_path": "/usr/bin/chromium"}
@@ -71,6 +75,19 @@ def verify(url, folder=None, *, restore=False):
                 page.locator("#stop:disabled").wait_for()
                 assert "предыдущий отчёт" in page.inner_text("#status")
                 assert [page.input_value("#" + k) for k in ("round", "who", "seek")] == ["1", "3", "163"]
+                page.set_input_files("#historyFile", folder / "snapshot.aqreplay")
+                page.locator("#snapshot:visible").wait_for()
+                assert "Снимок прошлого разбора" in page.inner_text("#snapshot")
+                assert "ADR 50.0" in page.inner_text("#focusStats") and page.is_disabled("#historyAdd")
+                assert page.input_value("#seek") == "163" and page.is_hidden("#save")
+                page.locator("#snapshot button").first.click()
+                assert page.input_value("#seek") == "180" and page.inner_text("#play") == "Пуск"
+                page.click("#backToEvent")
+                page.select_option("#analysisPlayer", "2")
+                assert page.is_hidden("#snapshot") and "ADR 50.0" not in page.inner_text("#focusStats")
+                page.select_option("#analysisPlayer", "3")
+                assert page.is_visible("#snapshot")
+                print(width, "AQR2 selected snapshot and event restored after restart")
                 assert requests == [url] and not errors, (requests, errors)
                 context.close()
                 print(width, "restored paused replay, damaged copy refused twice")
