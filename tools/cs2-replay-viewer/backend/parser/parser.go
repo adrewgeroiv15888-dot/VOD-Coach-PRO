@@ -508,7 +508,7 @@ func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
 			p.Cancel()
 			return
 		}
-		if mode == desktopParse {
+		if mode == desktopParse || ((mode == browserReview || mode == reviewReference) && len(recorder.bombs) <= 2048) {
 			recorder.captureDefuseClock(p)
 		}
 		recorder.recordFrameDone(p)

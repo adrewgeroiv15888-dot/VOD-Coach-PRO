@@ -8,7 +8,7 @@ import (
 	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 )
 
-// Private desktop evidence. These deadlines share a server clock, whose
+// Private local review evidence. These deadlines share a server clock, whose
 // origin need not agree with CurrentFrame or even IngameTick / TickRate.
 type DefuseClock struct {
 	Rate, TimerTicks, DurationTicks, MarginTicks int

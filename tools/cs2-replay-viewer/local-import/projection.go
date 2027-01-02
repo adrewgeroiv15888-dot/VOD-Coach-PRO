@@ -660,7 +660,46 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 			}
 		}
 	}
+	// Append only after the final encoding choice. A rejected optional
+	// layer can still be present in m, so never re-marshal the full report.
+	if err == nil {
+		meta = withDefuseClocks(meta, r, ids)
+	}
 	return meta, data, err
+}
+
+// Private starts only. The server clock was sampled with an exact pawn and kit.
+// Never serialize the entity handle, SteamID or raw server timestamps.
+func withDefuseClocks(meta []byte, r *parser.ReplayData, ids map[uint64]byte) []byte {
+	if len(r.Bombs) > 2048 || len(ids) != len(r.Players) || ids[0] != 0 || len(meta) < 2 || meta[len(meta)-1] != '}' {
+		return meta
+	}
+	var rows [][6]int
+	for _, b := range r.Bombs {
+		c := b.Clock
+		slot := ids[b.PlayerSteamID]
+		if b.EventType != "defuse_start" || c == nil || c.Rate != r.Header.TickRate || slot == 0 || !recorded(r, b.Tick) {
+			continue
+		}
+		if len(rows) >= 64 {
+			return meta
+		}
+		kit := 0
+		if b.HasKit {
+			kit = 1
+		}
+		rows = append(rows, [6]int{b.Tick, int(slot), kit, c.TimerTicks, c.DurationTicks, c.MarginTicks})
+	}
+	if len(rows) < 2 {
+		return meta
+	}
+	const key = `,"DefuseV1":`
+	body, err := json.Marshal(rows)
+	if err != nil || len(meta)+len(key)+len(body) > 128<<10 {
+		return meta
+	}
+	out := append(meta[:len(meta)-1], key...)
+	return append(append(out, body...), '}')
 }
 
 func localPoses(r *parser.ReplayData) []byte {

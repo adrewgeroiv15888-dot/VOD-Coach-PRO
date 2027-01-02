@@ -1,3 +1,4 @@
+import {defuseReview} from './defuse-review.mjs';
 import {openingReview} from './opening-review.mjs';
 import {anchorLabel} from './timeline.mjs';
 
@@ -56,12 +57,28 @@ export function mountCoach(model,meta,views,who,jump,data,bombs){
     last=who.value;
     const cards=flashReview(+last,model,meta,views,tactics);
     const priority=openingReview(+last,model,meta,data,tactics,bombs);
+    const defuse=defuseReview(+last,model,meta,data.ledger,bombs);
     panel.textContent=!model.direct?'Для разбора нужна исходная DEM. В ZQ2 нет данных о флеш-ассистах.':
-      !priority&&!cards.length?'Не хватает подтверждённых эпизодов для сравнения первых потерь или разбора игры под флешку.':
+      !defuse&&!priority&&!cards.length?'Для этого игрока не хватает подтверждённых эпизодов.':
       'Время от конца закупки';
     const add=(card,tag,text)=>{
       const node=doc.createElement(tag);node.textContent=text;card.append(node);return node;
     };
+    if(defuse){
+      const {index,kit,margin,previous,tap,restart,loss}=defuse;
+      const card=doc.createElement('article');
+      add(card,'strong','Раунд '+model.rounds[index].Number+' · '+(margin>0?'На второй дефьюз времени хватало':'Второй дефьюз начался слишком поздно'));
+      add(card,'p','Ты отпустил бомбу, забрал соперника и снова начал разминировать '+(kit?'с набором':'без набора')+'. На второй попытке тебя убили.');
+      add(card,'b',margin<0?'На момент возврата полный дефьюз уже не помещался в таймер C4. Даже если бы ты не отпускал бомбу, времени не хватило бы.':
+        margin>previous+1?'Запас на второй попытке был больше, чем заняли первый тап, дуэль и возврат. По таймеру можно было ещё раз дать звук и отпустить бомбу.':
+        margin<previous-1?'Если держать до конца, ты успевал. На ещё один выход такой же длины времени уже не было.':
+        'Ты успевал, если держать до конца. После отмены дефьюз пришлось бы начинать с нуля.');
+      for(const [tick,label] of [[tap,'Первый тап'],[restart,'Второй дефьюз'],[loss,'Гибель']]){
+        const button=add(card,'button','');
+        button.textContent=anchorLabel(button,model,index,tick,jump)+' · '+label;
+      }
+      panel.append(card);
+    }
     if(priority){
       const {side,gaps,trades}=priority,trade=trades.find(t=>t.support)??trades[0];
       const card=doc.createElement('article');

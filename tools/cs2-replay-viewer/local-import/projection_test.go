@@ -519,3 +519,40 @@ func TestDeltaSteps(t *testing.T) {
 		t.Fatal("ambiguous slot")
 	}
 }
+
+func TestDefuseClocksOnlyUseRemainingPrivateBudget(t *testing.T) {
+	const id = 76561198000000042
+	r := &parser.ReplayData{Header: parser.DemoHeader{TickRate: 64, MapName: "de_test"},
+		Players: []parser.PlayerInfo{{SteamID: id}},
+		Rounds:  []parser.RoundData{{RoundNumber: 1, StartTick: 1, EndTick: 200}},
+		Bombs: []parser.BombEvent{{Tick: 40, PlayerSteamID: id, EventType: "defuse_start", HasKit: true},
+			{Tick: 70, PlayerSteamID: id, EventType: "defuse_start", HasKit: true}}}
+	ids := map[uint64]byte{id: 1}
+	before, err := serialize.Clean(r)
+	base := []byte(`{"GlockV1":"abc"}`)
+	if !bytes.Equal(withDefuseClocks(base, r, ids), base) {
+		t.Fatal("missing clocks")
+	}
+	for i := range r.Bombs {
+		r.Bombs[i].Clock = &parser.DefuseClock{Rate: 64, TimerTicks: 500, DurationTicks: 120, MarginTicks: 350 - i*30}
+	}
+	after, e := serialize.Clean(r)
+	if err != nil || e != nil || !bytes.Equal(before, after) {
+		t.Fatal("clock leaked to ZQ2")
+	}
+	out := withDefuseClocks(base, r, ids)
+	if string(out) != `{"GlockV1":"abc","DefuseV1":[[40,1,1,500,120,350],[70,1,1,500,120,320]]}` {
+		t.Fatal("unexpected evidence")
+	}
+	for _, extra := range []int{0, 1} {
+		original := append(bytes.Repeat([]byte(" "), (128<<10)-len(out)+extra), base...)
+		got := withDefuseClocks(bytes.Clone(original), r, ids)
+		if !json.Valid(got) || len(got) > 128<<10 || bytes.Equal(got, original) != (extra == 1) {
+			t.Fatal("budget")
+		}
+	}
+	r.Bombs[0].Clock.Rate = 128
+	if !bytes.Equal(withDefuseClocks(base, r, ids), base) {
+		t.Fatal("rate mismatch")
+	}
+}

@@ -32,7 +32,8 @@ async function decode(manifest,stats,read,direct=false,checkAssists=false){
         ...((k.victimX||k.victimY)&&Number.isFinite(k.victimX)&&Number.isFinite(k.victimY)?
           {victimX:k.victimX,victimY:k.victimY}:{}),
         ...(direct||checkAssists?{assist:Number(k.assisterSteamId)}:{})})),
-        bombs:data.bombs.map(({tick,eventType})=>({tick,eventType}))};
+        bombs:data.bombs.map(({tick,eventType,playerSteamId,hasKit})=>({tick,eventType,
+          ...(direct?{by:Number(playerSteamId),kit:hasKit}:{})}))};
       events={kills:data.kills.length,bombs:data.bombs.length,rounds:data.rounds.length};
       if(!data.rounds.length||data.rounds.length>100)throw Error('rounds');
       meta={Map:data.header.mapName,Rate:data.header.tickRate,
