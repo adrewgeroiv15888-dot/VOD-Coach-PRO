@@ -43,7 +43,7 @@ popd
 python -m pytest -q || exit /b 1
 pyinstaller vodcoach.spec --noconfirm || exit /b 1
 
-"dist\VODCoachPRO.exe" --selftest selftest.json --expect-frozen
+"dist\zequant.exe" --selftest selftest.json --expect-frozen
 if errorlevel 1 exit /b 1
 type selftest.json
 exit /b 0

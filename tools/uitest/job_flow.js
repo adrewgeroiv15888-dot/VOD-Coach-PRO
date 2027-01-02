@@ -23,7 +23,39 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  check("2D Replay exposes playback and round clock",!!d.querySelector("#play2d")&&!!d.querySelector("#tickLabel"));
  check("both radar floors belong to the same grid",d.querySelector("#mapUpperPanel")?.parentElement===d.querySelector("#mapFloorPair")&&d.querySelector("#mapLowerPanel")?.parentElement===d.querySelector("#mapFloorPair"));
  check("radar HUD and kill feed belong to replay card",d.querySelector("#mapHud")?.closest(".map-card")===d.querySelector("#mapFloorPair")?.closest(".map-card")&&d.querySelector("#replayKillFeed")?.closest(".map-card")===d.querySelector("#mapFloorPair")?.closest(".map-card"));
+ if(scenario.startsWith("transfer-")){
+  const done=Number(scenario.split("-")[1]);
+  const history=async()=> (await (await w.fetch("/api/analyses")).json()).map(row=>row.match_id).sort().join(",");
+  w.confirm=()=>true;
+  d.querySelector('[data-page="history"]').click();
+  const panel=()=>d.querySelector("#profile-transfer");
+  await waitFor(panel,5000,"transfer panel");
+  panel().open=true;
+  panel().querySelector("input").value=demo;
+  const submit=()=>panel().querySelector('[data-bundle="import"]').click();
+  submit();
+  await waitFor(()=>!panel().querySelector("[data-import-cancel]").hidden &&
+    panel().querySelector("output").textContent.includes("отчётов "+done+" ·"),5000,"cancel import");
+  check("import progress",panel().querySelector("output").textContent.includes("прочитано"));
+  const duplicate=await w.fetch("/api/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:demo})});
+  check("concurrent import refused",duplicate.status===409);
+  const stale=await w.fetch("/api/import/cancel?operation=obsolete",{method:"POST"});
+  check("wrong operation refused",stale.status===409);
+  panel().querySelector("[data-import-cancel]").click();
+  await waitFor(()=>panel().querySelector("output").textContent.includes("отменён"),5000,"cancel import result");
+  check("cancel preserved history",(await history())==="existing");
+  submit();
+  await waitFor(()=>d.querySelector('#historyList [data-match="ui"]'),5000,"retry transfer");
+  check("archived proof warning visible",panel().open&&panel().querySelector("output").textContent.includes("эпизоды занятий: 1"));
+  check("retry publishes once",(await history())==="existing,ui");
+  check("no unexpected JavaScript errors",errors.length===0,errors.join(" | "));
+  console.log(JSON.stringify({scenario,checks}));process.exit(checks.some(x=>!x.ok)?1:0);
+ }
  d.querySelector("#demoPath").value=demo;
+ if(scenario!=="ok"){
+  w.page("knowledge");
+  check("ordinary workspace cannot enter Captain",!d.querySelector('[data-page="knowledge"]')&&d.querySelector("#page-knowledge").classList.contains("hidden"));
+ }
  const preAnalysisRoutes=[
   ["tactical","#roundStrip"],["episodes","#deathReviews"],["compare","#compareResult"],
   ["replay","#mapInner"],["coach","#coachOutput"],["performance","#performanceMetrics"],
@@ -31,7 +63,7 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
  ];
  for(const [route,selector] of preAnalysisRoutes){d.querySelector('[data-page="'+route+'"]').click();check("pre-analysis "+route+" page explains required data",d.querySelector(selector).textContent.trim().length>0)}
  d.querySelector('[data-page="3d"]').click();
- for(const route of ["review","demo","profile","weapons","utility","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history","knowledge","settings"]){
+ for(const route of ["review","demo","profile","weapons","utility","economy","tactical","replay","3d","coach","episodes","compare","performance","training","goals","history",...(scenario==="ok"?["knowledge"]:[]),"settings"]){
   d.querySelector('[data-page="'+route+'"]').click();
   const visible=[...d.querySelectorAll("main > section[id^='page-']")].filter(x=>!x.hidden&&!x.classList.contains("hidden"));
   check("navigation selects exactly one workspace: "+route,visible.length===1&&visible[0].id==="page-"+route);
@@ -63,11 +95,15 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector("#analyzeSelected").click();
   await waitFor(()=>!d.querySelector("#analysisOverview").classList.contains("hidden")&&!d.querySelector("#page-demo").classList.contains("hidden"),35000,"analysis completion");
   check("analysis opens the dedicated Demo Review workspace",!d.querySelector("#page-demo").classList.contains("hidden")&&!!d.querySelector("#matchKpis .kpi")&&!!d.querySelector("#matchSummary"));
+  check("current report has no legacy alert",!d.querySelector("#legacyReport"));
+  const oldHistory=w.tactical.history([{version:2,source_available:false,analyzed_at:1}]);
+  check("old offline report stays openable",oldHistory.includes("Устаревшая статистика")&&oldHistory.includes("data-match")&&!oldHistory.includes("data-repeat"));
+  check("old available demo can be imported again",w.tactical.history([{version:2,source_available:true,analyzed_at:1}]).includes("data-repeat"));
   check("match centre shows a final-score panel",!!d.querySelector("#matchSummary .match-final-score"));
   check("match overview shows two five-player team tables",d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10&&d.querySelectorAll("#matchSummary .match-team-tables table").length===2);
   check("player table remains in match overview without a separate Players tab",!d.querySelector('[data-sub="player"]')&&d.querySelectorAll("#matchSummary .match-team-tables tbody tr").length===10);
   check("HS percentage is a visible table column",Array.from(d.querySelectorAll("#matchSummary th")).some(x=>x.textContent.trim()==="HS%"));
-  check("round rows expand to show individual buys for all ten players",d.querySelector("#matchRoundHistory details.match-round-disclosure .round-buy-grid").querySelectorAll(".round-player-buy").length===10&&d.querySelector("#matchRoundHistory").textContent.includes("ak47")&&d.querySelector("#matchRoundHistory").textContent.includes("2500$"));
+  check("round rows expand to show individual buys for all ten players",d.querySelector("#matchRoundHistory details.match-round-disclosure .round-buy-grid").querySelectorAll(".round-player-buy").length===10&&d.querySelector('#matchRoundHistory .gear-icon[alt="ak47"][src$="/ak47.svg"]')!==null&&d.querySelector("#matchRoundHistory").textContent.includes("2500$"));
   check("ADR is always rendered with at most one decimal",d.querySelector("#matchSummary").textContent.includes("87.6")&&!d.querySelector("#matchSummary").textContent.includes("87.56"));
   d.querySelector('[data-sub="kills"]').click();
   check("kill feed tab renders a non-empty event state",d.querySelector("#matchKillFeed").textContent.trim().length>0);
@@ -104,6 +140,41 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
   d.querySelector('[data-page="compare"]').click();
   check("Compare is a standalone sidebar page",!d.querySelector("#page-compare").classList.contains("hidden"));
   check("Compare offers every player in the loaded demo fixture",d.querySelectorAll("#compareA option").length>=2&&d.querySelectorAll("#compareB option").length===d.querySelectorAll("#compareA option").length);
+  const pairCheck=w.eval(`(()=>{
+   const saved=analysis, owner=selected;
+   const a=$("#compareA"), b=$("#compareB"), out=$("#compareResult");
+   const board={scoreboard_tick:19,kills:2,deaths:1,assists:0,total_damage:105,adr:52.5};
+   const stats={...board,scoreboard:board,rounds_played:2,kast:50,kast_rounds:1};
+   try{
+    selected="1";
+    analysis={analysis_version:REPORT_VERSION,match_id:"pair",steamid:selected,
+     players:{"1":{name:"same"},"2":{name:"same"}},rounds:[{start_tick:1,end_tick:10},{start_tick:11,end_tick:20}],
+     player_stats:{"1":stats,"2":{...stats}},kills:[]};
+    renderComparePage();
+    const bars=()=>out.querySelectorAll(".aq-pair i").length;
+    const ok=a.value==="1"&&b.value==="2"&&bars()>0&&!out.textContent.includes("Рейтинг")&&
+      out.querySelectorAll(".aq-kda")[1].textContent==="2 / 1 / 0";
+    b.value="1"; b.onchange();
+    const same=!out.querySelector(".aq-matchup");
+    b.value="2"; b.onchange();
+    const stale=b.onchange;
+    const bad=[{}, {...stats,steamid:"1"}, {...stats,kills:3}, {...stats,scoreboard_tick:21}].every(row=>{
+     analysis={...analysis,player_stats:{"1":stats,"2":row}};
+     renderComparePage();stale();
+     return !bars()&&out.querySelectorAll(".aq-kda")[1].textContent==="— / — / —";
+    });
+    analysis.player_stats["2"]={...stats,rounds_played:1};
+    renderComparePage();
+    const unequal=!bars();
+    analysis.player_stats["2"]=stats;
+    analysis.analysis_version=0;
+    renderComparePage();
+    const legacy=!bars()&&out.textContent.includes("Старая версия");
+    analysis=null;renderComparePage();stale();
+    return {ok,same,bad,unequal,legacy,cleared:a.disabled&&b.disabled&&!out.querySelector(".aq-matchup")};
+   }finally{analysis=saved;selected=owner;renderComparePage()}
+  })()`);
+  for(const [key,value] of Object.entries(pairCheck))check("Comparison scope and sources: "+key,value);
   d.querySelector('[data-page="episodes"]').click();
   for(const name of ["profile","weapons","utility"]){
    d.querySelector('#nav [data-page="'+name+'"]').click();
@@ -171,6 +242,16 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
       replayRadarImages.upper.onload();replayRadarImages.lower.onload();
       observations.push([$("#mapHud").textContent,$("#mapInner").textContent,$("#mapInnerLower").textContent]);
     }
+    mapInfoUpper={...radar,verticalsections:{lower:{AltitudeMax:"invalid"}}};
+    mapInfoLower={...radar,verticalsections:{lower:{altitude_max:0}}};
+    $("#floorMode").value="auto";
+    for(const [z,upperHidden,lowerHidden] of [[-1,true,false],[0,false,true],[null,false,false]]){
+      snapshotsByTick.get(100)[0].z=z;
+      drawMap();
+      if($("#mapUpperPanel").hidden!==upperHidden||$("#mapLowerPanel").hidden!==lowerHidden||replaySelected!=="42")
+        throw Error("automatic floor mismatch at "+z);
+    }
+    mapInfoUpper=mapInfoLower=radar;
     const roster=[
       {steamid:"44",name:"Duplicate",side:"CT",is_alive:true},
       {steamid:"42",name:"Duplicate",side:"CT",is_alive:true}
@@ -188,6 +269,21 @@ async function waitFor(fn,ms=25000,what="condition"){const start=Date.now();whil
     initialReplaySides=new Map([["42",{side:"t"}]]);
     const score=replayScoreBefore(14);
     if(score.A!==1||score.B!==0)throw Error("score switched teams at halftime");
+    analysis.rounds=[{round:12,winner_side:"T",end_tick:90},{round:13,winner_side:"CT",end_tick:200}];
+    const switched=[{steamid:"42",side:"CT"}];
+    snapshotsByRound=new Map([[12,[{steamid:"42",side:"T"}]],[13,switched]]);
+    for(const [tick,expected] of [[199,1],[200,2],[199,1]]){
+      const hud=replaySideScore(13,tick,switched);
+      if(hud.ct!==expected||hud.t!==0)throw Error("score drift after seek across round end");
+    }
+    analysis.rounds[0].winner_side=null;
+    snapshotsByRound=new Map(snapshotsByRound);
+    if(replaySideScore(13,199,switched).ct!=="—")throw Error("unknown winner counted as zero");
+    analysis.rounds=[{round:12,score:[4,8]},{round:13,player_side:"T",end_tick:200,score:[4,9]}];
+    for(const [t,ct] of [[199,8],[200,9],[199,8]]){
+      const shown=replaySideScore(13,t,switched);
+      if(shown.ct!==ct||shown.t!==4)throw Error("stale halftime frame overrode round score");
+    }
     return observations;
   })()`);
   check("HUD counts both teams and retains selection across floors",

@@ -9,8 +9,8 @@
   --fg: #edf0f5;
   --dim: #a2abb9;
   --edge: #2b323d;
-  --gap: clamp(12px, 1vw, 20px);
-  --pad: clamp(16px, 1.65vw, 32px);
+  --gap: clamp(12px, 1vw, 18px);
+  --pad: clamp(16px, 1.4vw, 28px);
   --line: var(--edge);
   --accent: var(--orange);
   --muted: var(--dim);
@@ -31,7 +31,7 @@
 }
 #ti #appLayout {
   display: grid !important;
-  grid-template-columns: 202px minmax(0, 1fr) !important;
+  grid-template-columns: 172px minmax(0, 1fr) !important;
   height: 100dvh;
   max-width: none;
   margin: 0;
@@ -47,8 +47,9 @@
   opacity: 1 !important;
   visibility: visible !important;
   height: 100dvh !important;
+  max-height:none;
   overflow: auto;
-  background: var(--sub) !important;
+  background: linear-gradient(165deg,var(--sub),var(--base)) !important;
   border: 0 !important;
   border-right: 1px solid var(--edge) !important;
   border-radius: 0 !important;
@@ -97,31 +98,10 @@
   text-overflow: ellipsis;
   font-weight: 600;
 }
-#ti .aim-brand {
-  display: flex !important;
-  padding: 6px;
-  gap: 9px;
-  font-weight: 800;
-  font-size: 15px;
-  color: var(--fg);
-}
-#ti .aim-brand small {
-  display: block;
-  color: var(--dim);
-  font-size: 8px;
-  letter-spacing: 1px;
-}
-#ti .aim-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  transform: skew(-9deg);
-  color: #17100d;
-  background: var(--orange);
-  font-size: 17px;
-}
+#ti .aim-brand { display:flex !important; padding:0; justify-content:center }
+#ti .aim-brand img { width:min(100%, 168px); height:auto }
+#ti #primarySidebar { max-height:100dvh !important }
+#ti .folded .aim-brand {display:none !important}
 #ti .nav-label {
   display: block !important;
   font-size: 9px;
@@ -131,6 +111,7 @@
   padding: 0;
 }
 #ti #nav {
+  flex: none;
   display: flex !important;
   flex-direction: column;
   gap: 3px;
@@ -165,7 +146,8 @@
   color: white !important;
 }
 #ti #nav button.active {
-  background: #ff782e1a !important;
+  background: linear-gradient(90deg,#ff782e29,#ff782e0b) !important;
+  box-shadow:inset 3px 0 var(--orange) !important;
   color: var(--orange) !important;
   border-color: #ff782e36 !important;
 }
@@ -259,7 +241,7 @@
     .primary,
     button.active,
     #play2d,
-    #coachBtn,
+    #coachLocal,
     #scanBtn,
     #ti-open,
     [data-review],
@@ -287,7 +269,7 @@
   background: var(--lift);
 }
 #ti .ti-box + .ti-grid,
-#ti .ti-box + .ti-box {
+#ti :not(.ti-grid, .match-stats) > .ti-box + .ti-box {
   margin-top: var(--gap);
 }
 #ti .ti-grid {
@@ -350,33 +332,7 @@
   height: 100%;
   border-radius: 5px;
 }
-#ti .ti-hero {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid #393531;
-  background: linear-gradient(110deg, #261c17, #12171f 55%, #202c3b);
-  border-radius: 13px;
-  padding: 20px var(--pad);
-  margin-bottom: var(--gap);
-  isolation: isolate;
-}
-#ti .ti-hero img {
-  position: absolute;
-  right: 0;
-  top: -50%;
-  width: 45%;
-  opacity: 0.48;
-  transform: rotate(-18deg);
-  mask-image: linear-gradient(90deg, transparent, #000);
-  z-index: -1;
-}
-#ti .ti-score {
-  font-size: 44px;
-  line-height: 1.15;
-  letter-spacing: -0.04em;
-  margin: 8px 0;
-}
-#ti .ti-rounds {
+#ti :is(.ti-rounds, .side-rounds) {
   display: flex;
   gap: 4px;
   align-items: end;
@@ -384,7 +340,7 @@
   overflow-x: auto;
   margin: 12px 0;
 }
-#ti .ti-rounds button {
+#ti :is(.ti-rounds, .side-rounds) button {
   flex: 1;
   min-width: 12px;
   padding: 0;
@@ -438,7 +394,7 @@
   white-space: nowrap;
 }
 #ti #ck-launch {
-  font-size: 12px;
+  background:var(--orange); color:#11151a; border-radius:6px; box-shadow:none; padding:8px 12px; font-size:12px;
 }
 #ti .aim-stat-strip {
   gap: var(--gap);
@@ -461,10 +417,20 @@
 #ti .hidden {
   display: none !important;
 }
-@media (max-height: 820px) {
+@media (max-height: 980px) {
+  #ti #nav {
+    gap: 1px;
+  }
+  #ti #primarySidebar {
+    padding: 8px !important;
+    gap: 3px;
+  }
+  #ti .nav-label {
+    margin: 5px 5px 2px;
+  }
   #ti #nav button {
-    padding: 5px 8px !important;
-    min-height: 29px;
+    padding: 3px 8px !important;
+    min-height: clamp(26px, 3.78vh, 32px);
   }
   #ti .aim-profile {
     display: none;
@@ -517,16 +483,7 @@
   margin: 0;
   overflow: hidden;
 }
-#ti .ti-preview {
-  position: relative;
-  height: 118px;
-  overflow: hidden;
-  margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) 14px;
-  background:
-    linear-gradient(100deg, #11151a 0%, #11151a36 60%),
-    var(--ti-radar) center/cover,
-    #202630;
-}
+
 #ti .ti-preview span {
   position: absolute;
   bottom: 10px;
@@ -537,13 +494,7 @@
   padding: 4px 8px;
   font-size: 12px;
 }
-#ti .ti-preview .ti-map {
-  width: 118px;
-  background: var(--ti-radar) center/contain;
-  position: absolute;
-  right: 8px;
-  top: 0;
-}
+
 #ti .ti-moment button {
   font-size: 12px;
   padding: 7px;
@@ -585,25 +536,11 @@
 #ti .ti-gun {
   vertical-align: middle;
 }
-#ti :is(#page-3d, #page-replay) > .intro {
-  display: flex;
-  align-items: center;
-  margin-bottom: 8px;
-}
-#ti :is(#page-3d, #page-replay) > .intro :is(p, h1, .eyebrow) {
-  display: none;
-}
 #ti #page-3d,
 #ti #page-replay {
   padding: 10px 14px !important;
 }
-#ti #page-3d #viewerFrame {
-  width: 100%;
-  height: calc(100dvh - 132px) !important;
-  min-height: 320px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-}
+
 #ti #page-replay .map-head {
   display: none;
 }
@@ -635,19 +572,11 @@
   grid-template-columns: minmax(155px, 18%) minmax(0, 1fr) minmax(155px, 18%) !important;
 }
 #ti #page-replay .map-floor-panel .map-viewport {
-  height: clamp(332px, calc(100dvh - 368px), 810px);
+  height: max(325px, calc(100dvh - 333px));
   background: #0d1117;
   border-radius: 8px;
 }
-#ti #mapHud button.map-hud-roster-player {
-  background: #1b222c;
-  border: 1px solid #303947 !important;
-  border-left: 3px solid var(--orange) !important;
-  padding: 6px 9px;
-}
-#ti #mapHud section + section button.map-hud-roster-player {
-  border-left-color: var(--blue) !important;
-}
+
 #ti #mapHud button.map-hud-roster-player[aria-pressed="true"] {
   background: #35271f;
   outline: 1px solid var(--gold);
@@ -659,10 +588,18 @@
 #ti #replayRounds {
   display: flex;
   gap: 4px;
-  flex-wrap: wrap;
+  position: relative;
+  min-width: 0;
+  overflow-x: auto;
+  flex-wrap: nowrap;
 }
 #ti #replayRounds button {
-  padding: 5px 8px;
+  min-width: 28px;
+  flex: 1 0 28px;
+  padding: 4px;
+  font-size: 12px;
+  border-radius: 5px !important;
+  box-shadow: inset 0 -2px var(--round-color, var(--edge));
 }
 #ti #mapDataNote:empty {
   display: none;
@@ -703,3 +640,1341 @@
     transition: none !important;
   }
 }
+#ti .decision-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+  gap: var(--gap);
+  max-height: 42vh;
+  overflow: auto;
+  margin-top: 12px;
+}
+#ti .decision-list article {
+  background: var(--sub);
+  padding: 14px;
+  border-radius: 8px;
+}
+#ti #appLayout.folded {
+  grid-template-columns: 64px minmax(0, 1fr) !important;
+}
+#ti .folded #primarySidebar {
+  padding: 9px !important;
+}
+#ti .folded #nav button span:last-child,
+#ti .folded .nav-label,
+#ti .folded .aim-brand span:last-child,
+#ti .folded .aim-profile {
+  display: none !important;
+}
+#ti .folded #nav button {
+  justify-content: center;
+}
+#ti .timeline-row select {
+  width: auto;
+}
+#ti #page-replay .timeline-row button {
+  font-size: 12px;
+  padding: 5px 7px;
+}
+#ti #appLayout main {
+  max-width: none;
+}
+#ti #historyList td:last-child {
+  white-space: normal;
+}
+#ti #historyList td button {
+  font-size: 12px;
+  padding: 5px 8px;
+  margin: 2px;
+}
+@media (min-width: 1051px) and (max-width: 1330px) {
+  #ti .aim-dashboard-grid {
+    grid-template-columns: 1fr !important;
+  }
+  #ti #appLayout:not(.folded) {
+    grid-template-columns: 168px minmax(0, 1fr) !important;
+  }
+  #ti #primarySidebar {
+    padding-inline: 7px !important;
+  }
+  #ti #historyList :is(th, td) {
+    padding: 6px;
+  }
+}
+#ti .match-cover {
+  background:
+    linear-gradient(0deg,#080b10e8,transparent 80%), linear-gradient(90deg,#0d121a70,#080b1044,#080b1070),
+    var(--cover, var(--ti-radar, none)) right 45% / cover;
+  border-radius: 14px;
+  border: 1px solid #354050;
+  padding: clamp(20px, 3vh, 42px) 4%;
+  margin-bottom: var(--gap);
+}
+#ti .mirage {
+  --cover: url(/mirage.webp);
+}
+#ti .match-line {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr;
+  width: min(800px, 93%);
+  margin-inline:auto;
+  text-shadow:0 2px 12px #000;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+#ti .result-line {
+  display: grid;
+  text-align: center;
+  gap: 5px;
+}
+#ti .result-line strong {
+  font: 800 clamp(40px, 4vw, 76px) / 1.1 system-ui;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+#ti .result-line i {
+  color: #ff924c;
+  font-style: normal;
+}
+#ti .result-line small {
+  letter-spacing: 0.11em;
+  font-weight: 650;
+  font-size: 12px;
+  color: #d9e3ed;
+}
+#ti .result-line small:last-child {
+  color: var(--gold);
+  text-transform: uppercase;
+}
+#ti .squad {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+#ti .identity {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 82px;
+  height: 82px;
+  background: color-mix(in srgb, var(--ink) 18%, #101722);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+  font: 800 26px system-ui;
+}
+#ti .identity img,
+#ti .identity input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#ti .identity input {
+  opacity: 0;
+  cursor: pointer;
+  padding: 0;
+}
+#ti .identity.crest {
+  clip-path: polygon(50% 0, 95% 17%, 89% 68%, 50% 100%, 11% 68%, 5% 17%);
+  border: none;
+  border-radius: 0;
+  background: var(--ink);
+  color: #101721;
+}
+#ti .crest b {
+  clip-path: inherit;
+  background: #131d29;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  width: 90%;
+  height: 90%;
+}
+#ti .match-cover > .ti-row {
+  margin-top: 22px;
+  justify-content:center;
+}
+#ti .match-cover button[data-go="demo"] {
+  background: var(--orange) !important;
+  color: #15100b !important;
+  font-weight: 700;
+}
+#ti .match-stats {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.15fr);
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+#ti .match-stats .ti-kpis {
+  margin: 0 0 8px;
+  gap: 6px;
+}
+#ti .match-stats .ti-kpis > div {
+  min-width: 62px;
+  padding-left: 7px;
+}
+#ti .match-stats .ti-chart {
+  height: 58px;
+  margin: 0;
+}
+#ti .match-stats .ti-note {
+  margin: 6px 0;
+}
+#ti .weapon-stage {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  padding: 5px 12px 10px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: radial-gradient(ellipse, #344052, transparent 71%);
+  border-bottom: 1px solid var(--edge);
+}
+#ti .weapon-stage img {
+  width: 85%;
+  height: 100%;
+  object-fit: contain;
+  filter: brightness(0) invert(0.9) drop-shadow(0 10px 6px #0008);
+}
+#ti .weapon-stage em {
+  color: var(--gold);
+  font: 600 13px system-ui;
+}
+#ti .duel-chart {
+  max-width: 320px;
+  flex: 1;
+  min-width: 200px;
+}
+
+#ti #page-review:has(.match-cover) .aim-main-head {
+  display: none;
+}
+#ti .ti-box {
+  background: linear-gradient(135deg,var(--card),var(--sub)) !important;
+}
+@media (max-width: 1100px) {
+  #ti .match-stats {
+    grid-template-columns: 1fr;
+  }
+  #ti .match-line {
+    width: 100%;
+  }
+}
+
+#ti .art-slot {
+  position: relative;
+  width: fit-content;
+  margin-inline: auto;
+}
+#ti .art-slot:focus-within {
+  outline: 2px solid var(--orange);
+}
+#ti .reset-art {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  padding: 0;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  border-radius: 50%;
+  line-height: 1;
+  background: #202630;
+  color: white;
+}
+#ti .reset-art[hidden] {
+  display: none;
+}
+#ti .map-label {
+  display: block;
+  min-width: 122px;
+  padding: 12px 10px;
+  border-radius: 6px;
+  color: white;
+  font-weight: 700;
+}
+#ti .map-label.mirage {
+  background:
+    linear-gradient(90deg, #0b0d10ee, #0b0d1033),
+    var(--cover) center/cover;
+}
+#ti .panorama {
+  background:
+    linear-gradient(90deg, #0b0d10ed, #101722ae 48%, #080b1022),
+    url(/covers.webp) right var(--strip) / max(100%, 1350px) 825% no-repeat;
+}
+#ti .map-label.panorama {
+  background-size:
+    cover,
+    auto 825%;
+}
+#ti .pattern-rounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#ti .pattern-rounds button[data-side="CT"] {
+  color: var(--blue);
+}
+#ti .pattern-rounds button[data-side="T"] {
+  color: var(--orange);
+}
+#ti .strip-0 {
+  --strip: calc((1.5625% + 0 * 103.125%) / 7.25);
+}
+#ti .strip-1 {
+  --strip: calc((1.5625% + 1 * 103.125%) / 7.25);
+}
+#ti .strip-2 {
+  --strip: calc((1.5625% + 2 * 103.125%) / 7.25);
+}
+#ti .strip-3 {
+  --strip: calc((1.5625% + 3 * 103.125%) / 7.25);
+}
+#ti .strip-4 {
+  --strip: calc((1.5625% + 4 * 103.125%) / 7.25);
+}
+#ti .strip-5 {
+  --strip: calc((1.5625% + 5 * 103.125%) / 7.25);
+}
+#ti .strip-6 {
+  --strip: calc((1.5625% + 6 * 103.125%) / 7.25);
+}
+#ti .strip-7 {
+  --strip: calc((1.5625% + 7 * 103.125%) / 7.25);
+}
+#ti .trend-proof {
+  border-top: 1px solid #303947;
+  padding: 9px 0;
+}
+#ti .trend-proof summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+#ti .trend-proof .ti-row {
+  margin-top: 8px;
+  font-size: 12px;
+}
+#ti .trend-proof b {
+  margin-right: auto;
+}
+#ti #ti-performance .ti-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 12px;
+}
+#ti #ti-performance .ti-kpis strong {
+  font-size: 16px;
+  white-space: normal;
+}
+#ti .role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+#ti #ti-coach label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#ti #ti-coach select {
+  min-width: 0;
+  max-width: 215px;
+}
+
+/* Shared visual hierarchy */
+#ti main > section {
+  background: radial-gradient(ellipse at 70% 0%, #15203075, transparent 58%);
+}
+#ti .ti-box > h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+#ti .ti-box > h2:before {
+  content: "";
+  height: 14px;
+  width: 3px;
+  border-radius: 4px;
+  background: var(--series, var(--orange));
+}
+#ti .ti-grid > .ti-box:nth-child(2) {
+  --series: var(--blue);
+}
+#ti .ti-kpis strong {
+  letter-spacing: -0.035em;
+  font-weight: 720;
+}
+#ti button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+#ti .leader {
+  display: grid;
+  grid-template-columns: 22px minmax(60px, 1fr) 35% 22px;
+  gap: 8px;
+  align-items: center;
+  min-height: 34px;
+  border-top: 1px solid #ffffff0d;
+}
+#ti .leader span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#ti .leader i {
+  height: 5px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--blue) var(--fill), var(--edge) 0);
+}
+#ti .leader:first-of-type :is(small, b) {
+  color: var(--gold);
+}
+#ti .identity,
+#ti .archive-summary,
+#ti .brief {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+#ti .identity .art-slot {
+  margin: 0;
+}
+#ti :is(.identity, .brief) strong {
+  display: block;
+  font-size: clamp(22px, 1.9vw, 38px);
+  letter-spacing: -0.04em;
+}
+#ti .identity small {
+  color: var(--blue);
+  font-weight: 600;
+}
+#ti .breakdown {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: clamp(16px, 2vw, 40px);
+  padding: 6px 1%;
+}
+#ti .wheel {
+  width: clamp(112px, 10vw, 170px);
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #121923 79%, transparent 81%), var(--slices);
+}
+#ti .wheel strong {
+  font-size: 29px;
+  line-height: 1.15;
+}
+#ti .legend {
+  flex: 1;
+  min-width: min(100%, 210px);
+}
+#ti .legend > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 1px solid #ffffff0c;
+  min-height: 32px;
+}
+#ti .legend > div:before {
+  content: "";
+  background: var(--series);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+#ti .legend b {
+  margin-left: auto;
+}
+#ti .legend small {
+  width: 36px;
+  text-align: right;
+  color: var(--series);
+}
+#ti .legend .ti-gun {
+  width: 42px;
+  height: 25px;
+}
+#ti #ti-utility .legend .ti-gun {
+  height: 39px;
+}
+#ti #ti-weapons .weapon-stage {
+  height: clamp(95px, 14vh, 165px);
+}
+
+#ti .side-rounds {
+  margin-top: 16px;
+  height: 44px;
+}
+#ti .brief {
+  margin-bottom: var(--gap);
+  padding: 18px 3%;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+}
+#ti .brief small {
+  color: var(--fg);
+}
+#ti .brief button {
+  margin-top: 6px;
+}
+#ti .map-label.ti-preview {
+  position: relative;
+  overflow: hidden;
+  height: 166px;
+  margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) 14px;
+  padding: 22px 48% 0 15px;
+  border-radius: 0;
+  background-color: var(--base);
+}
+#ti .ti-preview strong {
+  display: block;
+  font-size: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 5px black;
+}
+#ti .ti-preview small {
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+#ti .ti-preview .ti-map {
+  position: absolute;
+  width: min(49%, 156px);
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background:
+    var(--ti-radar, none) center/contain no-repeat,
+    #090e17d9;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+}
+#ti .ti-moment:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+}
+#ti .ti-moment p {
+  flex: 1;
+}
+#ti .moment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#ti .moment-actions button {
+  flex: 1 1 auto;
+  margin: 0;
+}
+#ti #compareResult .ti-grid:first-child > .ti-box {
+  border-top: 2px solid var(--series, var(--orange)) !important;
+}
+#ti #compareResult .ti-box > .ti-row:first-of-type {
+  justify-content: space-evenly;
+  background: radial-gradient(
+    ellipse at 25% 60%,
+    color-mix(in srgb, var(--series, var(--orange)) 10%, transparent),
+    transparent 72%
+  );
+}
+#ti .archive-summary .ti-ring {
+  width: 82px;
+  height: 82px;
+}
+#ti .archive-summary .ti-kpis {
+  flex: 1;
+  min-width: min(100%, 320px);
+}
+#ti [data-verdict="Победа"] td:nth-child(4) {
+  color: #68dbac;
+}
+#ti [data-verdict="Поражение"] td:nth-child(4) {
+  color: #ff977c;
+}
+#ti [data-report] td:nth-child(3) {
+  white-space: nowrap;
+  font-weight: 700;
+}
+#ti .ti-week label {
+  border-bottom: 1px solid #ffffff0e;
+  padding: 5px 0;
+}
+#ti .ti-week label:has(:checked) {
+  color: #76e3ba;
+}
+#ti .ti-week input {
+  accent-color: #59ce9e;
+}
+#ti :is(#ti-training, #ti-goals) .ti-ring {
+  width: clamp(110px, 10vw, 174px);
+  height: auto;
+  aspect-ratio: 1;
+  --tone: #59ce9e !important;
+}
+#ti .library-empty {
+  margin-top: 14px;
+  padding: 24px;
+  border-radius: 9px;
+  background:
+    linear-gradient(90deg, #0d151f 22%, #0d151fd9 55%, #0d151f20),
+    url(/mirage.webp) center 44% / cover;
+}
+#ti .library-empty strong {
+  font-size: 21px;
+}
+#ti .library-empty p {
+  max-width: 52ch;
+}
+#ti [data-topic] .map-label:not(.mirage,.panorama) {
+  min-height: 0;
+  padding: 7px 0;
+  color: var(--blue);
+}
+#ti [data-topic] .map-label {
+  min-height: 72px;
+  display: flex;
+  align-items: flex-end;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #ti :is(.ti-moment, [data-topic], .weapon-stage img) {
+    transition:
+      transform 0.18s ease,
+      filter 0.18s ease;
+  }
+  #ti :is(.ti-moment, [data-topic]):hover {
+    transform: translateY(-2px);
+    filter: brightness(1.08);
+  }
+  #ti .weapon-stage:hover img {
+    transform: scale(1.05);
+  }
+}
+
+#ti #mapHud button.map-hud-roster-player .life {
+  display: block;
+  position: absolute;
+  bottom: 2px;
+  left: 5px;
+  right: 5px;
+  height: 3px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--team) var(--hp), #ffffff12 0);
+  pointer-events: none;
+}
+#ti #mapHud button.map-hud-roster-player.dead {
+  opacity: 0.55;
+}
+
+#ti #mapHud button.map-hud-roster-player b {
+  color: var(--team);
+  font-size: clamp(12px, 1vw, 17px);
+}
+#ti #mapHud button.map-hud-roster-player small {
+  display: block;
+  width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#ti #mapHud button.map-hud-roster-player {
+  background: #1b222c;
+  border: 1px solid #303947 !important;
+  border-left: 3px solid var(--blue) !important;
+  padding: 6px 9px;
+  position: relative;
+  --team: var(--blue);
+  background-image: linear-gradient(100deg, #448ee71a, transparent) !important;
+
+  min-width: 0;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+
+#ti #mapHud section + section button.map-hud-roster-player {
+  --team: var(--orange);
+  background-image: linear-gradient(260deg, #ff782e18, transparent) !important;
+
+  border-left: 1px solid var(--edge) !important;
+  border-right: 3px solid var(--orange) !important;
+  text-align: right;
+}
+
+#ti #viewerContext {
+  padding: 0 6px;
+  line-height: 24px;
+  font-size: 13px;
+  color: var(--gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ti #page-3d #viewerContext:not([hidden]) + #viewerFrame {
+  height: calc(100dvh - 102px) !important;
+}
+#ti #page-3d #viewerFrame {
+  width: 100%;
+  height: calc(100dvh - 78px) !important;
+  min-height: 320px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+
+  display: block;
+}
+
+#ti #ti-context {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#ti #ti-context strong { font-size: 16px; }
+#ti .ti-map-tag {
+  border-left: 1px solid var(--edge);
+  padding-left: 14px;
+  color: var(--gold);
+  font-size: 12px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+#ti .ti-focus-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+#ti button:focus-visible, #ti input:focus-visible, #ti select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+#ti #close3d[hidden], #ti :is(#page-3d,#page-replay) > .intro { display:none !important; }
+#ti #page-3d > .card:has(#viewerFrame:not(.hidden)) {
+  padding: 0 !important;
+  margin: 0;
+  border: none !important;
+}
+#ti #page-replay > .card:has(#replayRounds) {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:7px 10px !important;
+  margin:6px 0 0;
+}
+#ti #page-replay .map-card { margin: 0; }
+#ti #page-replay h2 { margin:0; font-size:13px; }
+#ti #replayRounds { flex:1; }
+#ti #replayRounds .win { --round-color:#56c897; }
+#ti #replayRounds .loss { --round-color:#eb737d; }
+#ti #replayRounds button[aria-current=step] {
+  background:var(--orange) !important;
+  color:var(--base) !important;
+  box-shadow:none;
+}
+@media (max-height:820px) {
+  #ti .match-cover { padding-block: 14px; }
+  #ti .match-cover > .ti-row { margin-top: 8px; }
+  #ti .ti-box { padding: 12px !important; }
+  #ti .ti-kpis { margin: 8px 0; }
+  #ti #page-review { --gap:10px; }
+}
+
+#ti #ti-categories { gap: 6px; }
+#ti #ti-categories select { width:auto; margin-left:auto; }
+#ti #ti-categories output { color:var(--dim); font-size:12px; }
+#ti #ti-categories button { font-size:13px; padding:7px 10px; }
+#ti .table-wrap thead th { background:var(--sub); }
+#ti #ti-economy .table-wrap { max-height: 53dvh; }
+#ti #ti-economy thead th { position:sticky; top:0; z-index:1; }
+#ti #ti-economy tr[data-econ] td:nth-child(2) { font-weight:700; }
+#ti #ti-economy tr[data-econ=CT] td:nth-child(2) { color:var(--blue); }
+#ti #ti-economy tr[data-econ=T] td:nth-child(2) { color:var(--gold); }
+
+#ti #ti-display { margin-bottom:var(--gap); }
+#ti #ti-display label { flex:1 1 190px; color:var(--dim); }
+#ti #ti-display select { display:block; width:100%; margin:6px 0 10px; }
+#ti[data-theme=contrast] {
+  --base:#030507;
+  --sub:#090d12;
+  --lift:#283541;
+  --edge:#586676;
+  --fg:#fff;
+  --dim:#d3dce6;
+  --blue:#8dcaff;
+  --gold:#ffbf80;
+}
+#ti[data-theme=contrast] .ti-box { background:var(--sub) !important; }
+#ti #ti-evidence article {display:flex;flex-direction:column;gap:10px;overflow-wrap:anywhere}
+#ti #ti-evidence article[hidden] {display:none}
+#ti #ti-evidence p {margin:0;line-height:1.45}
+#ti #ti-evidence small {margin-top:auto;color:var(--muted)}
+
+/* Let the action wrap within the overview rail at laptop widths. */
+#ti .aim-plan { flex-wrap: wrap; }
+#ti #hudOpenCoach { margin-left: 0; max-width: 100%; white-space: normal; }
+
+/* Keep playback controls next to the radar at desktop display scaling. */
+@media (min-width: 850px) {
+  #ti #page-replay { padding: 5px 8px !important; }
+  #ti #page-replay .map-card { padding: 5px !important; gap: 4px; }
+  #ti #page-replay #mapFloorPair {
+    grid-template-columns: minmax(140px, 19%) minmax(0, 1fr) minmax(140px, 19%) !important;
+  }
+  #ti #page-replay .map-floor-panel .map-viewport {
+    height: max(215px, calc(100dvh - 376px));
+  }
+  #ti #mapHud button.map-hud-roster-player { padding: 4px 5px 6px; }
+}
+@media (min-width: 850px) and (max-width: 1300px) {
+  #ti #page-replay .timeline-row { gap: 3px; }
+  #ti #page-replay .timeline-row button { padding: 4px; }
+  #ti #tickSlider { min-width: 80px; }
+  #ti #page-replay .map-floor-panel .map-viewport {
+    height: max(205px, calc(100dvh - 370px));
+  }
+  #ti #page-replay #mapHud .map-hud-rosters section { gap: 2px; }
+  #ti #mapHud button.map-hud-roster-player { padding: 1px 3px 4px; gap: 0; }
+}
+@media (min-width: 850px) and (max-width: 980px) {
+  #ti #mapUpperPanel, #ti #mapLowerPanel { grid-column: 2; }
+  #ti #page-replay #mapHud .map-hud-rosters section { grid-row: 2; }
+  #ti #page-replay #mapHud .map-hud-rosters section + section { grid-column: 3; }
+  #ti #mapHud .map-hud-alive { grid-area: 1/3 !important; }
+  #ti #page-replay #mapHud .map-hud-player { grid-column: 1/-1 !important; }
+  #ti #replayKillFeed { grid-row: 5; }
+}
+@media (min-width: 850px) and (max-height: 650px) {
+  /* Put transport before the two floor panels on short windows. */
+  #ti #page-replay .timeline-row { order: -1; }
+}
+
+#ti .round-buy-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); }
+#ti .round-player-buy { display:grid; white-space:normal; overflow-wrap:anywhere; gap:3px; padding:7px; border-bottom:1px solid var(--edge); }
+#ti .round-player-buy small { color:var(--dim); }
+#ti [data-econ] details[open] { width: min(440px,45vw); white-space:normal; }
+
+#ti .profile-name { display:flex; align-items:center; gap:14px; margin-block:12px; }
+#ti .profile-name .art-slot { flex:none; margin:0; }
+#ti .profile-name strong, #ti .brief strong { display:block; font-size:clamp(20px,1.8vw,32px); overflow-wrap:anywhere; }
+#ti .profile-name small { color:var(--blue); }
+#ti label.identity { display:grid; place-items:center; }
+#ti .review-copy { margin-block:14px; line-height:1.55; overflow-wrap:anywhere; }
+#ti .review-copy p { margin:4px 0; white-space:pre-line; }
+#ti .round-graph { display:flex; position:relative; height:108px; padding-bottom:40px; }
+#ti .round-graph button { flex:1; min-width:0; display:flex; align-items:end; justify-content:center;
+  padding:0 1px; border:0; background:transparent; color:var(--dim); }
+#ti .round-graph i { height:max(2px,var(--height)); width:100%; max-width:32px; border-radius:3px; background:var(--orange); }
+#ti .round-graph[data-series=deaths] i { background:var(--blue); }
+#ti .round-graph button:is(:hover,:focus-visible) { outline:1px solid var(--fg); }
+#ti .round-graph output { position:absolute; inset:auto 0 0; min-height:36px; font-size:13px; line-height:1.3; }
+#ti .gear-list { display:flex; gap:5px 12px; align-items:center; flex-wrap:wrap; }
+#ti .gear-icon { display:inline-block; width:32px; height:18px; object-fit:contain; vertical-align:middle; filter:brightness(0) invert(.95); }
+#ti #mapHud .gear-icon { width:20px; height:13px; }
+#ti .replay-loadout { margin:6px 0; padding:6px 10px; background:var(--card); }
+#ti .replay-loadout summary { cursor:pointer; }
+#ti #mapHud .gear-icon { max-width:14%; }
+#ti #mapHud small span .gear-icon { max-width:18px; }
+#ti .profile-sight{flex:none;width:56px;height:56px;color:#ff782e}
+#ti .profile-name>div{min-width:0}
+#ti .round-player-buy .gear-list{gap:6px;min-height:22px}
+#ti .round-player-buy .gear-icon{width:38px;height:21px}
+
+
+/* Shared navigation, match context and drill-down controls */
+#ti .aq-shortcuts, #ti .aq-filter, #ti .aq-throws {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px;
+}
+#ti .aq-shortcuts, #ti .aq-filter {
+  padding:4px;
+  width:fit-content;
+  border:1px solid var(--edge);
+  background:var(--base);
+  border-radius:10px;
+}
+#ti .aq-shortcuts:empty {display:none !important}
+#ti .aq-filter, #ti .aq-source {margin-block:0 var(--gap)}
+#ti :is(.aq-shortcuts,.aq-filter) button {
+  background:transparent !important;
+  color:var(--dim) !important;
+  border:0 !important;
+  font-size:13px;
+  font-weight:600;
+  padding:7px 13px;
+  min-height:28px;
+}
+#ti :is(.aq-shortcuts,.aq-filter) button[aria-pressed=true] {
+  color:var(--gold) !important;
+  background:#ff782e24 !important;
+}
+#ti :is(.aq-shortcuts,.aq-filter) button:hover {color:var(--fg) !important}
+#ti .aq-throws {margin-top:12px;max-height:100px;overflow:auto}
+#ti .aq-throws button {font-size:12px;padding:5px 9px}
+#ti .aq-source {margin-top:12px;font-size:13px;color:var(--dim)}
+#ti .aq-source summary {cursor:pointer}
+#ti .ti-focus-name {text-overflow:ellipsis}
+#ti #ti-context strong {flex:none;letter-spacing:-.02em}
+#ti #ti-fold {background:transparent !important;border:none !important}
+#ti .ti-box>h2 {letter-spacing:-.015em;font-size:clamp(15px,1.02vw,20px)}
+#ti .ti-kpis strong {font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+#ti .match-cover.mirage {background-position:center 48%;background-size:cover}
+#ti .match-cover .result-line strong {font-weight:850;line-height:1.05}
+#ti .match-cover .squad strong {text-shadow:0 1px 4px #000}
+#ti .match-stats .ti-chart {background:linear-gradient(0deg,#ff782e08,transparent)}
+#ti .match-stats > article {min-width:0}
+#ti #ti-profile .profile-name {margin-block:10px 16px;gap:18px}
+#ti #ti-profile .profile-name small {color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+#ti #ti-profile > .ti-grid:first-child {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+#ti #ti-utility .ti-map {margin:auto;max-height:45vh;max-width:45vh}
+#ti #ti-weapons .weapon-stage {background:radial-gradient(ellipse,#32405266,transparent 70%),repeating-linear-gradient(120deg,transparent 0 12px,#ffffff03 12px 13px)}
+#ti #ti-weapons .weapon-stage em {font-weight:750;letter-spacing:.04em}
+#ti #ti-weapons .weapon-stage img {max-height:128px}
+#ti #ti-utility .legend img {max-height:30px}
+#ti #page-review:has(.match-cover) .aim-dashboard-grid {margin-top:var(--gap)}
+@media(max-height:820px) {
+  #ti #primarySidebar {gap:4px;padding:10px !important}
+  #ti #nav {gap:2px}
+  #ti #nav button {min-height:31px;padding:5px 10px !important}
+  #ti .nav-label {margin-block:5px 2px}
+  #ti .aim-profile {padding:8px}
+  #ti .aim-profile .aim-avatar {display:none}
+}
+@media(max-width:1200px) {
+  #ti .aq-shortcuts {display:none}
+}
+@media(max-width:900px) {
+  #ti #ti-profile > .ti-grid:first-child {grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:no-preference) {
+  #ti :is(.aq-filter,.aq-shortcuts,#nav) button {transition:background-color .15s,color .15s,box-shadow .15s}
+}
+
+/* Keep the current filters and evidence visible on long reports. */
+#ti #ti-categories {
+  position:sticky; top:0; z-index:3; padding-block:8px;
+  background:var(--card,#171c23); border-bottom:1px solid var(--edge)
+}
+#ti #ti-categories button {font-size:12px; padding:6px 9px}
+#ti .moment-actions [data-round-review] {
+  background:var(--sub) !important; color:var(--fg) !important;
+  border:1px solid var(--edge) !important;
+}
+#ti #coachState:empty {display:none}
+#ti #page-coach .card:has(#coachBtn) {border-left:3px solid var(--orange)}
+#ti #ti-tactical .side-rounds button {font-variant-numeric:tabular-nums}
+#ti #ti-tactical .ti-box:has(#ti-map-health) {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+#ti #ti-tactical .ti-box:has(#ti-map-health) h2 {margin:0}
+#ti #historyList tr[data-report]:hover {background:var(--sub)}
+#ti #historyList [data-match] {color:var(--orange) !important}
+#ti #historyList [data-delete-report]:not(:hover) {background:transparent !important;color:var(--dim) !important}
+#ti #page-knowledge input[type=search] {min-width:min(260px,100%)}
+@media(max-height:820px) {
+  #ti #nav {gap:1px}
+  #ti #nav button {min-height:28px; padding:4px 10px !important}
+  #ti .aim-brand img {max-width:140px}
+}
+
+/* Side splits and distinct-round patterns */
+#ti .aq-side,#ti .aq-matchup {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap);margin-block:var(--gap)
+}
+#ti .aq-side>.ti-box {min-width:0;border-top:2px solid var(--orange)}
+#ti .aq-side>.ti-box:nth-child(2) {border-color:var(--blue)}
+#ti .aq-side>.ti-box:last-child {border-color:var(--edge)}
+#ti .aq-side .ti-ring {width:80px;height:80px}
+#ti .aq-side .ti-kpis {gap:9px}
+#ti .aq-side .ti-kpis strong {font-size:18px}
+#ti .aq-side .side-rounds {flex-wrap:wrap}
+#ti .aq-side summary,#ti .aq-direct summary {cursor:pointer;color:var(--gold);padding-block:9px}
+#ti .aq-pattern {
+  width:100%;display:flex;justify-content:space-between;gap:10px;position:relative;
+  text-align:left;padding:9px 8px;margin-bottom:6px;overflow:hidden;font-size:13px
+}
+#ti .aq-pattern b {color:var(--gold);white-space:nowrap}
+#ti .aq-pattern i {position:absolute;background:var(--orange);height:2px;bottom:0;left:0}
+#ti .aq-duel {display:flex;gap:5px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--edge);padding-block:5px;font-size:12px}
+#ti .aq-duel span {flex:1 1 130px;overflow-wrap:anywhere}
+#ti .aq-duel button {padding:4px 8px}
+#ti #page-compare .field {flex:1;min-width:0}
+#ti #page-compare .field select {width:100%;max-width:100%}
+#ti .aq-matchup {
+  grid-template-columns:minmax(0,1fr) minmax(280px,1.25fr) minmax(0,1fr);
+  border:1px solid var(--edge);border-radius:10px;padding:16px;
+  background:linear-gradient(105deg,#ff782e15,transparent 37% 62%,#69adff15),var(--sub)
+}
+#ti .aq-rival {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0}
+#ti .aq-rival strong {font-size:clamp(19px,1.45vw,28px);overflow-wrap:anywhere}
+#ti .aq-rival .duel-chart {width:min(100%,340px);max-height:220px}
+#ti .aq-ratios {text-align:center;align-self:center}
+#ti .aq-ratios>b {color:var(--orange);font-size:20px;font-style:italic;letter-spacing:.08em}
+#ti .aq-pair {display:grid;grid-template-columns:1fr 1fr;position:relative;align-items:center;gap:3px 9px;margin:5px 0 7px;font-variant-numeric:tabular-nums}
+#ti .aq-pair span {position:absolute;justify-self:center;top:1px;font-size:12px;color:var(--dim)}
+#ti .aq-pair b {text-align:left;color:var(--gold)}
+#ti .aq-pair span+b {text-align:right;color:var(--blue)}
+#ti .aq-pair i {height:3px;background:var(--orange);justify-self:end}
+#ti .aq-pair i+i {background:var(--blue);justify-self:start}
+#ti #compareResult>.ti-grid {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
+#ti #compareResult>.ti-grid>article {border-top:2px solid var(--orange)}
+#ti #compareResult>.ti-grid>article+article {border-top-color:var(--blue)}
+/* Keep the catalogue scroll separate from the active clip and its analysis. */
+#ti #deathReviews {grid-template-columns:minmax(245px,.78fr) minmax(0,1.4fr)}
+#ti #deathReviews .ti-moment[hidden],#ti #aq-playlist[hidden] {display:none!important}
+#ti #aq-playlist {max-height:clamp(300px,53vh,740px);overflow-y:auto;padding-right:6px;scrollbar-width:thin}
+#ti #aq-playlist button {
+  display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:7px;align-items:center;
+  text-align:left;width:100%;padding:12px 9px;margin-bottom:6px;font-size:13px;
+  background:var(--sub)!important;border:1px solid var(--edge)!important
+}
+#ti #aq-playlist button:hover,#ti #aq-playlist button[aria-pressed=true] {
+  background:linear-gradient(95deg,#ff782e22,transparent),var(--sub)!important;border-color:var(--orange)!important
+}
+#ti #aq-playlist strong {color:var(--gold);font-variant-numeric:tabular-nums}
+#ti #aq-playlist small {color:var(--dim);font-weight:400}
+#ti #deathReviews .ti-preview {height:clamp(180px,29vh,340px)}
+#ti #deathReviews .ti-preview .ti-map {width:min(45%,27vh)}
+#ti #deathReviews .ti-preview strong {font-size:clamp(20px,1.7vw,28px)}
+#ti #deathReviews .ti-preview span {left:10px;max-width:90%}
+#ti #deathReviews .ti-moment {min-width:0;align-self:start}
+#ti #ti-categories {margin-bottom:10px}
+#ti #ti-categories button {font-size:12px;padding:6px 7px}
+@media(max-width:1060px) {
+  #ti .aq-side,#ti .aq-matchup,#ti #compareResult>.ti-grid,#ti #deathReviews {grid-template-columns:minmax(0,1fr)}
+  #ti #aq-playlist {max-height:180px}
+}
+#ti .aq-side>.ti-box:nth-child(n) {margin:0}
+#ti #compareResult:not(:empty) {background:none!important;border:none!important;padding:0!important}
+#ti .aq-pair span {left:50%;transform:translateX(-50%);white-space:nowrap}
+#ti .aq-feed {margin-top:10px;max-height:42%;overflow:auto;font-size:12px}
+#ti .aq-feed div {background:#080b10de;border-left:2px solid var(--orange);padding:4px 8px;margin:3px 0;overflow-wrap:anywhere}
+#ti .aq-feed em {color:var(--gold);margin-inline:5px;font-weight:700}
+
+/* Round evidence, training log and owner catalogue */
+#ti #page-coach .card:has(#coachBtn)>.row {display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:22px;align-items:end}
+#ti #coachOutput {margin-top:14px}
+#ti #coachChoose {margin-left:auto}
+#ti .coach-topic {color:#ffaa55;font-weight:650;line-height:1.35;margin-bottom:9px}
+#ti #coachQuery {min-width:0;flex:1 1 210px}
+#ti #coachBtn:disabled {cursor:progress}
+#ti #coachOutput:has(.coach-topic) .ti-row button {border-color:#67778d}
+#ti #coachOutput .coach-picks {margin-top:12px}
+#ti .coach-picks .evidence {margin:0;min-width:0;padding:14px}
+#ti .coach-picks b {color:var(--gold)}
+#ti .coach-priority .ti-row, #ti .coach-picks .ti-row {margin-top:8px}
+#ti .coach-priority small, #ti .coach-picks small {margin-right:auto}
+#ti .coach-picks label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#ti .coach-picks p {margin:10px 0 0}
+#ti .coach-picks .trade-score {margin:8px 0;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+#ti .coach-priority .trade-action, #ti .coach-picks .trade-action {border-left:2px solid var(--orange);padding-left:10px}
+#ti .coach-priority .trade-drill, #ti .coach-picks .trade-drill {font-size:14px}
+#ti #coachOutput .coach-picks details {margin-top:14px;padding-bottom:0}
+#ti .coach-links article {margin-top:12px;padding:10px;background:var(--sub)}
+#ti .coach-links small {margin-right:auto}
+#ti .coach-picks p:last-child {color:var(--dim);font-size:13px}
+#ti #coachOutput details,#ti #cap-editor,#ti :is(#ti-training,#ti-goals) details {border-top:1px solid var(--edge);padding:10px 0}
+#ti .aq-rounds h3 {color:var(--dim);font-size:13px;font-weight:500}
+#ti .aq-rounds>.ti-row {gap:5px}
+#ti .aq-rounds>.ti-row button {min-width:36px;padding:6px;font-variant-numeric:tabular-nums}
+#ti .aq-rounds button[aria-pressed=true] {background:var(--orange)!important;color:var(--base)!important}
+#ti .aq-rounds article {margin:12px 0;background:var(--sub);border-left:2px solid var(--orange);padding:14px}
+#ti .aq-rounds article>b,#ti .priority-item small,#ti #ti-found {color:var(--gold)}
+#ti .aq-rounds article>.ti-row {border-top:1px solid var(--edge);padding:6px 0;font-variant-numeric:tabular-nums}
+#ti .aq-rounds article button:first-of-type {margin-left:auto}
+#ti :is(#trainingPlan,#goalContent) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px}
+#ti :is(#trainingPlan,#goalContent) .priority-item {padding:16px;background:var(--sub);border-top:2px solid var(--orange);display:grid;align-items:stretch}
+#ti :is(#trainingPlan,#goalContent) .priority-item>div {display:flex;flex-direction:column;gap:10px}
+#ti .priority-item small {font-size:11px;letter-spacing:1px}
+#ti .priority-item b {font-size:17px;color:var(--fg)}
+#ti .priority-item p {line-height:1.5;margin:0}
+#ti .priority-item p:first-of-type {color:var(--blue)}
+#ti .priority-item .ti-row {margin-top:auto;font-size:12px}
+#ti #trainingFocus>.ti-grid {grid-template-columns:1.35fr 1fr}
+#ti #trainingFocus .ti-ring {width:112px;height:112px}
+#ti .ti-week label {margin:0;cursor:pointer}
+#ti :is(#ti-training,#ti-goals) {margin-top:var(--gap)}
+#ti :is(#ti-training,#ti-goals) details .ti-bar {grid-template-columns:58px 1fr auto}
+#ti .aq-library {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:var(--gap);align-items:start}
+#ti #ti-knowledge .aq-library>.ti-box {margin:0;min-width:0}
+#ti .aq-library>.ti-box:first-child {border-top:2px solid var(--orange)}
+#ti .aq-library>.ti-box:last-child {border-top:2px solid var(--blue)}
+#ti .aq-library :is(input,select) {flex:1 1 130px;width:100%;max-width:100%}
+#ti #ti-library-kind {flex-basis:160px}
+#ti .aq-library .ti-row {margin-bottom:10px}
+#ti #ti-knowledge .ti-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+#ti #ti-knowledge .evidence {margin:0;overflow-wrap:anywhere}
+#ti #cap-results .ti-grid {max-height:44vh;grid-template-columns:1fr}
+#ti #cap-results .ti-box {background:var(--sub);margin:0;border-left:2px solid var(--gold)}
+#ti #cap-editor summary {color:var(--orange)}
+@media(max-width:1050px){
+ #ti #page-coach .card:has(#coachBtn)>.row,#ti .aq-library,#ti #trainingFocus>.ti-grid {grid-template-columns:minmax(0,1fr)}
+}
+
+/* One card layout for player, AWP and tactical evidence. */
+#ti .review-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));
+  gap:12px;
+  align-items:start;
+}
+#ti #ti-evidence.review-grid {
+  max-height:clamp(390px,54vh,660px);
+  padding-right:4px;
+  scroll-padding:6px;
+}
+#ti #ti-evidence article[data-kind], #ti .review-grid .review-copy {
+  margin:0;
+  padding:0;
+  min-width:0;
+  background:transparent;
+  border:0;
+}
+#ti .review-tools {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  margin-top:16px;
+  gap:12px;
+}
+#ti .review-tools .ti-row {flex:1 1 420px}
+#ti [data-review-facts] {
+  --team:var(--muted);
+  background:#171c23;
+  border:1px solid #303843;
+  padding:14px 16px 0;
+  border-radius:12px;
+  display:grid;
+  gap:6px;
+  min-width:0;
+  color:#d0d7e1;
+  font-size:14px;
+  line-height:1.43;
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+#ti [data-review-facts][data-side=CT] {--team:#78b8ff}
+#ti [data-review-facts][data-side=T] {--team:#ff944f}
+#ti [data-review-facts] header {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 10px;
+  font-size:13px;
+  margin-bottom:3px;
+}
+#ti .review-side {
+  color:var(--team);
+  background:#0b0d10;
+  border-radius:5px;
+  font-weight:750;
+  text-align:center;
+  min-width:32px;
+  padding:3px 6px;
+}
+#ti .review-links {display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
+#ti header .review-links {margin-left:auto}
+#ti .review-links output:empty {display:none}
+#ti .review-links button {
+  border-radius:7px;
+  padding:6px 12px;
+  font-size:13px;
+  font-weight:700;
+  background:#11151a;
+  color:#f3f6fa;
+  border:1px solid #424c58;
+}
+#ti header .review-links button:first-child {
+  color:#0b0d10!important;
+  background:#ff782e!important;
+  border-color:#ff782e!important;
+}
+#ti .review-links button:is(:hover,:focus-visible) {outline:2px solid #f6e1cb;outline-offset:1px}
+#ti [data-review-facts] h3 {margin:0;color:#fff;font-size:17px;line-height:1.3;letter-spacing:-.015em}
+#ti [data-review-facts] .review-meaning {margin:0;color:#f5f7fb;font-weight:550;font-size:15px}
+#ti [data-review-facts] .review-action {
+  margin:2px 0 0;
+  border-left:2px solid #ff782e;
+  padding:7px 10px;
+  background:#11151a;
+  border-radius:0 6px 6px 0;
+}
+#ti .review-action b {color:#ff985d;margin-right:8px}
+#ti [data-review-facts] .review-info {
+  color:#b8c3d1;
+  font-size:13px;
+  border-top:1px solid #303843;
+  margin-top:5px;
+}
+#ti .review-info summary {cursor:pointer;padding:9px 0}
+#ti .review-info summary span {float:right;color:#c3cedb}
+#ti .review-info[open] {padding-bottom:12px}
+#ti .review-info[open] > :not(summary) {display:block;margin-top:6px}
+#ti .review-info[open] > .review-links {display:flex}
+
+
+.aq-methods{margin:12px 0;padding:12px 16px;background:#191e25;border:1px solid #3c424a;border-radius:10px;color:#f4f6f9;font-size:14px;line-height:1.5}
+.aq-methods summary{color:#ff9b51;font-weight:700;cursor:pointer}
+.aq-methods div{margin-top:10px;font-weight:600}
+.aq-methods small{display:block;margin-top:4px;font-size:13px;color:#bdc6d1}
+
+/* Match review: the first replay pair stays with its decision. */
+#ti #coachOutput:empty,#ti #coachOutput>h3:empty {display:none}
+#ti #coachPlayer {overflow-wrap:anywhere}
+#ti #coachLocal {background:#ff782e!important;color:#0b0d10!important;font-weight:750}
+#ti #coachCoverage:not(:empty) {
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 18px;
+  color:#ffbd91;font-size:13px;margin-top:12px;
+}
+#ti #coachCoverage summary,#ti .coach-events summary {cursor:pointer}
+#ti .coach-events {padding:12px 0}
+#ti #coachOutput .coach-picks {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));
+  align-items:start;gap:12px;
+}
+#ti #coachOutput :is(.coach-priority,.coach-picks>.evidence) {
+  padding:16px;background:#11151a;border:1px solid #343c47;
+  border-radius:12px;line-height:1.45;min-width:0;
+}
+#ti #coachOutput :is(.coach-priority,.coach-picks>.evidence)>b {color:#fff;font-size:17px}
+#ti #coachOutput .coach-start {
+  margin:8px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center;
+  font-variant-numeric:tabular-nums;
+}
+#ti .coach-start button {padding:6px 12px;font-weight:700}
+#ti .coach-start button:first-of-type {background:#ff782e!important;color:#0b0d10!important}
+#ti #coachOutput .trade-action {
+  background:#171c23;padding:9px 12px;color:#f5f7fb;border-radius:0 6px 6px 0;
+}
+#ti .trade-action strong,#ti .trade-drill strong {color:#ff985d;margin-right:6px}
+#ti #coachOutput .coach-priority p {margin:8px 0}
+#ti #coachOutput .coach-priority {border-top:2px solid #ff782e}
+
+
+#ti #page-coach .card:has(#coachBtn)>.row {align-items:center}
+#ti #page-coach .coach-free {
+  background-color:#11151a;box-shadow:inset 0 0 0 500px #0b0d1059;
+  border:1px solid #333c47;border-radius:10px;padding:16px;font-weight:400;
+}
+#ti #page-coach .coach-free p {color:#eef1f5;text-shadow:0 1px 3px #000;max-width:42ch}
+#ti #coachPlayer {font-size:19px;margin:0}
+#ti #coachOutput .coach-start small {font-weight:650;color:#ff995b!important}
+#ti #coachOutput .coach-start[data-side=CT] small {color:#83beff!important}
+
+/* Keep the report action visible beside the player's score. */
+#ti #historyList {text-align:left;color:var(--text)}
+#ti .archive-tools {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin:14px 0}
+@media(max-width:1550px){#ti .archive-tools {grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:820px){#ti .archive-tools {grid-template-columns:repeat(2,minmax(0,1fr))}}
+#ti .archive-tools .ti-row {display:contents}
+#ti .archive-tools :is(select,input) {width:100%;min-width:0;background:#11151a}
+#ti .archive-games {width:100%;min-width:780px;table-layout:fixed;border-collapse:separate;border-spacing:0 5px}
+#ti .archive-games :is(th,td) {white-space:normal;overflow-wrap:anywhere;padding:9px 8px;border:0}
+#ti .archive-games th {font-size:12px;color:var(--dim);background:transparent}
+#ti .archive-games th:nth-child(1) {width:16%}
+#ti .archive-games th:nth-child(2) {width:17%}
+#ti .archive-games th:nth-child(3),#ti .archive-games th:nth-child(6) {width:9%}
+#ti .archive-games th:nth-child(7) {width:14%}
+#ti .archive-games tr[data-report] {background:#11151a}
+#ti .archive-games tr[data-report][hidden] {display:none}
+#ti .archive-games td:first-child {border-radius:9px 0 0 9px}
+#ti .archive-games td:last-child {border-radius:0 9px 9px 0;text-align:right}
+#ti .archive-games .map-label {min-width:0;background-color:#171c23}
+#ti .archive-games strong {font-size:17px;white-space:nowrap}
+#ti .archive-games small {display:block;margin-top:4px;color:var(--dim)}
+#ti .archive-games .archive-warning {color:#ffb17d}
+#ti .archive-games summary {cursor:pointer;color:#ccd4de;font-size:13px}
+#ti #historyList .archive-games button[data-match] {max-width:100%;padding:8px 12px;background:#ff782e!important;color:#0b0d10!important;white-space:normal;overflow-wrap:anywhere;font-weight:750}
+#ti #historyList .archive-games button[data-match]:hover {background:#ffa269!important}
+#ti #historyList #profile-transfer {margin-top:18px}
+
+#ti .aq-rival .aq-kda {font-size:clamp(20px,1.6vw,30px);font-weight:750;font-variant-numeric:tabular-nums;color:var(--orange)}
+#ti .aq-rival:last-child .aq-kda {color:var(--blue)}
+#ti .aq-rival small {font-size:12px;color:#b8c4d2}
+#ti .aq-rival :is(strong,small,.aq-kda) {max-width:100%;overflow-wrap:anywhere;text-align:center}
+#ti .aq-rival .duel-chart {max-height:160px}
+#ti #compareResult .aq-matchup {background:linear-gradient(115deg,#ff782e10,transparent 45% 55%,#69adff10),#11151a}
+#ti #compareResult .aq-pair {grid-template-columns:minmax(0,1fr) 40% minmax(0,1fr);column-gap:6px}
+#ti #compareResult .aq-pair span {position:static;transform:none;white-space:normal;text-align:center}
+#ti #compareResult .aq-pair i {grid-column:1;grid-row:2}
+#ti #compareResult .aq-pair i+i {grid-column:3}
+#ti #compareResult .aq-pair b {white-space:normal;overflow-wrap:anywhere}
+
+#ti :is(#trainingPlan,#goalContent) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+#ti :is(.aq-session,.aq-opening) {padding:18px;border-radius:14px;background:#11151a;border:1px solid #303944;overflow-wrap:anywhere}
+#ti .aq-session>b {font-size:19px;margin:10px 0}
+#ti .aq-session p {color:#c3ced9}
+#ti .aq-session .aq-action {border-left:3px solid #ff782e;padding-left:12px;color:#fff}
+#ti :is(.aq-session,.aq-opening) small,#ti .aq-opening strong {color:#ff934f;font-weight:700}
+#ti .aq-opening {margin-bottom:16px;background:linear-gradient(110deg,#ff782e11,transparent 62%),#11151a}
+#ti .aq-opening>div {display:flex;gap:12px;flex-wrap:wrap}
+#ti .aq-opening span {padding:12px 16px;border-radius:10px;background:#171c23;color:#b9c5d3}
+#ti .aq-opening b {margin-left:10px;color:#fff;font-size:21px}
+#ti #trainingFocus {margin-top:16px}
+#ti :is(#trainingPlan,#goalContent) .aq-session p {margin:8px 0;font-size:14px}
+#ti :is(#trainingPlan,#goalContent) .aq-session .ti-row {margin-top:12px}
+
+#ti .aq-lineup .ti-kpis {display:grid;grid-template-columns:1.55fr 1fr 1fr;gap:7px;font-variant-numeric:tabular-nums}
+#ti .aq-lineup .ti-kpis>div {background:#171c23;border-radius:9px;padding:10px;min-width:0}
+#ti .aq-lineup .ti-kpis strong {font-size:clamp(17px,1.25vw,22px);overflow-wrap:anywhere}
+#ti .aq-lineup .ti-kpis>div:first-child strong {color:#ff8a48}
+#ti :is(#page-demo,#openingReport) .match-final-score {background:#11151a;border-color:#303842}
+#ti :is(#page-demo,#openingReport) .match-side-card {background:#171c23;min-width:0;overflow-wrap:anywhere}
+#ti :is(#page-demo,#openingReport) .match-side-card:first-child {border-color:#ff782e80;background:linear-gradient(120deg,#ff782e12,transparent),#171c23}
+#ti :is(#page-demo,#openingReport) .match-side-card:first-child .match-side-score {color:#ff8a48}
+#ti .match-team-tables .aq-selected {background:#ff782e18;box-shadow:inset 3px 0 #ff782e}
+#ti .match-team-tables :is(td,th) {padding:7px 5px;font-variant-numeric:tabular-nums}
+#ti .match-team-tables td:first-child {overflow-wrap:anywhere;white-space:normal}
+
+#ti #hudFacts {display:grid;gap:8px}
+#ti #hudFacts button {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:13px 12px;background:#171c23;border:1px solid #303944;text-align:left;color:#eef2f7;white-space:normal}
+#ti #hudFacts button:is(:hover,:focus-visible) {background:#222831;border-color:#ff782e}
+#ti #hudFacts small {display:block;margin-top:4px;color:#b8c4d2;font-size:12px;font-weight:400}
+#ti #hudFacts strong {font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#ti #hudFacts [aria-hidden] {color:#ff782e}
+
+#ti :is(.aq-utility-owner,.aq-weapon-owner) {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px;padding:14px 18px;border-left:3px solid #ff782e;background:#11151a;color:#bcc7d5}
+#ti :is(.aq-utility-owner,.aq-weapon-owner) strong {color:#ff914d;font-size:20px;overflow-wrap:anywhere}
+#ti #ti-utility .aq-throws {display:block;max-height:245px;margin-bottom:12px}
+#ti .aq-throws > div {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:7px 5px;border-bottom:1px solid #29313c;font-size:13px}
+#ti .aq-throws b {font-variant-numeric:tabular-nums;color:#ff914d;min-width:90px}
+#ti .aq-throws span {flex:1}
+#ti .aq-throws output:empty {display:none}
+
+#ti #ti-weapons .ti-grid:has(table) {grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+#ti #ti-weapons .ti-bar span {overflow-wrap:anywhere}
+#ti #ti-weapons .weapon-stage em {white-space:normal;text-align:center}
+@media(max-width:1100px){#ti #ti-weapons .ti-grid:has(table){grid-template-columns:minmax(0,1fr)}}
+
+#ti #episodeOwner {overflow-wrap:anywhere;color:#ff914d}
+#ti #aq-playlist button span {white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#ti #aq-playlist button em {display:block;font:500 12px system-ui;color:#b8c4d4;margin-top:3px}
+#ti #aq-playlist button[aria-pressed=true] em {color:#ffac78}
+
+#ti #cap-results .cap-kind {display:inline-block;padding:4px 9px;border-radius:5px;background:#35251d;color:#ffad78;font-size:12px;font-weight:700}
+#ti #cap-results .cap-kind[data-fact=true] {background:#183049;color:#9bceff}
+#ti #cap-results .ti-box {overflow-wrap:anywhere}
+#ti #cap-results .ti-row b {font-variant-numeric:tabular-nums}
+
+/* Captain workspace: distinguish evidence type from local player scope. */
+#ti .cap-context,#ti #cap-editor [data-scope] {
+  padding:10px 12px;margin:10px 0;background:#171c23;color:#d4dce6;
+  border-left:3px solid var(--blue);border-radius:5px;overflow-wrap:anywhere;
+  font-size:13px;line-height:1.45
+}
+#ti .cap-context strong {display:block;color:#fff;font-size:16px}
+#ti #cap-editor [data-scope="common"] {border-color:var(--orange);color:#ffbb85;background:#29201c}
+#ti .cap-tags {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;color:#bfcbda;font-size:12px}

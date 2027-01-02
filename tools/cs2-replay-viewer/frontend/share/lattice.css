@@ -1,0 +1,81 @@
+/* Same palette and rail as the desktop shell. Only included in the pinned v2 build. */
+body{--base:#0b0d10;--sub:#11151a;--card:#171c23;--lift:#202630;--orange:#ff782e;--gold:#ffaa55;--blue:#69adff;--dim:#a2abb9;--edge:#2b323d;
+ grid-template-columns:196px minmax(0,1fr);font-size:14px;color:#edf0f5;background:var(--base)}
+nav,header,footer{background:var(--sub)}
+nav{grid-row:1/4;padding:8px 12px;border-right:1px solid var(--edge);overflow:auto}
+nav img{display:block;width:154px;height:auto;margin:5px auto 18px}
+nav small,#summary small,header small{font-size:11px;text-transform:uppercase;letter-spacing:1.3px;font-weight:650}
+nav small{display:block;margin:19px 10px 8px}
+nav button,button,select{font-size:14px;border-radius:6px;min-width:0}
+nav button{display:block;text-align:left;width:100%;padding:9px 12px;background:none;color:#d9e2ed;font-weight:500}
+nav svg{width:17px;height:17px;margin-right:10px;vertical-align:-3px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linejoin:round}
+#position{color:var(--gold);font-size:13px}
+nav button:disabled{background:transparent;color:#8792a1;opacity:1;cursor:default}
+nav button:disabled:after{content:"–";float:right}
+nav button:enabled:hover,nav button[aria-current=true]{color:var(--orange);background:#ff782e14}
+nav button[aria-current=true]{box-shadow:inset 3px 0 var(--orange)}
+nav p{font-size:12px;margin:14px 10px;border-top:1px solid var(--edge);padding-top:14px;color:var(--dim)}
+header,footer{padding:14px 22px;grid-column:2}
+header{border-bottom:1px solid var(--edge)}
+#map{margin:0;color:var(--gold);font-weight:600}
+header small{margin-left:auto;color:var(--blue)}
+#menu{display:none}
+footer{border-top:1px solid var(--edge)}
+main{background:var(--base);grid-column:2;padding:clamp(16px,2vw,32px)}
+main.live{padding:0;overflow:hidden}
+canvas{position:absolute;inset:0}
+main:not(.live) canvas{visibility:hidden;pointer-events:none}
+main.waiting.holding canvas{visibility:visible;pointer-events:none}
+main.waiting.holding:after{content:"Загрузка окна · последний кадр";position:absolute;top:14px;left:14px;padding:6px 12px;color:var(--gold);background:var(--sub);border-radius:6px}
+#summary,#owner,#gate{position:relative;width:min(100%,1280px);margin:0 auto 16px;padding:clamp(18px,2vw,30px);border-radius:10px;border:1px solid var(--edge);background:var(--card)}
+#summary{background:linear-gradient(112deg,#171c23 40%,#202c3c);border-left:3px solid var(--orange)}
+main.live #summary{position:absolute;z-index:2;inset:10% 5% auto;width:90%;max-height:80%;overflow:auto;box-shadow:0 8px 28px #0009}
+#summary small,#owner small,#gate small{color:var(--gold)}
+#summary h1{font-size:clamp(26px,3vw,46px);line-height:1.1;letter-spacing:-1px}
+#summary>div{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px;margin-top:22px}
+#summary span{border-left:2px solid #495363;padding-left:12px;font-size:13px}
+#summary span:first-child{border-color:var(--orange)}
+#summary span:nth-child(2){border-color:var(--blue)}
+#summary b{display:block;font-size:clamp(18px,1.65vw,28px);color:white;font-variant-numeric:tabular-nums}
+h1,h2{font-size:20px;margin:6px 0 12px}
+p{margin:10px 0}
+#account>button{float:right}
+#account>div>p:first-of-type{max-width:72%}
+#prepared,#credential{width:min(100%,400px)}
+#prepared::file-selector-button{background:var(--lift);color:white;border:0;padding:6px 12px;margin-right:12px;cursor:pointer}
+#owner input:not([type=checkbox]){border-color:#374250}
+#login-form label{display:block}
+#login-form input{display:block;margin:10px 0}
+#owner-status,#status{color:var(--gold)}
+#owner-status:not(:empty){padding:10px;background:var(--sub)}
+#owner-actions:enabled~#stop{display:none}
+#history:empty:after{content:"Список пуст или ещё не загружен";color:var(--dim)}
+#history article{font-variant-numeric:tabular-nums;color:#c8d7eb}
+#open-flat,#mode{background:#254361;color:#cde5ff}
+#controls{flex-wrap:wrap;gap:8px}
+#tick{min-width:120px}
+#time{font-size:12px}
+@media(max-width:1000px){
+ body{grid-template-columns:minmax(0,1fr)}
+ header,main,footer{grid-column:1}
+ #menu{display:block;background:var(--lift);color:white}
+ nav{display:none;position:fixed;inset:72px auto 0 0;width:210px;z-index:3;box-shadow:0 10px 30px #0009}
+ nav.expanded{display:block}
+ #summary>div{grid-template-columns:repeat(auto-fit,minmax(116px,1fr))}
+ #account>button{float:none}
+ #account>div>p:first-of-type{max-width:none}
+}
+@media(max-width:600px){
+ header small,footer small{display:none}
+ #controls>*{max-width:100%;font-size:12px;padding:6px}
+ header,footer{padding:8px}
+ nav{top:56px}
+}
+
+body{--lattice-shell:2}
+#boot{grid-area:1/1/-1/-1;align-self:center;justify-self:center;max-width:32rem;padding:2rem}
+#boot p:last-of-type{color:var(--dim)}
+#boot #pending{display:block!important;animation:boot-wait 30s step-end forwards}
+#boot #timeout{display:block!important;visibility:hidden;color:var(--gold);animation:boot-timeout 30s step-end forwards}
+@keyframes boot-wait{to{visibility:hidden}}
+@keyframes boot-timeout{to{visibility:visible}}

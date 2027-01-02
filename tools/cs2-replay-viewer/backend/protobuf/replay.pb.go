@@ -853,6 +853,9 @@ type PlayerFrame struct {
 	Team           int32                  `protobuf:"varint,24,opt,name=team,proto3" json:"team,omitempty"`
 	HasDefuseKit   bool                   `protobuf:"varint,25,opt,name=has_defuse_kit,json=hasDefuseKit,proto3" json:"has_defuse_kit,omitempty"`
 	Money          int32                  `protobuf:"varint,26,opt,name=money,proto3" json:"money,omitempty"`
+	ZoomLevel      int32                  `protobuf:"varint,27,opt,name=zoom_level,json=zoomLevel,proto3" json:"zoom_level,omitempty"`
+	Magazine       *int32                 `protobuf:"varint,28,opt,name=magazine,proto3,oneof" json:"magazine,omitempty"`
+	Reserve        *int32                 `protobuf:"varint,29,opt,name=reserve,proto3,oneof" json:"reserve,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1065,6 +1068,27 @@ func (x *PlayerFrame) GetHasDefuseKit() bool {
 func (x *PlayerFrame) GetMoney() int32 {
 	if x != nil {
 		return x.Money
+	}
+	return 0
+}
+
+func (x *PlayerFrame) GetZoomLevel() int32 {
+	if x != nil {
+		return x.ZoomLevel
+	}
+	return 0
+}
+
+func (x *PlayerFrame) GetMagazine() int32 {
+	if x != nil && x.Magazine != nil {
+		return *x.Magazine
+	}
+	return 0
+}
+
+func (x *PlayerFrame) GetReserve() int32 {
+	if x != nil && x.Reserve != nil {
+		return *x.Reserve
 	}
 	return 0
 }
@@ -1641,7 +1665,7 @@ const file_replay_proto_rawDesc = "" +
 	"\x04tick\x18\x01 \x01(\x05R\x04tick\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x02R\x01x\x12\f\n" +
 	"\x01y\x18\x03 \x01(\x02R\x01y\x12\f\n" +
-	"\x01z\x18\x04 \x01(\x02R\x01z\"\x9d\x05\n" +
+	"\x01z\x18\x04 \x01(\x02R\x01z\"\x95\x06\n" +
 	"\vPlayerFrame\x12\x12\n" +
 	"\x04tick\x18\x01 \x01(\x05R\x04tick\x12\x19\n" +
 	"\bsteam_id\x18\x02 \x01(\x04R\asteamId\x12\f\n" +
@@ -1673,7 +1697,14 @@ const file_replay_proto_rawDesc = "" +
 	"velocity_z\x18\x17 \x01(\x02R\tvelocityZ\x12\x12\n" +
 	"\x04team\x18\x18 \x01(\x05R\x04team\x12$\n" +
 	"\x0ehas_defuse_kit\x18\x19 \x01(\bR\fhasDefuseKit\x12\x14\n" +
-	"\x05money\x18\x1a \x01(\x05R\x05money\"\xd7\x01\n" +
+	"\x05money\x18\x1a \x01(\x05R\x05money\x12\x1d\n" +
+	"\n" +
+	"zoom_level\x18\x1b \x01(\x05R\tzoomLevel\x12\x1f\n" +
+	"\bmagazine\x18\x1c \x01(\x05H\x00R\bmagazine\x88\x01\x01\x12\x1d\n" +
+	"\areserve\x18\x1d \x01(\x05H\x01R\areserve\x88\x01\x01B\v\n" +
+	"\t_magazineB\n" +
+	"\n" +
+	"\b_reserve\"\xd7\x01\n" +
 	"\n" +
 	"FlashEvent\x12\x12\n" +
 	"\x04tick\x18\x01 \x01(\x05R\x04tick\x12&\n" +
@@ -1776,6 +1807,7 @@ func file_replay_proto_init() {
 	if File_replay_proto != nil {
 		return
 	}
+	file_replay_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 
 from .coaching import build_coaching_summary, death_improvement, meta_lessons
@@ -55,45 +55,43 @@ def weapon_label(weapon: str | None) -> str:
     return clean.upper() if clean in {"awp", "ak47", "deagle", "p250", "glock", "tec9", "nova", "negev"} else raw
 
 
-def _position_context(match, sid: str, tick: int, round_num: int, killer: str | None) -> dict | None:
-    """Describe measured nearby positions at the closest snapshot before a death.
+def _snapshot_tick(row):
+    return int(row.get("tick") or 0)
 
-    Build one per-match index instead of rescanning every snapshot for every
-    death/role hint. Long demos can contain hundreds of thousands of frames.
-    """
+
+def _position_context(match, sid: str, tick: int, round_num: int, killer: str | None) -> dict | None:
+    """Find the player's last fresh sample and all players at that exact tick."""
+    snapshots = match.map_snapshots
     index = getattr(match, "_position_context_index", None)
-    if index is None:
-        by_player = defaultdict(list)
-        by_tick = defaultdict(list)
-        for row in match.map_snapshots:
-            round_id = row.get("round")
-            row_tick = int(row.get("tick") or 0)
-            player_id = str(row.get("steamid") or "")
-            if not player_id:
-                continue
-            by_player[(round_id, player_id)].append(row)
-            by_tick[(round_id, row_tick)].append(row)
-        players = {}
-        for key, rows in by_player.items():
-            rows.sort(key=lambda row: int(row.get("tick") or 0))
-            players[key] = ([int(row.get("tick") or 0) for row in rows], rows)
-        index = (players, by_tick)
-        match._position_context_index = index
-    players, by_tick = index
-    entry = players.get((round_num, str(sid)))
-    if not entry:
+    if index is None or index[0] is not snapshots or index[1] != len(snapshots):
+        # A report asks about a few contacts. Keep one list of references per
+        # round instead of grouping every tick and sorting every player's rows.
+        by_round = defaultdict(list)
+        for row in snapshots:
+            if row.get("steamid"):
+                by_round[row.get("round")].append(row)
+        for rows in by_round.values():
+            rows.sort(key=_snapshot_tick)  # stable, never reorder the source
+        index = match._position_context_index = (snapshots, len(snapshots), by_round)
+
+    rows = index[2].get(round_num)
+    if not rows:
         return None
-    ticks, player_rows = entry
-    row_index = bisect_right(ticks, tick) - 1
-    if row_index < 0:
+    end = bisect_right(rows, tick, key=_snapshot_tick)
+    oldest = tick - max(2, int(match.tick_rate * 1.25))
+    # A more recent tick can lack this player. Walk only the freshness window.
+    for i in range(end - 1, -1, -1):
+        player = rows[i]
+        snap_tick = _snapshot_tick(player)
+        if snap_tick < oldest:
+            return None
+        if str(player["steamid"]) == str(sid):
+            break
+    else:
         return None
-    player = player_rows[row_index]
-    snap_tick = ticks[row_index]
-    if abs(tick - snap_tick) > max(2, int(match.tick_rate * 1.25)):
-        return None
-    frame = by_tick.get((round_num, snap_tick), [])
-    if not frame:
-        return None
+    start = bisect_left(rows, snap_tick, 0, i, key=_snapshot_tick)
+    stop = bisect_right(rows, snap_tick, i, end, key=_snapshot_tick)
+    frame = rows[start:stop]
 
     def distance(a, b):
         return round(((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5)
@@ -127,9 +125,8 @@ def _position_context(match, sid: str, tick: int, round_num: int, killer: str | 
     }
 
 
-def _round_death_reviews(match, sid: str) -> list[dict]:
+def _round_death_reviews(match, sid: str, sides: dict[int, str]) -> list[dict]:
     """Explain each recorded death separately, using only kill-feed context."""
-    sides = player_side_by_round(match, sid)
     awp_rounds = set(match.awp_rounds_hint.get(sid, set()))
     if match.capabilities.get("weapon", True):
         awp_rounds |= {k.round for k in match.kills if k.attacker == sid and "awp" in (k.weapon or "").lower()}
@@ -259,22 +256,39 @@ def _infer_role_profile(match, sid: str, sides: dict, kills: list) -> dict:
 
 
 
+def _round_clutches(match, number, timeline):
+    """Map each observed last player in a live 1vX to their side."""
+    roster = {}
+    for event in match.item_events:
+        if event.get("event") == "round_buy" and event.get("round") == number:
+            fields = event["fields"]
+            if fields.get("steamid") and fields.get("side") in ("T", "CT"):
+                roster[str(fields["steamid"])] = fields["side"]
+    found = {}
+    dead = set()
+    for ctx in timeline:
+        kill = ctx.kill
+        # A duel identifies the survivor even in older demos without buy data.
+        if kill.is_duel:
+            for pid, side in ((kill.attacker, kill.attacker_side), (kill.victim, kill.victim_side)):
+                own, enemy = (ctx.t_before, ctx.ct_before) if side == "T" else (ctx.ct_before, ctx.t_before)
+                if own == 1 and enemy > 0 and pid not in dead:
+                    found[pid] = side
+        dead.add(kill.victim)
+        roster.pop(kill.victim, None)
+        for side, before, opponents in (("T", ctx.t_before, ctx.ct_before), ("CT", ctx.ct_before, ctx.t_before)):
+            if kill.victim_side == side and before == 2 and opponents > 0:
+                remaining = [pid for pid, team in roster.items() if team == side]
+                if len(remaining) == 1:
+                    found[remaining[0]] = side
+    return found
+
+
 def _derived_clutch_wins(match, pid: str) -> int:
-    """Count only round wins where this player is the sole recorded survivor during a live 1vX duel."""
-    wins = 0
-    for rd in match.rounds:
-        if not rd.winner_side:
-            continue
-        for ctx in round_timeline(match, rd.num):
-            kill = ctx.kill
-            if kill.attacker != pid or kill.attacker_side != rd.winner_side:
-                continue
-            own_alive = ctx.t_before if kill.attacker_side == "T" else ctx.ct_before
-            enemy_alive = ctx.ct_before if kill.attacker_side == "T" else ctx.t_before
-            if own_alive == 1 and enemy_alive >= 1:
-                wins += 1
-                break
-    return wins
+    return sum(
+        _round_clutches(match, rd.num, round_timeline(match, rd.num)).get(pid) == rd.winner_side
+        for rd in match.rounds if rd.winner_side
+    )
 
 
 def _belongs_to(match, sid, steamid, name):
@@ -286,16 +300,15 @@ def _belongs_to(match, sid, steamid, name):
                             if str(row.get("name") or "").strip().casefold() == label] == [str(sid)]
 
 
-def _team_contribution(match, sid: str) -> dict:
+def _team_contribution(match, sid: str, sid_sides: dict[int, str]) -> dict:
     """Split one 100-point team pool across the selected player's demo team.
     Weights use only facts currently present in the demo; ADR/assists/utility value are not fabricated."""
     team_name = match.players.get(sid, {}).get("match_team") or match.players.get(sid, {}).get("team")
     roster = [pid for pid, info in match.players.items()
               if team_name and (info.get("match_team") or info.get("team")) == team_name]
     if not roster:
-        sid_sides = player_side_by_round(match, sid)
         for pid in match.players:
-            other_sides = player_side_by_round(match, pid)
+            other_sides = sid_sides if pid == sid else player_side_by_round(match, pid)
             common_round = next((rd.num for rd in match.rounds
                                  if sid_sides.get(rd.num) and other_sides.get(rd.num)), None)
             if common_round is not None and sid_sides[common_round] == other_sides[common_round]:
@@ -313,7 +326,7 @@ def _team_contribution(match, sid: str) -> dict:
             if fd and (fd.kill.attacker == pid or fd.kill.victim == pid):
                 opening_attempts += 1
                 opening_wins += int(fd.kill.attacker == pid)
-        official = match.player_stats.get(pid, {})
+        official = match.display_stats(pid)
         kills = int(official.get("kills") if official.get("kills") is not None else len(pk))
         deaths = int(official.get("deaths") if official.get("deaths") is not None else len(pd))
         assists = int(official.get("assists") if official.get("assists") is not None else assists)
@@ -381,13 +394,16 @@ def _team_contribution(match, sid: str) -> dict:
             "basis": "100 командных баллов распределены пропорционально фрагам, ассистам, первым дуэлям, полезности гранат, флешам и выигранным клатчам; смерти учитываются с небольшим весом. ADR как средний урон не даёт отдельный бонус, чтобы не считать один и тот же урон дважды."}
 
 
-def build_personal_stats(match, sid: str) -> dict:
+def build_personal_stats(match, sid: str, *, sides: dict[int, str] | None = None) -> dict:
     """Do not infer ADR/KAST/assists or the victim's weapon from kill events."""
-    official_stats = match.player_stats.get(sid, {})
-    sides = player_side_by_round(match, sid)
+    official_stats = match.display_stats(sid)
+    if sides is None:
+        sides = player_side_by_round(match, sid)
     kills = [k for k in match.kills if k.is_duel and k.attacker == sid]
     deaths = [k for k in match.kills if k.is_duel and k.victim == sid]
-    all_deaths = sum(k.victim == sid for k in match.kills)
+    board = official_stats.get("scoreboard") or {}
+    score_kills = board.get("kills", len(kills))
+    all_deaths = board.get("deaths", sum(k.victim == sid for k in match.kills))
     hs = sum(bool(k.headshot) for k in kills)
 
     by_weapon = defaultdict(lambda: {"kills": 0, "headshots": 0})
@@ -462,32 +478,29 @@ def build_personal_stats(match, sid: str) -> dict:
         if cls in advice_text:
             advice.append({"weapon_class": cls, "kills": v["kills"], "advice": advice_text[cls],
                            "evidence_rounds": sorted({k.round for k in kills if weapon_class(k.weapon) == cls and k.round is not None})})
-    death_reviews = _round_death_reviews(match, sid)
+    death_reviews = _round_death_reviews(match, sid, sides)
     for review in death_reviews:
         review["improvement"] = death_improvement(review)
 
     # Derive round situations from the actual kill timeline; do not infer them from generic rules.
     trade_kills = traded_deaths = untraded_deaths = 0
     clutch_rounds = set()
+    clutch_wins = 0
     multikill_rounds = 0
     for rd in match.rounds:
         timeline = round_timeline(match, rd.num)
+        clutch_side = _round_clutches(match, rd.num, timeline).get(sid)
+        if clutch_side:
+            clutch_rounds.add(rd.num)
+            clutch_wins += int(rd.winner_side == clutch_side)
         my_kills = 0
         for ctx in timeline:
             kill = ctx.kill
             if kill.attacker == sid and kill.is_duel:
                 my_kills += 1
-                if ctx.traded:
+                if ctx.trade_kill:
                     trade_kills += 1
-                own_alive = ctx.t_before if kill.attacker_side == "T" else ctx.ct_before
-                enemy_alive = ctx.ct_before if kill.attacker_side == "T" else ctx.t_before
-                if own_alive == 1 and enemy_alive >= 1:
-                    clutch_rounds.add(rd.num)
             if kill.victim == sid and kill.is_duel:
-                own_alive = ctx.t_before if kill.victim_side == "T" else ctx.ct_before
-                enemy_alive = ctx.ct_before if kill.victim_side == "T" else ctx.t_before
-                if own_alive == 1 and enemy_alive >= 1:
-                    clutch_rounds.add(rd.num)
                 if ctx.traded:
                     traded_deaths += 1
                 else:
@@ -495,7 +508,7 @@ def build_personal_stats(match, sid: str) -> dict:
         if my_kills >= 2:
             multikill_rounds += 1
 
-    official_stats = match.player_stats.get(sid, {})
+    official_stats = match.display_stats(sid)
     utility_rows = [
         g for g in match.grenade_trajectories
         if match.capabilities.get("grenades")
@@ -533,7 +546,7 @@ def build_personal_stats(match, sid: str) -> dict:
         "opening_duels": opening["attempts"], "opening_wins": opening["wins"],
         "trade_kills": trade_kills, "traded_deaths": traded_deaths,
         "untraded_deaths": untraded_deaths, "multikill_rounds": multikill_rounds,
-        "clutch_rounds": len(clutch_rounds), "clutch_wins": _derived_clutch_wins(match, sid),
+        "clutch_rounds": len(clutch_rounds), "clutch_wins": clutch_wins,
         "clutch_round_numbers": sorted(clutch_rounds),
     }
     utility = {
@@ -592,7 +605,7 @@ def build_personal_stats(match, sid: str) -> dict:
         if math.isfinite(value) and value > 0:
             damage_total += value
             damage_rows += 1
-    if adr == 0 and damage_total > 0:
+    if not board and adr == 0 and damage_total > 0:
         adr = None
         adr_from_parser = False
     if adr is None and damage_rows and played_rounds > 0:
@@ -604,8 +617,13 @@ def build_personal_stats(match, sid: str) -> dict:
         adr = round(total_damage_hint / played_rounds, 1)
         adr_from_parser = True
 
+    audit = official_stats.get("damage_audit")
+    event_total = audit["live_hp"] if audit else round(damage_total, 1) if damage_rows else None
+    if audit and event_total is None and not board:
+        adr = None
+        adr_from_parser = False
     # A team shares one 100-point pool; the selected player's points are their share.
-    team_contribution = _team_contribution(match, sid)
+    team_contribution = _team_contribution(match, sid, sides)
     impact_score = team_contribution.get("player_points")
     return {
         "role_profile": _infer_role_profile(match, sid, sides, kills),
@@ -613,9 +631,17 @@ def build_personal_stats(match, sid: str) -> dict:
         "adr": adr,
         "adr_status": ("not_calculated" if not played_rounds else "unavailable") if adr is None
                       else "complete" if adr_from_parser and rounds_played_value else "partial",
-        "damage_total": round(damage_total, 1) if damage_rows else None,
+        # Keep the numerator and assists from the same source as the displayed ADR.
+        # Combat totals can differ from CS2 scoring (including post-round hits).
+        "damage_total": board["total_damage"] if board else event_total,
+        "event_damage_total": event_total,
+        # Preserve native in-round counters before display_stats overlays the final board.
+        "event_kills": match.player_stats.get(sid, {}).get("kills"),
+        "event_deaths": match.player_stats.get(sid, {}).get("deaths"),
+        "event_assists": match.player_stats.get(sid, {}).get("assists"),
+        "scoreboard_tick": board.get("scoreboard_tick"),
         "damage_events_used": damage_rows,
-        "adr_source": ("parser_stats" if adr_from_parser else
+        "adr_source": ("scoreboard" if board else "parser_stats" if adr_from_parser else
                        "player_hurt" if adr is not None else "unavailable"),
         "impact_basis": team_contribution["basis"],
         "team_contribution": team_contribution,
@@ -625,8 +651,8 @@ def build_personal_stats(match, sid: str) -> dict:
         "coaching_summary": build_coaching_summary(death_reviews),
         "meta_lessons": meta_lessons(),
         "death_reviews": death_reviews,
-        "kills": len(kills), "deaths": all_deaths, "assists": official_stats.get("assists"),
-        "kd": round(len(kills) / all_deaths, 2) if all_deaths else None,
+        "kills": score_kills, "deaths": all_deaths, "assists": official_stats.get("assists"),
+        "kd": round(score_kills / all_deaths, 2) if all_deaths else None,
         "headshots": hs, "hs_pct": round(100 * hs / len(kills), 1) if kills else None,
         "rounds_total": total_rounds,
         "rounds_played": played_rounds,
@@ -639,8 +665,8 @@ def build_personal_stats(match, sid: str) -> dict:
                       for w, v in sorted(by_weapon.items(), key=lambda x: (-x[1]["kills"], x[0]))},
         "by_side": {side: dict(v) for side, v in by_side.items()},
         "limitations": [
-            "ADR берётся из статистики Go-парсера; fallback рассчитывается только по player_hurt с подтверждённым SteamID атакующего и значением урона.",
-            "KAST и ассисты не рассчитываются: kill-события не содержат полной информации об ассистах и выживании.",
+            "ADR табло использует Damage и число сыгранных раундов. Боевой ADR не включает урон после исхода раунда.",
+            "KAST учитывает убийство, помощь, выживание или размен за 5,25 с. Ассист за ослепление не прибавляется повторно.",
             "Оружие в момент твоей смерти неизвестно; статистика оружия считает только оружие в твоих убийствах.",
             "Раунд считается активным только при зафиксированном убийстве или смерти игрока.",
             "Позиционный контекст рассчитывается по ближайшему сохранённому снапшоту; расстояние не доказывает видимость или возможность размена."

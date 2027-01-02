@@ -6,8 +6,9 @@ from ..stats import pct
 from .context import first_duel, fmt_time, player_side_by_round, round_timeline
 
 
-def analyze_team(match: Match, sid: str) -> list[Finding]:
-    sides = player_side_by_round(match, sid)
+def analyze_team(match: Match, sid: str, *, sides: dict[int, str] | None = None) -> list[Finding]:
+    if sides is None:
+        sides = player_side_by_round(match, sid)
     out: list[Finding] = []
     by_buy: dict[str, list] = {}
     anti_eco_losses, anti_eco_total = [], 0

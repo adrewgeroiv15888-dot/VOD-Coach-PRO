@@ -1,0 +1,55 @@
+#pov-game {display:none;pointer-events:none;position:absolute;inset:0;color:#ffdd9b;font:700 clamp(16px,2.1vw,34px)/1 Arial,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 1px 5px #000}
+#pov-game[data-side=CT]{color:#bfe7ff}
+.stage[data-pov=game] #pov-game:not([hidden]){display:block;background:linear-gradient(transparent 78%,#070b123d)}
+.stage[data-pov=game] :is(.hud-roster,.hud-team-label,.hud-round),
+.stage[data-pov=clean] :is(.hud-roster,.hud-top,.hud-killfeed,#pov-aim){display:none!important}
+.stage[data-pov=game] .hud-top{width:auto!important;min-width:0!important;top:2%;gap:3px;padding:0!important;border:0;background:none;box-shadow:none}
+.stage[data-pov=game] :is(.hud-side,.hud-match-center){min-width:0!important;padding:4px 10px!important;border-radius:2px;background:#0a0c11af}
+.stage[data-pov=game] .hud-score{font-size:17px!important}
+#pov-radar:not([hidden]){width:clamp(78px,min(16vw,24vh),230px);height:auto;aspect-ratio:1;border-radius:50%;margin:1.6%;opacity:.88;border:1px solid #fff9;box-shadow:0 3px 15px #0004}
+#radar-error{position:absolute;top:6%;left:2%;font-size:11px;max-width:22%}
+.pov-strip{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);width:min(54%,670px);display:flex;align-items:center;gap:.45em}
+.pov-strip i{flex:1;height:1px;background:currentColor;opacity:.5}
+#pov-side{font-size:.62em;width:2em;line-height:2em;text-align:center;border-radius:50%;background:#0005;border:1px solid}
+#pov-hp{border-bottom:3px solid;padding-bottom:2px}
+#pov-armor,#pov-stock{font-size:.62em}
+#pov-armor{padding:4px;border:1px solid;border-radius:4px 4px 10px 10px}
+#pov-stock:not(:empty)::after{content:'';display:inline-block;width:.52em;height:.84em;border:1px solid;transform:skew(-9deg);margin-left:.4em;background:repeating-linear-gradient(currentColor 0 1px,transparent 1px 4px)}
+.pov-loadout{position:absolute;bottom:9%;right:2%;text-align:right;font-size:13px}
+#pov-kit{display:flex;flex-direction:column;align-items:flex-end;gap:4px;margin-bottom:6px}
+#pov-kit img.hud-icon{width:42px!important;height:min(3vh,24px)!important;opacity:.72;filter:drop-shadow(0 1px 3px #000)}
+#pov-kit img.hud-icon:first-child{width:85px!important;height:min(5vh,40px)!important;opacity:1}
+#pov-layout[hidden],#pov-radar[hidden]{display:none}
+
+#lines {width:min(500px,80vw);max-height:78vh;overflow:auto;background:#11151a;color:#eef2f6;border:1px solid #394451;border-radius:12px;padding:20px}
+#lines::backdrop {background:#080a0eb0}
+#lines h3 {margin:6px 0;overflow-wrap:anywhere}
+#lines p {color:#b3bece;font-size:13px;line-height:1.45}
+#line-list div {padding:8px;background:#171c23;margin:3px 0;font-size:13px;overflow-wrap:anywhere}
+#line-list .hit {border-left:3px solid #ff782e}
+#radar-label{display:block;width:fit-content;max-width:28%;margin:-1% 0 0 1.6%;background:#0b0d10dd;padding:4px 7px;border-radius:4px;font:600 12px/1.35 Arial,sans-serif;overflow-wrap:anywhere}
+.stage[data-pov=game] #hud-killfeed{display:flex;top:2%;right:1.5%;width:min(32%,340px);align-items:flex-end;pointer-events:none}
+.stage[data-pov=game] .hud-kill{max-width:100%;overflow:hidden}
+
+/* Reserve the corner above the T roster, including in chase camera. */
+#hud-killfeed .hud-kill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@media(min-width:1000px){
+  .stage:not([data-pov=game]) #hud-killfeed{top:12px;right:12px;width:min(310px,calc(50% - 302px));align-items:flex-end}
+  #hud-killfeed .hud-kill{height:24px;box-sizing:border-box;max-width:100%;padding:3px 6px}
+  .stage:has(#hud-killfeed>:nth-child(3)) #hud-t-roster{top:100px;max-height:calc(100% - 108px)}
+  .stage:has(#hud-killfeed>:nth-child(4)) #hud-t-roster{top:128px;max-height:calc(100% - 136px)}
+  .stage:has(#hud-killfeed>:nth-child(5)) #hud-t-roster{top:156px;max-height:calc(100% - 164px)}
+}
+
+.stage[data-pov=clean] #death-notice{display:none}
+#death-notice:not([hidden]){position:absolute;z-index:4;bottom:4%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;height:auto;max-width:min(430px,55%);padding:8px 14px 8px 10px;border:1px solid #975733;border-left:3px solid #ff9237;background:#10141af2;color:#f4f6fa;text-align:left}
+#death-notice>span{min-width:0;display:grid;gap:5px}
+#death-notice span,#death-notice b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#death-title{font-size:15px}
+#death-source,#death-clock{color:#c4cbd4;font-size:12px}
+#death-action,#hud-killfeed time{color:#ffac64;font-variant-numeric:tabular-nums}
+#death-radar[hidden],#pov-radar[hidden]{display:none}
+#death-radar{flex:none;width:clamp(86px,16vh,146px);height:auto;background:#080b10;border-radius:5px}
+#hud-killfeed button.hud-kill{pointer-events:auto;color:#fff;cursor:pointer;min-width:0;height:auto}
+#hud-killfeed button.hud-kill:hover,#death-notice:hover{border-color:#ff9237}
+#hud-killfeed .hud-kill.selected{border-left:3px solid #ff9237}

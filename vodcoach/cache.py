@@ -5,19 +5,21 @@ import hashlib
 import json
 import logging
 import os
+import uuid
 from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__
+from .demo_files import DemoSizeLimitError, read_job_json, write_job_json
 from .models import Econ, Kill, Match, Round
 
-CACHE_VERSION = 16
+CACHE_VERSION = 21
 KEEP = 5
 log = logging.getLogger("vodcoach.cache")
 
 
 def _parser_version() -> str:
-    return "demoinfocs-golang-v5-json-v11-round-player-buys"
+    return "demoinfocs-golang-v5-json-v18-buy-debit"
 
 
 def _key(path: str) -> str:
@@ -45,7 +47,7 @@ def _encode(m: Match) -> dict:
         "capabilities": m.capabilities, "raw_kill_count": m.raw_kill_count, "perf": m.perf,
         "map_snapshots": m.map_snapshots,
         "micro_frames": m.micro_frames,
-        "grenade_trajectories": m.grenade_trajectories,
+        "smoke_effects": m.smoke_effects, "grenade_trajectories": m.grenade_trajectories,
         "item_events": m.item_events,
         "player_stats": m.player_stats,
         "shot_events": m.shot_events,
@@ -62,7 +64,7 @@ def _decode(d: dict) -> Match:
     required = {"match_id", "map_name", "tick_rate", "rounds", "kills", "econ", "players",
                 "awp_rounds_hint", "awp_shots", "warnings", "source_path", "post_round_kills",
                 "unassigned_kills", "capabilities", "raw_kill_count", "perf", "map_snapshots", "micro_frames",
-                "grenade_trajectories", "item_events", "player_stats", "shot_events", "damage_events",
+                "smoke_effects", "grenade_trajectories", "item_events", "player_stats", "shot_events", "damage_events",
                 "bomb_events", "blind_events", "chat_events", "raw_events", "event_counts"}
     if not isinstance(d, dict) or set(d) != required:
         raise ValueError("invalid Match cache schema")
@@ -79,43 +81,68 @@ def _decode(d: dict) -> Match:
         unassigned_kills=[Kill(**x) for x in d["unassigned_kills"]],
         capabilities=d["capabilities"], raw_kill_count=int(d["raw_kill_count"]), perf=d["perf"],
         map_snapshots=d["map_snapshots"], micro_frames=d["micro_frames"],
-        grenade_trajectories=d["grenade_trajectories"], item_events=d["item_events"],
+        smoke_effects=d["smoke_effects"], grenade_trajectories=d["grenade_trajectories"], item_events=d["item_events"],
         player_stats=d["player_stats"], shot_events=d["shot_events"], damage_events=d["damage_events"],
         bomb_events=d["bomb_events"], blind_events=d["blind_events"], chat_events=d["chat_events"],
         raw_events=d["raw_events"], event_counts=d["event_counts"],
     )
 
 
-def load(cache_dir: Path, path: str) -> Match | None:
+def _damage_checksum(payload: dict) -> str:
+    # Cover the ledger and its evidence without serializing positional telemetry again.
+    digest = hashlib.sha256()
+    for part in (payload["player_stats"], payload["damage_events"]):
+        digest.update(json.dumps(part, sort_keys=True, separators=(",", ":")).encode())
+    return digest.hexdigest()
+
+
+def load(cache_dir: Path, path: str, *, origin=None) -> Match | None:
     try:
         f = Path(cache_dir) / f"{_key(path)}.json"
+        if origin is not None:
+            origin["key"] = f.stem
     except OSError:
         return None
     if not f.exists():
         return None
     try:
-        with f.open("r", encoding="utf-8") as stream:
-            data = json.load(stream)
+        digest = hashlib.sha256() if origin is not None else None
+        data = read_job_json(f, digest=digest)
         if data.get("header") != {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()}:
             raise ValueError("cache header mismatch")
-        return _decode(data["match"])
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        if data.get("damage_checksum") != _damage_checksum(data["match"]):
+            raise ValueError("damage ledger mismatch")
+        match = _decode(data["match"])
+        if (match.perf or {}).get("parser") == "demoinfocs-golang-v5":
+            from .go_parser import finalize_go_roster
+            finalize_go_roster(match, cached=True)
+        if origin is not None:
+            origin["cache"] = digest.hexdigest()
+        return match
+    except DemoSizeLimitError:
+        raise  # Keep oversized entries distinct from corrupt cache misses.
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
         log.warning("Кэш %s повреждён или устарел (%s) — удаляю", f.name, e)
         f.unlink(missing_ok=True)
         return None
 
 
-def save(cache_dir: Path, path: str, match: Match) -> None:
+def save(cache_dir: Path, path: str, match: Match, *, workdir: Path | None = None, origin=None) -> None:
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     f = cache_dir / f"{_key(path)}.json"
-    tmp = f.with_suffix(f".{os.getpid()}.tmp")
+    if origin is not None and origin.get("key") != f.stem:
+        raise OSError("Исходный файл изменился во время разбора.")
+    tmp = (workdir or cache_dir) / f"{f.stem}.{uuid.uuid4().hex}.tmp"
     data = {"header": {"v": CACHE_VERSION, "app": __version__, "parser": _parser_version()},
             "match": _encode(match)}
+    data["damage_checksum"] = _damage_checksum(data["match"])
     try:
-        with tmp.open("w", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha256() if origin is not None else None
+        write_job_json(tmp, data, digest=digest)
         os.replace(tmp, f)
+        if origin is not None:
+            origin["cache"] = digest.hexdigest()
     finally:
         tmp.unlink(missing_ok=True)
     for old_pickle in cache_dir.glob("*.pkl"):

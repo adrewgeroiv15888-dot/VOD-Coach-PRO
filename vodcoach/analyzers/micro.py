@@ -38,6 +38,7 @@ def build_micro_analysis(match, steamid: str) -> dict:
         if (
             not sequences
             or sequences[-1]["round"] != shot["round"]
+            or sequences[-1]["weapon"] != shot["weapon"]
             or shot["tick"] - sequences[-1]["last_tick"] > max_gap_ticks
         ):
             sequences.append({

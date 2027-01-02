@@ -7,14 +7,29 @@ import shutil
 import subprocess
 import urllib.error
 import urllib.request
+from contextvars import ContextVar
 
 from .analyzers.coaching import (
     tactical_principles_for_context,
     tactical_scenarios_for_death,
 )
+from .coach_evidence import CHECKS, event_clocks, selection, summary
 from .reasoning_policy import choose_effort
 
+GEOMETRY_GUIDANCE = (
+    " through_smoke или thrusmoke=true — отметка DEM о фраге через дым. "
+    "Форма, плотность и видимость в дыму неизвестны. Отсутствие облака в модели не опровергает событие. "
+    "При неполной реконструкции не утверждай видимость или ошибку. Для факта укажи источник, "
+    "раунд и участника. В тексте не выводи номера тиков. Показывай только подтверждённое время от конца закупки (ММ:СС). Если его нет, оставь только раунд."
+    " Луч между глазами игроков на снимке не описывает траекторию пули. "
+    "Пересечение со статической поверхностью не доказывает невозможность попадания, "
+    "а отсутствие пересечения не доказывает видимость. Не называй отсутствие размена ошибкой "
+    "по одному снимку. Без точной координаты попадания указывай только известную область тела."
+)
 DISCLAIMER = "Облачный AI объясняет только переданные факты демки. Источник истины — данные и доказательства в карточке вывода."
+
+usage_data = ContextVar("usage_data")
+
 
 def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider: str = "openai", ollama_url: str = "http://127.0.0.1:11434") -> str:
     """Call selected cloud provider; API keys stay on the local app server."""
@@ -56,6 +71,7 @@ def _cloud_text(payload: dict, api_key: str, model: str, timeout: int, provider:
     req = urllib.request.Request(url, method="POST", headers=headers, data=json.dumps(body,ensure_ascii=False).encode("utf-8"))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response: data = json.loads(response.read().decode("utf-8"))
+        usage_data.set(data.get("usage") or {})
         if provider == "ollama":
             answer = ((data.get("message") or {}).get("content") or "").strip()
             if not answer: raise RuntimeError("Ollama вернул пустой ответ. Проверьте модель и её загрузку.")
@@ -185,10 +201,6 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "de
         raise ValueError("В карточке анализа отсутствуют поля: " + ", ".join(missing))
 
     facts = {k: finding[k] for k in required}
-    if finding.get("shared_reference_cases"):
-        facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
-    if finding.get("coach_method_references"):
-        facts["coach_method_references"] = finding["coach_method_references"][:4]
     facts["evidence"] = [e.get("text", "") for e in finding.get("evidence", [])[:8]]
     if finding.get("round") is not None:
         facts["round"] = finding["round"]
@@ -245,7 +257,6 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "de
         "намерения, гранаты, бомбу, экономику или коммуникацию, если этих данных нет. "
         "Расстояния по прямой не доказывают линию видимости или возможность размена. Статус размена — только "
         "результат после смерти, не оценка решения до неё. Отличай факты от гипотез и не называй гипотезу ошибкой. "
-        "Примеры из общей базы — только исторические ориентиры, не доказательство того, что текущая ситуация идентична. Не копируй решения без проверки контекста. "
         "Используй условные тактические принципы из контекста как идеи для проверки, а не как доказательство, "
         "что ситуация точно произошла. Для CT учитывай перераспределение контроля после пустой проверки зоны, "
         "ценность блокирующих дымов/молотовых при малом времени и сохранение маршрутов ротации. Для T в равных "
@@ -263,7 +274,7 @@ def explain(finding: dict, url: str = "http://127.0.0.1:11434", model: str = "de
         + " Используй ТОЛЬКО входные данные из этой карточки и не додумывай отсутствующие факты.\n\n"
         + json.dumps(facts, ensure_ascii=False)
     )
-    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+    payload = {"model": model.strip(), "system": system + GEOMETRY_GUIDANCE, "prompt": prompt,
                "stream": False, "reasoning_effort": choose_effort("death", facts), "max_output_tokens": 4096, "options": {"temperature": 0.2}}
     text = _cloud_text(payload, api_key, model, 180, provider, url)
     return {"text": text, "model": model, "disclaimer": "Объяснение ИИ по данным демки. Если данных не хватает, это отдельно указано."}
@@ -277,10 +288,6 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
     if missing:
         raise ValueError("В карточке момента отсутствуют поля: " + ", ".join(missing))
     facts = {k: finding[k] for k in required}
-    if finding.get("shared_reference_cases"):
-        facts["shared_reference_cases"] = finding["shared_reference_cases"][:3]
-    if finding.get("coach_method_references"):
-        facts["coach_method_references"] = finding["coach_method_references"][:4]
     for key in ("round", "time_in_round", "side", "map_name", "position_context", "position_samples",
                 "grenade_events", "round_kills"):
         if finding.get(key) is not None:
@@ -292,20 +299,37 @@ def explain_moment(finding: dict, url: str = "http://127.0.0.1:11434",
         "Не приписывай игроку намерения, которых нет в данных. Не утверждай, что он видел соперника или слышал "
         "информацию, если это не подтверждено. Позиционные снимки редкие: они показывают только отдельные точки, "
         "не точный маршрут между ними. Серия убийств сама по себе не доказывает оптимальность каждого решения и не означает, что каждое решение было идеальным. "
-        "Отделяй подтверждённые факты от вероятной тактической интерпретации. Исторические примеры из общей базы не являются фактами этого раунда. Если данных мало, укажи это. "
+        "Отделяй подтверждённые факты от вероятной тактической интерпретации. Если данных мало, укажи это. "
         "Структура: 1) Что точно произошло; 2) Какие решения могли создать преимущество и почему; "
         "3) Что можно повторить в похожей ситуации; 4) Какие детали нельзя подтвердить по демке. "
-        "Пиши по-русски кратко, предметно, без общих фраз и без SteamID. Исторические примеры общей базы — только ориентир, не доказательство для этого момента."
+        "Пиши по-русски кратко, предметно, без общих фраз и без SteamID."
     )
     prompt = "Разбери этот момент матча, используя только факты ниже. Не додумывай контекст.\n\n" + json.dumps(facts, ensure_ascii=False)
-    payload = {"model": model.strip(), "system": system, "prompt": prompt,
+    payload = {"model": model.strip(), "system": system + GEOMETRY_GUIDANCE, "prompt": prompt,
                "stream": False, "reasoning_effort": choose_effort("moment", facts), "max_output_tokens": 3072, "options": {"temperature": 0.15}}
+    if finding.get("match_id"):
+        payload["system"] = (
+            "По проверяемому эпизоду Counter-Strike выбери одно упражнение для игрока. "
+            "Верни только код cover (отход), trade (размен), utility (гранаты) или angle (прицел). "
+            "Упражнение не означает, что игрок ошибся. " + GEOMETRY_GUIDANCE
+        )
+        payload["prompt"] = json.dumps(facts, ensure_ascii=False)
+        payload["max_output_tokens"] = 128
     answer = _cloud_text(payload, api_key, model, 240, provider, url)
+    if finding.get("match_id"):
+        if answer.strip() not in CHECKS:
+            raise ValueError("Неизвестный код упражнения")
+        answer = CHECKS[answer.strip()] + " Видимость и намерения неизвестны."
     return {"text": answer, "model": model,
             "disclaimer": "ИИ объясняет вероятную логику по событиям и редким снимкам позиций. Намерения, видимость и коммуникация не выводятся без подтверждения."}
 
 def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                  model: str = "deepseek-flash", api_key: str = "", provider: str = "deepseek") -> dict:
+    prepared = prepare_demo(analysis, model)
+    return run_demo(prepared, url, model, api_key, provider)
+
+
+def prepare_demo(analysis: dict, model: str):
     """Coach the full match from round timelines, player frames, utility and player-specific patterns."""
     if not isinstance(analysis, dict) or not analysis.get("rounds"):
         raise ValueError("Нет полной временной шкалы раундов для анализа.")
@@ -369,13 +393,15 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                 })
 
     replay_moments_by_round = {}
-    for moment in analysis.get("error_timeline") or []:
+    moments = analysis.get("error_timeline") or []
+    for moment, clock in zip(moments, event_clocks(analysis, moments)):
         if moment.get("round") is None or moment.get("tick") is None:
             continue
         compact_moment = {key: moment.get(key) for key in (
             "id", "source", "kind", "tick", "title", "summary", "level",
             "confidence", "severity", "is_error", "position", "replay",
         )}
+        compact_moment["round_clock"] = clock
         replay_moments_by_round.setdefault(int(moment["round"]), []).append(compact_moment)
 
     def compact_player(row):
@@ -464,7 +490,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             if index == 0:
                 situations.append({"type": "opening_duel", "tick": event.get("tick"),
                                    "description": "Первое зарегистрированное убийство раунда."})
-            if event.get("traded"):
+            if event.get("trade_kill"):
                 situations.append({"type": "trade", "tick": event.get("tick"),
                                    "description": "Зафиксирован ответный фраг после смерти тиммейта."})
             if alive:
@@ -474,7 +500,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             if event.get("involves_player"):
                 situations.append({"type": "selected_player_event", "tick": event.get("tick"),
                                    "attacker": event.get("attacker"), "victim": event.get("victim"),
-                                   "weapon": event.get("weapon"), "traded": event.get("traded")})
+                                   "weapon": event.get("weapon"), "trade_kill": event.get("trade_kill"), "death_avenged": event.get("traded")})
 
         # Keep all event-adjacent ticks plus up to 24 evenly spaced background ticks.
         # Event-focused frames above retain the selected player and nearby opponents;
@@ -520,6 +546,15 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             "economy": {"own_buy": rd.get("own_buy"), "own_equipment": rd.get("own_equipment"),
                         "enemy_buy": rd.get("enemy_buy"), "enemy_equipment": rd.get("enemy_equipment")},
             "kill_timeline": kills,
+            "smoke_kills": [
+                {"source": "kills", "round": rn, "tick": k["tick"], "through_smoke": True,
+                 "player": "attacker" if str(k.get("attacker")) == sid else "victim",
+                 "visibility": "unknown"}
+                for k in analysis.get("kills") or []
+                if k.get("round") == rn and k.get("thrusmoke") is True
+                and type(k.get("tick")) is int and rd.get("start_tick", k["tick"]) <= k["tick"] <= rd.get("end_tick", k["tick"])
+                and sid and sid in (str(k.get("attacker")), str(k.get("victim")))
+            ],
             "utility_timeline": nades,
             "item_events": items_by_round.get(rn, [])[:48],
             "shot_timeline": shots_by_round.get(rn, [])[:64],
@@ -570,8 +605,6 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "unassigned_kill_events": [event for event in (analysis.get("kill_events") or [])
                                    if event.get("phase") == "unassigned"],
         "unassigned_event_rows": unassigned_event_rows,
-        "shared_reference_cases": analysis.get("shared_reference_cases") or [],
-        "coach_method_references": analysis.get("coach_method_references") or [],
         "limitations": [
             "Метрики null и *_known=false недоступны. ADR partial — неполная оценка. Не делай выводов по отсутствующим значениям.",
             "Это реконструкция по событиям и позиционным снимкам, не просмотр видео или аудио.",
@@ -598,13 +631,12 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "В итоговом отчёте дай краткую матрицу этих направлений: что подтверждено, что смешанное, что нельзя оценить по демке. "
         "сохранение/потерю пространства, клатчи и повторяющиеся решения. "
         "Не делай вывод о контроле конкретной зоны карты без надёжной разметки координат. "
-        "Используй coach_method_references как методические источники капитана: цитируй только релевантные фрагменты, указывай название и таймкод, но проверяй применимость к фактам текущей демки. Не выдавай мнение из видео за факт матча и не копируй тактику без учёта стороны, экономики, состава и информации. "
         "Не объявляй решение ошибкой только по смерти или проигрышу раунда; оценивай доступную игроку информацию до контакта. " +
-        "Используй replay_linked_moments как точные адреса эпизодов: называй раунд и tick, учитывай координаты только если они переданы. " +
+        "Используй replay_linked_moments как точные адреса эпизодов: указывай раунд и только известное время round_clock, учитывай координаты только если они переданы. " +
         "is_error=false означает измеренный сигнал или нейтральный эпизод, а не доказанную ошибку; не повышай его статус без независимых фактов. "
         "Не выдумывай видимость, звук, коммуникацию, цель выхода, plant/defuse, урон гранат или экономику игрока. "
         "Если данные позволяют только гипотезу, так и маркируй её и объясни, какие данные отсутствуют. "
-        "Damage, flash/blind, bomb plant/defuse/drop, chat и raw game events разбирай по точному tick, участникам и последствиям; пустые датасеты не трактуй как ноль, если capability отсутствует. "
+        "Damage, flash/blind, bomb plant/defuse/drop, chat и raw game events сопоставляй по порядку событий, участникам и последствиям; пустые датасеты не трактуй как ноль, если capability отсутствует. "
         "Utility анализируй по типу, моменту, траектории, доступным позициям и дальнейшим событиям: какую линию/маршрут она могла закрыть, "
         "какое пространство могла дать, кого могла изолировать и что команда сделала после. Не называй гранату полезной или бесполезной только по урону. "
         "Сравнивай раунды между собой и выдели максимум 3 повторяющихся паттерна с точными номерами раундов. "
@@ -651,7 +683,7 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
             for nade in bounded_rows(round_data.get("utility_timeline"), 6)
         ]
         for key, limit in (
-            ("item_events", 8), ("shot_timeline", 8), ("damage_timeline", 8),
+            ("smoke_kills", 10), ("item_events", 8), ("shot_timeline", 8), ("damage_timeline", 8),
             ("bomb_timeline", 4), ("blind_timeline", 4), ("chat_timeline", 3),
             ("additional_event_timeline", 6), ("analysis_evidence", 4),
             ("replay_linked_moments", 5), ("post_round_kills", 4),
@@ -676,7 +708,6 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         "selected_player_utility": facts["selected_player_utility"],
         "selected_player_situations": facts["selected_player_situations"],
         "team_contribution_context": facts["team_contribution_context"],
-        "shared_reference_cases": bounded_rows(facts["shared_reference_cases"], 8),
         "round_coverage": [item.get("round") for item in compact_rounds],
         "rounds": compact_rounds,
         "event_counts": facts["event_counts"],
@@ -703,15 +734,48 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
         + json.dumps(review_facts, ensure_ascii=False, separators=(",", ":"))
     )
     payload = {
-        "model": model.strip(), "system": system, "prompt": prompt,
+        "model": model.strip(), "system": system + GEOMETRY_GUIDANCE, "prompt": prompt,
         "stream": False, "reasoning_effort": "low",
         "max_output_tokens": 8192, "options": {"temperature": 0.15},
     }
-    answer = _cloud_text(payload, api_key, model, 240, provider, url)
-    batch_reviews = [{"rounds": [item.get("round") for item in compact_rounds], "review": answer}]
-    return {
-        "text": answer, "model": model,
-        "coverage": {"rounds_total": len(rounds), "rounds_reviewed": sum(len(x["rounds"]) for x in batch_reviews),
+    structured = analysis.get("structured_review") is True
+    evidence, sample = selection(analysis) if structured else ([], {})
+    if structured:
+        payload["prompt"] = json.dumps(review_facts, ensure_ascii=False, separators=(",", ":"))
+        payload["system"] += (
+            " "
+            "Верни только JSON объект. text — строка выбора 'review'. Не пиши свободный текст. "
+            "По вопросу пользователя выбери от одного до трёх разных эпизодов из выборки evidence, если она не пуста. Для каждого выбери упражнение. "
+            "priorities — ровно один код на каждую ссылку в том же порядке: cover (отход), trade (размен), utility (гранаты), angle (прицел). "
+            "references — список целых индексов "
+            "разобранных эпизодов из evidence с нуля, пустой при их отсутствии. Используй выбранную роль. "
+            "Отделяй факты от гипотез. Не выдумывай видимость, намерения, связь или движение мыши."
+        )
+        if analysis.get("weapon_roles") or analysis.get("round_observations"):
+            payload["system"] += (
+                " weapon_roles — ручная оружейная роль, независимая от позиции. "
+                "round_observations — оружие выстрела и гипотезы перемещения. "
+                "Не считай перемещение доказательством назначения или намерения."
+            )
+            payload["prompt"] += "\n" + json.dumps({
+                "weapon_roles": analysis.get("weapon_roles", {}),
+                "round_observations": analysis.get("round_observations", {}),
+            }, ensure_ascii=False)
+        if analysis.get("round_roles"):
+            payload["system"] += (
+                " В round_roles указаны заданные пользователем роли по номерам раундов. "
+                "При разборе этих раундов они приоритетнее общей роли. Это контекст задачи, "
+                "а не доказательство конкретных намерений или действий."
+            )
+        if analysis.get("postplants"):
+            payload["system"] += (" postplants — установки бомбы. ct и t — живые на ближайшем снимке, "
+                "first_damage_s — секунды до нанесённого или полученного урона противника. "
+                "Не приравнивай урон к первому визуальному контакту. Не оценивай ретейк погибшего до установки игрока.")
+            payload["prompt"] += "\n" + json.dumps({"postplants": analysis["postplants"][:64]}, ensure_ascii=False)
+        payload["prompt"] += "\n" + json.dumps({"round_roles": analysis.get("round_roles") or {}, "evidence": evidence, "role": analysis.get("role_used"),
+                                                   "question": str(analysis.get("question", ""))[:400]}, ensure_ascii=False)
+    meta = {
+        "coverage": {"rounds_total": len(rounds), "rounds_reviewed": len(compact_rounds),
                      "batches": 1, "rounds": [item.get("round") for item in rounds],
                      "kill_events": len(analysis.get("kill_events") or analysis.get("kills") or []),
                      "unassigned_kill_events": len(facts["unassigned_kill_events"]),
@@ -727,3 +791,49 @@ def explain_demo(analysis: dict, url: str = "http://127.0.0.1:11434",
                       "position_samples_sent": sum(len(item.get("position_samples") or []) for item in rounds)},
         "disclaimer": "Разбор основан на всех переданных событиях раундов, зарегистрированных utility/item events и доступных позиционных кадрах. Это не реконструкция видео, звука или коммуникации; промежутки между снимками остаются неизвестными.",
     }
+
+    if structured:
+        meta["coverage"]["rounds_in_context"] = meta["coverage"].pop("rounds_reviewed")
+        meta["coverage"].update(sample)
+        meta["_clocks"] = event_clocks(analysis, evidence)
+        meta["disclaimer"] = "Выборка подтверждённых эпизодов. Охват контекста не означает просмотр каждого раунда."
+    return payload, meta, evidence if structured else None
+
+
+def run_demo(prepared, url, model, api_key, provider):
+    payload, meta, evidence = prepared
+    answer = _cloud_text(payload, api_key, model, 240, provider, url)
+    references = []
+    if evidence is not None:
+        _, checks, references = _review_parts(answer, len(evidence))
+        # Model text is not a trusted source of names, numbers, or links.
+        public = {k: v for k, v in meta.items() if k != "_clocks"}
+        return {**public, "model": model, **summary(evidence, references, checks, coverage=meta["coverage"],
+                                                   clocks=meta.get("_clocks"))}
+    return {**meta, "text": answer, "model": model, "references": references}
+
+
+class InvalidReview(ValueError):
+    """Unusable selection. Never cache or display model prose."""
+
+
+def _review_parts(answer, count):
+    try:
+        data = json.loads(answer.strip().removeprefix("```json").removesuffix("```"))
+        text, tasks, refs = data["text"], data["priorities"], data["references"]
+        if not isinstance(text, str) or not text.strip() or not isinstance(tasks, list) or len(tasks) > 3:
+            raise ValueError
+        if not all(isinstance(t, str) and t in CHECKS for t in tasks):
+            raise ValueError
+        if not isinstance(refs, list) or len(refs) > 3 or not all(type(i) is int and 0 <= i < count for i in refs):
+            raise ValueError
+        if len(tasks) != len(refs) or len(set(refs)) != len(refs) or (count and not refs):
+            raise ValueError
+        return text, tasks, refs
+    except (ValueError, KeyError, TypeError) as exc:
+        raise InvalidReview("AI не дал уникальные ссылки с одним допустимым упражнением на каждую.") from exc
+
+
+def validated_review(answer, count):
+    text, tasks, refs = _review_parts(answer, count)
+    return text + ("\nПриоритеты\n- " + "\n- ".join(tasks) if tasks else ""), refs

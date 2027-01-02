@@ -15,6 +15,12 @@ class Role(str, Enum):
     RIFLER = "rifler"
     AWPER = "awper"
     AUTO = "auto"
+    ENTRY = "entry"
+    SUPPORT = "support"
+    LURKER = "lurker"
+    IGL = "igl"
+    ANCHOR = "anchor"
+    ROTATOR = "rotator"
 
 
 @dataclass
@@ -67,6 +73,7 @@ class Round:
     end_tick: int
     winner_side: str | None  # "T" / "CT"
     official_end_tick: int | None = None
+    win_reason: str | None = None
 
 
 @dataclass
@@ -121,6 +128,7 @@ class Match:
     perf: dict = field(default_factory=dict)               # measured parse timings / row counts (filled by the loader)
     map_snapshots: list = field(default_factory=list)        # sampled player positions/yaw/health for round playback
     micro_frames: list = field(default_factory=list)         # 16 Hz movement/stance telemetry for micro-mechanics analysis
+    smoke_effects: list = field(default_factory=list)
     grenade_trajectories: list = field(default_factory=list) # observed per-tick projectile paths from the demo
     item_events: list = field(default_factory=list) # per-player purchases, pickups and drops for round HUD
     player_stats: dict = field(default_factory=dict) # Go parser scoreboard: K/D/A, ADR and KAST
@@ -132,6 +140,11 @@ class Match:
     chat_events: list = field(default_factory=list)  # recorded text chat only; not voice
     raw_events: list = field(default_factory=list)  # additional high-value raw game events
     event_counts: dict = field(default_factory=dict)  # event names/counts present in the demo
+
+    def display_stats(self, sid: str) -> dict:
+        row = self.player_stats.get(sid, {})
+        board = row.get("scoreboard")
+        return {**row, **board} if board else row
 
     def round_by_num(self, n: int) -> Round | None:
         for r in self.rounds:

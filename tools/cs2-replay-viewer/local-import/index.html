@@ -1,0 +1,241 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src blob: data:; connect-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Aqviro · Локальный разбор DEM</title>
+<link rel="stylesheet" href="review.css"><link rel="stylesheet" href="local.css">
+<header><img class="brand" alt="Aqviro" src="Aqviro-logo.png"><strong>Разбор матча</strong>
+<small class="privacy">Локально</small> <input aria-label="Выбрать DEM, DEM.ZST, ZQ2, AQREPLAY или AQSUMMARY" type="file" id="file" accept=".dem,.dem.zst,.zq2,.aqreplay,.aqsummary">
+<button id="start" disabled>Разобрать</button><button id="stop" disabled>Отменить</button>
+<div id="importMeter" hidden><span id="readAmount" aria-hidden="true"></span>
+<progress id="progress" max="100" aria-label="Чтение файла" hidden></progress></div></header>
+<main><div class="welcome">
+<small>AQVIRO &nbsp; / &nbsp; CS2</small>
+<h1>Разберите свой матч</h1>
+<p>Выберите DEM в верхней панели и нажмите «Разобрать». Чтобы продолжить с сохранённого момента, откройте историю матчей.</p>
+</div><div class="activity"><p id="status" role="status">Выберите запись, повтор или сводку .aqsummary. Он останется в браузере.</p>
+<details id="matchHistory">
+<summary>История матчей · <span id="historyMode"></span></summary>
+<div class="historyChoices">
+<div class="portable">
+<strong>Продолжить просмотр</strong>
+<small>Файл .aqreplay запоминает игрока и момент. При сохранении можно добавить доступный снимок статистики. С ним откроется обзор, без него — 2D на паузе. Если доступна сводка всего состава, её можно сохранить отдельно с повтором в .aqsummary. Для полного разбора нужна DEM.</small>
+<button id="historyOpen">Открыть повтор или сводку</button>
+<input type="file" id="historyFile" accept=".aqreplay,.aqsummary" hidden>
+<button id="historySave" disabled>Сохранить повтор с закладкой</button>
+<button id="saveSheet" hidden>Сохранить сводку всех игроков и повтор</button>
+<button id="historyRetry" hidden>Повторить</button>
+<div id="resumeStatus" role="status"></div>
+</div>
+<div class="summaries">
+<strong>Сравнить сводки</strong>
+<small>Сводка выбранного игрока без имени и файла. Счёт по стартовым сторонам CT : T, ADR до исхода раунда.</small>
+<div><button id="historyAdd" disabled></button> <button id="historyLocal" hidden></button></div>
+<p id="historyStatus" role="status"></p>
+</div></div>
+<div id="historyTools" hidden>
+<small>Выберите две сопоставимые сводки вручную. Даты матчей и личности игроков неизвестны. Номер игрока относится только к своему отчёту. Разница не доказывает личный прогресс.</small>
+<div class="historyFilters">
+<label>Карта <select id="historyMap"></select></label>
+<label>Порядок <select id="historySort">
+<option value="newest">Последние добавленные</option><option value="oldest">Первые добавленные</option>
+<option value="adr-desc">ADR по убыванию</option><option value="adr-asc">ADR по возрастанию</option>
+<option value="kast-desc">KAST по убыванию</option><option value="kast-asc">KAST по возрастанию</option>
+</select></label>
+<span id="historyCount" role="status"></span><button id="historyClear">Сбросить выбор</button>
+</div>
+<div id="historyList"></div>
+<div id="historyComparison" hidden>
+<table aria-label="Сравнение выбранных сводок в порядке выбора">
+<thead><tr><th>Сводка</th><th>K / D / A</th><th>ADR</th><th>KAST</th><th>Сыграно раундов</th></tr></thead>
+<tbody id="historyRows"></tbody>
+</table>
+<small>Б − А по указанным значениям. KAST в процентных пунктах. Прочерк означает, что данных недостаточно.</small>
+</div>
+</div>
+<button id="historyBack">← Вернуться к матчу</button>
+</details></div>
+<div id="report" hidden>
+<nav id="rail" aria-label="Разделы матча">
+<small>ПОВТОР</small>
+<div class="launch"><button id="openFlat">2D</button><button id="openSpace">3D</button></div>
+<small id="sceneKind">3D · схема</small>
+<small>АНАЛИТИКА</small>
+<div class="view-switch" role="group" aria-label="Статистика">
+<button id="showOverview" aria-controls="teamTable"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Обзор матча</button>
+<button id="showStats" aria-controls="individual"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20v-7h3v7zM10 20V4h4v16zM17 20V9h3v11z"/></svg>Статистика игрока</button>
+<button id="showWeapons" aria-controls="weaponPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M11 12h2"/></svg>Оружие</button>
+<button id="showUtility" aria-controls="utilityPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8V4h8l4 4M12 4V2M18 15a7 7 0 1 1-14 0 7 7 0 1 1 14 0"/></svg>Гранаты</button>
+<button id="showTactics" aria-controls="tacticPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/></svg>Тактика</button>
+<button id="showEpisodes" aria-controls="episodePanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM10 9l5 3-5 3z"/></svg>Эпизоды</button>
+<button id="showComparison" aria-controls="comparePanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18M4 6h5v12H4zM15 6h5v12h-5z"/></svg>Сравнение игроков</button>
+<button id="showCoach" aria-controls="coachPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10M7 13h6"/></svg>Разбор без AI</button>
+<button id="showTraining" aria-controls="trainingPanel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12v15H3zM7 12l4 4L21 5"/></svg>Тренировки и цели</button></div>
+<button id="toHistory"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2"/></svg>История матчей</button>
+</nav>
+<div class="overview">
+<div class="matchHead">
+<small id="roundCount"></small><h2 id="score"></h2><small id="scoreNote"></small>
+</div>
+<div class="results"><small>Победители раундов · выберите раунд для повтора</small><div id="outcomes"></div></div>
+</div>
+<div class="board">
+<div class="sectionBar"><h2 id="sectionTitle">Обзор матча</h2>
+<label>Выбор игрока <select id="analysisPlayer"></select></label>
+<label id="linkChoice">Повтор на паузе
+<select id="linkMode"><option value="flat">2D</option><option value="space">3D · схема</option></select></label></div>
+<div class="focus"><b id="focusName"></b><small id="sheetLabel" hidden>Сохранённая копия · не перепроверена по DEM</small><div id="focusStats"></div>
+<details id="statSources" hidden><summary>Сравнить с табло CS2</summary>
+<div id="sourceLines"></div><small>Основные цифры — до исхода раунда. На табло могут попасть и поздние события. Формула FACEIT не подтверждена.</small></details></div>
+<div id="coachPanel" hidden></div>
+<div id="individual" hidden>
+<div id="metrics"></div>
+<p id="participation"></p>
+<small>ADR по событиям до исхода раунда. Табло может включать более поздний урон.</small>
+<p id="splitNote"></p><div id="bySide"></div><div id="roundStats"></div>
+</div>
+<div id="trainingPanel" hidden>
+<div class="trainingPlan">
+<h3>Цель на этот матч</h3>
+<div id="trainingGoal">
+<label>Показатель<select id="goalMetric" autocomplete="off">
+<option value="">Выберите показатель</option><option value="contributed">Раунды с вкладом KAST</option>
+<option value="trades">Размены</option><option value="assists">Ассисты</option><option value="kills">Фраги</option></select></label>
+<label>Не менее<input id="goalValue" type="number" min="1" step="1" autocomplete="off"></label>
+</div>
+<p id="goalStatus" role="status"></p>
+<small>Цель и отметки действуют для игрока только в этом отчёте. Динамика по матчам не оценивается.</small>
+<h3>Выполнение упражнений</h3>
+<p id="trainingNote" role="status"></p>
+<progress id="trainingProgress" aria-label="Упражнения, отмеченные вручную" hidden></progress>
+<small>Упражнения подобраны по событиям DEM. Эпизод сам по себе не доказывает ошибку. AI Coach здесь недоступен.</small>
+</div>
+<div id="trainingList"></div>
+</div>
+<div id="comparePanel" hidden>
+<p id="compareNote" role="status"></p>
+<table aria-label="Сравнение игроков одного матча">
+<thead id="compareControls"><tr>
+<th scope="col"><label>Период<select id="compareScope"><option value="0">Весь матч</option><option value="3">За CT</option><option value="2">За T</option></select></label></th>
+<th scope="col"><label>Игрок повтора<select id="compareFirst"></select></label></th>
+<th scope="col"><label>Второй игрок<select id="compareSecond"></select></label></th>
+</tr></thead>
+<tbody id="compareRows"></tbody></table>
+<small>Если первые фраги по соперникам одновременны, учитываются все. Размены — ответы за союзника за 5,25 с. ADR и KAST рассчитаны за сыгранные раунды выбранного периода. Прочерк означает, что данных недостаточно.</small>
+</div>
+<div id="episodePanel" hidden>
+<h3>Эпизоды по раундам</h3>
+<div id="episodeFilters" role="group" aria-label="Тип эпизода"></div>
+<p id="episodeNote"></p><div id="episodeList"></div>
+<small>2K и выше — фраги по соперникам за раунд. Открытие — участие в первой дуэли. 1vX — один в живых против X по событиям и кадрам. Исход относится к команде. Выберите режим повтора над карточками.</small>
+</div>
+<div id="tacticPanel" hidden>
+<div id="tacticSides"></div>
+<div id="postplant" hidden></div>
+<div class="analysisGrid"><div>
+<h3>Первая дуэль и победы команды</h3>
+<div id="conversion"></div>
+<small id="conversionNote"></small>
+</div><div><h3>Открытия и размены</h3>
+<div id="tacticRound"></div>
+<p id="tacticNote"></p>
+<div id="tacticList"></div>
+</div></div>
+<small id="tacticLimits">В первой дуэли учитываются и одновременные фраги по соперникам. Размен — ответ за союзника в следующие 5,25 с. В записи есть время после исхода. Причины решений и возможность размена неизвестны.</small>
+</div>
+<div id="utilityPanel" hidden>
+<div id="utilitySummary" hidden>
+<div class="nadeTotals"><table aria-label="Гранаты за матч"><thead><tr><th>За матч</th><th>Броски</th><th>Урон, HP</th><th>Ослепления</th><th>Флеш-ассисты</th></tr></thead>
+<tbody><tr id="utilityMetrics"></tr><tr id="utilityTeam"></tr></tbody></table>
+<small>Команда включает вас. Урон и ослепления — только по соперникам. Повторные ослепления считаются отдельно.</small>
+</div><div class="nadeTypes">
+<div class="nadeHead"><h3>Ваши броски по типам</h3><button id="utilityAll" aria-pressed="true">Все типы</button></div>
+<div id="utilityGroups" role="group" aria-label="Фильтр по типу гранаты"></div>
+<small>Полоса показывает долю бросков. Урон и ослепления показаны по типу гранаты без привязки к броску. Прочерк означает, что данных недостаточно.</small></div>
+</div>
+<div class="eventFeed"><p id="utilityNote" role="status"></p><div id="utilityEvents"></div></div>
+</div>
+<div id="weaponPanel" hidden>
+<div id="shotReview" hidden></div>
+<div class="analysisGrid"><div class="weaponTotals">
+<strong id="weaponDamage"></strong>
+<table aria-label="Оружие игрока за матч"><thead><tr><th>Оружие</th><th>K</th><th>HS</th><th>D</th><th>Выстрелы</th><th>HP</th><th>События<br>урона</th></tr></thead><tbody id="weaponRows"></tbody></table>
+<small>Точность по этим событиям определить нельзя.</small>
+<details><summary>Что учитывает таблица</summary><small>HS — фраги в голову, D — смерти от оружия. Записанные выстрелы включают время после исхода. Часть выстрелов может отсутствовать в записи. HP и события урона — по врагам до исхода. Дробь, прострел или огонь могут дать несколько событий. Число попавших выстрелов недоступно.</small></details></div>
+<div class="eventFeed"><p id="weaponNote"></p><div id="weaponEvents"></div></div></div>
+</div>
+<table id="teamTable"><caption id="snapshot" hidden></caption><thead><tr><th id="lineupNote" colspan="7" hidden></th></tr><tr><th>Старт · №</th><th>Игрок</th><th>K</th><th>D</th><th title="Включая флеш-ассисты">A</th><th title="Потеря здоровья соперников до исхода за сыгранный раунд">ADR</th><th title="Убийство, ассист, выживание или размен">KAST</th></tr></thead><tbody id="standings"></tbody><tfoot id="lineupFoot" hidden><tr><td colspan="7"><strong id="lineupTitle"></strong><div id="lineupEvents"></div></td></tr></tfoot></table>
+<p id="origin">Ники из DEM видны только до смены файла. Если ник недоступен, показан номер игрока. CT и T в таблице обозначают сторону команды в первом раунде записи. Расчёт по событиям DEM. Табло CS2 и FACEIT могут отличаться.</p>
+<details id="definitions"><summary>Как считаются показатели</summary>
+<p>Убийства, смерти и ассисты до исхода раунда. В ассисты входят и флеш-ассисты. ADR — потеря здоровья соперников до исхода за сыгранный раунд. Урон после исхода не входит.</p>
+<p>KAST — доля сыгранных раундов с убийством, ассистом, выживанием или разменом. Размен получают все жертвы из одной команды, за которых союзник ответил в течение 5,25 с. Каждый раунд учитывается один раз. Прочерк означает, что данных недостаточно. Данные FACEIT не загружались.</p></details>
+<button id="save" hidden>Сохранить ZQ2 на устройство</button>
+<small id="archive"></small></div>
+<div id="viewer" role="region" aria-label="Повтор">
+<div id="viewBar"><button type="button" id="expandReplay" aria-pressed="false">Развернуть повтор</button>
+<button id="backToEvent" hidden>← К событию</button>
+<bdi id="watchMap"></bdi>
+<details id="resource"><summary>Локальные ресурсы 3D</summary>
+<label id="reuseChoice" hidden><input type="checkbox" id="reusePack" autocomplete="off"> Повторно проверять выбранный ниже файл для следующих DEM этой карты до закрытия вкладки</label>
+<label>Мой пакет из кэша CS2 <input id="pack" type="file" accept=".zqa"></label>
+<button id="removePack" hidden>Отключить</button>
+<p id="assetState" role="status"></p>
+<small>Только собственные пакеты. Сетка и освещение приблизительны. Стены могут перекрывать камеру. В DEM возможна статичная поза рук для AWP, Desert Eagle, Glock-18 и USP-S вне прицела. Для одиночного Glock возможна анимация при совпадении кадра оружия и клипа в пакете. В ZQ2 оружие неизвестно. Для дыма доступна только отметка центра в DEM. Шаги и одиночные выстрелы Glock выбранного игрока доступны только при прямом импорте DEM и наличии проверенного образца в ZQA. Огонь в DEM показан по записанным точкам или условным центром. Размер пламени условный, границы и освещение неизвестны. В ZQ2 отметок дыма и огня нет. Анимации смерти нет. Модели сторон типовые.</small></details>
+<div id="stepBar"><button id="stepToggle" type="button" disabled>Включить звук</button>
+<label>Громкость <input id="stepVolume" type="range" min="0" max="100" value="50"></label>
+<output id="stepLevel" for="stepVolume">50%</output><small id="stepState"></small></div>
+<div id="controls"><select id="round" aria-label="Раунд"></select><button id="play">Пуск</button>
+<select id="who" aria-label="Игрок"></select>
+<select id="speed" aria-label="Скорость"><option value=".5">0,5×</option><option selected value="1">1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+<select id="camera" hidden aria-label="Камера"><option value="follow">Сзади</option><option value="pov">POV</option></select>
+<button id="mode">3D</button></div></div>
+<div id="timeline" role="group" aria-label="Шкала времени фрагмента">
+<div class="timeRow"><label for="seek">Время фрагмента <b id="fragmentTime"></b> / <b id="fragmentDuration"></b></label>
+<small id="freezeLabel"></small>
+<button type="button" id="allMarks" aria-expanded="false" aria-controls="markPanel"></button></div>
+<div id="timeMarks" role="group" aria-label="Отметки фрагмента"></div>
+<div id="timeBand" aria-hidden="true"></div>
+<input id="seek" type="range" step="1" aria-label="Позиция в повторе" aria-describedby="freezeLabel markKey">
+<div id="timeGuides" aria-hidden="true"></div>
+<small id="markKey"><span>У · убийство</span><span>C4 · бомба</span><span id="utilityKey">Г · гранаты</span><span>Число · группа отметок</span></small>
+<div id="markPanel" hidden><div class="timeRow"><b id="markTitle"></b>
+<button type="button" id="closeMarks">Закрыть</button></div>
+<div id="markList" role="group" aria-labelledby="markTitle"></div></div></div>
+<div id="replayView">
+<div id="ctRoster" class="roster ct" role="group" aria-label="CT в этом раунде"><b>CT</b><div></div></div>
+<div id="centerView">
+<div id="roundHud" role="group" aria-label="Счёт и время">
+<div class="ct">CT <b id="ctScore"></b></div>
+<div><small id="beforeRound"></small>
+<output id="time" title="Серверный лимит неизвестен. Фрагмент может включать время после исхода раунда."></output></div>
+<div class="t"><b id="tScore"></b> T</div>
+<small id="scoreWarning"></small></div>
+<button type="button" hidden id="deathJump"></button>
+<div id="schemeTools" role="group" aria-label="Масштаб схемы координат">
+<small id="radarStatus" role="status">Схема XY</small>
+<input hidden type="file" id="radarFile" accept=".png,image/png">
+<button type="button" id="chooseRadar" hidden>Радар PNG</button>
+<button type="button" id="clearRadar" hidden>Убрать</button>
+<button type="button" id="zoomOut" aria-label="Уменьшить масштаб">−</button>
+<output id="zoomLevel" aria-label="Масштаб"></output>
+<button type="button" id="zoomIn" aria-label="Увеличить масштаб">+</button>
+<button type="button" id="centerPlayer" title="Показать выбранного игрока в центре">К игроку</button>
+<button type="button" id="resetView" aria-label="Сбросить масштаб и положение">Сброс</button></div>
+<div id="stage"><canvas aria-label="Схема позиций в координатах DEM" aria-describedby="schemeHelp"></canvas>
+<canvas id="space" hidden aria-label="Координатная схема 3D"></canvas>
+<small id="smokeState"></small><div id="feed" aria-label="Последние убийства за 6 секунд"></div><div id="selectedHud"></div></div></div>
+<div id="tRoster" class="roster t" role="group" aria-label="T в этом раунде"><b>T</b><div></div></div>
+<div id="unknownRoster" class="roster" role="group" aria-label="Сторона неизвестна" hidden><b>Сторона неизвестна</b><div></div></div>
+</div>
+<div id="turn" hidden>
+<label>Поворот <input type="range" id="orbit" min="-180" max="180" value="0"></label>
+<span id="measureBar" hidden>
+<label title="Приблизительные тени неподвижных объектов. Могут снизить частоту кадров."><input id="mapShadows" type="checkbox" autocomplete="off"> Тени карты</label>
+<button id="measureStart">Замер камер</button>
+<button id="measureClear" hidden>Отменить</button>
+<small>Смените «Сзади» на POV при просмотре. До 30 с, локально.</small>
+</span>
+<pre hidden id="measureText" tabindex="0" role="status"></pre></div>
+<small id="schemeHelp">При увеличении перемещайте схему мышью или стрелками. Home — сброс.</small>
+<small id="notice"></small></div></div></main>
+<footer>Только на этом устройстве · до 512 МиБ на входе и 768 МиБ после распаковки · без голоса и отправки файлов · радар без разделения этажей</footer>
+<script type="module" src="app.js"></script></html>

@@ -61,3 +61,44 @@ def test_position_frame_side_does_not_override_conflicting_killfeed_side():
 
     assert info.sides == {1: "T"}
     assert any("не совпадает с позиционными кадрами" in item for item in info.conflicts)
+
+
+def _frame(sid, tick, x, *, rnd=1, side="CT", alive=True):
+    return {"round": rnd, "tick": tick, "steamid": sid, "side": side, "is_alive": alive, "x": x, "y": 0}
+
+
+def test_position_lookup_finds_missing_player_across_ticks_and_preserves_ties():
+    rows = [
+        _frame("a", 111, 500),
+        _frame("b", 110, 990, side="T"),
+        _frame("a", 100, 5),
+        _frame("b", 100, 30, side="T"),
+        _frame("c", 100, 60, side="T"),
+        _frame("a", 100, 10),
+        _frame("d", 100, 11, side="T", alive=False),
+        _frame("a", 109, 800, rnd=2),
+        _frame("a", 90, 300),
+        _frame("", 100, 12),
+    ]
+    match = SimpleNamespace(tick_rate=8, map_snapshots=rows.copy())
+    a = _position_context(match, "a", 110, 1, "b")
+    assert (a["x"], a["snapshot_tick"], a["snapshot_age_seconds"]) == (10, 100, 1.25)
+    assert (a["enemies_nearby"], a["killer_distance"], a["nearest_enemy_distance"]) == (2, 20, 20)
+    b = _position_context(match, "b", 110, 1, "a")
+    assert (b["x"], b["snapshot_tick"], b["killer_position_sampled"]) == (990, 110, False)
+    assert _position_context(match, "a", 110, 1, "b") == a
+    assert _position_context(match, "a", 110, 2, None)["x"] == 800
+    assert _position_context(match, "a", 89, 1, None) is None
+    assert _position_context(match, "c", 111, 1, None) is None
+    assert _position_context(match, "a", 111, 1, None)["x"] == 500
+    assert _position_context(match, "a", 112, 3, None) is None
+    assert match.map_snapshots == rows
+
+
+def test_position_lookup_uses_current_source_after_replacement_or_append():
+    match = SimpleNamespace(tick_rate=64, map_snapshots=[_frame("1", 5, 10), _frame("2", 5, 20)])
+    assert _position_context(match, "1", 6, 1, None)["x"] == 10
+    match.map_snapshots = [_frame("2", 5, 40), _frame("3", 5, 20)]
+    assert _position_context(match, "1", 6, 1, None) is None
+    match.map_snapshots.append(_frame("1", 6, 80))
+    assert _position_context(match, "1", 6, 1, None)["x"] == 80

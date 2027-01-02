@@ -58,3 +58,6 @@ Thumbs.db
 /tools/cs2-replay-viewer/node_modules
 /vodcoach/web/3d-viewer/assets/
 /vodcoach/web/3d-viewer/index.html
+
+# Local-only DEM voice tracks and private staging
+3d_voice/

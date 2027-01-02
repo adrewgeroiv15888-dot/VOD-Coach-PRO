@@ -96,6 +96,33 @@ def test_last_player_death_is_not_tradeable():
     assert round_timeline(m, 1)[-1].tradeable is False
 
 
+@pytest.mark.parametrize("named_team", [False, True])
+def test_side_evidence_is_computed_once_per_analysis(monkeypatch, named_team):
+    from unittest.mock import Mock
+
+    from vodcoach.analyzers import context
+
+    match = make(1, [], {1: "T"})
+    for sid, player in match.players.items():
+        player["team"] = ("A" if sid in T_TEAM else "B") if named_team else ""
+        player.pop("match_team", None)
+    match.map_snapshots = [{"steamid": "6", "round": 1, "side": "CT", "tick": tick(1, 1)}]
+    observed = Mock(wraps=context._observations)
+    monkeypatch.setattr(context, "_observations", observed)
+
+    first = analyze(match, "1", Role.AWPER, team=True)
+    other = analyze(match, "6", Role.AWPER, team=True)
+    match.map_snapshots.append({"steamid": "1", "round": 1, "side": "T", "tick": tick(1, 1)})
+    fresh = analyze(match, "1", Role.AWPER, team=True)
+
+    # Without team names, each other player needs their own evidence for the roster.
+    assert observed.call_count == 3 * (1 if named_team else len(match.players))
+    assert first.unknown_side_rounds == [1] and first.rounds[0]["won"] is None
+    assert other.steamid == "6" and other.rounds[0]["won"] is False
+    assert fresh.steamid == "1" and fresh.rounds[0]["won"] is True
+    assert not fresh.unknown_side_rounds
+
+
 def test_side_inference_uses_observations_not_halftime_assumption():
     kills = [kill(1, 5, "1", "6"), kill(13, 5, "7", "1", side_att="T")]
     m = make(24, kills, {r: "T" for r in range(1, 25)})
@@ -293,8 +320,16 @@ def test_llm_explain_demo_sends_match_timeline_and_sanitized_positions(monkeypat
                 "position_context": {"nearest_teammate_distance": 100, "x": 10, "y": 20, "health": 87},
                 "improvement": {"facts": ["Ближайший союзник находился примерно в 2,5 м"], "action": "Проверь тайминг."}}]},
     }
+    analysis["kills"] = [
+        {"round": 1, "tick": 100, "attacker": analysis["steamid"], "victim": "3", "thrusmoke": True},
+        {"round": 1, "tick": 101, "attacker": "2", "victim": "3", "thrusmoke": True},
+    ]
     out = llm.explain_demo(analysis, model="m", api_key="test-key")
     prompts = "\\n".join(item["prompt"] for item in seen["payloads"])
+    assert all("не описывает траекторию пули" in item["system"] for item in seen["payloads"])
+    assert '"through_smoke":true' in prompts and '"visibility":"unknown"' in prompts
+    assert '"source":"kills"' in prompts and '"tick":101' not in prompts
+    assert all("не опровергает событие" in item["system"] for item in seen["payloads"])
     assert out["text"] == "Полный разбор."
     assert out["coverage"]["rounds_reviewed"] == 1
     assert seen["api_key"] == "test-key" and seen["model"] == "m"
@@ -313,6 +348,7 @@ def test_llm_explain_moment_uses_positive_decision_system_prompt(monkeypatch):
                "metrics": {"kills": 3}, "alternatives": [],
                "evidence": [{"text": "Игрок сменил позицию между контактами", "round": 4}]}
     out = llm.explain_moment(finding, model="m", api_key="test-key")
+    assert "не доказывает видимость" in seen["payload"]["system"]
     assert out["text"] == "Хорошая серия."
     assert "положительный игровой эпизод" in seen["payload"]["system"]
     assert "редкие" in seen["payload"]["system"] and "оптимальность" in seen["payload"]["system"]
@@ -329,6 +365,7 @@ def test_llm_explain_against_mock_cloud_transport(monkeypatch):
     finding["position_context"] = {"nearest_teammate_distance": 120, "killer_distance": 640, "killer_position_sampled": True}
     out = llm.explain(finding, model="m", api_key="test-key")
     assert out["text"] == "Пересказ." and out["disclaimer"]
+    assert "не описывает траекторию пули" in seen["payload"]["system"]
     assert "ТОЛЬКО" in seen["payload"]["prompt"]
     assert "killer_distance_m" in seen["payload"]["prompt"] and "не доказывают" in seen["payload"]["system"]
 
@@ -461,3 +498,19 @@ def test_ai_model_routing_uses_cheap_luna_for_single_findings_only():
     assert _configured_ai_model(config, "demo") == "gpt-6.2-sol"
     config["ai_model"] = "gpt-6.3-astra"
     assert _configured_ai_model(config, "finding") == "gpt-6.3-astra"
+
+
+def test_clutch_without_final_duel_and_posthumous_kill():
+    # The fourth T dies, then their grenade kills a CT. Only the fifth T
+    # can win the clutch, even when they never engage another opponent.
+    kills = [kill(1, n, "6", str(n), side_att="CT") for n in range(1, 5)]
+    kills.append(kill(1, 6, "4", "7", side_att="T"))
+    match = make(1, kills, {1: "T"})
+    match.item_events = [
+        {"event": "round_buy", "round": 1, "fields": {"steamid": str(n), "side": "T"}}
+        for n in range(1, 6)
+    ]
+    assert _derived_clutch_wins(match, "5") == 1
+    assert _derived_clutch_wins(match, "4") == 0
+    match.item_events = []
+    assert _derived_clutch_wins(match, "5") == 0

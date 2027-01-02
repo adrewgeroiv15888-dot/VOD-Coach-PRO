@@ -21,6 +21,7 @@ def test_local_knowledge_retrieval_prefers_recent_same_map_episodes(tmp_path):
                 "match_id": match_id,
                 "map": map_name,
                 "kind": "round_context",
+                "postplant": {"site": "A", "ct": 3, "t": 2},
                 "alive": {"ct_alive_estimate": 5, "t_alive_estimate": 5},
                 "grenades": grenades,
             }
@@ -35,3 +36,10 @@ def test_local_knowledge_retrieval_prefers_recent_same_map_episodes(tmp_path):
     similar = knowledge.find_similar({"map": "de_mirage", "alive_diff": 0, "grenades": 3})
     assert similar["matches"]
     assert all(item["episode"]["map"] == "de_mirage" for item in similar["matches"])
+
+    plant = {"site": "A", "ct": 3, "t": 2}
+    context = {"map": "de_mirage", "match_id": "new", "postplant": plant}
+    results = knowledge.find_similar(context)
+    assert [m["episode"]["match_id"] for m in results["matches"]] == ["old"]
+    for field, value in [("ct", 2), ("t", None), ("site", "B")]:
+        assert not knowledge.find_similar({**context, "postplant": {**plant, field: value}})["matches"]

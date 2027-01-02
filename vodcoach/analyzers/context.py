@@ -18,6 +18,7 @@ class KillCtx:
     time_in_round: float | None  # None when the round's freeze_end_tick is unknown
     traded: bool  # an enemy-caused death avenged by a teammate within TRADE_WINDOW_S
     teammates_alive_before: int
+    trade_kill: bool = False
 
     @property
     def is_duel(self) -> bool:
@@ -62,7 +63,8 @@ def round_timeline(match: Match, rnd_num: int) -> list[KillCtx]:
     rnd = match.round_by_num(rnd_num)
     if rnd is None:
         return []
-    kills = [k for k in match.kills if k.round == rnd_num]
+    kills = sorted((k for k in match.kills if k.round == rnd_num), key=lambda k: k.tick)
+    responses = set()
     alive = {s: _initial_alive_count(match, rnd_num, s) for s in ("T", "CT")}
     out = []
     window = int(TRADE_WINDOW_S * match.tick_rate)
@@ -70,16 +72,17 @@ def round_timeline(match: Match, rnd_num: int) -> list[KillCtx]:
         t_b, ct_b = alive["T"], alive["CT"]
         traded = False
         if k.is_duel:
-            for j in kills[i + 1:]:
+            for index, j in enumerate(kills[i + 1:], i + 1):
                 if j.tick - k.tick > window:
                     break
-                if j.victim == k.attacker and j.attacker_side == k.victim_side:
+                if j.is_duel and j.victim == k.attacker and j.attacker_side == k.victim_side:
+                    responses.add(index)
                     traded = True
                     break
         mates = (t_b if k.victim_side == "T" else ct_b) - 1
         t = None if rnd.freeze_end_tick is None else max(0.0, (k.tick - rnd.freeze_end_tick) / match.tick_rate)
         out.append(KillCtx(kill=k, t_before=t_b, ct_before=ct_b, time_in_round=t, traded=traded,
-                           teammates_alive_before=mates))
+                           teammates_alive_before=mates, trade_kill=i in responses))
         if k.victim_side in alive:
             alive[k.victim_side] = max(0, alive[k.victim_side] - 1)
     return out

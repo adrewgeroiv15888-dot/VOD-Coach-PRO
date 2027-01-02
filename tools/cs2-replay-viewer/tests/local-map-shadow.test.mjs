@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {BoxGeometry,DirectionalLight,Group,Mesh,MeshStandardMaterial,Vector3} from 'three';
+import {bakeMap} from '../local-import/frame-work.mjs';
+import {cacheMapShadow,clearMapShadow} from '../local-import/map-shadow.mjs';
+
+test('only the static map casts, using the same sun direction away from the origin',()=>{
+  const sun=new DirectionalLight(),map=new Group(),world=new Group();
+  const floor=new Mesh(new BoxGeometry(12,1,20),new MeshStandardMaterial());
+  const clear=new Mesh(new BoxGeometry(),new MeshStandardMaterial({transparent:true,opacity:0}));
+  const player=floor.clone();
+  clear.position.x=600;
+  map.position.set(140,-15,27);
+  map.add(floor,clear);world.add(map,player);
+  bakeMap(map);
+  const matrix=floor.matrixWorld.clone();
+  cacheMapShadow(sun,map);
+  assert.ok(sun.castShadow&&floor.castShadow&&floor.receiveShadow);
+  assert.ok(!clear.castShadow&&!player.castShadow);
+  assert.ok(sun.shadow.needsUpdate&&!sun.shadow.autoUpdate);
+  assert.equal(sun.shadow.mapSize.x,2048);
+  assert.deepEqual(sun.target.position,map.position);
+  const dir=sun.position.clone().sub(sun.target.position).normalize();
+  assert.ok(dir.distanceTo(new Vector3(45,90,25).normalize())<1e-10);
+  assert.deepEqual(floor.matrixWorld,matrix);
+  let disposed=0;
+  sun.shadow.map={dispose(){disposed++}};
+  clearMapShadow(sun);clearMapShadow(sun);
+  assert.equal(disposed,1);
+  assert.equal(sun.shadow.map,null);
+  assert.ok(!sun.castShadow&&!sun.shadow.needsUpdate);
+  assert.deepEqual(sun.position,new Vector3(45,90,25));
+  assert.equal(sun.target.position.length(),0);
+  cacheMapShadow(sun,new Group());
+  assert.ok(!sun.castShadow);
+  cacheMapShadow(sun,map);
+  assert.ok(sun.castShadow&&sun.shadow.needsUpdate);
+});

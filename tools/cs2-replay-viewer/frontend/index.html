@@ -2,24 +2,27 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
+  <link rel="icon" href="/Aqviro-logo.png">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VOD Coach PRO · 3D Replay</title>
+  <title>Aqviro · 3D Replay</title>
   <style>
     :root{color-scheme:dark;font:14px/1.45 "Segoe UI",system-ui,sans-serif;background:#080d14;color:#eaf1fa}
     *{box-sizing:border-box}body{margin:0;background:#080d14}
     .app{height:100vh;min-height:560px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-    .top{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#101925;border-bottom:1px solid #253346;flex-wrap:wrap}
-    .brand{font-weight:850;letter-spacing:.5px;margin-right:auto}.brand span{color:#ff713d}
-    button,select,input{font:inherit;color:inherit;background:#182536;border:1px solid #34465d;border-radius:7px;padding:7px 10px}
-    button{cursor:pointer;font-weight:650}button:hover{background:#24364b}button.active{border-color:#ff713d;color:#ff9b72}
+    .top{display:flex;align-items:center;gap:8px;padding:7px 12px;background:#11151a;border-bottom:1px solid #253346;flex-wrap:wrap}
+    .brand{font-weight:850;letter-spacing:.5px;margin-right:auto}.brand span{color:#ff782e}
+    button,select,input{font:inherit;color:inherit;background:#171c23;border:1px solid #34465d;border-radius:7px;padding:7px 10px}
+    button{cursor:pointer;font-weight:650}button:hover{background:#202630}button.active{border-color:#ff782e;color:#ffaa55}
     select{min-width:130px}label{display:flex;align-items:center;gap:7px;color:#aab8ca;font-size:12px}
-     .stage{position:relative;min-height:0;background:#070b10;overflow:hidden}.hud-top{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:18px;padding:8px 18px;background:#080d14e8;border:1px solid #40516a;border-radius:10px;box-shadow:0 8px 28px #0009;white-space:nowrap;pointer-events:none}.hud-score{font-size:23px;font-weight:900;font-variant-numeric:tabular-nums}.hud-round,.hud-clock{font-weight:850;font-variant-numeric:tabular-nums}.hud-clock{font-size:21px;color:#f6d17c}.hud-killfeed{position:absolute;z-index:3;right:12px;top:76px;width:min(290px,32%);display:flex;flex-direction:column;gap:5px;pointer-events:none}.hud-kill{padding:6px 9px;background:#080d14df;border:1px solid #35465c;border-radius:6px;font-size:11px;text-align:right}.hud-roster{position:absolute;z-index:3;top:82px;left:12px;width:180px;max-height:calc(100% - 100px);overflow:auto;background:#080d14d9;border:1px solid #35465c;border-radius:8px;padding:7px 10px;pointer-events:none}.hud-roster.right{left:auto;right:12px}.hud-roster h4{margin:2px 0 5px;font-size:10px;letter-spacing:1px;color:#aab8ca}.hud-player{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:4px 0;border-top:1px solid #263548;font-size:10px}.hud-player small{color:#8e9db1}.hud-player.dead{opacity:.42}.hud-player strong{font-variant-numeric:tabular-nums}.hud-roster .gear{color:#c1d0e2;font-size:9px;grid-column:1/-1}
+     .stage{position:relative;min-height:0;background:#0b0d10;overflow:hidden}.hud-top{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:18px;padding:8px 18px;background:#080d14e8;border:1px solid #40516a;border-radius:10px;box-shadow:0 8px 28px #0009;white-space:nowrap;pointer-events:none}.hud-score{font-size:23px;font-weight:900;font-variant-numeric:tabular-nums}.hud-round,.hud-clock{font-weight:850;font-variant-numeric:tabular-nums}.hud-clock{font-size:21px;color:#f6d17c}.hud-killfeed{position:absolute;z-index:3;right:12px;top:76px;width:min(290px,32%);display:flex;flex-direction:column;gap:5px;pointer-events:none}.hud-kill{padding:6px 9px;background:#080d14df;border:1px solid #35465c;border-radius:6px;font-size:11px;text-align:right}.hud-roster{position:absolute;z-index:3;top:82px;left:12px;width:180px;max-height:calc(100% - 100px);overflow:auto;background:#080d14d9;border:1px solid #35465c;border-radius:8px;padding:7px 10px;pointer-events:none}.hud-roster.right{left:auto;right:12px}.hud-roster h4{margin:2px 0 5px;font-size:10px;letter-spacing:1px;color:#aab8ca}.hud-player{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:4px 0;border-top:1px solid #263548;font-size:10px}.hud-player small{color:#8e9db1}.hud-player.dead{opacity:.42}.hud-player strong{font-variant-numeric:tabular-nums}.hud-roster .gear{color:#c1d0e2;font-size:9px;grid-column:1/-1}
+    #pov-scope{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle closest-side,transparent 95%,#000 100%),linear-gradient(black,black) center/1px 100% no-repeat,linear-gradient(black,black) center/100% 1px no-repeat}
+    #pov-aim[hidden]{display:none}
     canvas{display:block;width:100%;height:100%;outline:none}
     .loading{position:absolute;inset:0;display:grid;place-items:center;background:#080d14e8;color:#b8c7d9;text-align:center;padding:24px;z-index:2}
     .loading[hidden]{display:none}.error{color:#ff9298;max-width:760px}
-    .bottom{display:grid;grid-template-columns:auto minmax(120px,1fr) auto;gap:12px;align-items:center;padding:10px 14px;background:#101925;border-top:1px solid #253346}
+    .bottom{display:grid;grid-template-columns:auto minmax(120px,1fr) auto;gap:12px;align-items:center;padding:10px 14px;background:#11151a;border-top:1px solid #253346}
     .transport{display:flex;gap:6px;align-items:center}.transport button{min-width:40px}
-    input[type=range]{width:100%;padding:0;accent-color:#ff713d}
+    input[type=range]{width:100%;padding:0;accent-color:#ff782e}
     .muted{color:#8292a8;font-size:11px}.round-label{font-variant-numeric:tabular-nums;white-space:nowrap}
     @media(max-width:720px){.bottom{grid-template-columns:1fr}.brand{width:100%}.top{gap:7px}select{min-width:100px}.hud-roster{width:125px;top:72px;padding:5px 7px}.hud-killfeed{width:34%;top:70px}.hud-top{gap:9px;padding:6px 10px}.hud-score{font-size:17px}}
   
@@ -68,13 +71,18 @@
 .hud-side{padding:6px 10px!important;gap:8px!important}
 .hud-match-center{min-width:88px!important;padding:4px 8px!important}
 .hud-clock{font-size:18px!important}
-.hud-team-label{font-size:8px!important;max-width:100px!important}
-.hud-roster{width:172px!important;padding:6px 8px!important}
-.hud-player{padding:4px 0!important;font-size:9px!important}
+.hud-team-label{font-size:clamp(9px,.8vw,12px);max-width:130px}
+
+.hud-player{font-size:clamp(10px,0.86vw,13px)}
 @media(max-width:720px){.hud-top{width:calc(100% - 16px)!important;min-width:0!important}.hud-score{font-size:15px!important}.hud-roster{width:124px!important}.hud-match-center{min-width:70px!important}.hud-clock{font-size:15px!important}}
 
+
+.hud-player {position:relative;--team:var(--ct);background-image:linear-gradient(100deg,#448ee71a,transparent)!important}
+.right .hud-player {--team:var(--t);background-image:linear-gradient(260deg,#ff782e18,transparent)!important}
+.hud-player .life {display:block;position:absolute;bottom:2px;left:5px;right:5px;height:3px;border-radius:4px;background:linear-gradient(90deg,var(--team) var(--hp),#ffffff12 0);pointer-events:none}
+.hud-player.dead {opacity:.55}
 </style>
-<style>.hud-player{pointer-events:auto!important;cursor:pointer}.hud-player[aria-pressed=true]{background:#205250}#tick{accent-color:#79f4c2;width:100%}label[for=tick]{color:#79f4c2;font-weight:700}</style><style>
+<style>.hud-player{pointer-events:auto!important;cursor:pointer}.hud-player[aria-pressed=true]{background:#35271f}#tick{accent-color:#79f4c2;width:100%}label[for=tick]{color:#79f4c2;font-weight:700}</style><style>
 :root{--accent:#ff782e;--line:#303947;--panel:#11151a;--ct:#69adff;--t:#ffaa55}
 body,.top,.bottom{background:var(--panel);border-color:var(--line)}
 .app{min-height:0;grid-template-columns:minmax(0,1fr)}
@@ -82,7 +90,11 @@ body,.top,.bottom{background:var(--panel);border-color:var(--line)}
 .transport button,.transport select{padding:5px 8px;min-width:0;max-width:180px}
 .transport #speed{min-width:62px}
 .transport .round-label{margin-right:auto}
+.transport .volume{display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap}
+.transport .volume input{width:75px}
+.transport .volume span{width:4ch;text-align:right;font-variant-numeric:tabular-nums}
 .top select{max-width:190px}
+#graphics{font-size:12px;padding:0 6px;line-height:17px}
 #round-time{white-space:nowrap}
 .top,.bottom{gap:8px;padding:8px 12px}
 button,select{background:#202630;border-color:var(--line);font-size:13px}
@@ -92,47 +104,159 @@ button.active,button:hover{color:var(--t);border-color:var(--accent)}
 .hud-roster{padding:5px;width:clamp(155px,17vw,215px);overflow-y:auto;pointer-events:auto}
 .hud-player{border:1px solid var(--line);border-left:3px solid var(--ct);padding:5px 7px;margin:3px 0;background:#1b222c;border-radius:6px}
 .right .hud-player{border-left-color:var(--t)}
-.hud-player[aria-pressed=true]{background:#35271f;outline:1px solid var(--t)}
+.hud-player[aria-pressed=true]{background:#35271f;outline:1px solid var(--t);color:white}
 .ct .hud-score{color:var(--ct)}.t .hud-score,label[for=tick]{color:var(--t)}
 #tick{accent-color:var(--accent);padding:0;min-width:0}
+#prepare-bar:not([hidden]){grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;
+  gap:10px;padding:7px 11px;border-left:3px solid #ff782e;border-radius:4px;background:#202630;
+  font-size:12px;line-height:1.35;overflow-wrap:anywhere;color:#c8d3e0}
+#prepare-state{color:#fff;font-size:13px}
+#prepare-progress{color:#ffbb79}
+#prepare-bar button{flex:none;max-width:40%;background:#ff782e;color:#11151a;border:0;font-size:13px;font-weight:750}
+#prepare-bar button:hover{background:#ffaa55}
+#prepare-bar button:disabled{opacity:.65;cursor:wait}
 #status{grid-column:1/-1;max-height:3em;overflow:auto;overflow-wrap:anywhere;font-size:12px}
 @media(min-width:721px){.bottom{grid-template-columns:auto minmax(0,1fr)}}
+.hud-side.ct{border-top:2px solid var(--ct);background:linear-gradient(90deg,#203957,#141d28)}
+.hud-side.t{border-top:2px solid var(--t);background:linear-gradient(270deg,#483020,#231c19)}
+.hud-match-center{background:#0b0d10}
+#hud-phase{display:block;color:#cad3df;font-size:10px;letter-spacing:0;line-height:1.15}
+#hud-clock[data-phase="planted"],#hud-clock[data-phase="defusing"]{color:#ffaa55}
+#hud-clock[data-phase="defused"]+#hud-phase{color:#69dca6}
+#hud-clock[data-phase="exploded"]+#hud-phase{color:#ff8585}
+.hud-clock,.round-label{color:#f3f5fa;font-variant-numeric:tabular-nums}
+.hud-roster h4{color:var(--ct)}.hud-roster.right h4{color:var(--t);text-align:right}
+.right .hud-player{border-left:1px solid var(--line);border-right:3px solid var(--t)}
+.hud-player:hover{background:#283342}
+#play{min-width:42px}
 </style></head>
 <body>
   <div class="app">
     <div class="top">
-      <div class="brand">VOD COACH <span>PRO</span> · 3D REPLAY</div>
+      <div class="brand">Aqviro · 3D REPLAY</div>
       <select id="round" aria-label="Раунд"></select>
       <select id="player" aria-label="Игрок"></select>
       <button id="free" class="active">Свободная камера</button>
       <button id="follow">Следить</button>
       <button id="pov">POV</button>
+      <select id="pov-layout" hidden aria-label="Интерфейс POV"><option value="game">Игровой HUD</option><option value="clean">Без HUD</option><option value="cast">Команды</option></select>
       <button id="render-mode" class="active" title="Переключить визуальный и аналитический режим">Режим CS2</button>
+      <button id="probe" title="Пауза и проверка прямых между игроками">Препятствия</button>
       <button id="crosscheck">Сверить парсеры</button>
       <label><input id="analysis-overlays" type="checkbox"> Метки анализа</label>
       <label><input id="sight" type="checkbox"> Линия взгляда</label>
-      <span class="muted" id="map-name">CS2 map</span>
+      <button id="graphics" title="Ресурсы CS2, качество 3D и локальная диагностика"><span id="map-name">CS2</span> · Графика<span id="asset-hint" style="color:#ffaa55"></span><span id="measure-state" style="display:inline-block;width:1.6em" aria-live="polite"></span></button>
     </div>
     <div class="stage">
       <canvas id="scene" tabindex="0"></canvas>
-      <div class="hud-top"><div class="hud-side ct"><span class="hud-team-label" id="hud-ct-name">COUNTER-TERRORISTS</span><b class="hud-score" id="hud-ct-score">0</b></div><div class="hud-match-center"><span class="hud-round" id="hud-round">ROUND —</span><b class="hud-clock" id="hud-clock">--:--</b><span class="hud-event">VOD COACH PRO · MATCH FEED</span></div><div class="hud-side t"><b class="hud-score" id="hud-t-score">0</b><span class="hud-team-label" id="hud-t-name">TERRORISTS</span></div></div>
+      <div id="pov-scope" hidden aria-hidden="true"></div>
+      <svg hidden id="pov-aim" width="16" height="16" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none" aria-hidden="true"><path stroke="#adf88e" stroke-width="2" d="M1 8h5m4 0h5M8 1v5m0 4v5"/></svg>
+      <div id="pov-game" hidden>
+        <canvas id="pov-radar" width="320" height="320" hidden></canvas><small id="radar-label"></small><small id="radar-error"></small>
+        <div class="pov-strip"><span id="pov-armor" title="Броня"></span><b id="pov-hp"></b><i></i><span id="pov-side"></span><i></i><b id="pov-mag"></b><span id="pov-stock" title="Резерв"></span></div>
+        <div class="pov-loadout"><div id="pov-kit"></div><span id="pov-weapon"></span></div>
+      </div>
+      <div class="hud-top"><div class="hud-side ct"><span class="hud-team-label" id="hud-ct-name">COUNTER-TERRORISTS</span><b class="hud-score" id="hud-ct-score">0</b></div><div class="hud-match-center"><span class="hud-round" id="hud-round">ROUND —</span><b class="hud-clock" id="hud-clock">--:--</b><span class="hud-event" id="hud-phase">Нет времени</span></div><div class="hud-side t"><b class="hud-score" id="hud-t-score">0</b><span class="hud-team-label" id="hud-t-name">TERRORISTS</span></div></div>
       <div class="hud-roster" id="hud-ct-roster"><h4>COUNTER-TERRORISTS</h4><div id="hud-ct-list"></div></div>
       <div class="hud-roster right" id="hud-t-roster"><h4>TERRORISTS</h4><div id="hud-t-list"></div></div>
+      <button id="death-notice" hidden title="Перейти к моменту гибели и поставить на паузу">
+        <canvas id="death-radar" width="256" height="256" hidden aria-label="Место гибели на радаре"></canvas>
+        <span><b id="death-title"></b><span id="death-clock"></span><span id="death-source"></span><small id="death-action"></small></span>
+      </button>
       <div class="hud-killfeed" id="hud-killfeed"></div>
+      <div id="camera-tip" role="status" hidden style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:#11151aef;padding:6px 10px;pointer-events:none;z-index:10"></div>
       <div class="loading" id="loading">Загружаю демку и 3D-карту…</div>
     </div>
     <div class="bottom">
+      <section id="prepare-bar" hidden aria-label="Локальные ресурсы CS2">
+        <div><strong id="prepare-state"></strong><div id="prepare-detail"></div>
+          <div id="prepare-progress" role="status"></div></div>
+        <button id="prepare-inline" disabled>Подготовить ресурсы повтора</button>
+        <button id="prepare-stop" hidden>Остановить после текущей позиции</button>
+      </section>
       <div class="transport">
-        <button id="play">▶</button>
+        <button id="return2d" hidden>← 2D</button><button id="play">▶</button>
         <button id="back">−1с</button>
         <button id="forward">+1с</button>
-        <select id="speed" aria-label="Скорость"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <select id="speed" aria-label="Скорость"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+        <button id="compare-cameras" style="width:116px" title="Во время игры переключите POV и Следить. До 30 с, только локально">Замер камер</button>
+        <button disabled id="camera-open">Итог</button>
         <span class="round-label" id="clock">—</span>
       </div>
-      <label for="tick">Перемотка раунда · <span id="round-time"></span></label><input id="tick" title="Перейти к моменту текущего раунда" type="range" min="0" max="1" value="0" step="1" aria-label="Перемотка раунда">
+      <label for="tick">Перемотка · <span id="round-time"></span></label><input id="tick" title="Перейти к моменту эпизода или просмотренных раундов" type="range" min="0" max="1" value="0" step="1" aria-label="Перемотка раунда">
       <span class="muted" id="status">Ожидание демки</span>
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
+  <dialog id="camera-result" style="width:min(620px,90vw);color:#e8edf2;background:#11151a;border:1px solid #495463"><form method="dialog"><button style="float:right">Закрыть</button></form>
+    <strong>Замер камер · только на этом устройстве</strong>
+    <button id="copy-cameras">Копировать замер</button>
+    <span id="camera-copy-note" role="status"></span>
+    <textarea readonly id="camera-report" aria-label="Сравнение камер" rows="9"
+      style="width:100%;box-sizing:border-box;background:#171c23;color:inherit;user-select:text"></textarea>
+  </dialog>
+<dialog id="graphics-panel" style="max-width:min(560px,92vw);color:#e8edf2;background:#11151a;border:1px solid #495463">
+  <form method="dialog"><button style="float:right">Закрыть</button></form>
+  <h3>Графика 3D</h3><p>Дым и огонь показаны приблизительно. По ним нельзя установить видимость или границы урона. Над союзниками — здоровье и снаряжение кадра, не сумма покупок.</p>
+    <button id="copy-support">Скопировать сводку 3D без личных данных</button>
+    <span id="support-note" role="status"></span>
+    <textarea id="support-data" readonly hidden rows="8" aria-label="Сводка 3D без личных данных"
+      style="width:100%;box-sizing:border-box;background:#171c23;color:inherit;user-select:text"></textarea>
+  <fieldset id="asset-controls" style="min-width:0"><legend>Модели и игровые звуки</legend>
+    <div id="asset-live" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
+    <div id="plan-coverage" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#a9cdf9;margin:8px 0"></div>
+    <button id="plan-quick" style="border-color:#ff782e">Быстрый тест CT/T + POV + звук</button>
+    <p>Из установленной CS2. Только встреченные в повторе AK-47, M4A1-S, M4A4, AWP, Desert Eagle и доступные группы эффектов. После подготовки включите звук на панели воспроизведения.</p>
+    <button id="plan-auto">Подготовить для этого повтора</button>
+    <p>В приложении полный план запускается автоматически при подтверждённой установке CS2. CT/T и ресурсы матча обрабатываются по очереди, до 96 позиций. Общий кэш до 4 ГиБ. Голоса отдельно. После остановки или ошибки повторите вручную.</p>
+    <output id="plan-summary" aria-live="polite"></output>
+    <details><summary>Диагностика ресурсов CS2 и ручной выбор</summary>
+    <b>План повтора · POV и звуки</b>
+    <p>Проверяется только кэш. До 6 позиций по очереди. Модель до 256 МиБ, эффект до 8 МиБ временно. Общий кэш 4 ГиБ. Файлы игры проверяются при извлечении.</p>
+    <div id="plan-list"></div>
+    <button id="plan-start" disabled>Подготовить выбранные</button> <button id="plan-refresh">Обновить план</button>
+    <p>Выберите ресурс этой DEM. Экспорт из установленной игры запускается кнопкой. Повторите после проверки файлов Steam.</p>
+    <select id="asset-weapon" aria-label="Оружие DEM"></select>
+    <button id="asset-check">Проверить VPK</button> <button id="asset-pov">Извлечь POV</button>
+    <button id="asset-agents">Извлечь CT/T</button>
+    <p><select id="asset-effect" aria-label="Эффект DEM" style="max-width:100%"></select> <button id="asset-sound">Извлечь эффект</button></p>
+    <div id="effect-source" role="status" style="overflow-wrap:anywhere"></div>
+    <small>Звук по событиям DEM. Если выбран игрок, шаги слышны с его позиции, пока он жив. Вариант записи, поверхность и акустика неизвестны. В старых повторах шаги неотличимы от прочих шумов.</small>
+    </details>
+    <div id="asset-info" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#ffaa55"></div>
+  </fieldset>
+  <button id="plan-stop" hidden>Остановить после текущей позиции</button>
+  <label>Разрешение сцены <select id="quality">
+    <option value="high">Высокое · исходное</option>
+    <option value="balanced">До 1× · для HiDPI</option>
+    <option value="compact">До 0,65× · экономное</option>
+  </select></label>
+  <p>Меняется только разрешение 3D. HUD и данные DEM сохраняются.</p>
+  <button id="share-copy" disabled>Сохранить копию для Web</button>
+  <p id="share-note">Локальный файл .zqr без имён, SteamID, карты и голосов. Движения и счёт могут раскрыть матч. Передавайте только с разрешения.</p>
+  <button id="measure">▶ Воспроизвести и замерить</button>
+  <button id="copy-report" disabled>Копировать диагностику</button>
+  <p id="measure-note" role="status">10 с или 1000 кадров. Воспроизведение продолжится. Результат здесь.</p>
+  <textarea id="measure-report" readonly hidden aria-label="Локальный замер" rows="9"
+    style="width:100%;box-sizing:border-box;background:#171c23;color:inherit;user-select:text"></textarea>
+  <pre id="graphics-info" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text"></pre>
+  <style>
+    #plan-list{max-height:min(28vh,245px);overflow:auto;background:#0b0d10}
+    #plan-list label{display:block;padding:6px;border-bottom:1px solid #293745;cursor:pointer}
+    #plan-list small{display:block;color:#bbc8da;margin-left:24px}
+    #plan-list input{accent-color:#ff782e;vertical-align:middle;margin-right:8px}
+    #plan-summary{display:block;margin:8px 0;color:#ffaa55;overflow-wrap:anywhere}
+    #plan-start:disabled{opacity:.55}
+    #plan-stop{position:sticky;bottom:0;background:#743415}
+  </style>
+  <button id="reset-profile">Сбросить текущие счётчики</button>
+</dialog>
+<dialog id="lines">
+  <form method="dialog"><button style="float:right">Закрыть</button></form>
+  <h3 id="line-title"></h3>
+  <p>От глаз до глаз или центра метки C4 · расстояния в метрах</p>
+  <div id="line-list"></div>
+  <p>Только статическая геометрия экспорта. Дым, направление взгляда и состояние дверей не учтены. Проверка не доказывает видимость или доступность пути.</p>
+</dialog>
 </body>
 </html>

@@ -32,7 +32,10 @@ def test_personal_report_exposes_utility_and_observed_round_situations():
     assert report["utility"]["by_type"] == {"smoke": 1, "flash": 1}
     assert report["situations"]["opening_duels"] == 1
     assert report["situations"]["opening_wins"] == 1
-    assert report["situations"]["trade_kills"] == 1
+    # p made the opening kill, e2 and ally made the two replies.
+    assert report["situations"]["trade_kills"] == 0
+    assert build_personal_stats(match, "ally")["situations"]["trade_kills"] == 1
+    assert build_personal_stats(match, "e2")["situations"]["trade_kills"] == 1
     assert report["situations"]["traded_deaths"] == 1
 
 

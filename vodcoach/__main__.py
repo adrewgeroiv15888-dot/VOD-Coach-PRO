@@ -14,7 +14,38 @@ def _free_port() -> int:
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 
-def run_gui() -> int:
+def _browser_window(url: str, port: int) -> None:
+    """Keep the local app under user control, independently of browser tabs."""
+    import webbrowser
+
+    while True:
+        try:
+            opened = webbrowser.open(url)
+        except (OSError, webbrowser.Error):
+            opened = False
+        status = "Aqviro работает на этом компьютере." if opened else "Откройте этот адрес в браузере вручную."
+        message = (f"{status}\n{url}\n\nОставьте это окно открытым, пока работаете в браузере. "
+                   "Закрытие вкладки не завершает Aqviro.\n\n"
+                   "ОК — открыть браузер ещё раз.\nОтмена или × — завершить Aqviro и остановить локальный сервер.")
+        if sys.platform != "win32":
+            try:
+                action = input(f"{status} {url}\nВведите + для открытия или нажмите Enter для выхода: ")
+            except EOFError:
+                return
+            if action != "+":
+                return
+            continue
+        import ctypes
+
+        # MB_OKCANCEL | MB_ICONINFORMATION. No HTTP control channel.
+        result = ctypes.windll.user32.MessageBoxW(None, message, f"Aqviro · Браузер ({port})", 0x41)
+        if not result:
+            raise ctypes.WinError()
+        if result != 1:
+            return
+
+
+def run_gui(*, browser: bool = False) -> int:
     import logging
 
     import uvicorn
@@ -27,14 +58,14 @@ def run_gui() -> int:
     log_path = setup_logging(dirs["logs"])
     log = logging.getLogger("vodcoach")
     try:
-        log.info("Запуск VOD Coach PRO %s; home=%s; frozen=%s", __version__, dirs["home"], getattr(sys, "frozen", False))
+        log.info("Запуск zequant %s; home=%s; frozen=%s", __version__, dirs["home"], getattr(sys, "frozen", False))
         if dirs["fallback"]:
             log.warning("Основная папка недоступна, используется запасная: %s", dirs["home"])
         from .server import create_app
-        settings = Settings(dirs["home"] / "settings.json")
         port = _free_port()
         # log_config=None: uvicorn's default console logging crashes in a windowed EXE (sys.stdout is None)
         app = create_app()
+        settings = Settings(dirs["home"] / "settings.json")
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None))
         server_thread = threading.Thread(target=server.run, daemon=True, name="uvicorn")
         server_thread.start()
@@ -46,6 +77,16 @@ def run_gui() -> int:
             raise RuntimeError("Локальный сервер интерфейса не запустился")
         url = f"http://127.0.0.1:{port}/"
         log.info("Сервер запущен: %s", url)
+        if browser:
+            try:
+                _browser_window(url, port)
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=30)
+            if server_thread.is_alive():
+                raise RuntimeError("Не удалось завершить локальный сервер за 30 секунд")
+            log.info("Локальный режим браузера завершён")
+            return 0
         try:
             import webview
 
@@ -56,7 +97,7 @@ def run_gui() -> int:
                     return r[0] if r else None
 
             s = settings.get()
-            webview.create_window("VOD Coach PRO", url, width=s["window_width"], height=s["window_height"],
+            webview.create_window("zequant", url, width=s["window_width"], height=s["window_height"],
                                   js_api=Api(), background_color="#0f1115")
             webview.start(private_mode=False, storage_path=str(dirs["home"] / "webview"))
             log.info("Окно закрыто пользователем")
@@ -83,12 +124,39 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="vodcoach")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("gui")
+    sub.add_parser("replay", help="Открыть автономный разбор DEM и ZQ2 в браузере")
+    sub.add_parser("browser", help="Открыть локальное приложение в системном браузере")
+    z = sub.add_parser("export-zqa", help="Сохранить подготовленную карту для личного просмотра")
+    for flag in ("--map", "--map-key", "--agent-key", "--out"):
+        z.add_argument(flag)
+    z.add_argument("--quick", action="store_true")
+    z.add_argument("--personal-use", action="store_true")
     a = sub.add_parser("players"); a.add_argument("demo")
     a = sub.add_parser("analyze"); a.add_argument("demo"); a.add_argument("--steamid", required=True)
     a.add_argument("--role", default="auto", choices=["auto", "rifler", "awper"]); a.add_argument("--team", action="store_true")
     a.add_argument("--json", action="store_true")
     a = sub.add_parser("plan"); a.add_argument("--steamid", required=True)
     args = ap.parse_args(argv)
+    if args.cmd == "export-zqa":
+        from . import zqa
+        return zqa.main(args)
+    if args.cmd in ("browser", "replay"):
+        if os.environ.get("VODCOACH_REQUIRE_WEBVIEW") == "1":
+            ap.error("В этом режиме требуется встроенное окно")
+        if args.cmd == "replay":
+            from .offline_replay import serve
+            try:
+                serve(_browser_window)
+            except (OSError, ValueError):
+                message = "Не удалось открыть автономный повтор. Проверьте целостность сборки и доступность локального порта."
+                if sys.platform == "win32":
+                    import ctypes
+                    ctypes.windll.user32.MessageBoxW(None, message, "Aqviro", 0x10)
+                else:
+                    print(message, file=sys.stderr)
+                return 1
+            return 0
+        return run_gui(browser=True)
     if args.cmd in (None, "gui"):
         return run_gui()
     from . import parser

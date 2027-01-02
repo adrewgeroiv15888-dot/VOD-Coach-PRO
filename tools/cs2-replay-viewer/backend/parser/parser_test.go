@@ -79,3 +79,37 @@ func TestSlotReuseAndRoundRestart(t *testing.T) {
 		t.Fatal("abandoned round counted")
 	}
 }
+
+func TestAfterFreezeDebit(t *testing.T) {
+	zero, vest := 0, 650
+	b := PlayerBuy{Team: 3, Money: 800, Spent: &zero, EquipmentValue: 200, Weapons: []string{"USP-S"}}
+	if b.confirmsDebit(3, 800, 0) || b.confirmsDebit(3, 150, 0) ||
+		b.confirmsDebit(2, 150, 650) || !b.confirmsDebit(3, 150, 650) {
+		t.Fatal("require same side and matching cash and spend deltas")
+	}
+	b.AfterFreeze = &PlayerBuy{Money: 150, Spent: &vest}
+	if b.confirmsDebit(3, 150, 650) || !b.confirmsDebit(3, 100, 700) {
+		t.Fatal("use the most recent debit")
+	}
+	b.AfterFreeze, b.Spent = nil, nil
+	if b.confirmsDebit(3, 150, 650) {
+		t.Fatal("unknown spending must not be inferred")
+	}
+}
+
+func TestReviewInventoryKeepsBombWithoutDesktopLoadout(t *testing.T) {
+	p := &common.Player{Inventory: map[int]*common.Equipment{
+		1: nil, 2: {Type: common.EqAK47}, 3: {Type: common.EqBomb},
+	}}
+	for _, carried := range []bool{true, false} {
+		if !carried {
+			delete(p.Inventory, 3)
+		}
+		var full, review PlayerFrame
+		(&frameRecorder{}).recordLoadout(p, &full)
+		(&frameRecorder{mode: browserReview}).recordLoadout(p, &review)
+		if full.HasBomb != carried || review.HasBomb != carried || len(full.Utilities) == 0 || review.Utilities != nil {
+			t.Fatal("review must keep bomb possession and leave desktop equipment intact")
+		}
+	}
+}

@@ -1,0 +1,19 @@
+name = "zequant-review-private"
+main = "worker.mjs"
+compatibility_date = "2025-10-01"
+workers_dev = false
+preview_urls = false
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = true
+[[d1_databases]]
+binding = "DB"
+database_name = "zequant-review"
+database_id = "REPLACE_WITH_EXISTING_DATABASE_ID"
+[[r2_buckets]]
+binding = "PRIVATE"
+bucket_name = "REPLACE_WITH_DEDICATED_PRIVATE_BUCKET"
+[[r2_buckets]]
+binding = "SCENES"
+bucket_name = "REPLACE_WITH_APPROVED_ASSETS_BUCKET"

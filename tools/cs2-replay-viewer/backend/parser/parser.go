@@ -1,7 +1,9 @@
 package parser
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"time"
@@ -14,7 +16,18 @@ import (
 
 const playerFrameSampleRate = 16 // target player samples per second; cadence adapts to the demo tick rate.
 
+// ThrowEvidence records the projectile creation callback, not destruction or detonation.
+// Private local report only. No protobuf or Clean fields.
+type ThrowEvidence struct {
+	Tick     int
+	SteamID  uint64
+	Kind     string
+	Position *[3]float32
+}
 type ReplayData struct {
+	ObjectDeaths     []MapObjectDeath `json:"ObjectDeaths,omitempty"`
+	reviewFires      reviewFires
+	Throws           []ThrowEvidence `json:"-"`
 	VoicePackets     int
 	DamageMeasured   bool
 	Header           DemoHeader
@@ -41,7 +54,33 @@ type DemoHeader struct {
 	BombTimeSeconds float32
 }
 
+type scoreboardRow struct {
+	Kills, Deaths, Assists, Damage, Tick int
+}
+
+func readBoard(p *common.Player, tick int) *scoreboardRow {
+	if p.Entity == nil || p.SteamID64 == 0 {
+		return nil
+	}
+	var values [4]int
+	for i, key := range []string{"Kills", "Deaths", "Assists", "Damage"} {
+		v, ok := p.Entity.PropertyValue("m_pActionTrackingServices.m_i" + key)
+		if !ok || v.Any == nil {
+			return nil
+		}
+		values[i] = v.Int()
+		if values[i] < 0 {
+			return nil
+		}
+	}
+	return &scoreboardRow{values[0], values[1], values[2], values[3], tick}
+}
+
 type PlayerInfo struct {
+	RecordedBot             bool `json:"-"` // Local roster only. Never infer this from a slot, name or pawn.
+	DamageAudit             *damageAudit
+	Board                   *scoreboardRow
+	KASTRounds              int
 	StatsAvailable          bool
 	SteamID                 uint64
 	Name                    string
@@ -62,7 +101,14 @@ type PlayerInfo struct {
 	FlashAssists            int
 }
 
+// RoundCredit is private evidence at the scoring event, before playback padding.
+type RoundCredit struct {
+	Side        int
+	Contributed bool
+}
+
 type RoundData struct {
+	Credits              map[uint64]RoundCredit `json:"-"`
 	RoundNumber          int
 	StartTick            int
 	EndTick              int
@@ -80,10 +126,13 @@ type RoundData struct {
 }
 
 type PlayerBuy struct {
+	Tick           int
+	AfterFreeze    *PlayerBuy `json:",omitempty"`
 	SteamID        uint64
 	Name           string
 	Team           int
 	Money          int
+	Spent          *int
 	EquipmentValue int
 	Armor          int
 	Helmet         bool
@@ -123,9 +172,12 @@ type ShotEvent struct {
 	EyeY           float32
 	EyeZ           float32
 	HasEyePosition bool
+	glockSingle    bool
 }
 
 type DamageEvent struct {
+	HealthBefore             *int
+	ReportedTaken            int
 	HealthAfter              int
 	AttackerTeam, VictimTeam int
 
@@ -152,8 +204,14 @@ type NadeEvent struct {
 	Trajectory3D   []TrajectoryPoint
 	DetonationTick int
 	FadeTick       int
+	SmokeEndSource string `json:",omitempty"`
 	EffectRadius   float32
 	ThrowerTeam    int
+
+	// Private evidence for direct local review. Never serialized into JSON or PB.
+	fireTrack                *fireTrack
+	fireStarted, fireInvalid bool
+	fireEnd                  int
 }
 
 type TrajectoryPoint struct {
@@ -164,33 +222,37 @@ type TrajectoryPoint struct {
 }
 
 type PlayerFrame struct {
-	Tick           int
-	SteamID        uint64
-	X              float32
-	Y              float32
-	Z              float32
-	Yaw            float32
-	Pitch          float32
-	Health         int
-	Armor          int
-	Weapon         string
-	IsAlive        bool
-	Utilities      []string
-	HasBomb        bool
-	IsReloading    bool
-	EyeX           float32
-	EyeY           float32
-	EyeZ           float32
-	HasEyePosition bool
-	IsDucking      bool
-	OnGround       bool
-	VelocityX      float32
-	VelocityY      float32
-	VelocityZ      float32
-	HasVelocity    bool
-	Team           int
-	HasDefuseKit   bool
-	Money          int
+	SpottedBy         []uint64
+	FlashActive       bool
+	Tick              int
+	SteamID           uint64
+	X                 float32
+	Y                 float32
+	Z                 float32
+	Yaw               float32
+	Pitch             float32
+	Health            int
+	Armor             int
+	Weapon            string
+	IsAlive           bool
+	Utilities         []string
+	HasBomb           bool
+	IsReloading       bool
+	ZoomLevel         int
+	Magazine, Reserve *int32
+	EyeX              float32
+	EyeY              float32
+	EyeZ              float32
+	HasEyePosition    bool
+	IsDucking         bool
+	OnGround          bool
+	VelocityX         float32
+	VelocityY         float32
+	VelocityZ         float32
+	HasVelocity       bool
+	Team              int
+	HasDefuseKit      bool
+	Money             int
 }
 
 type FlashEvent struct {
@@ -214,6 +276,7 @@ type NoiseEvent struct {
 }
 
 type BombEvent struct {
+	Clock         *DefuseClock `json:"Clock,omitempty"`
 	Tick          int
 	EventType     string
 	PlayerSteamID uint64
@@ -252,10 +315,67 @@ func ParseFile(path string) (*ReplayData, error) {
 	}
 	defer f.Close()
 
-	p := demoinfocs.NewParser(f)
+	return parseReader(f, desktopParse)
+}
+
+// ParseReplayFile hashes the same stream consumed by the desktop PB parser.
+// ParseToEnd can stop before trailing demo data. Include that suffix too.
+func ParseReplayFile(path string) (*ReplayData, string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	defer f.Close()
+	digest := sha256.New()
+	src := io.TeeReader(f, digest)
+	replay, err := parseReader(src, desktopParse)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err = io.Copy(io.Discard, src); err != nil {
+		return nil, "", err
+	}
+	return replay, fmt.Sprintf("%x", digest.Sum(nil)), nil
+}
+
+// ParseBrowser keeps untrusted header ticks out of the parser queue allocation.
+func ParseBrowser(src io.Reader) (*ReplayData, error) {
+	return parseReader(src, browserParse)
+}
+
+// ParseBrowserReview is restricted to local-import's project, pose tags and
+// serialize.Clean. These consumers never expose per-frame spotting observers,
+// flash state or carried item names. Preserve all event callbacks and samples.
+func ParseBrowserReview(src io.Reader) (*ReplayData, error) {
+	return parseReader(src, browserReview)
+}
+
+// ParseReviewReference keeps desktop frame detail for the local HTML parity
+// check, including its private shot counters. ParseFile stays unchanged.
+func ParseReviewReference(src io.Reader) (*ReplayData, error) {
+	return parseReader(src, reviewReference)
+}
+
+type parseMode uint8
+
+const (
+	desktopParse parseMode = iota
+	browserParse
+	browserReview
+	reviewReference
+)
+
+func parseReader(src io.Reader, mode parseMode) (*ReplayData, error) {
+	bounded := mode == browserParse || mode == browserReview
+	config := demoinfocs.DefaultParserConfig
+	if bounded {
+		config.MsgQueueBufferSize = 0
+	}
+	p := demoinfocs.NewParserWithConfig(src, config)
 	defer p.Close()
 
 	recorder := &frameRecorder{
+		mode:                      mode,
 		playerStats:               make(map[uint64]*playerStatTracker),
 		damageMap:                 make(map[uint64]map[uint64]int),
 		lastFrames:                make(map[uint64]PlayerFrame),
@@ -267,6 +387,26 @@ func ParseFile(path string) (*ReplayData, error) {
 		activeDroppedEquipment:    make(map[int]activeDroppedEquipment),
 		lastDefuseKitDropTick:     make(map[uint64]int),
 		priorRoundDroppedEntities: make(map[int]struct{}),
+	}
+
+	var objects objectRecorder
+	if mode == desktopParse {
+		objects.bind(p)
+	}
+
+	var fires reviewFires
+	if mode == browserReview || mode == reviewReference {
+		fires = make(reviewFires)
+		recorder.reviewFire(p)
+		p.RegisterNetMessageHandler(func(m *msg.CMsgTEFireBullets) {
+			if fires != nil {
+				fires.observe(p.CurrentFrame(), p.GameState().Participants(), m)
+				// Bound optional evidence in untrusted input. Never keep a truncated prefix.
+				if len(fires) > 1<<16 {
+					fires = nil
+				}
+			}
+		})
 	}
 
 	p.RegisterEventHandler(func(e events.Kill) {
@@ -289,6 +429,9 @@ func ParseFile(path string) (*ReplayData, error) {
 	})
 	p.RegisterEventHandler(func(e events.SmokeStart) {
 		recorder.recordSmokeStart(e, p)
+	})
+	p.RegisterEventHandler(func(e events.SmokeExpired) {
+		recorder.expireSmoke(e.GrenadeEntityID, p.CurrentFrame())
 	})
 	p.RegisterEventHandler(func(e events.InfernoStart) {
 		recorder.recordInfernoStart(e, p)
@@ -359,7 +502,16 @@ func ParseFile(path string) (*ReplayData, error) {
 	p.RegisterEventHandler(func(e events.PlayerHurt) {
 		recorder.recordPlayerHurt(e, p)
 	})
+	overLimit := false
 	p.RegisterEventHandler(func(e events.FrameDone) {
+		if bounded && (len(recorder.playerFrames) > 800000 || len(recorder.rounds) > 100 || p.CurrentFrame() > 750000) {
+			overLimit = true
+			p.Cancel()
+			return
+		}
+		if mode == desktopParse || ((mode == browserReview || mode == reviewReference) && len(recorder.bombs) <= 2048) {
+			recorder.captureDefuseClock(p)
+		}
 		recorder.recordFrameDone(p)
 	})
 
@@ -369,14 +521,24 @@ func ParseFile(path string) (*ReplayData, error) {
 		}
 	})
 	p.RegisterNetMessageHandler(func(msg *msg.CSVCMsg_ServerInfo) {
+		if recorder.mapName != "" && msg.MapName != nil && recorder.mapName != msg.GetMapName() {
+			objects.changedLevel = true
+		}
 		recorder.recordServerInfo(msg)
 	})
 
-	if err := p.ParseToEnd(); err != nil {
+	err := p.ParseToEnd()
+	if overLimit {
+		return nil, fmt.Errorf("browser limit")
+	}
+	if err != nil {
 		return nil, fmt.Errorf("parse error: %w", err)
 	}
 
-	return recorder.buildReplayData(p), nil
+	replay := recorder.buildReplayData(p)
+	replay.reviewFires = fires
+	replay.ObjectDeaths = objects.timeline(replay.Rounds)
+	return replay, nil
 }
 
 type roundStats struct {
@@ -387,9 +549,10 @@ type roundStats struct {
 }
 
 type killRecord struct {
-	tick   int
-	killer uint64
-	victim uint64
+	victimTeam common.Team
+	tick       int
+	killer     uint64
+	victim     uint64
 }
 
 func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWindowTicks int, previousVictimIsTeammate bool) bool {
@@ -400,6 +563,12 @@ func isTradeKill(previous killRecord, currentVictim uint64, currentTick, tradeWi
 }
 
 type frameRecorder struct {
+	mode         parseMode
+	health       map[*common.Player]int
+	pawns        map[*common.Player]healthPawn
+	selfAssists  map[uint64]int
+	postEnd      int
+	board        map[uint64]*scoreboardRow
 	bots         map[*common.Player]uint64
 	participants map[uint64]PlayerInfo
 	priorStats   map[uint64]*playerStatTracker
@@ -425,7 +594,10 @@ type frameRecorder struct {
 	serverName                string
 	maxTick                   int
 	infernoNadeIndices        map[int64]int
+	smokeIndices              map[int]int
+	smokeRoundStart           int
 	grenadeTrajectories       map[int64][]TrajectoryPoint
+	throws                    []ThrowEvidence
 	utilityThrowIDs           map[int64]struct{}
 	activeDroppedEquipment    map[int]activeDroppedEquipment
 	activeDroppedDefuseKits   []int
@@ -464,7 +636,13 @@ type pendingEquipmentDrop struct {
 	z        float64
 }
 
+type damageAudit struct {
+	Live, Capped, Post, UnknownLive, UnknownPost int
+	PostAssists                                  int
+}
+
 type playerStatTracker struct {
+	audit                   damageAudit
 	kills                   int
 	deaths                  int
 	assists                 int
@@ -509,8 +687,25 @@ func opposingSides(a, b common.Team) bool {
 	return (a == common.TeamTerrorists && b == common.TeamCounterTerrorists) || (b == common.TeamTerrorists && a == common.TeamCounterTerrorists)
 }
 
+// A recorded enemy flash assist can accompany a world/self death. It does
+// not award a kill, and an assister must never be the killer or victim.
+func (r *frameRecorder) validAssist(e events.Kill) bool {
+	if e.Victim == nil || e.Assister == nil || r.playerID(e.Assister) == 0 ||
+		!opposingSides(e.Assister.Team, e.Victim.Team) || r.playerID(e.Assister) == r.playerID(e.Victim) || r.playerID(e.Assister) == r.playerID(e.Killer) {
+		return false
+	}
+	return (e.Killer != nil && r.playerID(e.Killer) != 0 && e.Killer.Team == e.Assister.Team) ||
+		(e.AssistedFlash && (e.Killer == nil || r.playerID(e.Killer) == r.playerID(e.Victim)))
+}
+
 func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
-	if r.currentRound == nil || e.Victim == nil || r.playerID(e.Victim) == 0 {
+	if e.Victim == nil || r.playerID(e.Victim) == 0 {
+		return
+	}
+	if r.currentRound == nil {
+		if r.postEnd > 0 && p.CurrentFrame() <= r.postEnd && r.validAssist(e) {
+			r.ensureStats(r.playerID(e.Assister)).audit.PostAssists++
+		}
 		return
 	}
 	tick := p.CurrentFrame()
@@ -563,14 +758,8 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		}
 		r.roundStats[roundNum].kills[r.playerID(e.Killer)] = true
 
-		// A trade is a kill of the player who just killed one of our teammates.
-		tradeWindowTicks := secondsToTicks(5.25, p)
-		for _, prev := range r.recentKills {
-			if isTradeKill(prev, r.playerID(e.Victim), tick, tradeWindowTicks,
-				r.isTeamMate(prev.victim, r.playerID(e.Killer), p)) {
-				r.roundStats[roundNum].trades[r.playerID(e.Killer)] = true
-			}
-		}
+		r.roundStats[roundNum].creditTradedDeaths(r.recentKills, kill.KillerSteamID,
+			e.Killer.Team, r.playerID(e.Victim), tick, secondsToTicks(5.25, p))
 	}
 
 	if e.Victim != nil {
@@ -600,7 +789,7 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		r.roundStats[roundNum].deaths[r.playerID(e.Victim)] = true
 	}
 
-	if enemyKill && e.Assister != nil && r.playerID(e.Assister) != 0 && e.Assister.Team == e.Killer.Team && r.playerID(e.Assister) != r.playerID(e.Killer) {
+	if r.validAssist(e) {
 		kill.AssisterSteamID = r.playerID(e.Assister)
 		r.ensureStats(r.playerID(e.Assister)).assists++
 		if e.AssistedFlash {
@@ -624,14 +813,16 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 		}
 	}
 
+	r.noteSelfAssist(e, tick)
 	r.kills = append(r.kills, kill)
 
 	// Track recent kills for trade detection
 	if enemyKill {
 		r.recentKills = append(r.recentKills, killRecord{
-			tick:   tick,
-			killer: r.playerID(e.Killer),
-			victim: r.playerID(e.Victim),
+			tick:       tick,
+			killer:     r.playerID(e.Killer),
+			victim:     r.playerID(e.Victim),
+			victimTeam: e.Victim.Team,
 		})
 		// Keep only the last 8 seconds of kills for trade detection
 		cutoff := tick - secondsToTicks(8, p)
@@ -652,17 +843,15 @@ func (r *frameRecorder) recordKill(e events.Kill, p demoinfocs.Parser) {
 	}
 }
 
-func (r *frameRecorder) isTeamMate(steamID1, steamID2 uint64, p demoinfocs.Parser) bool {
-	for _, player := range p.GameState().Participants().All() {
-		if player != nil && r.playerID(player) == steamID1 {
-			for _, other := range p.GameState().Participants().All() {
-				if other != nil && r.playerID(other) == steamID2 {
-					return player.Team == other.Team
-				}
-			}
+// The T in KAST belongs to the fallen teammate, not the responder.
+// Remember the team at death, even if the victim has since disconnected.
+func (s *roundStats) creditTradedDeaths(recent []killRecord, responder uint64,
+	team common.Team, victim uint64, tick, window int) {
+	for _, prev := range recent {
+		if prev.victim != responder && isTradeKill(prev, victim, tick, window, prev.victimTeam == team) {
+			s.trades[prev.victim] = true
 		}
 	}
-	return false
 }
 
 // Keep pre-round events for replay diagnostics, but never award match
@@ -672,6 +861,7 @@ func (r *frameRecorder) resetPreMatchStats() {
 	clear(r.roundStats)
 	clear(r.damageMap)
 	clear(r.utilityThrowIDs)
+	r.throws = nil
 }
 
 func (r *frameRecorder) rollbackIncompleteRound() {
@@ -685,6 +875,11 @@ func (r *frameRecorder) rollbackIncompleteRound() {
 
 func (r *frameRecorder) recordRoundStart(p demoinfocs.Parser) {
 	r.rollbackIncompleteRound()
+	r.health = nil
+	r.pawns = nil
+	r.selfAssists = nil
+	r.postEnd = 0
+	r.resetSmoke(p.CurrentFrame())
 	if p.GameState().IsWarmupPeriod() {
 		r.currentRound = nil
 		return
@@ -751,6 +946,15 @@ func confirmedKnifeRound(round RoundData, kills []KillEvent) bool {
 	return false
 }
 
+func (r *frameRecorder) creditRound(id uint64, side int, stats *roundStats, alive bool) {
+	contributed := stats.kills[id] || stats.assists[id] || stats.trades[id] || (alive && !stats.deaths[id])
+	r.playerTotalRounds[id]++
+	if contributed {
+		r.playerRoundContributions[id]++
+	}
+	r.currentRound.Credits[id] = RoundCredit{Side: side, Contributed: contributed}
+}
+
 func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	if r.currentRound == nil {
 		return
@@ -773,7 +977,19 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 		r.resetPreMatchStats()
 		return
 	}
+	// Snapshot the controller scoreboard at the scoring event. Later world
+	// deaths during disconnect must not change the final totals.
+	previousBoard := r.board
+	r.board = make(map[uint64]*scoreboardRow)
+	for _, player := range p.GameState().Participants().All() {
+		if player != nil {
+			if row := readBoard(player, tick); row != nil {
+				r.board[player.SteamID64] = row
+			}
+		}
+	}
 	r.currentRound.EndTick = tick + secondsToTicks(7, p)
+	r.postEnd = r.currentRound.EndTick
 	r.rememberCurrentlyDroppedEquipment(p)
 	r.closeDroppedEquipment(r.currentRound.EndTick)
 	r.closeDroppedDefuseKits(r.currentRound.EndTick)
@@ -782,7 +998,7 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	if r.currentRound.EndTick > r.maxTick {
 		r.maxTick = r.currentRound.EndTick
 	}
-	r.rounds = append(r.rounds, *r.currentRound)
+	r.currentRound.Credits = make(map[uint64]RoundCredit)
 
 	// Compute KAST contributions for this round
 	roundNum := r.currentRound.RoundNumber
@@ -798,6 +1014,7 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 	}
 
 	if !r.currentRound.KnifeOnly {
+		r.confirmSelfAssists(previousBoard, stats)
 		counted := make(map[uint64]bool)
 		// Participants.All() may retain disconnected players. Count only players
 		// with an observed round event or who are still alive at round end.
@@ -810,24 +1027,47 @@ func (r *frameRecorder) recordRoundEnd(e events.RoundEnd, p demoinfocs.Parser) {
 				continue
 			}
 			counted[steamID] = true
-			r.playerTotalRounds[steamID]++
-
-			contributed := stats.kills[steamID] || stats.assists[steamID] || stats.trades[steamID] || (player.IsAlive() && !stats.deaths[steamID])
-			if contributed {
-				r.playerRoundContributions[steamID]++
-			}
+			r.creditRound(steamID, int(player.Team), stats, player.IsAlive())
 		}
 		for id := range r.roundPlayers {
 			if !counted[id] {
-				r.playerTotalRounds[id]++
-				if stats.kills[id] || stats.assists[id] || stats.trades[id] {
-					r.playerRoundContributions[id]++
-				}
+				// A disconnected participant still counts, but has no confirmed outcome side.
+				r.creditRound(id, 0, stats, false)
 			}
 		}
 	}
 
+	r.rounds = append(r.rounds, *r.currentRound)
 	r.currentRound = nil
+}
+
+// A server restart can kill and respawn the entire roster during a long
+// freeze. Discard those events only when a real freeze-end confirms the
+// boundary. Demos missing that event retain their recorded combat.
+func (r *frameRecorder) discardFreezeCombat() {
+	start := r.currentRound.StartTick
+	changed := false
+	for len(r.kills) > 0 && r.kills[len(r.kills)-1].Tick >= start {
+		r.kills = r.kills[:len(r.kills)-1]
+		changed = true
+	}
+	for len(r.damageEvents) > 0 && r.damageEvents[len(r.damageEvents)-1].Tick >= start {
+		r.damageEvents = r.damageEvents[:len(r.damageEvents)-1]
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	clear(r.playerStats)
+	if r.currentRound.RoundNumber > 1 {
+		for id, stats := range r.priorStats {
+			copyStats := *stats
+			r.playerStats[id] = &copyStats
+		}
+	}
+	delete(r.roundStats, r.currentRound.RoundNumber)
+	r.recentKills = r.recentKills[:0]
+	clear(r.damageMap)
 }
 
 func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
@@ -839,8 +1079,62 @@ func (r *frameRecorder) recordRoundFreezetimeEnd(p demoinfocs.Parser) {
 		r.firstRoundNonKnifeSeen = false
 		r.firstRoundKnifeOnlySeen = false
 	}
+	if r.currentRound.FreezetimeEndTick == 0 {
+		r.discardFreezeCombat()
+		// Freeze-only substitutes never entered a live round.
+		clear(r.roundPlayers)
+	}
 	r.currentRound.FreezetimeEndTick = p.CurrentFrame()
+	r.health = make(map[*common.Player]int)
+	r.pawns = make(map[*common.Player]healthPawn)
 	r.captureBuys(p)
+}
+
+func (r *frameRecorder) inventoryAt(player *common.Player, tick int, spent *int) PlayerBuy {
+	buy := PlayerBuy{Tick: tick,
+		SteamID: r.playerID(player), Name: player.Name, Team: int(player.Team),
+		Money: player.Money(), Spent: spent, EquipmentValue: player.EquipmentValueCurrent(),
+		Armor: player.Armor(), Helmet: player.HasHelmet(), DefuseKit: player.HasDefuseKit(),
+		Weapons: make([]string, 0, 8),
+	}
+	for _, equipment := range player.Weapons() {
+		if carriedItem(equipment) {
+			buy.Weapons = append(buy.Weapons, equipment.String())
+		}
+	}
+	buy.Weapons = completeFlashes(buy.Weapons, player.FlashbangCount())
+	sort.Strings(buy.Weapons)
+	return buy
+}
+
+// Inventory transfers and spawn weapons alone are not purchases. Use only a
+// matching cash debit and increase of the round's spend counter in buy zone.
+func (b *PlayerBuy) confirmsDebit(team, money, spent int) bool {
+	last := b
+	if b.AfterFreeze != nil {
+		last = b.AfterFreeze
+	}
+	return b.Team == team && last.Spent != nil && *last.Spent >= 0 && money >= 0 &&
+		last.Money > money && spent-*last.Spent == last.Money-money
+}
+
+func (r *frameRecorder) observeDebit(player *common.Player, id uint64, tick int) {
+	rd := r.currentRound
+	if rd.FreezetimeEndTick <= 0 || tick <= rd.FreezetimeEndTick || player.Entity == nil || !player.IsInBuyZone() {
+		return
+	}
+	for i := range rd.PlayerBuys {
+		b := &rd.PlayerBuys[i]
+		if b.SteamID != id {
+			continue
+		}
+		spent := player.MoneySpentThisRound()
+		if b.confirmsDebit(int(player.Team), player.Money(), spent) {
+			after := r.inventoryAt(player, tick, &spent)
+			b.AfterFreeze = &after
+		}
+		return
+	}
 }
 
 func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
@@ -852,30 +1146,36 @@ func (r *frameRecorder) captureBuys(p demoinfocs.Parser) {
 		if player == nil || r.playerID(player) == 0 || !player.IsAlive() || seen[r.playerID(player)] {
 			continue
 		}
+		// m_unFreezetimeEndEquipmentValue can still describe the previous
+		// round on this frame. Read the pawn that owns this inventory now.
+		value := player.EquipmentValueCurrent()
+		var spent *int
+		if player.Entity != nil {
+			if v, ok := player.Entity.PropertyValue("m_pInGameMoneyServices.m_iCashSpentThisRound"); ok && v.Any != nil {
+				amount := player.MoneySpentThisRound()
+				spent = &amount
+			}
+		}
 		seen[r.playerID(player)] = true
 		team := int(player.Team)
 		switch team {
 		case 2:
-			tValue += player.EquipmentValueFreezeTimeEnd()
+			tValue += value
 			tPlayers++
 		case 3:
-			ctValue += player.EquipmentValueFreezeTimeEnd()
+			ctValue += value
 			ctPlayers++
 		default:
 			continue
 		}
-		buy := PlayerBuy{
-			SteamID: r.playerID(player), Name: player.Name, Team: team,
-			Money: player.Money(), EquipmentValue: player.EquipmentValueFreezeTimeEnd(),
-			Armor: player.Armor(), Helmet: player.HasHelmet(), DefuseKit: player.HasDefuseKit(),
-			Weapons: make([]string, 0, 8),
-		}
-		for _, equipment := range player.Weapons() {
-			if equipment != nil && (isShootingWeapon(equipment) || isInventoryUtility(equipment)) {
-				buy.Weapons = append(buy.Weapons, equipment.String())
+		r.roundPlayers[r.playerID(player)] = true
+		if r.health != nil {
+			if _, ok := r.health[player]; !ok && player.Health() > 0 {
+				r.health[player] = player.Health()
+				r.rememberPawn(player)
 			}
 		}
-		sort.Strings(buy.Weapons)
+		buy := r.inventoryAt(player, p.CurrentFrame(), spent)
 		r.currentRound.PlayerBuys = append(r.currentRound.PlayerBuys, buy)
 	}
 	if tPlayers > 0 && ctPlayers > 0 && tValue+ctValue > 0 {
@@ -905,6 +1205,17 @@ func (r *frameRecorder) recordGrenadeProjectileThrow(e events.GrenadeProjectileT
 	r.utilityThrowIDs[projectileID] = struct{}{}
 	stats := r.ensureStats(r.playerID(proj.Thrower))
 	stats.utilityThrows++
+	// demoinfocs records the initial trajectory sample immediately before dispatch.
+	// Keep one overflow sentinel so the local view can reject a truncated stream.
+	if len(r.throws) <= 4096 && len(proj.Trajectory) > 0 {
+		sample := proj.Trajectory[0]
+		v := sample.Position
+		entry := ThrowEvidence{Tick: sample.FrameID, SteamID: r.playerID(proj.Thrower), Kind: nadeTypeString(proj.WeaponInstance.Type)}
+		if v.X != 0 || v.Y != 0 || v.Z != 0 {
+			entry.Position = &[3]float32{float32(v.X), float32(v.Y), float32(v.Z)}
+		}
+		r.throws = append(r.throws, entry)
+	}
 	if r.currentRound != nil && stats.lastUtilityRound != r.currentRound.RoundNumber {
 		stats.utilityRoundsWithThrows++
 		stats.lastUtilityRound = r.currentRound.RoundNumber
@@ -921,6 +1232,10 @@ func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p
 	}
 
 	nadeType := nadeTypeString(proj.WeaponInstance.Type)
+	// Projectiles already in flight at demo start can precede the model table.
+	if nadeType == "unknown" && proj.Entity != nil && proj.Entity.ServerClass() != nil {
+		nadeType = projectileClassType(proj.Entity.ServerClass().Name())
+	}
 	destroyTick := p.CurrentFrame()
 	detTick := destroyTick
 	fadeTick := getDestroyedProjectileFadeTick(nadeType, detTick, tickRateOrDefault(p))
@@ -970,6 +1285,11 @@ func (r *frameRecorder) recordNadeDestroyed(e events.GrenadeProjectileDestroy, p
 		EffectRadius:   nadeRadius(nadeType),
 	}
 
+	// Destruction ends tracking of a projectile, not a second detonation.
+	if nadeType == "smoke" {
+		nade.FadeTick = detTick
+		nade.EffectRadius = 0
+	}
 	if proj.Thrower != nil {
 		nade.ThrowerSteamID = r.playerID(proj.Thrower)
 		nade.ThrowerTeam = int(proj.Thrower.Team)
@@ -994,6 +1314,7 @@ func (r *frameRecorder) recordSmokeStart(e events.SmokeStart, p demoinfocs.Parse
 		NadeType:       "smoke",
 		DetonationTick: tick,
 		FadeTick:       tick + secondsToTicks(18, p),
+		SmokeEndSource: "estimate",
 		EndX:           float32(e.Position.X),
 		EndY:           float32(e.Position.Y),
 		EndZ:           float32(e.Position.Z),
@@ -1003,7 +1324,39 @@ func (r *frameRecorder) recordSmokeStart(e events.SmokeStart, p demoinfocs.Parse
 		nade.ThrowerSteamID = r.playerID(e.Thrower)
 		nade.ThrowerTeam = int(e.Thrower.Team)
 	}
+	r.addSmoke(e.GrenadeEntityID, nade)
+}
+
+func (r *frameRecorder) addSmoke(id int, nade NadeEvent) {
+	if id > 0 {
+		if r.smokeIndices == nil {
+			r.smokeIndices = make(map[int]int)
+		}
+		r.smokeIndices[id] = len(r.nades)
+	}
 	r.nades = append(r.nades, nade)
+}
+
+func (r *frameRecorder) expireSmoke(id, tick int) {
+	index, ok := r.smokeIndices[id]
+	if !ok || tick <= r.nades[index].DetonationTick {
+		return
+	}
+	r.nades[index].FadeTick = tick
+	r.nades[index].SmokeEndSource = "expired"
+	delete(r.smokeIndices, id)
+}
+
+func (r *frameRecorder) resetSmoke(tick int) {
+	for i := r.smokeRoundStart; i < len(r.nades); i++ {
+		n := &r.nades[i]
+		if n.SmokeEndSource == "estimate" && n.FadeTick > tick {
+			n.FadeTick = max(n.DetonationTick, tick)
+			n.SmokeEndSource = "round_reset"
+		}
+	}
+	r.smokeRoundStart = len(r.nades)
+	clear(r.smokeIndices)
 }
 
 func (r *frameRecorder) recordInfernoStart(e events.InfernoStart, p demoinfocs.Parser) {
@@ -1236,7 +1589,7 @@ func (r *frameRecorder) recordFootstep(e events.Footstep, p demoinfocs.Parser) {
 
 	tick := p.CurrentFrame()
 	pos := e.Player.Position()
-	r.recordNoise(tick, secondsToTicks(0.28, p), r.playerID(e.Player), pos.X, pos.Y, pos.Z, 450, "running")
+	r.recordNoise(tick, secondsToTicks(0.28, p), r.playerID(e.Player), pos.X, pos.Y, pos.Z, 450, "footstep")
 }
 
 func (r *frameRecorder) recordPlayerJump(e events.PlayerJump, p demoinfocs.Parser) {
@@ -1280,6 +1633,10 @@ func (r *frameRecorder) recordWeaponFire(e events.WeaponFire, p demoinfocs.Parse
 	if eyePos, ok := e.Shooter.PositionEyes(); ok {
 		shot.EyeX, shot.EyeY, shot.EyeZ = float32(eyePos.X), float32(eyePos.Y), float32(eyePos.Z)
 		shot.HasEyePosition = true
+	}
+	if (r.mode == browserReview || r.mode == reviewReference) && e.Weapon.Type == common.EqGlock && e.Weapon.Entity != nil {
+		value, ok := e.Weapon.Entity.PropertyValue("m_bBurstMode")
+		shot.glockSingle = ok && value.Any == false
 	}
 	r.shotEvents = append(r.shotEvents, shot)
 	r.recordNoise(tick, secondsToTicks(0.35, p), r.playerID(e.Shooter), pos.X, pos.Y, pos.Z, 900, "shooting")
@@ -1470,10 +1827,28 @@ func (r *frameRecorder) recordBombEvent(eventType string, player *common.Player,
 	})
 }
 
+// dmg_health is an integer event field. Successive remaining-HP readings
+// can differ by one more point. Do not assign arbitrary gaps to this hit.
+func (r *frameRecorder) observeHurt(e events.PlayerHurt) (int, *int) {
+	if r.health == nil || e.Player == nil {
+		return e.HealthDamageTaken, nil
+	}
+	owner := r.healthOwner(e.Player)
+	before, known := r.health[owner]
+	r.health[owner] = e.Health // include world, self and friendly hits
+	loss := before - e.Health
+	if !known || before <= 0 || e.Health < 0 || e.HealthDamage < 0 || loss <= 0 ||
+		loss < min(before, e.HealthDamage) || loss > e.HealthDamage+1 {
+		return e.HealthDamageTaken, nil
+	}
+	return loss, &before
+}
+
 func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parser) {
 	if r.isRecordingInitialRound() && e.Weapon != nil && e.Weapon.Type != common.EqKnife && e.Weapon.Type != common.EqWorld {
 		r.markInitialRoundNonKnife()
 	}
+	taken, before := r.observeHurt(e)
 	if e.Attacker == nil || e.Player == nil {
 		if e.Attacker == nil && e.Player != nil && e.HealthDamage > 0 && isFallDamage(e) {
 			pos := e.Player.Position()
@@ -1481,7 +1856,19 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 		}
 		return
 	}
-	if r.currentRound == nil || r.playerID(e.Attacker) == 0 || r.playerID(e.Player) == 0 || e.HealthDamageTaken <= 0 {
+	if r.playerID(e.Attacker) == 0 || r.playerID(e.Player) == 0 || taken <= 0 {
+		return
+	}
+	if r.currentRound == nil {
+		// Post-score damage is separate from combat, assists and utility.
+		if r.postEnd > 0 && p.CurrentFrame() <= r.postEnd && opposingSides(e.Attacker.Team, e.Player.Team) {
+			a := &r.ensureStats(r.playerID(e.Attacker)).audit
+			if before != nil {
+				a.Post += taken
+			} else {
+				a.UnknownPost++
+			}
+		}
 		return
 	}
 	// Same-tick shotgun pellets have different remaining HP.
@@ -1501,19 +1888,25 @@ func (r *frameRecorder) recordPlayerHurt(e events.PlayerHurt, p demoinfocs.Parse
 	r.damageEvents = append(r.damageEvents, DamageEvent{
 		Tick: p.CurrentFrame(), AttackerSteamID: r.playerID(e.Attacker),
 		VictimSteamID: r.playerID(e.Player), Weapon: weapon,
-		DamageHealth: e.HealthDamage, DamageHealthTaken: e.HealthDamageTaken,
+		DamageHealth: e.HealthDamage, DamageHealthTaken: taken, HealthBefore: before, ReportedTaken: e.HealthDamageTaken,
 		DamageArmor: e.ArmorDamage, HealthAfter: e.Health, AttackerTeam: int(e.Attacker.Team), VictimTeam: int(e.Player.Team),
 	})
-	r.damageMap[r.playerID(e.Attacker)][r.playerID(e.Player)] += e.HealthDamageTaken
+	r.damageMap[r.playerID(e.Attacker)][r.playerID(e.Player)] += taken
 	stats := r.ensureStats(r.playerID(e.Attacker))
 	// ADR and utility damage are enemy-impact metrics; friendly fire is retained
 	// in the raw damage event stream but excluded from these aggregates.
 	if opposingSides(e.Attacker.Team, e.Player.Team) {
-		stats.totalDamage += e.HealthDamageTaken
+		stats.totalDamage += taken
+		stats.audit.Capped += e.HealthDamageTaken
+		if before == nil {
+			stats.audit.UnknownLive++
+		} else {
+			stats.audit.Live += taken
+		}
 		if e.Weapon != nil && (e.Weapon.Type == common.EqHE ||
 			e.Weapon.Type == common.EqMolotov || e.Weapon.Type == common.EqIncendiary) {
-			stats.utilityDamage += e.HealthDamageTaken
-			stats.utilityDamageTaken += e.HealthDamageTaken
+			stats.utilityDamage += taken
+			r.ensureStats(r.playerID(e.Player)).utilityDamageTaken += taken
 		}
 	}
 }
@@ -1548,12 +1941,15 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	defuseKitDrops := make([]PlayerFrame, 0)
 	defuseKitPickups := make([]PlayerFrame, 0)
 
-	for _, player := range p.GameState().Participants().All() {
+	participants := p.GameState().Participants().All()
+	for _, player := range participants {
 		id := r.playerID(player)
 		if id == 0 || (player.Team != common.TeamTerrorists && player.Team != common.TeamCounterTerrorists) {
 			continue
 		}
-		if r.currentRound != nil && player.IsAlive() {
+		alive := player.IsAlive()
+		if r.currentRound != nil && alive {
+			r.observeDebit(player, id, tick)
 			if r.participants == nil {
 				r.participants = make(map[uint64]PlayerInfo)
 			}
@@ -1563,7 +1959,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		pos := player.Position()
 		frame := PlayerFrame{
 			Tick:         tick,
-			SteamID:      r.playerID(player),
+			SteamID:      id,
 			X:            float32(pos.X),
 			Y:            float32(pos.Y),
 			Z:            float32(pos.Z),
@@ -1571,7 +1967,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			Pitch:        player.ViewDirectionY(),
 			Health:       player.Health(),
 			Armor:        player.Armor(),
-			IsAlive:      player.IsAlive(),
+			IsAlive:      alive,
 			IsReloading:  player.IsReloading,
 			IsDucking:    player.IsDucking(),
 			OnGround:     player.Flags().OnGround(),
@@ -1579,13 +1975,45 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			HasDefuseKit: player.HasDefuseKit(),
 			Money:        player.Money(),
 		}
+		// Network spotting is not a ray trace. Preserve nil when the mask is
+		// unavailable so a missing sample cannot end a contact.
+		if r.mode != browserReview && frame.IsAlive {
+			frame.FlashActive = player.IsBlinded()
+			if pawn := player.PlayerPawnEntity(); pawn != nil {
+				var masks [2]uint64
+				var known [2]bool
+				for i, key := range []string{"m_bSpottedByMask.0000", "m_bSpottedByMask.0001"} {
+					if v, ok := pawn.PropertyValue(key); ok {
+						masks[i], known[i] = v.Any.(uint64)
+					}
+				}
+				if known[0] {
+					frame.SpottedBy = []uint64{}
+					for _, observer := range participants {
+						if observer == nil || observer.Team == player.Team || !observer.IsAlive() {
+							continue
+						}
+						slot := observer.EntityID - 1
+						if slot < 0 || slot >= 64 || !known[slot/32] {
+							frame.SpottedBy = nil
+							break
+						}
+						if masks[slot/32]&(uint64(1)<<uint(slot%32)) != 0 {
+							if id := r.playerID(observer); id != 0 {
+								frame.SpottedBy = append(frame.SpottedBy, id)
+							}
+						}
+					}
+				}
+			}
+		}
 		if eyePos, ok := player.PositionEyes(); ok {
 			frame.EyeX = float32(eyePos.X)
 			frame.EyeY = float32(eyePos.Y)
 			frame.EyeZ = float32(eyePos.Z)
 			frame.HasEyePosition = true
 		}
-		previous, hasPrevious := r.lastFrames[r.playerID(player)]
+		previous, hasPrevious := r.lastFrames[id]
 		if hasPrevious && tick > previous.Tick {
 			seconds := float32(tick-previous.Tick) / float32(tickRateOrDefault(p))
 			if seconds > 0 {
@@ -1597,32 +2025,39 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 		}
 		if wep := player.ActiveWeapon(); wep != nil {
 			frame.Weapon = wep.String()
+			if wep.Entity != nil {
+				if v, ok := wep.Entity.PropertyValue("m_bInReload"); ok {
+					if reloading, valid := v.Any.(bool); valid {
+						frame.IsReloading = reloading
+					}
+				}
+				if isShootingWeapon(wep) {
+					if v, ok := wep.Entity.PropertyValue("m_iClip1"); ok {
+						if count, valid := v.Any.(uint32); valid && count <= 1000 {
+							ammo := int32(count)
+							frame.Magazine = &ammo
+						}
+					}
+					for _, field := range []string{"m_pReserveAmmo.0000", "m_iPrimaryReserveAmmoCount"} {
+						if v, ok := wep.Entity.PropertyValue(field); ok {
+							if count, valid := v.Any.(int32); valid && count >= 0 {
+								frame.Reserve = &count
+								break
+							}
+						}
+					}
+				}
+				if player.IsScoped() {
+					frame.ZoomLevel = 1
+					if v, ok := wep.Entity.PropertyValue("m_zoomLevel"); ok {
+						if level, valid := v.Any.(int32); valid && level == 2 {
+							frame.ZoomLevel = 2
+						}
+					}
+				}
+			}
 		}
-		hasHelmet := player.HasHelmet()
-		for _, equipment := range player.Weapons() {
-			if equipment == nil {
-				continue
-			}
-			if equipment.Type == common.EqBomb {
-				frame.HasBomb = true
-			}
-			if equipment.Type == common.EqHelmet {
-				hasHelmet = true
-			}
-			// Keep the full carried loadout, not just grenades: the 3D HUD uses
-			// this list for primary/secondary weapons and utility icons.
-			if isShootingWeapon(equipment) || isInventoryUtility(equipment) {
-				frame.Utilities = append(frame.Utilities, equipment.String())
-			}
-		}
-		if frame.Armor > 0 {
-			if hasHelmet {
-				frame.Utilities = append(frame.Utilities, "Kevlar + Helmet")
-			} else {
-				frame.Utilities = append(frame.Utilities, "Kevlar Vest")
-			}
-		}
-		sort.Strings(frame.Utilities)
+		r.recordLoadout(player, &frame)
 		if hasPrevious {
 			if defuseKitWasDropped(previous, frame) {
 				defuseKitDrops = append(defuseKitDrops, frame)
@@ -1631,7 +2066,7 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 			}
 		}
 		r.playerFrames = append(r.playerFrames, frame)
-		r.lastFrames[r.playerID(player)] = frame
+		r.lastFrames[id] = frame
 	}
 
 	for _, frame := range defuseKitDrops {
@@ -1640,6 +2075,46 @@ func (r *frameRecorder) recordFrameDone(p demoinfocs.Parser) {
 	for _, frame := range defuseKitPickups {
 		r.pickUpDroppedDefuseKit(tick, frame)
 	}
+}
+
+func (r *frameRecorder) recordLoadout(player *common.Player, frame *PlayerFrame) {
+	// C4 is part of Clean. Read the same inventory as Weapons() without
+	// constructing and sorting a per-frame loadout that Clean discards.
+	if r.mode == browserReview {
+		for _, item := range player.Inventory {
+			if item != nil && item.Type == common.EqBomb {
+				frame.HasBomb = true
+				break
+			}
+		}
+		return
+	}
+	hasHelmet := player.HasHelmet()
+	for _, equipment := range player.Weapons() {
+		if equipment == nil {
+			continue
+		}
+		if equipment.Type == common.EqBomb {
+			frame.HasBomb = true
+		}
+		if equipment.Type == common.EqHelmet {
+			hasHelmet = true
+		}
+		// Keep the full carried loadout, not just grenades: the 3D HUD uses
+		// this list for primary/secondary weapons and utility icons.
+		if carriedItem(equipment) {
+			frame.Utilities = append(frame.Utilities, equipment.String())
+		}
+	}
+	if frame.Armor > 0 {
+		if hasHelmet {
+			frame.Utilities = append(frame.Utilities, "Kevlar + Helmet")
+		} else {
+			frame.Utilities = append(frame.Utilities, "Kevlar Vest")
+		}
+	}
+	frame.Utilities = completeFlashes(frame.Utilities, player.FlashbangCount())
+	sort.Strings(frame.Utilities)
 }
 
 func (r *frameRecorder) recordGrenadeProjectiles(p demoinfocs.Parser, tick int) {
@@ -1701,6 +2176,28 @@ func droppedEquipmentCategory(equipment *common.Equipment) (string, bool) {
 		return "weapon", true
 	}
 	return "", false
+}
+
+func carriedItem(e *common.Equipment) bool {
+	return e != nil && (e.Type == common.EqZeus || isShootingWeapon(e) || isInventoryUtility(e))
+}
+
+// Two flashbangs can occupy a single weapon entity. Only expand an observed
+// flash when the pawn's ammo count confirms the second one.
+func completeFlashes(items []string, count uint64) []string {
+	if count != 2 {
+		return items
+	}
+	n := 0
+	for _, name := range items {
+		if name == common.EqFlash.String() {
+			n++
+		}
+	}
+	if n == 1 {
+		return append(items, common.EqFlash.String())
+	}
+	return items
 }
 
 func isInventoryUtility(equipment *common.Equipment) bool {
@@ -1813,15 +2310,38 @@ func (r *frameRecorder) pickUpDroppedDefuseKit(tick int, frame PlayerFrame) {
 	)
 }
 
-func isEquipmentDropped(equipment *common.Equipment, p demoinfocs.Parser) bool {
+// Only the existence of an owner matters. Key on the full handle (including
+// serial) and delegate misses, including overflow, to the original resolver.
+// Round boundaries and reference imports still use the uncached resolver.
+type frameOwners struct {
+	handles [16]uint64
+	dropped [16]bool
+	used    int
+}
+
+func isEquipmentDropped(equipment *common.Equipment, p demoinfocs.Parser, owners *frameOwners) bool {
 	if equipment == nil || equipment.Entity == nil {
 		return false
 	}
 	ownerValue, ok := equipment.Entity.PropertyValue("m_hOwnerEntity")
-	if ok && ownerValue.Any != nil {
-		return p.GameState().Participants().FindByPawnHandle(ownerValue.Handle()) == nil
+	if !ok || ownerValue.Any == nil {
+		return equipment.Owner == nil
 	}
-	return equipment.Owner == nil
+	handle := ownerValue.Handle()
+	if owners != nil {
+		for i, key := range owners.handles[:owners.used] {
+			if key == handle {
+				return owners.dropped[i]
+			}
+		}
+	}
+	dropped := p.GameState().Participants().FindByPawnHandle(handle) == nil
+	if owners != nil && owners.used < len(owners.handles) {
+		owners.handles[owners.used] = handle
+		owners.dropped[owners.used] = dropped
+		owners.used++
+	}
+	return dropped
 }
 
 func (r *frameRecorder) rememberCurrentlyDroppedEquipment(p demoinfocs.Parser) {
@@ -1830,7 +2350,7 @@ func (r *frameRecorder) rememberCurrentlyDroppedEquipment(p demoinfocs.Parser) {
 	}
 	for entityID, equipment := range p.GameState().Weapons() {
 		_, supported := droppedEquipmentCategory(equipment)
-		if supported && isEquipmentDropped(equipment, p) {
+		if supported && isEquipmentDropped(equipment, p, nil) {
 			r.priorRoundDroppedEntities[entityID] = struct{}{}
 		}
 	}
@@ -1844,16 +2364,22 @@ func (r *frameRecorder) recordDroppedEquipment(p demoinfocs.Parser, tick int) {
 	}
 
 	seen := make(map[int]struct{})
+	// FrameDone runs synchronously on the game-state dispatch queue. The
+	// roster is stable for this walk only, even if another call has the same tick.
+	var owners *frameOwners
+	if r.mode == desktopParse || r.mode == browserReview {
+		owners = &frameOwners{}
+	}
 	remainingPriorRoundEntities := make(map[int]struct{})
 	for entityID, equipment := range p.GameState().Weapons() {
 		category, supported := droppedEquipmentCategory(equipment)
 		if _, carriedOver := r.priorRoundDroppedEntities[entityID]; carriedOver {
-			if supported && !(category == "c4" && r.isBombUnavailableAt(tick)) && isEquipmentDropped(equipment, p) {
+			if supported && !(category == "c4" && r.isBombUnavailableAt(tick)) && isEquipmentDropped(equipment, p, owners) {
 				remainingPriorRoundEntities[entityID] = struct{}{}
 			}
 			continue
 		}
-		if !supported || (category == "c4" && r.isBombUnavailableAt(tick)) || !isEquipmentDropped(equipment, p) {
+		if !supported || (category == "c4" && r.isBombUnavailableAt(tick)) || !isEquipmentDropped(equipment, p, owners) {
 			continue
 		}
 
@@ -2277,6 +2803,7 @@ func (info *PlayerInfo) applyStats(stats *playerStatTracker) {
 		return
 	}
 	info.StatsAvailable = true
+	info.DamageAudit = &stats.audit
 	info.Assists = stats.assists
 	info.Kills = stats.kills
 	info.Deaths = stats.deaths
@@ -2287,6 +2814,22 @@ func (info *PlayerInfo) applyStats(stats *playerStatTracker) {
 	info.UtilityRoundsWithThrows = stats.utilityRoundsWithThrows
 	info.EnemiesFlashed = stats.enemiesFlashed
 	info.FlashAssists = stats.flashAssists
+}
+
+// A bot seen only during freeze time has no scoreboard entry. Its frames
+// would otherwise create a phantom participant during 2D normalization.
+func (r *frameRecorder) dropFreezeOnlyBotFrames() {
+	if len(r.bots) == 0 {
+		return
+	}
+	kept := r.playerFrames[:0]
+	for i := range r.playerFrames {
+		id := r.playerFrames[i].SteamID
+		if id < 1<<62 || r.playerTotalRounds[id] > 0 {
+			kept = append(kept, r.playerFrames[i])
+		}
+	}
+	r.playerFrames = kept
 }
 
 func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
@@ -2311,6 +2854,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	replay.DamageMeasured = len(r.damageEvents) > 0
 	replay.DamageEvents = r.damageEvents
 	replay.ShotEvents = r.shotEvents
+	replay.Throws = r.throws
 	replay.Nades = r.nades
 	replay.Flashes = r.flashes
 	replay.Noises = r.noises
@@ -2318,6 +2862,7 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 	replay.DroppedEquipment = r.droppedEquipment
 	// Keep playback padding separate from combat credits.
 	replay.Rounds = clampRoundEndTicks(r.rounds)
+	r.dropFreezeOnlyBotFrames()
 	replay.PlayerFrames = r.playerFrames
 	seenPlayers := make(map[uint64]bool)
 
@@ -2353,22 +2898,47 @@ func (r *frameRecorder) buildReplayData(p demoinfocs.Parser) *ReplayData {
 		}
 	}
 	sort.Slice(replay.Players, func(i, j int) bool { return replay.Players[i].SteamID < replay.Players[j].SteamID })
+	// Only connections assigned an ID by the IsBot branch of playerID.
+	for _, id := range r.bots {
+		i := sort.Search(len(replay.Players), func(i int) bool { return replay.Players[i].SteamID >= id })
+		if i < len(replay.Players) && replay.Players[i].SteamID == id {
+			replay.Players[i].RecordedBot = true
+		}
+	}
 	for i := range replay.Players {
 		steamID := replay.Players[i].SteamID
 		totalRounds := r.playerTotalRounds[steamID]
 		contributions := r.playerRoundContributions[steamID]
 		replay.Players[i].RoundsPlayed = totalRounds
+		replay.Players[i].Board = r.board[steamID]
+		replay.Players[i].KASTRounds = contributions
 		// ADR is damage per round actually played by this player, not per map round.
 		// This matters for substitutions, reconnects and partial participation.
 		if totalRounds > 0 {
 			if replay.Players[i].TotalDamage > 0 {
 				replay.Players[i].ADR = float64(replay.Players[i].TotalDamage) / float64(totalRounds)
 			}
-			replay.Players[i].KAST = int(float64(contributions) / float64(totalRounds) * 100)
+			replay.Players[i].KAST = 100 * contributions / totalRounds
 		}
 	}
 
 	return replay
+}
+
+func projectileClassType(name string) string {
+	switch name {
+	case "CHEGrenadeProjectile":
+		return "hegrenade"
+	case "CSmokeGrenadeProjectile":
+		return "smoke"
+	case "CFlashbangProjectile":
+		return "flashbang"
+	case "CDecoyProjectile":
+		return "decoy"
+	default:
+		// Molotov and incendiary can share a class. Do not guess.
+		return "unknown"
+	}
 }
 
 func nadeTypeString(et common.EquipmentType) string {
