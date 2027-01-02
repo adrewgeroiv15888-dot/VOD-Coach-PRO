@@ -425,25 +425,28 @@ def check(root, archive):
         user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         user.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]
         user.GetDlgItem.restype = wintypes.HWND
-        user.IsWindowVisible.argtypes = user.IsWindowEnabled.argtypes = [wintypes.HWND]
+        user.IsWindowEnabled.argtypes = [wintypes.HWND]
         proc = subprocess.Popen(argv, env=test_env, cwd=root)
         try:
-            prompts = [("Карта недоступна", 1)] if expected == 1 else [
+            prompts = [("Карта недоступна", None)] if expected == 1 else [
                 ("Карта для браузера", 6 if answer else 7)]
             if expected == 0:
                 prompts.append(("Карта готова", 7))
             for title, button in prompts:
                 deadline = time.monotonic() + 55
                 caption = "Aqviro · " + title
-                while True:
+                while not (hwnd := user.FindWindowW("#32770", caption)):
                     assert proc.poll() is None and time.monotonic() < deadline, title
-                    hwnd = user.FindWindowW("#32770", caption)
-                    control = hwnd and user.GetDlgItem(hwnd, button)
-                    if control and user.IsWindowVisible(control) and user.IsWindowEnabled(control):
-                        # Let the real button send BN_CLICKED with its own HWND.
-                        assert user.PostMessageW(control, 0x00F5, 0, 0)  # BM_CLICK
-                        break
                     time.sleep(.1)
+                if button is None:
+                    # An informational MB_OK can expose IDCANCEL as its only button.
+                    assert user.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+                else:
+                    while not (control := user.GetDlgItem(hwnd, button)):
+                        assert time.monotonic() < deadline, (title, button)
+                        time.sleep(.1)
+                    assert user.IsWindowEnabled(control)
+                    assert user.PostMessageW(control, 0x00F5, 0, 0)  # BM_CLICK on Yes or No
                 while user.FindWindowW("#32770", caption):
                     assert time.monotonic() < deadline, title
                     time.sleep(.1)
