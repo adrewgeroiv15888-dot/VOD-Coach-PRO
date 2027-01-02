@@ -549,3 +549,52 @@ def test_quick_series_measures_elapsed_time_only():
     card, = coach_evidence.round_reviews(data)
     assert "Первые три фрага разделяют 2.80 с." in card["reason"]
     assert "перестроение" not in card["reason"]
+
+
+def test_deepseek_view_bound_selection_cache_and_late_report_change(tmp_path, monkeypatch):
+    monkeypatch.setenv("VODCOACH_HOME", str(tmp_path))
+    monkeypatch.setattr(server, "_configured_ai_key", lambda cfg: "test-only")
+    store = Store(tmp_path / "local.db")
+    data = report()
+    data.update(tick_rate=10, analysis_version=8)
+    data["rounds"][0]["freeze_end_tick"] = 20
+    store.save(data)
+    calls = []
+    handle = None
+
+    def mock(payload, key, model, timeout, provider, url):
+        assert provider == "deepseek" and key == "test-only"
+        assert handle not in str(payload)
+        calls.append(provider)
+        if len(calls) == 2:
+            data["player_name"] = "replacement"
+            store.save(data)
+        if len(calls) == 4:
+            return ""
+        return json.dumps({"text": "arbitrary model prose", "priorities": ["trade"], "references": [0]})
+
+    monkeypatch.setattr(llm, "_cloud_text", mock)
+    with TestClient(server.create_app(store)) as c:
+        def view():
+            return c.get("/api/analyses/m/1").headers["X-VOD-Report-Context"]
+
+        def review(**extra):
+            return c.post("/api/explain-demo", headers={"X-VOD-Report-Context": handle},
+                          json={"analysis": {"match_id": "m", "steamid": "1", "structured_review": True, **extra}})
+
+        handle = "unknown"
+        assert review().status_code == 409
+        handle = view()
+        assert review(steamid="2").status_code == review(match_id="other").status_code == 409
+        assert not calls
+        result = review().json()
+        assert not result["local"] and "arbitrary model prose" not in str(result)
+        episode, = result["episodes"]
+        assert (episode["review_topic"], episode["round"], episode["tick"]) == ("trade", 1, 40)
+        assert "00:02" in result["text"]
+        assert review().json()["cache_hit"] and len(calls) == 1
+        assert review(question="late").status_code == 409
+        assert review().status_code == 409 and len(calls) == 2
+        handle = view()
+        assert not review().json()["cache_hit"] and len(calls) == 3
+        assert review(question="empty").json()["local"] and len(calls) == 4

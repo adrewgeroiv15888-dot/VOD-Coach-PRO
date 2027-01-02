@@ -259,7 +259,7 @@ def summary(evidence, refs, checks=(), *, coverage, local=False, reason="", cloc
                 "Проверка · " + CHECKS[code],
             ]
         )
-        links.append(e)
+        links.append(e if local else {**e, "review_topic": code})
     if not links:
         lines.append("Недостаточно данных для подтверждения эпизодов выбранного игрока.")
     lines.append(

@@ -1667,7 +1667,11 @@
 /* Round evidence, training log and owner catalogue */
 #ti #page-coach .card:has(#coachBtn)>.row {display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:22px;align-items:end}
 #ti #coachOutput {margin-top:14px}
-#ti #coachQuery {flex:1 1 210px}
+#ti #coachChoose {margin-left:auto}
+#ti .coach-topic {color:#ffaa55;font-weight:650;line-height:1.35;margin-bottom:9px}
+#ti #coachQuery {min-width:0;flex:1 1 210px}
+#ti #coachBtn:disabled {cursor:progress}
+#ti #coachOutput:has(.coach-topic) .ti-row button {border-color:#67778d}
 #ti #coachOutput .coach-picks {margin-top:12px}
 #ti .coach-picks .evidence {margin:0;min-width:0;padding:14px}
 #ti .coach-picks b {color:var(--gold)}

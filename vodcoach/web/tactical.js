@@ -2521,14 +2521,14 @@
     const r=reviewRound(e,false),k=analysis.kills[e.index],kill=e.action==="kill";
     const rate=analysis.tick_rate,timed=Number.isFinite(rate)&&rate>=1&&rate<=1024;
     const frames=timed?reviewFrames(e,r,rate):null;
-    const health=frames?.facts[0]??"Нет надёжного интервала для HP.";
+    const health=frames?.facts[0];
     const clock=timed&&r.time_known!==false&&Number.isSafeInteger(r.freeze_end_tick)&&r.freeze_end_tick>r.start_tick&&r.freeze_end_tick<=e.tick&&r.freeze_end_tick<r.end_tick?
       roundTimeLabel(analysis,e.round,e.tick):"—";
     const opponent=analysis.players?.[kill?k.victim:k.attacker]?.name;
     const flags=(k.thrusmoke===true?" · через дым по DEM":"")+(kill&&k.attackerblind===true?" · в ослеплении по DEM":"");
     return `<b>R${e.round} · ${kill?"Фраг":"Гибель"}</b>
-      <div>${clock==="—"?"":"+"+esc(clock)+" · "}${esc(reviewResult(r))}</div>
-      <div>${esc(health)}</div>
+      <div>${clock==="—"?"Время неизвестно":"+"+esc(clock)} · ${esc(reviewResult(r))}</div>
+      ${health?.includes(" HP")?`<div>${esc(health)}</div>`:""}
       <div class="ti-row"><small>${kill?"Твой фраг":"Фраг соперника"} · ${esc(k.weapon||"—")}${opponent?" · соперник "+esc(opponent):""}${flags}</small></div>`;
   }
   function localSteps(){

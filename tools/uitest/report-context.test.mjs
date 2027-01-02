@@ -2299,3 +2299,38 @@ test('browser picker recovers a stale demo path only on user action without a na
   assert.equal(input.value,'/demos/match.dem');
   assert.equal($('.picker-backdrop'),null);
 });
+
+test('Coach history picker binds a verified AI topic to its own event and never requests names',async t=>{
+  const {w,$,click,nav,open,latest,requests}=await viewer(t);
+  nav('coach');click('#coachChoose');
+  open('B'); // Previous ordinary history list cannot open during refresh.
+  assert.equal(requests('analyses/B').length,0);
+  await flush();
+  assert.equal($('[data-match="A"]').textContent,'В Coach');
+  open('A');
+  const a=report('A');
+  a.tick_rate=10;a.rounds[0].freeze_end_tick=20;
+  latest('analyses/A').resolve(a);await flush();
+  assert.equal(w.document.activeElement,$('#coachLocal'));
+  assert.equal(requests('faceit').length+requests('explain-demo').length,0);
+  const calls=[];
+  w.jump2D=(e,id,exact)=>calls.push([e.round,e.tick,id,exact]);
+  w.coach3D=(round,tick)=>calls.push([round,tick]);
+  for(const topic of ['trade','untrusted']){
+    click('#coachBtn');
+    const req=latest('explain-demo');
+    assert.equal(req.coachReport,a);
+    const result=answer('untrusted');
+    Object.assign(result.episodes[0],{review_topic:topic,action:'kill'});
+    req.resolve({...result,local:false});await flush();
+    const picks=$('.coach-picks');
+    assert.doesNotMatch(picks.textContent,/untrusted/);
+    if(topic==='trade'){
+      assert.match(picks.textContent,/Фокус AI.*размен.*R1.*00:08/s);
+      for(const b of picks.querySelectorAll('button'))b.click();
+    }else assert.equal(picks.querySelector('.coach-topic'),null);
+  }
+  assert.deepEqual(calls,[[1,100,'1',true],[1,100]]);
+  nav('history');await flush();
+  assert.equal($('[data-match="A"]').textContent,'Открыть');
+});

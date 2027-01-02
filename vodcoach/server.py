@@ -2224,14 +2224,34 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             raise HTTPException(503, "AI недоступен. Проверь события в Replay.") from None
 
     @app.post("/api/explain-demo")
-    def explain_demo(req: DemoExplainReq):
+    def explain_demo(req: DemoExplainReq, request: LocalRequest):
+        bound = None
+
+        def check_current():
+            # A slow provider (or another request filling the cache) can outlive the report.
+            if bound and store.check_viewer_context(bound, None) == "stale":
+                raise HTTPException(409, changed_report)
+
+        def checked(result):
+            check_current()
+            return result
+
         try:
             source = req.analysis
             structured = source.get("structured_review") is True
             cfg = settings.get()
             from .models import Role
             if structured:
-                saved = store.get(str(source.get("match_id", "")), str(source.get("steamid", "")))
+                mid, sid = str(source.get("match_id", "")), str(source.get("steamid", ""))
+                handle = request.headers.get("X-VOD-Report-Context")
+                if handle is not None:
+                    with context_lock:
+                        kind, bound = view_contexts.get(handle, (None, None))
+                    if kind != "report" or bound[:2] != (mid, sid):
+                        raise HTTPException(409, changed_report)
+                saved = store.get(mid, sid, revision=bound[2] if bound else None)
+                if bound and not saved:
+                    raise HTTPException(409, changed_report)
                 if not saved:
                     raise HTTPException(404, "Открой сохранённый отчёт игрока.")
                 for field in ("match_id", "steamid", "analysis_version", "personal_stats", "kills"):
@@ -2256,7 +2276,7 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             ):
                 raise HTTPException(422, "Проверь оружейные роли раундов")
             if structured and (coach_evidence.partial(source) or not coach_evidence.events(source)):
-                return coach_evidence.fallback(source, "Недостаточно телеметрии. Проверь исходный DEM.")
+                return checked(coach_evidence.fallback(source, "Недостаточно телеметрии. Проверь исходный DEM."))
             analysis_payload = report_only(source)
             provider = cfg.get("ai_provider", "deepseek")
             model = _configured_ai_model(cfg)
@@ -2265,7 +2285,11 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             identity = _demo_ai_cache_identity(analysis_payload, provider, model, prepared,
                                                url if provider == "ollama" else None)
 
+            if bound and identity is not None:
+                identity["saved_revision"] = bound[2]
+
             def compute():
+                check_current()
                 key = _configured_ai_key(cfg)
                 if provider != "ollama" and not key:
                     raise RuntimeError("Нет ключа")
@@ -2278,12 +2302,12 @@ def _build_app(dirs, store, loader, loader_spec, max_job_seconds, captain_owner)
             if structured:
                 cards = coach_evidence.round_reviews(saved)
                 result = {**result, "round_reviews": cards, "facts": coach_evidence.duel_review(saved, cards=cards)}
-            return {**result, "cache_hit": cached}
+            return checked({**result, "cache_hit": cached})
         except llm.InvalidReview as exc:
-            return coach_evidence.fallback(source, str(exc))
+            return checked(coach_evidence.fallback(source, str(exc)))
         except (RuntimeError, OSError, ValueError, TypeError, TimeoutError):
             if structured:
-                return coach_evidence.fallback(source, "AI недоступен или ответ не прошёл проверку.")
+                return checked(coach_evidence.fallback(source, "AI недоступен или ответ не прошёл проверку."))
             raise HTTPException(503, "Полный разбор демки не выполнен.")
 
     export_gate = threading.Lock()
