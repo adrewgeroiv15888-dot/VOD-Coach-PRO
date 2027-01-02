@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/parser"
+	"hash/crc32"
 	"math"
 	"sort"
 	"strings"
@@ -335,6 +336,7 @@ type roundFacts struct {
 type report struct {
 	Facts        map[byte]roundFacts `json:",omitempty"`
 	Sources      *sources            `json:",omitempty"`
+	StepsV3      []byte              `json:",omitempty"`
 	StepsV2      []byte              `json:",omitempty"`
 	GlockV1      []byte              `json:",omitempty"`
 	FirePointsV1 []byte              `json:",omitempty"`
@@ -639,7 +641,19 @@ func project(r *parser.ReplayData) ([]byte, []byte, error) {
 	}
 	// Add audio last, after every existing layer including detailed fire.
 	if err == nil {
-		m.GlockV1 = localGlock(r, ids, (128<<10)-len(meta))
+		budget := (128 << 10) - len(meta)
+		m.GlockV1 = localGlock(r, ids, budget)
+		// Keep the original detailed fire selection. Change encoding only
+		// when the space buys more complete, verified shot groups.
+		if len(m.GlockV1) < 5120 && len(r.ShotEvents) > len(m.GlockV1)/5 {
+			if packed := deltaSteps(m.StepsV2); packed != nil {
+				// Equal-length JSON keys, standard padded base64.
+				saved := 4 * ((len(m.StepsV2)+2)/3 - (len(packed)+2)/3)
+				if more := localGlock(r, ids, budget+saved); len(more) > len(m.GlockV1) {
+					m.StepsV3, m.StepsV2, m.GlockV1 = packed, nil, more
+				}
+			}
+		}
 		if len(m.GlockV1) > 0 {
 			if extended, e := json.Marshal(m); e == nil && len(extended) <= 128<<10 {
 				meta = extended
@@ -750,4 +764,34 @@ func localGlock(r *parser.ReplayData, ids map[uint64]byte, budget int) []byte {
 		}
 	}
 	return out
+}
+
+// StepsV3: LE count, then uint16 deltas from zero and verbatim slot/XYZ,
+// followed by IEEE CRC32. Any unrepresentable sequence stays entirely V2.
+func deltaSteps(raw []byte) []byte {
+	if len(raw)%17 != 0 || len(raw) <= 3*17 || len(raw) > 8192*17 {
+		return nil
+	}
+	out := binary.LittleEndian.AppendUint16(make([]byte, 0, 6+15*(len(raw)/17)), uint16(len(raw)/17))
+	var last uint32
+	var seen uint64
+	for len(raw) > 0 {
+		t := binary.LittleEndian.Uint32(raw)
+		if t == 0 || t < last || t-last > 65535 || raw[4] == 0 || raw[4] > 64 {
+			return nil
+		}
+		if t != last {
+			seen = 0
+		}
+		bit := uint64(1) << (raw[4] - 1)
+		if seen&bit != 0 {
+			return nil
+		}
+		seen |= bit
+		out = binary.LittleEndian.AppendUint16(out, uint16(t-last))
+		out = append(out, raw[4:17]...)
+		raw = raw[17:]
+		last = t
+	}
+	return binary.LittleEndian.AppendUint32(out, crc32.ChecksumIEEE(out))
 }

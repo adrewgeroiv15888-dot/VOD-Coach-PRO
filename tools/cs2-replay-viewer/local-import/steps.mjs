@@ -8,7 +8,8 @@ function position({x,y,z}){
 
 // Direct Go projection only. Each 17-byte record binds the event's original
 // float32 XYZ to its tick and local slot, independent of frame sorting.
-export function stepIndex(encoded,count){
+export function stepIndex(encoded,count,delta){
+  if(delta!==undefined)return encoded===undefined?deltaIndex(delta,count):[];
   if(typeof encoded!=='string'||encoded.length>Math.ceil(8192*17/3)*4)return [];
   let bytes;
   try{bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))}catch{return []}
@@ -172,4 +173,34 @@ export function mountSteps(el){
   document.addEventListener('visibilitychange',()=>{if(document.hidden)disable()});
   update();
   return {bind,select,cut,play,disable};
+}
+
+// Direct import only. The maximum cumulative tick is 8192 * 65535,
+// safely below signed int32. Zero deltas allow distinct simultaneous steps.
+function deltaIndex(encoded,count){
+  if(!Number.isInteger(count)||count<1||count>64||typeof encoded!=='string'||encoded.length>4*Math.ceil((6+15*8192)/3))return [];
+  let raw;
+  try{raw=atob(encoded)}catch{return []}
+  if(raw.length<66||btoa(raw)!==encoded)return [];
+  const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),v=new DataView(bytes.buffer);
+  const n=v.getUint16(0,true);
+  if(n>8192||bytes.length!==6+15*n)return [];
+  let crc=-1;
+  for(let i=0;i<bytes.length-4;i++){
+    crc^=bytes[i];
+    for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  if((~crc>>>0)!==v.getUint32(bytes.length-4,true))return [];
+  const events=[],last=new Uint32Array(count+1);
+  let tick=0;
+  for(let i=2;i<bytes.length-4;i+=15){
+    tick+=v.getUint16(i,true);
+    const player=bytes[i+2];
+    if(!tick||!player||player>count||last[player]===tick)return [];
+    last[player]=tick;
+    const e={tick,player,kind:'step',x:v.getFloat32(i+3,true),y:v.getFloat32(i+7,true),z:v.getFloat32(i+11,true)};
+    if(!position(e))return [];
+    events.push(e);
+  }
+  return events;
 }

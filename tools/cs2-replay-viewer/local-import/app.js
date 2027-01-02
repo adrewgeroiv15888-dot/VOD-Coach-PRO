@@ -229,7 +229,7 @@ function render(meta,buffer,pose,gear,hud,reopened){
   const next=indexReport(meta,buffer,pose,gear,hud?.bombs);
   next.direct=!reopened;
   next.glock=glockIndex(next.direct?meta.GlockV1:null,meta.Players.length);
-  next.steps=stepIndex(next.direct?meta.StepsV2:null,meta.Players.length);
+  next.steps=stepIndex(next.direct?meta.StepsV2:null,meta.Players.length,next.direct?meta.StepsV3:undefined);
   next.fires=next.direct?effectIndex(next.rounds,meta.FireV1,firePoints(meta.FireV1,meta.FirePointsV1)):new Map();
   next.smokes=effectIndex(next.rounds,next.direct?meta.SmokeV1:null);
   next.map=meta.Map;next.rate=meta.Rate;next.pose=!!pose;next.gear=gear?new Set(gear):null;

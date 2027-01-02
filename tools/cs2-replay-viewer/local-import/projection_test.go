@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"hash/crc32"
 	"testing"
 
 	"github.com/adrewgeroiv15888-dot/vod-coach-pro/tools/cs2-replay-viewer/backend/parser"
@@ -480,5 +482,40 @@ func TestPointBudgetPreservesWholeGroupsAcrossRounds(t *testing.T) {
 		if len(encoded)+len(`,"FirePointsV1":`) > budget || len(b)%38 != 0 || len(b) >= 76 && b[38] != 2 {
 			t.Fatal(budget, len(b))
 		}
+	}
+}
+
+func TestDeltaSteps(t *testing.T) {
+	raw := make([]byte, 4*17)
+	for i, tick := range []uint32{65535, 65535, 65536, 131071} {
+		b := raw[i*17:]
+		binary.LittleEndian.PutUint32(b, tick)
+		b[4] = byte(i + 1)
+		copy(b[5:], []byte{0, 0, 0, 128, 1, 0, 0, 0, 0, 0, 128, 63})
+	}
+	got := deltaSteps(raw)
+	if len(got) != 66 || binary.LittleEndian.Uint16(got) != 4 || binary.LittleEndian.Uint32(got[62:]) != crc32.ChecksumIEEE(got[:62]) {
+		t.Fatal("invalid envelope")
+	}
+	for i, d := range []uint16{65535, 0, 1, 65535} {
+		if binary.LittleEndian.Uint16(got[2+15*i:]) != d || !bytes.Equal(got[4+i*15:17+i*15], raw[4+i*17:17+i*17]) {
+			t.Fatal(i)
+		}
+	}
+	for _, bad := range [][]byte{raw[:67], raw[:51], make([]byte, 8193*17)} {
+		if deltaSteps(bad) != nil {
+			t.Fatal("invalid length")
+		}
+	}
+	for _, tick := range []uint32{0, 65534, 131071, 0xffffffff} {
+		binary.LittleEndian.PutUint32(raw[17:], tick)
+		if deltaSteps(raw) != nil {
+			t.Fatal("delta must fall back to V2")
+		}
+	}
+	binary.LittleEndian.PutUint32(raw[17:], 65535)
+	raw[21] = 1
+	if deltaSteps(raw) != nil {
+		t.Fatal("ambiguous slot")
 	}
 }

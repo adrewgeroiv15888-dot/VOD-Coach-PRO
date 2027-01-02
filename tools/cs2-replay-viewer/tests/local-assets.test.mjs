@@ -108,3 +108,26 @@ test('Glock audio uses only the confirmed live shooter, with no duplicate, pre-l
   assert.deepEqual(select(1,round,[],false),[]);
   assert.deepEqual(crossing(select(1),11,12),[]);
 });
+
+import {crc32} from 'node:zlib';
+test('StepsV3 is lossless, bounded and rejects incomplete or ambiguous streams',()=>{
+  const rows=[[65535,2,-0,1,2],[65535,1,1,-1,3],[65536,1,1,1,2],[131071,1,1,2,3]];
+  const raw=encode(rows),v2=Buffer.from(raw,'base64'),v3=Buffer.alloc(66);
+  v3.writeUInt16LE(4);
+  rows.forEach(([t],i)=>{
+    v3.writeUInt16LE(t-(rows[i-1]?.[0]??0),2+i*15);
+    v2.copy(v3,4+i*15,4+i*17,17+i*17);
+  });
+  const seal=b=>{b.writeUInt32LE(crc32(b.subarray(0,-4)),b.length-4);return b.toString('base64')};
+  const valid=seal(v3),decode=s=>stepIndex(undefined,2,s);
+  assert.deepEqual(decode(valid),stepIndex(raw,2));
+  assert.deepEqual(stepIndex(raw,2,valid),[]);
+  for(const bad of [null,'',valid+'\n',valid.slice(4),Buffer.alloc(6+8193*15).toString('base64')])
+    assert.deepEqual(decode(bad),[]);
+  for(const change of [b=>b.writeUInt16LE(0,2),b=>b.writeUInt16LE(3),b=>b[4]=0,
+    b=>b[4]=3,b=>b[4]=1,b=>b.writeFloatLE(NaN,5),b=>b.fill(0,5,17)]){
+    const b=Buffer.from(v3);change(b);assert.deepEqual(decode(seal(b)),[]);
+  }
+  v3[21]^=1;
+  assert.deepEqual(decode(v3.toString('base64')),[]);
+});
