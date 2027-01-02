@@ -60,7 +60,7 @@ export function mountComparison(data,model,meta,who){
     }
     const rows=compare(+first.value,+second.value,+scope.value);
     note.textContent=!second.value?'Выберите второго игрока этого матча.':
-      !rows?'Сравнение недоступно. Проверьте участие во всех раундах и данные выбранной стороны.':
+      !rows?'Для этой пары нет полных данных за матч или выбранную сторону.':
       +scope.value?'Раунды за выбранную сторону.'+sideLimits(rows[2].includes(dash),rows[3].includes(dash)):'Все раунды матча';
     body.replaceChildren(...(rows||[]).map(values=>{
       const row=doc.createElement('tr');
@@ -68,6 +68,7 @@ export function mountComparison(data,model,meta,who){
         const cell=doc.createElement(i?'td':'th');
         if(!i)cell.scope='row';
         cell.textContent=value;
+        if(i&&value===dash)cell.className='unmeasured';
         row.append(cell);
       });
       return row;

@@ -118,6 +118,15 @@ def verify(url, folder=None, *, restore=False):
                     assert page.is_hidden(".welcome")
                     assert page.locator("#focusStats b").count() == 3
                     assert page.inner_text("#score b") == "2 : 0" and page.text_content("#roundCount") == "Раундов · 2"
+                    page.locator("#showComparison").press("Enter")
+                    assert page.is_hidden("#compareControls") and "DEM" in page.inner_text("#compareNote")
+                    page.locator("#showTraining").press("Enter")
+                    assert page.is_hidden("#trainingProgress") and page.is_hidden("#trainingGoal")
+                    assert "DEM" in page.inner_text("#trainingNote")
+                    page.locator("#toHistory").press("Enter")
+                    assert page.is_hidden("#historyTools") and page.is_disabled("#historyAdd")
+                    page.locator("#historyBack").press("Enter")
+                    assert page.evaluate("!matchHistory.open && document.activeElement === showTraining")
                     page.focus("#showStats")
                     page.keyboard.press("Enter")
                     assert page.inner_text("#sectionTitle") == page.inner_text("#showStats")

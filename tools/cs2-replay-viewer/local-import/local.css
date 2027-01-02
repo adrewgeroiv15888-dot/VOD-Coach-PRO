@@ -139,12 +139,23 @@ main{padding:0 2vw}
 #episodeList button:hover{background:#303845}
 #episodeList small{display:inline-block;min-width:78px;color:#9ecaff}
 #report:has(#showComparison[aria-pressed=true]) .focus{display:none}
-#compareControls:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 85px;gap:6px;color:#abb8ca}
-#compareControls select{display:block;width:100%;margin-top:5px;padding:8px 4px}
-#comparePanel table{table-layout:fixed;margin:10px 0}
-#compareRows th{width:38%;text-align:left;white-space:normal}
-#compareRows td{text-align:center;width:auto;font-weight:700;background:#171c23}
-#compareRows td:nth-child(2){color:#ffaa55;background:#28201d}
+/* The player selectors are also the column headers. */
+#report:has(#comparePanel:not([hidden]) #compareControls:not([hidden])) .sectionBar label:has(#analysisPlayer){display:none}
+#comparePanel table{table-layout:fixed;margin:10px 0;font-variant-numeric:tabular-nums}
+#compareNote{margin:0;color:#c7d3e2}
+#comparePanel:has(#compareRows:empty) #compareNote{padding:12px;background:var(--raised);border-radius:8px}
+#comparePanel:has(#compareRows:empty)>small{display:none}
+#compareControls select{display:block;width:100%;margin-top:6px;padding:8px 10px;font-size:15px;font-weight:650}
+#comparePanel :is(th,td){text-align:center;font-size:clamp(15px,1vw,18px);padding:7px 14px;line-height:1.35}
+#comparePanel th:first-child{width:28%;text-align:left;font-size:14px;color:#ced8e6}
+#comparePanel #compareControls th{background:var(--raised);padding:12px 14px;font-size:13px}
+#compareControls th:first-child{border-radius:9px 0 0}
+#compareControls th:nth-child(2){box-shadow:inset 0 3px var(--accent);color:var(--warm)}
+#compareControls th:last-child{box-shadow:inset 0 3px #74b8ff;color:#aad4ff;border-radius:0 9px 0 0}
+#compareRows td{width:36%;font-weight:700;background:#14202e}
+#compareRows td:nth-child(2){background:#281f1a}
+#compareRows td.unmeasured{color:#b4c1d3}
+#compareRows tr:hover>*{background:#283544}
 #matchHistory{margin:8px 0;background:#11151a;border:1px solid #2a3340;border-radius:10px;padding:9px 14px}
 #matchHistory summary{cursor:pointer;color:#ffaa55;font-weight:700}
 #matchHistory small,#historyList b{display:block;margin:5px 0}
@@ -161,14 +172,14 @@ main{padding:0 2vw}
 #historyComparison th:first-child{text-align:left}
 #historyComparison td{text-align:right;white-space:nowrap}
 #historyRows tr:last-child{color:#ffbf81;font-weight:bold}
-#trainingPanel>small{display:block;color:#abb8ca;margin:8px 0}
+
 #trainingGoal:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:8px}
 #trainingGoal select,#goalValue{display:block;width:100%;padding:7px;background:#202630;border:1px solid #394858;color:white;border-radius:7px;font:inherit}
 #goalStatus,#trainingList b{color:#ffaa55}
-#trainingList{max-height:35vh;overflow:auto;font-variant-numeric:tabular-nums}
+#trainingPanel #trainingList{max-height:clamp(340px,47vh,610px);overflow:auto;font-variant-numeric:tabular-nums;scroll-padding:4px}
 #trainingList>div{padding:10px;background:#171c23;margin-bottom:7px;border-left:3px solid #343b45}
 #trainingList .current{border-color:#ff782e}
-#trainingList button{display:block;text-align:left;width:100%;font-size:12px;overflow-wrap:anywhere;background:#202630;color:#9ecaff;padding:7px;margin:4px 0}
+#trainingList button{text-align:left;width:100%;font-size:12px;overflow-wrap:anywhere;background:#202630;color:#9ecaff;padding:7px;margin:4px 0}
 #trainingList button:hover{background:#303845}
 #trainingPanel input{min-width:0}
 #trainingList button.priority{display:inline-block;width:auto;margin-left:8px;text-align:center}
@@ -344,7 +355,7 @@ main:has(.watch){overflow:hidden}
   .overview,.board,#viewer:not(.watch){grid-column:1}
 }
 
-#matchHistory .portable{padding:12px 14px;margin:10px 0 14px;background:#171c23;border-left:3px solid #ff782e;border-radius:6px}
+
 #historySave,#historyRetry{background:#303845;color:#fff}
 #resumeStatus{color:#ffbf81;font-size:14px;overflow-wrap:anywhere}
 #snapshot{text-align:left;white-space:normal;color:#eef2f7;background:#171c23;border-left:3px solid #ff782e;padding:12px}
@@ -529,12 +540,12 @@ header :focus-visible,.activity :focus-visible,.board :focus-visible,#outcomes :
 #weaponEvents,#utilityEvents{grid-template-columns:minmax(0,1fr)}
 #episodeList,#tacticList,#weaponEvents{max-height:clamp(295px,48vh,620px)}
 #utilityEvents{max-height:clamp(210px,30vh,380px)}
-#historyList>div,#compareControls,#trainingGoal{border-radius:8px}
+#historyList>div,#trainingGoal{border-radius:8px}
 .board :is(#coachPanel:not(:has(article)),#weaponPanel:has(#weaponEvents:empty) #weaponNote,
   #episodePanel:has(#episodeList:empty) #episodeNote,#utilityPanel:has(#utilitySummary[hidden]) #utilityNote){
   padding:12px 14px;background:var(--raised);border-radius:8px;color:#c6d1de;font:500 14px/1.5 system-ui
 }
-#compareControls,#trainingGoal{background:var(--raised);padding:12px}
+
 @media(max-width:1180px){
   .analysisGrid,#utilityPanel:not([hidden]){grid-template-columns:minmax(0,1fr)}
   .weaponTotals{overflow:auto}
@@ -543,4 +554,56 @@ header :focus-visible,.activity :focus-visible,.board :focus-visible,#outcomes :
   #utilityGroups button{grid-template-columns:minmax(0,1fr) 0 60px 90px;overflow-wrap:anywhere}
   #utilitySummary :is(th,td){padding:4px 2px}
   #conversion{grid-template-columns:1fr}
+}
+
+/* A goal is checked against the current report. Exercises are marked by the user. */
+#trainingPanel:not([hidden]){display:grid;grid-template-columns:minmax(300px,32%) minmax(0,1fr);gap:16px;align-items:start}
+.trainingPlan{padding:14px;background:var(--raised);border-radius:10px}
+.trainingPlan h3{font-size:16px;margin:0 0 10px}
+.trainingPlan h3:not(:first-child){margin-top:14px;padding-top:12px;border-top:1px solid #37404c}
+.trainingPlan small{display:block;line-height:1.45}
+.trainingPlan label{color:#c3cedc;font-size:13px}
+#trainingPanel #trainingGoal:not([hidden]){grid-template-columns:minmax(0,1fr) 86px}
+#trainingGoal :is(select,input){height:36px;width:100%;font-size:14px;color:white;background:#10151b}
+#trainingNote,#goalStatus{margin:9px 0;font-weight:650}
+#trainingProgress{width:100%;height:12px;accent-color:var(--accent);margin-bottom:9px}
+.trainingPlan:has(#trainingGoal[hidden])>:not(#trainingNote){display:none}
+#trainingPanel:has(#trainingList:empty){grid-template-columns:1fr}
+#trainingPanel:has(#trainingList:empty) #trainingGoal{max-width:420px}
+#trainingList>div>small{font-weight:650;letter-spacing:.03em}
+#trainingList b{display:block;margin-top:2px;font-size:17px;color:white}
+#trainingList p{margin:5px 0 8px}
+#trainingList>div>div{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:8px;border-top:1px solid #354050;padding-top:5px}
+#trainingList label{cursor:pointer;display:flex;align-items:center;gap:7px}
+#trainingList input{flex:none;width:17px;height:17px}
+#trainingList>div:has(:checked) label{color:#80e5bd}
+#trainingList .moment{margin:2px 0}
+#trainingList button.priority{border:1px solid #465262;padding:6px 10px;font-size:13px}
+
+.historyChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin:12px 0}
+.historyChoices>div{background:var(--raised);padding:12px 16px;border-radius:9px;border-top:2px solid #74b8ff}
+.historyChoices .portable{border-color:var(--accent)}
+.historyChoices strong{font-size:17px;letter-spacing:normal;color:#edf2fa}
+#matchHistory .historyChoices small,#historyTools>small{font-size:13px;color:#c3cedc}
+#historyStatus{margin:4px 0;color:#c6d1de;font-size:13px}
+.historyFilters{background:var(--raised);border-radius:8px;padding:4px 12px;font-size:13px}
+.historyFilters label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#historyCount{margin-left:auto;font-size:14px;color:#edf2fa;font-weight:650}
+#historyList{padding:3px;scroll-padding:4px}
+#historyList>div{border:1px solid #354050}
+#historyList>div:has([aria-pressed=true]){border-color:var(--accent)}
+#historyList dl{display:flex;gap:16px;justify-content:space-between;margin:8px 0}
+#historyList dt{color:var(--muted);font-size:12px}
+#historyList dd{margin:0;font-size:16px;font-weight:700}
+#historyList button:last-child{color:#ffb1a9;min-width:0;background:transparent}
+#historyList button:hover,#historySave:hover,#historyLocal:hover{box-shadow:inset 0 0 0 1px var(--warm)}
+#historyComparison th:first-child{overflow-wrap:anywhere}
+#historyComparison td{width:auto;text-align:right}
+#historyComparison tr:last-child{background:#281f1a}
+#matchHistory #historyBack{color:var(--warm);background:#281f1a;margin-top:12px;border:1px solid #945434}
+main:has(#report[hidden]) #historyBack{display:none}
+@media(max-width:1000px){
+  #trainingPanel:not([hidden]){grid-template-columns:1fr}
+  #comparePanel :is(th,td),#comparePanel #compareControls th{padding-inline:5px}
+  #historyList dl{flex-wrap:wrap}
 }

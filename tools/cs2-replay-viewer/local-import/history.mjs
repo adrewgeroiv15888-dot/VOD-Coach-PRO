@@ -199,10 +199,16 @@ export function mountHistory(el,who){
       del.onclick=()=>{
         if(!busy&&confirm('Удалить только эту сводку? '+title.textContent+' · '+e.id.slice(0,10)))update(persistent,false,e);
       };
-      card.append(title,'K/D/A '+e.stats.slice(0,3).join('/')+' · ADR '+e.stats[3]+' · KAST '+e.stats[4],info,pick,' ',del);
+      const metricsRow=document.createElement('dl');
+      for(const [name,value] of [['K / D / A',e.stats.slice(0,3).join(' / ')],['ADR',e.stats[3]],['KAST',e.stats[4]]]){
+        const group=document.createElement('div'),key=document.createElement('dt'),stat=document.createElement('dd');
+        key.textContent=name;stat.textContent=value;
+        group.append(key,stat);metricsRow.append(group);
+      }
+      card.append(title,metricsRow,info,pick,' ',del);
       list.append(card);
     }
-    status.textContent=rows.length?'Показано '+visible.length+' из '+rows.length+' · лимит '+limit:'Здесь пока нет сводок.';
+    status.textContent=rows.length?'Показано '+visible.length+' из '+rows.length+' · лимит '+limit:'Сводок пока нет. Добавьте игрока из разобранной DEM.';
     compare();
   }
   function load(next,target){

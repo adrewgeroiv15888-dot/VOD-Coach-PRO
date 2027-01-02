@@ -47,6 +47,11 @@ el('toHistory').onclick=()=>{
   history.querySelector('summary').focus({preventScroll:true});
   history.scrollIntoView({block:'start'});
 };
+el('historyBack').onclick=()=>{
+  el('matchHistory').open=false;
+  document.querySelector('.view-switch [aria-pressed="true"]').focus({preventScroll:true});
+  el('report').scrollIntoView({block:'start'});
+};
 document.querySelector('.view-switch').addEventListener('click',event=>{
   const button=event.target.closest('button');
   if(!button)return;

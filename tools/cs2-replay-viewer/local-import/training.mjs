@@ -1,4 +1,4 @@
-import {anchorLabel} from './timeline.mjs';
+import {moment} from './moment.mjs';
 import {episodeView} from './episodes.mjs';
 import {completeDeaths} from './tactics.mjs';
 
@@ -41,6 +41,8 @@ export function mountTraining(data,model,meta,who,round,jump){
   const list=el('trainingList'),note=el('trainingNote'),metric=el('goalMetric'),value=el('goalValue');
   const tab=el('showTraining'),show=tab.onclick,states=new Map();
   const complete=completeDeaths(data.players,model,meta);
+  const progress=el('trainingProgress');
+  progress.hidden=true;
   let last,view;
   list.replaceChildren();
   metric.value=value.value=note.textContent=el('goalStatus').textContent='';
@@ -64,27 +66,35 @@ export function mountTraining(data,model,meta,who,round,jump){
       const state=states.get(player.id);
       metric.value=state.metric;value.value=state.value;status();
       list.replaceChildren();
+      progress.hidden=true;
       const groups=episodeView(player,model,meta.Rate,view);
       if(!groups?.length){
         note.textContent=groups?'Нет подтверждённых эпизодов для тренировки.':'Недостаточно данных об участии, составе или событиях.';
         return;
       }
-      const count=()=>{note.textContent='Отмечено вручную: '+state.done.size+' из '+groups.length};
+      progress.max=groups.length;
+      progress.hidden=false;
+      const count=()=>{
+        progress.value=state.done.size;
+        note.textContent='Отмечено вручную · '+state.done.size+' из '+groups.length;
+      };
       count();
       for(const g of groups){
         const [focus,duration,action]=exercise(g,player.id);
         const card=make('div'),title=make('b'),text=make('p'),label=make('label'),box=make('input');
         card.dataset.round=g.index;
-        title.textContent='R'+g.number+' · '+(g.side===3?'CT':'T')+' · '+focus+' · '+duration;
+        const context=make('small');
+        context.textContent='Раунд '+g.number+' · '+(g.side===3?'CT':'T')+' · '+duration;
+        title.textContent=focus;
         const facts=[g.opening.length&&'Участие в открытии',g.multi.length&&g.multi.length+'K',
           g.clutch&&'1v'+g.clutch.opponents].filter(Boolean);
         text.textContent=facts.join(' · ')+'. '+action;
-        card.append(title,text);
+        card.append(context,title,text);
         for(const e of g.events){
           const button=make('button');
           button.dataset.victim=e.victim;
           const kind=g.clutch?.losses.includes(e)?'Потеря союзника':e.by===player.id?'Фраг':'Смерть';
-          button.textContent=anchorLabel(button,model,g.index,e.tick,jump)+' · '+kind+' · №'+(e.by||'—')+' → №'+e.victim+' · '+e.weapon;
+          moment(button,model,g.index,e.tick,jump,kind+' · №'+(e.by||'—')+' → №'+e.victim+' · '+e.weapon);
           card.append(button);
         }
         box.type='checkbox';box.checked=state.done.has(g.index);
@@ -95,8 +105,11 @@ export function mountTraining(data,model,meta,who,round,jump){
         priority.onclick=()=>{
           state.priority=state.priority===g.index?null:g.index;
           order();
+          priority.focus();
         };
-        card.append(label,priority);list.append(card);
+        const actions=make('div');
+        actions.append(label,priority);
+        card.append(actions);list.append(card);
       }
       function order(){
         const cards=[...list.children];
